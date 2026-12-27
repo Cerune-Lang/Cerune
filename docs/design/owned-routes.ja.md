@@ -183,6 +183,18 @@ cerune run-image vm section.vm.json
 
 [配列を含む列挙値の試験](../../src/ir/image/tests/enum_arrays.rs)では、検証計画を読み取れた場合だけ項目をコピーします。失敗した場合の配列は長さゼロです。`empty().rows` のように関数の戻り値から配列を取り出すときは、配列を保持してから戻り値を解放する順番も検査します。
 
+[Paletta の公開関数一覧](https://github.com/Cerune-Lang/Paletta/blob/6f7c8c565c9620c456c897316b583e01acd69889/lib/exports.ceru)では、関数ごとに引数の型名を `[string]` で持ちます。開発版でこのプログラムを保存し、読み戻すときは、IR と VM の両方で次の点を検査します。
+
+- 読取りに失敗した場合、使わない関数一覧の長さは 0 です。空の一覧を作るために用意する仮の行も、引数の数が 0 であることを確認します。
+- `array_try_push` で追加するときは、空きがある場合だけ関数名を保持し、引数を先頭から末尾までコピーします。各フィールドの読取り元と書込み先をたどるため、同じ型の項目を取り違えた保存データも検出できます。
+
+[Luve](https://github.com/Cerune-Lang/Luve/tree/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31) の `luve-exports` で試すには、[起動計画](project-core.ja.md#既存のアプリを登録する)で `native.json` と `wat.json` を確認します。Luve のルートで次のコマンドを実行すると、テスト用の要求に対して8件の応答が返ります。`$pin` は確認した許可一覧の SHA-256 です。
+
+```sh
+cerune project build ir luve-exports --manifest Cerune.toml --allow-read . --include-sources -o exports.ir.json
+cerune run-image ir exports.ir.json --manifest Cerune.toml --target luve-exports --permissions-sha256 "$pin" --file-root tests/exports --allow-stdin < tests/exports.jsonl
+```
+
 ### 保存したアプリにファイル操作を許可する
 
 Windows と Linux で [`copy`](../../examples/project_permissions/src/copy.ceru) を試します。アプリは `note.txt` を読み、`copy.txt` を新規作成して、コピーしたバイト数を表示します。
@@ -203,8 +215,8 @@ cerune run-image vm copy.vm.json --manifest Cerune.toml --target copy --permissi
 
 | 実行時の指定 | いつ何が起きるか |
 | --- | --- |
-| `--file-root` を省略。標準入力から保存データを渡す `--image-stdin` もこの形 | 最初のファイル操作で `unconfigured`。その前の出力を保持 |
-| 指定の一部が欠ける、入口や許可一覧が変わる | アプリの実行前に停止 |
+| プロジェクトの指定をすべて省く（`--image-stdin` を含む）、または子プロセスだけを許可する | 最初のファイル操作で `unconfigured`。その前の出力を保持 |
+| 許可一覧を指定して接続先を両方省く、必要な指定が欠ける、入口や許可一覧が変わる | アプリの実行前に停止 |
 | 4項目が揃い、入口と許可一覧が一致 | 指定したディレクトリ内で `file-read` と `file-create` を操作ごとに照合。対象外の名前や操作は `permission-denied` |
 
 `std:fs` は UTF-8、`std:fs::bytes` は任意のバイト列を扱います。[読込み試験](../../src/ir/image/tests/files.rs)では命令の位置と引数の順番を検査します。[実行試験](../../tests/modules/project_image_files.rs)では、空ファイル、不正な UTF-8、上限超過も含め、出力、`file-v1` の停止理由と位置、実行記録、作成後のバイト列をソース実行と照合します。

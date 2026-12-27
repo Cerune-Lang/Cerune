@@ -491,9 +491,9 @@ pub(super) fn program_arrays(
     Ok(data.max(required).max(statements))
 }
 
-// sums::zero builds an empty dynamic payload from a one-element
-// fixed array. A scalar-only product of literal zeros is a valid seed.
-// Nested arrays or enum payloads may contain inactive storage themselves.
+// sums::zero takes [0..0] from a one-element array. Its record may
+// itself hold empty arrays of scalars. check_fields verifies the values
+// and this check limits the shape of the generated record.
 pub(super) fn permits_record_seed(array: Fixed, records: &[Record]) -> bool {
     array.length == 1
         && !array.element.nested()
@@ -503,9 +503,16 @@ pub(super) fn permits_record_seed(array: Fixed, records: &[Record]) -> bool {
             .and_then(|i| records.get(i))
             .is_some_and(|r| {
                 r.variants.is_none()
-                    && r.fields
-                        .iter()
-                        .all(|f| f.default.is_none() && matches!(f.ty, ValueType::Scalar(_)))
+                    && r.fields.iter().all(|f| {
+                        f.default.is_none()
+                            && match f.ty {
+                                ValueType::Scalar(_) => true,
+                                ValueType::Dynamic { dynamic } => {
+                                    matches!(ValueType::from(dynamic), ValueType::Scalar(_))
+                                }
+                                _ => false,
+                            }
+                    })
             })
 }
 

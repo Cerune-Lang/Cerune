@@ -1,6 +1,6 @@
 //! Check initialization before the general stack walk. Only validated
 //! loop edges and enum copy branches may jump within a construction.
-use super::super::{BinaryOp, Body, Helper, Op, Procedure, Scalar, VmImage};
+use super::super::{BinaryOp, Body, FieldSlot, Helper, Op, Procedure, Scalar, VmImage};
 use super::copies::Copies;
 use super::{ValueType, records};
 use std::collections::HashSet;
@@ -223,9 +223,14 @@ fn row_element(item: &[&Op], row: usize, cursor: usize) -> Result<(), &'static s
         return Err("invalid VM row subscript");
     }
 
-    if matches!(ValueType::from(*ty), ValueType::Scalar(s) if s != Scalar::String) {
+    if let ValueType::Scalar(s) = ValueType::from(*ty) {
         return match copy {
-            [Op::Store(out)] if out == value => Ok(()),
+            [Op::Store(out), Op::Load(same), Op::Retain]
+                if s == Scalar::String && out == value && same == out =>
+            {
+                Ok(())
+            }
+            [Op::Store(out)] if s != Scalar::String && out == value => Ok(()),
             _ => Err("wrong VM scalar row value"),
         };
     }
@@ -369,6 +374,119 @@ fn fixed_rows(
     Ok(())
 }
 
+// The compiler borrows one product and copies its fields in declaration
+// order. Each constructor operand must load that field's completed copy.
+fn push_record(
+    b: &Body,
+    copy: &[&Op],
+    end: usize,
+    ends: &[Option<usize>],
+    copies: &Copies,
+    allowed: &mut Vec<usize>,
+) -> Result<usize, &'static str> {
+    let [
+        Op::Load(input),
+        Op::Borrow(src),
+        body @ ..,
+        Op::Construct {
+            record,
+            has_base: false,
+            fields,
+        },
+        Op::Store(output),
+    ] = copy
+    else {
+        return Err("missing VM push record copy");
+    };
+    let ty = ValueType::Record { record: *record };
+    let temporary = |id: usize| {
+        b.slots
+            .get(id)
+            .filter(|s| !s.mutable && records::temporary(&s.name))
+            .map(|s| s.ty)
+    };
+    if b.slots.get(*input).is_none_or(|s| s.mutable || s.ty != ty)
+        || temporary(*src) != Some(ty)
+        || temporary(*output) != Some(ty)
+    {
+        return Err("invalid VM push record slots");
+    }
+    let (mut steps, operands) = body.split_at(
+        body.len()
+            .checked_sub(fields.len())
+            .ok_or("missing VM push record operands")?,
+    );
+    // The operand loads immediately precede Construct and Store.
+    let fields_end = end - operands.len() - 2;
+    let mut has_row = false;
+    for (i, (field, load)) in fields.iter().zip(operands).enumerate() {
+        let [
+            Op::Load(source),
+            Op::Field {
+                record: owner,
+                field: index,
+            },
+            rest @ ..,
+        ] = steps
+        else {
+            return Err("missing VM push field");
+        };
+        if !matches!(field, FieldSlot::Generated { generated } if *generated == i)
+            || source != src
+            || owner != record
+            || *index != i
+        {
+            return Err("wrong VM push field");
+        }
+        let value = match rest {
+            [Op::Store(slot), tail @ ..] => {
+                let Some(ValueType::Scalar(kind)) = temporary(*slot) else {
+                    return Err("invalid VM push scalar");
+                };
+                steps = if kind == Scalar::String {
+                    match tail {
+                        [Op::Load(s), Op::Retain, more @ ..] if s == slot => more,
+                        _ => return Err("missing VM push string retain"),
+                    }
+                } else {
+                    tail
+                };
+                *slot
+            }
+            [Op::Borrow(row), ..]
+                if matches!(temporary(*row), Some(ValueType::Dynamic { dynamic })
+                if matches!(ValueType::from(dynamic), ValueType::Scalar(_))) =>
+            {
+                let start = fields_end - rest.len();
+                let count = rest
+                    .iter()
+                    .position(|op| matches!(op, Op::Allocate(_)))
+                    .and_then(|offset| ends[start + offset])
+                    .and_then(|exit| exit.checked_sub(start))
+                    .ok_or("missing VM push row allocation")?;
+                let (block, tail) = rest
+                    .split_at_checked(count)
+                    .ok_or("incomplete VM push row")?;
+                let out = row_copy(block, start + count, ends, copies, allowed)?;
+                if temporary(out) != temporary(*row) {
+                    return Err("wrong VM push row type");
+                }
+                steps = tail;
+                has_row = true;
+                out
+            }
+            _ => return Err("invalid VM push field copy"),
+        };
+        if !matches!(load, Op::Load(s) if *s == value) {
+            return Err("wrong VM push constructor operand");
+        }
+    }
+    if !steps.is_empty() || !has_row {
+        return Err("invalid VM push record body");
+    }
+    Ok(*output)
+}
+
 // Match the entire push, including the copy (and string retain) made
 // only when the length check succeeds. No jump may skip the check.
 fn push(
@@ -421,6 +539,9 @@ fn push(
         }
         [Op::Load(_), Op::Store(s)] => *s,
         [Op::Load(_), Op::Store(s), Op::Load(t), op] if s == t && retains(op, functions) => *s,
+        [.., Op::Construct { .. }, Op::Store(_)] => {
+            push_record(b, copy, before.len(), ends, copies, &mut allowed)?
+        }
         [Op::Load(_), row @ ..] => row_copy(row, before.len(), ends, copies, &mut allowed)?,
         _ => return Err("invalid VM push copy"),
     };

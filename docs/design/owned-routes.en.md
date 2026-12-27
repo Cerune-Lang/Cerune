@@ -183,6 +183,18 @@ Search for `aggregate-equality` in `emit-ir` to follow each `==` or `!=` from it
 
 The [nested enum tests](../../src/ir/image/tests/enum_arrays.rs) copy the rows only when the plan loads successfully. The inactive array must have length zero. For a field such as `empty().rows`, the loader also checks that the program retains the array before releasing its parent.
 
+[Paletta's list of exported functions](https://github.com/Cerune-Lang/Paletta/blob/6f7c8c565c9620c456c897316b583e01acd69889/lib/exports.ceru) stores each function's parameter types in a `[string]` field. When loading this program, the development compiler checks both IR and VM images.
+
+- On a read error the unused list has length zero. The temporary row used to build the empty list must also contain zero parameters.
+- When `array_try_push` finds room, the copy retains the name and copies the entire parameter list. The loader checks which field each value came from and where it goes, catching substitutions even between fields of the same type.
+
+To try this in [Luve](https://github.com/Cerune-Lang/Luve/tree/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31), inspect the [launch plan](project-core.en.md#register-an-existing-application) for `luve-exports` and check that it lists `native.json` and `wat.json`. Run these commands from the Luve root to get eight replies to the test requests. Set `$pin` to the SHA-256 of the permissions file you reviewed.
+
+```sh
+cerune project build ir luve-exports --manifest Cerune.toml --allow-read . --include-sources -o exports.ir.json
+cerune run-image ir exports.ir.json --manifest Cerune.toml --target luve-exports --permissions-sha256 "$pin" --file-root tests/exports --allow-stdin < tests/exports.jsonl
+```
+
 ### Grant file access to a saved application
 
 Try [`copy`](../../examples/project_permissions/src/copy.ceru) on Windows or Linux. It reads `note.txt`, creates `copy.txt` and prints the byte count.
@@ -203,8 +215,8 @@ The builder reads sources under `--allow-read`. At run time you need the image, 
 
 | Run options | When and how they take effect |
 | --- | --- |
-| Omit `--file-root`. This also applies to images supplied via `--image-stdin` | The first file operation stops with `unconfigured` and preserves earlier output |
-| Supply an incomplete set of options, a different entry or a changed permissions file | The command stops before it runs the app |
+| Omit all project options (including when using `--image-stdin`) or grant child process access only | The first file operation stops with `unconfigured` and preserves earlier output |
+| Supply a permissions digest without either connection, omit another required option, change the entry or change the permissions file | The command stops before it runs the app |
 | Supply all four options with matching entry and permissions | Each operation checks `file-read` or `file-create` in the selected directory. An unlisted name or operation stops with `permission-denied` |
 
 `std:fs` handles UTF-8 and `std:fs::bytes` handles arbitrary bytes. [Loader tests](../../src/ir/image/tests/files.rs) check instruction locations and operand order. [Execution tests](../../tests/modules/project_image_files.rs) compare output, `file-v1` stop reasons and locations, traces and file contents with source execution, including empty files, invalid UTF-8 and size limits.

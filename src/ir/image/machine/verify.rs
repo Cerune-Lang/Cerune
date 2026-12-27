@@ -803,7 +803,11 @@ fn body(
                 }
                 state.stack.clear();
             }
-            Op::DynamicLength(dynamic) | Op::Capacity(dynamic) => {
+            Op::DynamicLength(dynamic) => {
+                state.pop(ValueType::Dynamic { dynamic })?;
+                state.push_fact(Scalar::I64, Fact::ArrayLength);
+            }
+            Op::Capacity(dynamic) => {
                 state.pop(ValueType::Dynamic { dynamic })?;
                 state.push(Scalar::I64);
             }

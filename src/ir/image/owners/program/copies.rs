@@ -275,6 +275,81 @@ fn binding(s: &Statement, borrow: bool) -> Check<(BindingId, &Expr)> {
     }
 }
 
+// A successful push reads each field from the borrowed record, copies
+// every array in full and constructs one new value before opening a slot.
+pub(super) fn pushed_record(
+    read: &Statement,
+    mut steps: &[Statement],
+    last: &Statement,
+) -> Check<BindingId> {
+    let (source, input) = binding(read, true)?;
+    let (result, record) = binding(last, false)?;
+    let E::Construct {
+        type_id,
+        base: None,
+        fields,
+        ..
+    } = &record.kind
+    else {
+        return Err("missing push record");
+    };
+    if variable(input).is_none() || input.ty != record.ty {
+        return Err("invalid push record source");
+    }
+    let mut copied_array = false;
+    for (index, field) in fields.iter().enumerate() {
+        let Some((select, rest)) = steps.split_first() else {
+            return Err("missing push field");
+        };
+        steps = rest;
+        let array = matches!(field.value.ty, Type::DynamicArray { .. });
+        let (id, projection) = binding(select, array)?;
+        if field.id.0 != index
+            || !matches!(field.origin, crate::ir::FieldValueOrigin::Generated { .. })
+            || !matches!(&projection.kind, E::FieldAccess { type_id: ty, field_id, base, .. }
+                if ty == type_id && *field_id == field.id && variable(base) == Some(source.0))
+        {
+            return Err("wrong push field source");
+        }
+        let copied = match &projection.ty {
+            Type::DynamicArray { element }
+                if matches!(
+                    element.as_ref(),
+                    Type::String | Type::Integer(_) | Type::Bool | Type::F32 | Type::F64
+                ) =>
+            {
+                let [range, count, alloc, cycle, rest @ ..] = steps else {
+                    return Err("missing push field copy");
+                };
+                steps = rest;
+                copied_array = true;
+                row_copy(id, range, count, alloc, cycle)?
+            }
+            Type::String => {
+                let Some((retain, rest)) = steps.split_first() else {
+                    return Err("missing push field retain");
+                };
+                if !matches!(&retain.kind, S::StringManage { value, retain: true }
+                    if variable(value) == Some(id.0))
+                {
+                    return Err("wrong push field retain");
+                }
+                steps = rest;
+                id
+            }
+            Type::Integer(_) | Type::Bool | Type::F32 | Type::F64 => id,
+            _ => return Err("unsupported push record field"),
+        };
+        if variable(&field.value) != Some(copied.0) {
+            return Err("wrong push field value");
+        }
+    }
+    if !steps.is_empty() || !copied_array {
+        return Err("invalid push record copy");
+    }
+    Ok(result)
+}
+
 // Both fixed rows and successful pushes copy the full selected row.
 // dynamic::sequences checks the counted loop and its destination.
 pub(super) fn row_copy(
@@ -327,13 +402,20 @@ pub(super) fn row_copy(
     }
     if matches!(
         subscript.ty,
-        Type::Bool | Type::Integer(_) | Type::F32 | Type::F64
+        Type::Bool | Type::Integer(_) | Type::F32 | Type::F64 | Type::String
     ) {
-        let [store] = copy else {
+        let [store, rest @ ..] = copy else {
             return Err("expected one scalar row copy");
         };
         let (out, source) = binding(store, false)?;
-        if variable(source) != Some(item.0)
+        let valid_retain = if subscript.ty == Type::String {
+            matches!(rest, [s] if matches!(&s.kind, S::StringManage { retain: true, value }
+                if variable(value) == Some(out.0)))
+        } else {
+            rest.is_empty()
+        };
+        if !valid_retain
+            || variable(source) != Some(item.0)
             || !matches!(&write.kind, S::ArrayInitialize { value, .. } if variable(value) == Some(out.0))
         {
             return Err("wrong scalar row value");
