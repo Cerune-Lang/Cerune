@@ -169,8 +169,12 @@ const IR_LARGE_PROJECT: u16 = 47;
 const VM_LARGE_PROJECT: u16 = 41;
 const IR_PROCESS_TASKS: u16 = 48;
 const VM_PROCESS_TASKS: u16 = 42;
-const MAX_IR_FORMAT: u16 = IR_PROCESS_TASKS;
-const MAX_VM_FORMAT: u16 = VM_PROCESS_TASKS;
+// Multi-file programs whose serialized operations exceed 2 MiB. These
+// retain the source, ID, and instruction checks of IR 46 and VM 40.
+const IR_DENSE_PROJECT: u16 = 49;
+const VM_DENSE_PROJECT: u16 = 43;
+const MAX_IR_FORMAT: u16 = IR_DENSE_PROJECT;
+const MAX_VM_FORMAT: u16 = VM_DENSE_PROJECT;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2276,6 +2280,11 @@ fn encode_checked(
     // Try each more compact representation only if the previous one
     // exceeded 2 MiB. Earlier versions retain their original byte limits.
     while bytes.len() > COMPACT_BYTES && image.format_version < IR_LARGE_PROJECT {
+        if image.format_version == IR_MULTI_FILE {
+            image.format_version = IR_DENSE_PROJECT;
+            bytes = serialize(&image)?;
+            break;
+        }
         let next = match image.format_version {
             IR_STDIN..=IR_EQUALITY => NodeLayout::Ordered,
             IR_COMPACT..=IR_BUNDLED => NodeLayout::OrderedBindings,
@@ -2392,6 +2401,34 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+// Count the typed representation without allocating another copy of the image.
+// JSON whitespace, escaped characters and alternate spellings of numbers
+// cannot turn a small program into one that requires the larger byte budget.
+fn check_dense_size(image: &impl Serialize, input_bytes: usize) -> Result<(), &'static str> {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len();
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    if input_bytes <= COMPACT_BYTES {
+        return Err("image fits the smaller project format");
+    }
+    let mut size = Count(0);
+    serde_json::to_writer(&mut size, image).map_err(|_| "invalid project image")?;
+    if size.0 <= COMPACT_BYTES {
+        return Err("image fits the smaller project format");
+    }
+    if size.0 > MAX_BYTES {
+        return Err("image too large");
+    }
+    Ok(())
+}
+
 // For large input, check the format before allocating functions and instructions.
 // Serde skips all other fields and accepts either field order.
 fn check_image_size(
@@ -2416,7 +2453,12 @@ fn check_image_size(
 
 fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     check_image_size(bytes, IR_LARGE_PROJECT..=MAX_IR_FORMAT)?;
-    let image: Image = serde_json::from_slice(bytes).map_err(|_| "invalid image")?;
+    let mut image: Image = serde_json::from_slice(bytes).map_err(|_| "invalid image")?;
+    let format_version = image.format_version;
+    if format_version == IR_DENSE_PROJECT {
+        check_dense_size(&image, bytes.len())?;
+        image.format_version = IR_MULTI_FILE;
+    }
     if !matches!(image.format_version, 1..=MAX_IR_FORMAT) || image.semantics_version != 1 {
         return Err("unsupported version");
     }
@@ -2599,7 +2641,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         )?;
     }
     Ok(Loaded {
-        format_version: image.format_version,
+        format_version,
         semantics_version: image.semantics_version,
         program: program.into(),
         vm_origins: HashMap::new(),

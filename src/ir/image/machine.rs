@@ -1202,6 +1202,14 @@ fn save_vm_from(
         image.vm_format_version = VM_WIDE;
         bytes = serialize(&image)?;
     }
+    if image.vm_format_version == super::VM_MULTI_FILE && bytes.len() > super::COMPACT_BYTES {
+        if bytes.len() > super::MAX_BYTES {
+            return Err("image too large");
+        }
+        verify::program(&image)?;
+        image.vm_format_version = super::VM_DENSE_PROJECT;
+        return serialize(&image);
+    }
     if bytes.len() > image.byte_limit() {
         return Err("image too large");
     }
@@ -1216,9 +1224,14 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
 
 fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     super::check_image_size(bytes, super::VM_LARGE_PROJECT..=super::MAX_VM_FORMAT)?;
-    let image: VmImage = serde_json::from_slice(bytes).map_err(|_| "invalid VM image")?;
+    let mut image: VmImage = serde_json::from_slice(bytes).map_err(|_| "invalid VM image")?;
     if bytes.len() > image.byte_limit() {
         return Err("image too large");
+    }
+    let format_version = image.vm_format_version;
+    if format_version == super::VM_DENSE_PROJECT {
+        super::check_dense_size(&image, bytes.len())?;
+        image.vm_format_version = super::VM_MULTI_FILE;
     }
     if !matches!(image.vm_format_version, 1..=super::MAX_VM_FORMAT) || image.semantics_version != 1
     {
@@ -1341,7 +1354,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         array_heap_limit: image.array_heap_limit,
     };
     Ok(Loaded {
-        format_version: image.vm_format_version,
+        format_version,
         semantics_version: image.semantics_version,
         program: program.into(),
         vm_origins,

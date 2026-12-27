@@ -189,6 +189,15 @@ pub(super) fn restore(
     if id != 1 || imports.is_empty() || imports.len() >= MAX_FILES {
         return Err("invalid image source table");
     }
+    if name.len() > super::WIDE_BYTES {
+        return Err("source too large");
+    }
+    if imports
+        .iter()
+        .any(|file| file.name.len() > super::LEGACY_BYTES)
+    {
+        return Err("image source table too large");
+    }
     let mut map = SourceMap::new();
     let mut names = HashSet::new();
     let mut size = SourceBytes::default();
