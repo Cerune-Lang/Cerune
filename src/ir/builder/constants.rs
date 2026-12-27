@@ -326,7 +326,7 @@ pub(in crate::ir) fn constant_order<'a>(
     Ok(order)
 }
 
-fn float_text(value: f64) -> String {
+pub(in crate::ir) fn float_text(value: f64) -> String {
     if value.is_nan() {
         return "nan".into();
     }

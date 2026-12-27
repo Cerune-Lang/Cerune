@@ -207,19 +207,20 @@ The development compiler uses the first matching row when a program needs any of
 
 | Feature | IR | VM |
 | --- | --- | --- |
+| [Constant expressions using strings, booleans, floats, records or enum values](../design/owned-routes.en.md#check-the-original-settings-after-editing-a-copy) | 56 | 49 |
 | An `i64` constant selected by an enum `match` ([supported expressions](../design/owned-routes.en.md#trace-a-length-back-to-its-constant)) | 54 | 48 |
 | Conversions involving floats, including those in `std:num::float` | 53 | 47 |
 | One-dimensional integer array constants or a fixed dimension with 65 to 128 entries | 52 | 46 |
 | Bundled modules totaling over 32 KiB | 51 | 45 |
 | Only the IR 35 JSON exceeds 1 MiB and fits in 2 MiB, as in the [packet reader](../design/owned-routes.en.md#decode-a-selected-range-of-bytes) | 55 | 30 (1 MiB limit) |
 
-When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–54 and VM 41–48 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
+When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–54, 56 and VM 41–49 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
 To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved-application) with the development compiler, choose a trusted image file. Select the app with `--manifest` and `--target`. Pass the digest of the permissions file you reviewed in `project plan` with `--permissions-sha256` and choose the working directory with `--file-root`. If you omit all four options, the first file operation stops with `unconfigured`.
 
-To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both. Development formats IR 48 and VM 42, as well as IR 51–53 and VM 45–47, accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). Use `--trace` to record ticket IDs and state changes.
+To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both. Development formats IR 48 and VM 42, as well as IR 51–54, 56 and VM 45–49, accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). Use `--trace` to record ticket IDs and state changes.
 
 ## Run source from standard input
 

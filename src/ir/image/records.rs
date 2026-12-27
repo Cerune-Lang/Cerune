@@ -42,7 +42,7 @@ pub(super) struct Initializer {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     default: bool,
     span: SourceRange,
-    value: Node<Value>,
+    pub(super) value: Node<Value>,
 }
 
 pub(super) fn encode(program: &Program) -> Result<Vec<Record>, &'static str> {
@@ -302,6 +302,7 @@ pub(super) enum Data {
     WideArrays,
     NumericConversions,
     ConstantMatches,
+    TypedConstants,
 }
 
 impl Data {
@@ -310,6 +311,9 @@ impl Data {
         entry: &str,
         imports: &[sources::ImportedFile],
     ) -> Self {
+        if constants.iter().any(constants::Declaration::needs_data) {
+            return Self::TypedConstants;
+        }
         if constants.iter().any(constants::Declaration::is_match) {
             return Self::ConstantMatches;
         }
@@ -415,6 +419,7 @@ impl Data {
             Self::ProcessTasks => Some((IR_PROCESS_TASKS, VM_PROCESS_TASKS)),
             Self::WideBundle => Some((IR_WIDE_BUNDLE, VM_WIDE_BUNDLE)),
             Self::WideArrays => Some((IR_WIDE_ARRAYS, VM_WIDE_ARRAYS)),
+            Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
             Self::ConstantMatches => Some((IR_CONSTANT_MATCHES, VM_CONSTANT_MATCHES)),
             Self::NumericConversions => Some((IR_NUMERIC_CONVERSIONS, VM_NUMERIC_CONVERSIONS)),
             Self::Process => Some((IR_PROCESS, VM_PROCESS)),
@@ -707,6 +712,52 @@ impl Decoder<'_> {
             return Err("unexpected field default expression");
         }
         Ok(())
+    }
+
+    // The builder freezes every field in declaration order. Explicit fields
+    // and defaults belong to the initializer, including the enum's active tag.
+    pub(super) fn frozen_record(
+        &mut self,
+        span: Span,
+        record: usize,
+        fields: Vec<Initializer>,
+    ) -> Result<(Type, ExprKind), &'static str> {
+        let def = get(self.records, record)?;
+        if fields.len() != def.fields.len() {
+            return Err("incomplete frozen record");
+        }
+        self.reserve_constant_bytes(
+            def.name.len() + def.fields.iter().map(|f| f.name.len()).sum::<usize>(),
+        )?;
+        let mut values = Vec::with_capacity(fields.len());
+        for (id, (field, declared)) in fields.into_iter().zip(&def.fields).enumerate() {
+            if field.field != id
+                || field.default
+                || !field.generated
+                || field.span != SourceRange::encode(span)?
+            {
+                return Err("invalid frozen field origin");
+            }
+            let value = self.frozen(field.value)?;
+            if value.ty != declared.ty.ir() || value.span != span {
+                return Err("invalid frozen field");
+            }
+            values.push(FieldValue {
+                id: FieldId(id),
+                name: declared.name.clone(),
+                origin: FieldValueOrigin::Generated { span },
+                value,
+            });
+        }
+        Ok((
+            Type::Named(TypeId(record)),
+            ExprKind::Construct {
+                type_id: TypeId(record),
+                type_name: def.name.clone(),
+                base: None,
+                fields: values,
+            },
+        ))
     }
 
     pub(super) fn construct(

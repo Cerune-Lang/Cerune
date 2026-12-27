@@ -34,6 +34,16 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     let cases = [
         (wide_index.as_str(), false, "7\n"),
         (
+            include_str!("../../examples/constants.ceru"),
+            true,
+            "128\n18446744073709551615\n9\nfalse\n15\n1.5\n2\n10\n10\n99\n定数\0\r\n\n",
+        ),
+        (
+            r#"const READY:bool=true; const LABEL:string="look"; if READY {print(LABEL);} print(7/0);"#,
+            false,
+            "look\n",
+        ),
+        (
             "print(7);print(convert<f32>(16777217));print(9);",
             false,
             "7\n",

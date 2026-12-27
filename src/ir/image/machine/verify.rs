@@ -13,6 +13,7 @@ mod copies;
 mod defaults;
 mod display;
 mod dynamic;
+mod frozen;
 mod logical;
 mod loops;
 mod manager;
@@ -477,6 +478,8 @@ fn body(
     }
     let mut stores = HashSet::new();
     let mut branches = std::collections::HashMap::new();
+    let parts = frozen::verify(b, image, nodes)?;
+    let constant = |pc: usize| parts.get(pc).copied().flatten();
     let interior = strings::index_interiors(b, storage == Storage::Managed, image, procedure)?;
     for (pc, i) in steps.iter().enumerate() {
         if i.layout.named() != image.instruction_fields.named() {
@@ -528,10 +531,13 @@ fn body(
             | Op::Break(to)
             | Op::Continue(to)
             | Op::AndThen(to)
-            | Op::OrElse(to)
-                if interior.get(to) == Some(&true) =>
-            {
-                return Err("jump into string index");
+            | Op::OrElse(to) => {
+                if constant(to).is_some_and(|p| p.interior) {
+                    return Err("jump into constant copy");
+                }
+                if interior.get(to) == Some(&true) {
+                    return Err("jump into string index");
+                }
             }
             _ => {}
         }
@@ -578,16 +584,17 @@ fn body(
                 _ => return Err("unexpected synthetic VM instruction"),
             },
         }
-        if let Some(id) = i.if_condition
-            && (!matches!(i.op, Op::JumpIfFalse(_))
-                || pc == 0
-                || steps[logical[pc].result.unwrap_or(pc - 1)]
-                    .origin
-                    .as_ref()
-                    .map(|o| o.0)
-                    != Some(id))
-        {
-            return Err("invalid VM condition origin");
+        if let Some(id) = i.if_condition {
+            let Some(previous) = pc.checked_sub(1) else {
+                return Err("invalid VM condition origin");
+            };
+            let result = logical[pc].result.unwrap_or(previous);
+            let origin = constant(result)
+                .and_then(|p| p.reference)
+                .or_else(|| steps[result].origin.as_ref().map(|o| o.0));
+            if !matches!(i.op, Op::JumpIfFalse(_)) || origin != Some(id) {
+                return Err("invalid VM condition origin");
+            }
         }
         if let Op::Borrow(slot) = i.op
             && b.slots.get(slot).is_some_and(|s| s.mutable)
@@ -677,7 +684,12 @@ fn body(
             }
         }
         if let Some(owners) = &mut state.strings {
-            if let Op::Store(slot) = *op
+            if constant(pc).is_some() {
+                // Ownership sees one static value at the end of the checked copy.
+                if owners.awaiting_write() || owners.pending().is_some() {
+                    return Err("constant interrupts a pending transfer");
+                }
+            } else if let Op::Store(slot) = *op
                 && copies.seeds.contains_key(&pc)
             {
                 owners.copy_seed(slot)?;
@@ -741,9 +753,14 @@ fn body(
                 } else {
                     state.push_fact(
                         ValueType::Record { record },
-                        def.check_fields(has_base, &inputs, layouts[record].contains_dynamic)?,
+                        if constant(pc).is_some() {
+                            Fact::Unknown
+                        } else {
+                            def.check_fields(has_base, &inputs, layouts[record].contains_dynamic)?
+                        },
                     );
                     if let Some(owners) = &mut state.strings
+                        && constant(pc).is_none()
                         && !layouts[record].managed_fields.is_empty()
                     {
                         owners.record(has_base, managed_fields)?;
@@ -998,7 +1015,7 @@ fn body(
             }
             Op::F32Bits(bits) => {
                 let n = f32::from_bits(bits);
-                if !n.is_finite() || n.is_sign_negative() {
+                if constant(pc).is_none() && (!n.is_finite() || n.is_sign_negative()) {
                     return Err("invalid VM float literal");
                 }
                 state.push_fact(Scalar::F32, Fact::zero(bits == 0));
@@ -1020,7 +1037,8 @@ fn body(
             }
             Op::Bool(b) => state.push_fact(Scalar::Bool, Fact::zero(!b && !logical[pc].helper)),
             Op::F64Bits(bits) => {
-                if !f64::from_bits(bits).is_finite() || f64::from_bits(bits).is_sign_negative() {
+                let n = f64::from_bits(bits);
+                if constant(pc).is_none() && (!n.is_finite() || n.is_sign_negative()) {
                     return Err("invalid VM float literal");
                 }
                 state.push_fact(Scalar::F64, Fact::zero(bits == 0));
@@ -1151,6 +1169,15 @@ fn body(
                 }
                 state.edge(to, &mut states, &mut queue)?;
             }
+        }
+        if constant(pc).is_some_and(|p| p.reference.is_some())
+            && let Some(owners) = &mut state.strings
+            && state
+                .stack
+                .last()
+                .is_some_and(|(ty, _)| ty.managed(layouts))
+        {
+            owners.literal();
         }
         state.edge(pc + 1, &mut states, &mut queue)?;
     }

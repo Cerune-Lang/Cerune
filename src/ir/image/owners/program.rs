@@ -414,13 +414,15 @@ impl Frame<'_> {
                 let fixed = Fixed::new(ValueType::from_ir(&e.ty)?.element()?, *length)?;
                 state.borrow_fixed(id.0, ValueType::Array(fixed).managed(self.layouts))?;
             }
-            E::String(_) => {
-                if !self.static_iteration {
+            // A checked constant holds only static literals, even when an
+            // initializer used concat. Ownership lowering borrows the whole
+            // value and retains it only when the caller takes a copy.
+            E::String(_) | E::Constant { .. } => {
+                if self.managed(&e.ty) {
                     state.literal();
                 }
             }
             E::Variable { id, .. } if self.managed(&e.ty) => state.read(id.0)?,
-            E::Constant { value, .. } => self.expr(state, value)?,
             E::Variable { .. }
             | E::Boolean(_)
             | E::Integer(_)

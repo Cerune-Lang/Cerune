@@ -3,6 +3,7 @@
 //! verified helpers as data, including the arms the constructor skips.
 use super::*;
 use crate::ir::{FunctionDefinition, LoweringKind::*};
+use crate::runtime::{numeric::Number, value as runtime};
 
 type Link = (usize, SourceRange);
 // A guarded arm binds the same field twice, once for each helper.
@@ -146,10 +147,12 @@ pub(in crate::ir::image) fn guard_range(
 }
 
 fn literal(expr: &Expr) -> Option<i64> {
-    if !matches!(expr.kind, ExprKind::Integer(_)) || expr.ty != Scalar::I64.ir() {
-        return None;
+    match expr.kind {
+        ExprKind::Integer(n) if expr.ty == I64 && expr.span.start() < expr.span.end() => {
+            i64::try_from(n).ok()
+        }
+        _ => None,
     }
-    i64::try_from(evaluate(expr, &mut Vec::new()).ok()?).ok()
 }
 
 fn returned(s: &Statement) -> Option<&Expr> {
