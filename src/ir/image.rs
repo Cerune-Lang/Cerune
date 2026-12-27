@@ -203,8 +203,12 @@ const VM_DATA_CONSTANTS: u16 = 49;
 // These formats store the clock read, never the samples of a particular run.
 const IR_CLOCK: u16 = 57;
 const VM_CLOCK: u16 = 50;
-const MAX_IR_FORMAT: u16 = IR_CLOCK;
-const MAX_VM_FORMAT: u16 = VM_CLOCK;
+// A small source can produce many specialized functions. These two versions
+// change only the byte allowance of IR 43 and VM 37, respectively.
+const IR_DENSE_BINDINGS: u16 = 58;
+const VM_DENSE_IDS: u16 = 51;
+const MAX_IR_FORMAT: u16 = IR_DENSE_BINDINGS;
+const MAX_VM_FORMAT: u16 = VM_DENSE_IDS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2451,12 +2455,19 @@ fn encode_checked(
     // Try each more compact representation only if the previous one
     // exceeded 2 MiB. Earlier versions retain their original byte limits.
     while bytes.len() > COMPACT_BYTES && image.format_version < IR_LARGE_PROJECT {
-        if image.format_version == IR_MULTI_FILE {
-            image.format_version = IR_DENSE_PROJECT;
-            bytes = serialize(&image)?;
-            break;
-        }
         let next = match image.format_version {
+            IR_MULTI_FILE | IR_ORDERED_BINDINGS => {
+                if bytes.len() > MAX_BYTES {
+                    return Err("image too large");
+                }
+                image.format_version = if image.format_version == IR_MULTI_FILE {
+                    IR_DENSE_PROJECT
+                } else {
+                    IR_DENSE_BINDINGS
+                };
+                bytes = serialize(&image)?;
+                break;
+            }
             IR_STDIN..=IR_EQUALITY => NodeLayout::Ordered,
             IR_COMPACT..=IR_BUNDLED => NodeLayout::OrderedBindings,
             _ => return Err("image too large"),
@@ -2635,14 +2646,18 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     check_image_size(bytes, |version| {
         matches!(
             version,
-            IR_LARGE_PROJECT..=IR_CONSTANT_MATCHES | IR_DATA_CONSTANTS..=IR_CLOCK
+            IR_LARGE_PROJECT..=IR_CONSTANT_MATCHES | IR_DATA_CONSTANTS..=MAX_IR_FORMAT
         )
     })?;
     let mut image: Image = serde_json::from_slice(bytes).map_err(|_| "invalid image")?;
     let format_version = image.format_version;
-    if format_version == IR_DENSE_PROJECT {
+    if matches!(format_version, IR_DENSE_PROJECT | IR_DENSE_BINDINGS) {
         check_dense_size(&image, bytes.len(), COMPACT_BYTES, MAX_BYTES)?;
-        image.format_version = IR_MULTI_FILE;
+        image.format_version = if format_version == IR_DENSE_PROJECT {
+            IR_MULTI_FILE
+        } else {
+            IR_ORDERED_BINDINGS
+        };
     } else if format_version == IR_DENSE_UTF8 {
         check_dense_size(&image, bytes.len(), UTF8_BYTES, COMPACT_BYTES)?;
         image.format_version = IR_UTF8;

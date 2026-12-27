@@ -85,12 +85,99 @@ fn dense_project_images_keep_their_operations_and_enforce_the_previous_cutoff() 
     }
 }
 
+fn save_with_high_origin(payload: usize) -> (Vec<u8>, Vec<u8>) {
+    let map = SourceMap::with_anonymous(
+        "origin.ceru",
+        r#"const N:i64=1+1; print("x"); print(N); print([1]==[1]);"#,
+    );
+    let file = map.get(crate::source::SourceId::ANONYMOUS).unwrap();
+    let mut program = crate::compile_source_to_ir(file).unwrap();
+    // Array equality selects IR 39 and VM 34. The initializer's origin
+    // requires IR 43 and VM 37 even though the VM only pushes the result.
+    program.constant_definitions[0].initializer.id = NodeId(65_535);
+    let StatementKind::Print { value } = &mut program.statements[0].kind else {
+        panic!("expected print");
+    };
+    value.kind = ExprKind::String("x".repeat(payload));
+    let depth = NonZeroU32::new(4).unwrap();
+    (
+        save_ir(&program, file, depth).unwrap(),
+        save_vm(&program, file, depth).unwrap(),
+    )
+}
+
+#[test]
+fn dense_bindings_and_ids_extend_only_the_byte_allowance() {
+    let (ir, vm) = save_with_high_origin(1);
+    for (machine, base, header, small, dense, project) in [
+        (
+            false,
+            ir.len(),
+            "/format_version",
+            IR_ORDERED_BINDINGS,
+            IR_DENSE_BINDINGS,
+            IR_DENSE_PROJECT,
+        ),
+        (
+            true,
+            vm.len(),
+            "/vm_format_version",
+            VM_EXTENDED_IDS,
+            VM_DENSE_IDS,
+            VM_DENSE_PROJECT,
+        ),
+    ] {
+        let image = |size| {
+            let (ir, vm) = save_with_high_origin(size - base + 1);
+            if machine { vm } else { ir }
+        };
+        let fits = image(COMPACT_BYTES);
+        assert_eq!(fits.len(), COMPACT_BYTES);
+        assert_eq!(version(&fits, machine), small);
+        let mut over = image(COMPACT_BYTES + 1);
+        assert_eq!(over.len(), COMPACT_BYTES + 1);
+        assert_eq!(version(&over, machine), dense);
+        let text = if machine {
+            crate::run_bytecode(load_vm(&over[..]).unwrap().program()).unwrap()
+        } else {
+            ir_executor::run(load_ir(&over[..]).unwrap().program()).unwrap()
+        };
+        assert_eq!(
+            text,
+            format!("{}\n2\ntrue\n", "x".repeat(COMPACT_BYTES + 2 - base))
+        );
+
+        let doc: Json = serde_json::from_slice(&over).unwrap();
+        let origin = "/constants/0/expression/0";
+        assert_eq!(doc.pointer(origin), Some(&json!(65_535)));
+        reject_edits(
+            &doc,
+            &[
+                (header, json!(small)),
+                (header, json!(project)),
+                (origin, json!(65_536)),
+            ],
+        );
+        if machine {
+            // This is the only ID that requires the extended VM format.
+            reject_edits(&doc, &[(origin, json!(32_767))]);
+        }
+        over.resize(MAX_BYTES, b' ');
+        assert_eq!(version(&over, machine), dense);
+        over.push(b' ');
+        assert_eq!(error(&over, machine), Some("image too large"));
+    }
+}
+
 #[test]
 fn padding_and_escapes_cannot_promote_a_small_image() {
     let (ir, vm) = save_pair(COMPACT_BYTES / 5);
+    let (bindings, ids) = save_with_high_origin(COMPACT_BYTES / 5);
     for (vm, data, header, dense) in [
         (false, ir, "format_version", IR_DENSE_PROJECT),
         (true, vm, "vm_format_version", VM_DENSE_PROJECT),
+        (false, bindings, "format_version", IR_DENSE_BINDINGS),
+        (true, ids, "vm_format_version", VM_DENSE_IDS),
     ] {
         let mut doc: Json = serde_json::from_slice(&data).unwrap();
         doc[header] = dense.into();

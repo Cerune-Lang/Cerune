@@ -1308,12 +1308,20 @@ fn save_vm_from(
         image.vm_format_version = VM_WIDE;
         bytes = serialize(&image)?;
     }
-    if image.vm_format_version == super::VM_MULTI_FILE && bytes.len() > super::COMPACT_BYTES {
+    if matches!(
+        image.vm_format_version,
+        super::VM_MULTI_FILE | super::VM_EXTENDED_IDS
+    ) && bytes.len() > super::COMPACT_BYTES
+    {
         if bytes.len() > super::MAX_BYTES {
             return Err("image too large".into());
         }
         verify::program(&image)?;
-        image.vm_format_version = super::VM_DENSE_PROJECT;
+        image.vm_format_version = if image.vm_format_version == super::VM_MULTI_FILE {
+            super::VM_DENSE_PROJECT
+        } else {
+            super::VM_DENSE_IDS
+        };
         return serialize(&image).map_err(Into::into);
     }
     if bytes.len() > image.byte_limit() {
@@ -1337,9 +1345,16 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         return Err("image too large");
     }
     let format_version = image.vm_format_version;
-    if format_version == super::VM_DENSE_PROJECT {
+    if matches!(
+        format_version,
+        super::VM_DENSE_PROJECT | super::VM_DENSE_IDS
+    ) {
         super::check_dense_size(&image, bytes.len(), super::COMPACT_BYTES, super::MAX_BYTES)?;
-        image.vm_format_version = super::VM_MULTI_FILE;
+        image.vm_format_version = if format_version == super::VM_DENSE_PROJECT {
+            super::VM_MULTI_FILE
+        } else {
+            super::VM_EXTENDED_IDS
+        };
     }
     if !matches!(image.vm_format_version, 1..=super::MAX_VM_FORMAT) || image.semantics_version != 1
     {

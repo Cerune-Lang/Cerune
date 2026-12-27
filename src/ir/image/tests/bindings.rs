@@ -182,7 +182,7 @@ fn counts_source_and_generated_functions_together() {
 }
 
 #[test]
-fn only_retry_oversized_encodings_and_keep_the_final_byte_limit() {
+fn specializations_use_the_smallest_binding_encoding_that_fits() {
     // Each const argument adds another body without copying the source text.
     let term = ["factor_with_a_long_name"; 10].join("*");
     let mut code = format!(
@@ -199,14 +199,15 @@ fn only_retry_oversized_encodings_and_keep_the_final_byte_limit() {
         let p = crate::ir::builder::build(&ast).unwrap();
         let (node, binding) = largest_ids(&p);
         assert!(node < 32768 && binding < 8192);
-        let out = save_ir_with_sources(&p, &sources, NonZeroU32::new(4).unwrap());
-        if i == 25 {
-            assert_eq!(out.unwrap_err(), "image too large");
-        } else {
-            let bytes = out.unwrap();
-            let image: Image = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(image.format_version, if i == 21 { 40 } else { 43 });
-            assert_eq!(load_ir(&bytes[..]).unwrap().program(), &p);
-        }
+        let bytes = save_ir_with_sources(&p, &sources, NonZeroU32::new(4).unwrap()).unwrap();
+        let loaded = load_ir(&bytes[..]).unwrap();
+        let expected = match i {
+            21 => IR_COMPACT,
+            23 => IR_ORDERED_BINDINGS,
+            _ => IR_DENSE_BINDINGS,
+        };
+        assert_eq!(loaded.format_version(), expected);
+        assert_eq!(bytes.len() > COMPACT_BYTES, i == 25);
+        assert_eq!(loaded.program(), &p);
     }
 }
