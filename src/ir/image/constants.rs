@@ -1,4 +1,4 @@
-//! Preserve the expression and its frozen integer. Checking a declaration can
+//! Preserve integer expressions and their frozen scalars or rows. A check can
 //! use integer primitives, never a function, an instruction stream or source text.
 use super::{functions::SourceRange, *};
 use crate::ir::{ConstantDefinition, builder::constant_order};
@@ -56,8 +56,38 @@ pub(super) struct Declaration {
         deserialize_with = "present"
     )]
     expression: Option<Box<Node<Value>>>,
-    value: Node<Integer>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    value: Option<Node<Integer>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    array_value: Option<Node<Vec<Node<Integer>>>>,
     array_length_uses: Vec<SourceRange>,
+}
+
+impl Declaration {
+    pub(super) fn is_array(&self) -> bool {
+        self.array_value.is_some()
+    }
+}
+
+pub(super) fn encode_use(constant: usize, value: &Expr) -> Result<Value, &'static str> {
+    let id = |e: &Expr| u32::try_from(e.id.0).map_err(|_| "constant node exceeds u32");
+    let value_id = id(value)?;
+    Ok(match &value.kind {
+        ExprKind::Array(items) => Value::ArrayConstant {
+            constant,
+            value_id,
+            element_ids: items.iter().map(id).collect::<Result<_, _>>()?,
+        },
+        _ => Value::Constant { constant, value_id },
+    })
 }
 
 fn literal(layout: NodeLayout, expr: &Expr) -> Result<Node<Integer>, &'static str> {
@@ -89,12 +119,23 @@ pub(super) fn encode(
         } else {
             (None, Some(Box::new(encode_expr(layout, &c.initializer)?)))
         };
+        let (value, array_value) = match &c.value.kind {
+            ExprKind::Array(items) => {
+                let frozen = items
+                    .iter()
+                    .map(|e| literal(layout, e))
+                    .collect::<Result<Vec<_>, _>>()?;
+                (None, Some(node(layout, c.value.id, c.value.span, frozen)?))
+            }
+            _ => (Some(literal(layout, &c.value)?), None),
+        };
         declarations.push(Declaration {
             name: c.name.clone(),
             span: SourceRange::encode(c.span)?,
             initializer,
             expression,
-            value: literal(layout, &c.value)?,
+            value,
+            array_value,
             array_length_uses: c
                 .array_length_uses
                 .iter()
@@ -106,23 +147,61 @@ pub(super) fn encode(
     Ok(declarations)
 }
 
-fn decode_literal(
-    node: Node<Integer>,
+fn check_node<T>(
+    node: &Node<T>,
     source: &SourceFile,
     ids: &mut HashSet<NodeId>,
     version: u16,
-) -> Result<Expr, &'static str> {
+) -> Result<(NodeId, Span), &'static str> {
     node.layout.check(version)?;
     let id = NodeId(node.id as usize);
     let span = checked_span(source, node.file, node.start, node.end)?;
     if id.0 >= ir_node_limit(version) || !ids.insert(id) || node.start >= node.end {
         return Err("invalid constant node");
     }
+    Ok((id, span))
+}
+
+fn decode_literal(
+    node: Node<Integer>,
+    source: &SourceFile,
+    ids: &mut HashSet<NodeId>,
+    version: u16,
+) -> Result<Expr, &'static str> {
+    let (id, span) = check_node(&node, source, ids, version)?;
     Ok(Expr {
         id,
         span,
         ty: Type::Integer(node.op.checked_type()?),
         kind: ExprKind::Integer(node.op.value),
+    })
+}
+
+fn decode_row(
+    row: Node<Vec<Node<Integer>>>,
+    source: &SourceFile,
+    ids: &mut HashSet<NodeId>,
+    version: u16,
+) -> Result<Expr, &'static str> {
+    let (id, span) = check_node(&row, source, ids, version)?;
+    let first = row.op.first().ok_or("empty constant array")?;
+    let ty = Fixed::new(
+        Element::from_ir(&Type::Integer(first.op.checked_type()?))?,
+        row.op.len(),
+    )?;
+    let mut items = Vec::with_capacity(row.op.len());
+    for n in row.op {
+        let item = decode_literal(n, source, ids, version)?;
+        if item.span != span || item.ty != ty.element.ir() {
+            return Err("invalid frozen array element");
+        }
+        items.push(item);
+    }
+    Ok(Expr {
+        id,
+        span,
+        ty: ValueType::Array(ty).ir(),
+        kind: ExprKind::Array(items),
     })
 }
 
@@ -147,12 +226,16 @@ pub(super) fn restore(
         }
         let source = c.span.source(sources)?;
         let span = c.span.decode(source)?;
-        let value = decode_literal(c.value, source, ids, version)?;
+        let value = match (c.value, c.array_value) {
+            (Some(n), None) => decode_literal(n, source, ids, version)?,
+            (None, Some(row)) => decode_row(row, source, ids, version)?,
+            _ => return Err("expected exactly one frozen value"),
+        };
         if !c.span.contains(&SourceRange::encode(value.span)?) {
             return Err("constant value outside declaration");
         }
         // A use can precede its declaration. First register all frozen
-        // integers, then resolve the expressions against that complete table.
+        // values, then resolve the expressions against that complete table.
         let initializer = match (c.initializer, c.expression) {
             (Some(n), None) => decode_literal(n, source, ids, version)?,
             (None, Some(n)) => {
@@ -204,16 +287,31 @@ fn check_initializers(constants: &[ConstantDefinition]) -> Result<(), &'static s
     let mut dependencies = Vec::with_capacity(constants.len());
     for c in constants {
         let mut references = Vec::new();
-        let computed = evaluate(&c.initializer, &mut references)?;
-        if c.initializer.span != c.value.span
-            || c.initializer.ty != c.value.ty
-            || c.value.kind != ExprKind::Integer(computed)
-        {
+        if c.initializer.span != c.value.span || c.initializer.ty != c.value.ty {
             return Err("constant value differs from its initializer");
+        }
+        match (&c.initializer.kind, &c.value.kind) {
+            (_, ExprKind::Integer(n)) if *n == evaluate(&c.initializer, &mut references)? => {}
+            (ExprKind::Array(items), ExprKind::Array(frozen)) if items.len() == frozen.len() => {
+                let span = c.initializer.span;
+                let mut previous = span.start();
+                for (item, stored) in items.iter().zip(frozen) {
+                    if item.span.source_id() != span.source_id()
+                        || item.span.start() < previous
+                        || item.span.end() > span.end()
+                        || item.ty != stored.ty
+                        || ExprKind::Integer(evaluate(item, &mut references)?) != stored.kind
+                    {
+                        return Err("invalid array constant initializer");
+                    }
+                    previous = item.span.end();
+                }
+            }
+            _ => return Err("constant value differs from its initializer"),
         }
         dependencies.push(references);
     }
-    // Equal frozen integers alone cannot rule out a cycle such as A = B, B = A.
+    // Equal frozen values alone cannot rule out a cycle such as A = B, B = A.
     constant_order(&dependencies, |i| &constants[i].name)
         .map_err(|_| "cyclic or too deep constant dependency")?;
     Ok(())
@@ -240,6 +338,23 @@ fn evaluate(expr: &Expr, references: &mut Vec<(usize, Span)>) -> Result<i128, &'
     };
     let result = match &expr.kind {
         ExprKind::Integer(n) if ty.contains(*n) => return Ok(*n),
+        ExprKind::ArrayLength { value } if ty == IntegerType::I64 => {
+            let ExprKind::Constant { id, .. } = &value.kind else {
+                return Err("expected a constant array reference");
+            };
+            let Type::Array { length, .. } = value.ty else {
+                return Err("expected a fixed array");
+            };
+            if value.span.source_id() != span.source_id()
+                || value.span.start() >= value.span.end()
+                || value.span.start() < span.start()
+                || value.span.end() > span.end()
+            {
+                return Err("invalid array length operand");
+            }
+            references.push((*id, value.span));
+            return Ok(length as i128);
+        }
         ExprKind::Constant { id, value } => {
             // Decoder::constant has already looked up the declaration
             // and copied its frozen integer to this use.
@@ -281,26 +396,41 @@ fn evaluate(expr: &Expr, references: &mut Vec<(usize, Span)>) -> Result<i128, &'
         .map_err(|_| "invalid constant arithmetic")
 }
 
-// A use has its own node and a second node for the copied literal. Reuse
-// the checked value from the declaration, keeping the position of this use.
+// Reuse the checked literals. Each use has its own span and node IDs,
+// including an ID for each copied array element.
 impl Decoder<'_> {
     pub(super) fn constant(
         &mut self,
         constant: usize,
         value_id: u32,
+        element_ids: Option<Vec<u32>>,
         span: Span,
     ) -> Result<(Type, ExprKind), &'static str> {
-        let c = self.constants.get(constant).ok_or("unknown constant")?;
-        let id = NodeId(value_id as usize);
-        if id.0 >= ir_node_limit(self.format_version) || !self.ids.insert(id) {
-            return Err("invalid constant use node");
+        if element_ids.is_some() && span.start() >= span.end() {
+            return Err("empty array constant use");
         }
-        let value = Expr {
-            id,
-            span,
-            ty: c.ty.clone(),
-            kind: c.value.kind.clone(),
+        let c = self.constants.get(constant).ok_or("unknown constant")?;
+        let mut checked = |n: u32| {
+            let id = NodeId(n as usize);
+            if id.0 >= ir_node_limit(self.format_version) || !self.ids.insert(id) {
+                return Err("invalid constant use node");
+            }
+            Ok(id)
         };
+        let id = checked(value_id)?;
+        let mut value = c.value.clone();
+        value.id = id;
+        value.span = span;
+        match (&mut value.kind, element_ids) {
+            (ExprKind::Integer(_), None) => {}
+            (ExprKind::Array(items), Some(ids)) if items.len() == ids.len() => {
+                for (item, n) in items.iter_mut().zip(ids) {
+                    item.id = checked(n)?;
+                    item.span = span;
+                }
+            }
+            _ => return Err("constant use does not match its declaration"),
+        }
         Ok((
             c.ty.clone(),
             ExprKind::Constant {

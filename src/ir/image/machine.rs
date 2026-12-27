@@ -155,6 +155,12 @@ enum Op {
         from: Scalar,
         to: Scalar,
     },
+    ConvertNumeric {
+        from: Scalar,
+        to: Scalar,
+        #[serde(with = "super::numeric")]
+        mode: crate::types::ConversionMode,
+    },
     StringEqual,
     StringNotEqual,
     I64(i64),
@@ -310,6 +316,7 @@ impl VmImage {
             data = data.max(match step.op {
                 Op::Flush => records::Data::Flush,
                 Op::ConvertInteger { .. } => records::Data::Extended,
+                Op::ConvertNumeric { .. } => records::Data::NumericConversions,
                 _ => records::Data::Basic,
             });
         }
@@ -676,6 +683,11 @@ impl Step {
                 from: IntegerType::I64,
                 to: IntegerType::U8,
             } if node.is_some_and(|n| branches.string_indices.contains(&n)) => Op::StringIndex,
+            I::ConvertNumeric { from, to, mode } => Op::ConvertNumeric {
+                from: (*from).into(),
+                to: (*to).into(),
+                mode: *mode,
+            },
             I::ConvertInteger { from, to } => Op::ConvertInteger {
                 from: Scalar::Integer(*from),
                 to: Scalar::Integer(*to),
@@ -900,6 +912,10 @@ impl Step {
             Op::String(text) => I::PushString(text),
             Op::ByteLength => I::StringByteLength,
             Op::ByteAt => I::StringByteAt,
+            Op::ConvertNumeric { from, to, mode } => {
+                let (from, to) = super::numeric::checked(from, to, mode)?;
+                I::ConvertNumeric { from, to, mode }
+            }
             Op::ConvertInteger { from, to } => I::ConvertInteger {
                 from: from.integer()?,
                 to: to.integer()?,
@@ -1088,7 +1104,8 @@ pub fn save_vm_with_sources(
 // Constant expressions have their own source nodes outside the bytecode.
 fn constants_reach(constants: &[crate::ir::ConstantDefinition], nodes: usize) -> bool {
     constants.iter().any(|c| {
-        let mut high = c.value.id.0 >= nodes;
+        let mut high = false;
+        crate::ir::input::visit_expr(&c.value, &mut |e| high |= e.id.0 >= nodes);
         crate::ir::input::visit_expr(&c.initializer, &mut |e| high |= e.id.0 >= nodes);
         high
     })
@@ -1288,7 +1305,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     }
     let definitions = records::restore(&image.records, &sources)?;
     if image.vm_format_version == super::VM_PROCESS_TASKS
-        || (image.vm_format_version == super::VM_WIDE_BUNDLE
+        || (image.vm_format_version >= super::VM_WIDE_BUNDLE
             && super::process::has_task_wrapper(&sources))
     {
         let types = super::process::TaskTypes::restore(&definitions, &sources)?;

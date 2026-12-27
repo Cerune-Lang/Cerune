@@ -462,6 +462,7 @@ impl Frame<'_> {
                 syntax: ConversionSyntax::Explicit | ConversionSyntax::Compact,
                 ..
             }
+            | E::ConvertNumeric { value, .. }
             | E::Unary { value, .. } => self.expr(state, value)?,
             E::Binary { left, right, .. } => {
                 self.expr(state, left)?;

@@ -492,11 +492,11 @@ pub(super) fn index_interiors(
         if !matches!(s.op, Op::ByteAt | Op::DecodeUtf8) {
             continue;
         }
-        let call = s
-            .origin
-            .as_ref()
-            .and_then(|(_, span)| span.standard_call(&image.imports, "std:string"));
         if matches!(s.op, Op::DecodeUtf8) {
+            let call = s
+                .origin
+                .as_ref()
+                .and_then(|(_, span)| span.standard_call(&image.imports, "std:string"));
             if call != Some("__cerune_string_from_utf8_bytes") {
                 return Err("invalid VM UTF-8 decoder origin");
             }
@@ -505,11 +505,14 @@ pub(super) fn index_interiors(
             continue;
         }
         if image.vm_format_version >= crate::ir::image::VM_UTF8
-            && (call == Some("__cerune_string_byte_at")
-                || s.origin
-                    .as_ref()
-                    .and_then(|(_, span)| span.standard_call(&image.imports, "std:num"))
-                    == Some("__cerune_string_byte_at"))
+            && s.origin.as_ref().is_some_and(|(_, span)| {
+                crate::ir::image::sources::BYTE_LOOKUP_MODULES
+                    .iter()
+                    .any(|module| {
+                        span.standard_call(&image.imports, module)
+                            == Some("__cerune_string_byte_at")
+                    })
+            })
         {
             continue;
         }

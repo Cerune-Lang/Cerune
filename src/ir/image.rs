@@ -11,6 +11,7 @@ mod functions;
 mod generics;
 mod machine;
 mod nodes;
+mod numeric;
 use nodes::NodeLayout;
 mod operations;
 mod operators;
@@ -110,7 +111,8 @@ const WIDE_FUNCTIONS: usize = 64;
 const LARGE_NODES: usize = 4096;
 const LARGE_BINDINGS: usize = 1024;
 const LARGE_FUNCTIONS: usize = 128;
-const MAX_ARRAY_LEN: usize = 64;
+const LEGACY_ARRAY_LEN: usize = 64;
+const MAX_ARRAY_LEN: usize = 128;
 const I64: Type = Type::Integer(IntegerType::I64);
 const IR_MODULES: u16 = 19;
 const VM_MODULES: u16 = 14;
@@ -183,8 +185,13 @@ const VM_PROJECT_IDS: u16 = 44;
 // module must still fit in 32 KiB. User file limits remain unchanged.
 const IR_WIDE_BUNDLE: u16 = 51;
 const VM_WIDE_BUNDLE: u16 = 45;
-const MAX_IR_FORMAT: u16 = IR_WIDE_BUNDLE;
-const MAX_VM_FORMAT: u16 = VM_WIDE_BUNDLE;
+// Wider fixed dimensions and one-dimensional integer array constants.
+const IR_WIDE_ARRAYS: u16 = 52;
+const VM_WIDE_ARRAYS: u16 = 46;
+const IR_NUMERIC_CONVERSIONS: u16 = 53;
+const VM_NUMERIC_CONVERSIONS: u16 = 47;
+const MAX_IR_FORMAT: u16 = IR_NUMERIC_CONVERSIONS;
+const MAX_VM_FORMAT: u16 = VM_NUMERIC_CONVERSIONS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -680,6 +687,11 @@ enum Value {
         constant: usize,
         value_id: u32,
     },
+    ArrayConstant {
+        constant: usize,
+        value_id: u32,
+        element_ids: Vec<u32>,
+    },
     Construct {
         record: usize,
         base: Option<Box<Node<Value>>>,
@@ -738,6 +750,15 @@ enum Value {
         explicit: bool,
         value: Box<Node<Value>>,
     },
+    ConvertNumeric {
+        from: Scalar,
+        to: Scalar,
+        #[serde(with = "numeric")]
+        mode: crate::types::ConversionMode,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        explicit: bool,
+        value: Box<Node<Value>>,
+    },
     // Keep both the checked conversion and the signed lookup's origin.
     StringIndex(Box<Node<[Node<Value>; 2]>>),
     StringEqual(Box<[Node<Value>; 2]>),
@@ -782,10 +803,7 @@ fn node<T>(layout: NodeLayout, id: NodeId, span: Span, op: T) -> Result<Node<T>,
 fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static str> {
     let encode_value = |e: &Expr| encode_expr(layout, e);
     let op = match &expr.kind {
-        ExprKind::Constant { id, value } => Value::Constant {
-            constant: *id,
-            value_id: u32::try_from(value.id.0).map_err(|_| "constant node exceeds u32")?,
-        },
+        ExprKind::Constant { id, value } => constants::encode_use(*id, value)?,
         ExprKind::Construct {
             type_id,
             base,
@@ -988,9 +1006,23 @@ fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static 
             };
             Value::BorrowFixed(Binding::encode(*id, name, &ty)?)
         }
-        ExprKind::ConvertNumeric { .. } => {
-            return Err("images do not support floating-point conversions");
-        }
+        ExprKind::ConvertNumeric {
+            mode,
+            from,
+            to,
+            syntax,
+            value,
+        } => Value::ConvertNumeric {
+            from: (*from).into(),
+            to: (*to).into(),
+            mode: *mode,
+            explicit: match syntax {
+                ConversionSyntax::Explicit => true,
+                ConversionSyntax::Compact => false,
+                ConversionSyntax::StringIndex => return Err("invalid numeric conversion syntax"),
+            },
+            value: Box::new(encode_value(value)?),
+        },
         ExprKind::StringFromUtf8Bytes { bytes, start, end } => Value::DecodeUtf8(Box::new([
             encode_value(bytes)?,
             encode_value(start)?,
@@ -1479,7 +1511,14 @@ impl<'a> Decoder<'a> {
     ) -> Result<Expr, &'static str> {
         let (id, span) = self.check(&node)?;
         let (ty, kind) = match node.op {
-            Value::Constant { constant, value_id } => self.constant(constant, value_id, span)?,
+            Value::Constant { constant, value_id } => {
+                self.constant(constant, value_id, None, span)?
+            }
+            Value::ArrayConstant {
+                constant,
+                value_id,
+                element_ids,
+            } => self.constant(constant, value_id, Some(element_ids), span)?,
             Value::Construct {
                 record,
                 base,
@@ -1751,6 +1790,36 @@ impl<'a> Decoder<'a> {
                     ExprKind::StringByteAt {
                         value: Box::new(self.typed_value(text, Scalar::String)?),
                         index: Box::new(self.typed_value(index, Scalar::I64)?),
+                    },
+                )
+            }
+            Value::ConvertNumeric {
+                from,
+                to,
+                mode,
+                explicit,
+                value,
+            } => {
+                if span.start() == span.end() {
+                    return Err("empty numeric conversion source range");
+                }
+                if !explicit && mode.rounding().is_some() {
+                    return Err("rounded conversion requires an explicit operation");
+                }
+                let (input, output) = numeric::checked(from, to, mode)?;
+                let syntax = if explicit {
+                    ConversionSyntax::Explicit
+                } else {
+                    ConversionSyntax::Compact
+                };
+                (
+                    to.ir(),
+                    ExprKind::ConvertNumeric {
+                        syntax,
+                        mode,
+                        from: input,
+                        to: output,
+                        value: Box::new(self.typed_value(*value, from)?),
                     },
                 )
             }
@@ -2539,7 +2608,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         decoder.process = Some(process::Types::restore(&type_definitions, &sources)?);
     }
     if image.format_version == IR_PROCESS_TASKS
-        || (image.format_version == IR_WIDE_BUNDLE && process::has_task_wrapper(&sources))
+        || (image.format_version >= IR_WIDE_BUNDLE && process::has_task_wrapper(&sources))
     {
         decoder.tasks = Some(process::TaskTypes::restore(&type_definitions, &sources)?);
     }

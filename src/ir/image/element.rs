@@ -5,7 +5,8 @@ use super::{Fixed, MAX_ARRAY_LEN, Scalar, Type, ValueType};
 use serde::{Deserialize, Serialize};
 
 pub(super) const MAX_RANK: usize = 8;
-pub(super) const MAX_FIXED_ITEMS: usize = MAX_ARRAY_LEN * MAX_ARRAY_LEN;
+// A wider dimension still shares the original storage budget with its rows.
+pub(super) const MAX_FIXED_ITEMS: usize = 4_096;
 
 #[derive(Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -79,6 +80,13 @@ impl Element {
         let element = Self { leaf, dimensions };
         element.check_extent(1)?;
         Ok(element)
+    }
+
+    pub(super) fn has_wide_dimension(self) -> bool {
+        self.dimensions
+            .into_iter()
+            .flatten()
+            .any(|n| usize::from(n) > super::LEGACY_ARRAY_LEN)
     }
 
     pub(super) fn check_extent(self, outer: usize) -> Result<(), &'static str> {

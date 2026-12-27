@@ -291,6 +291,8 @@ pub(super) enum Data {
     LargeProject,
     ProcessTasks,
     WideBundle,
+    WideArrays,
+    NumericConversions,
 }
 
 impl Data {
@@ -299,6 +301,14 @@ impl Data {
         entry: &str,
         imports: &[sources::ImportedFile],
     ) -> Self {
+        // Older loaders do not recognize byte lookups from the decimal parser.
+        if imports.iter().any(|file| file.is_module("std:num::float")) {
+            return Self::NumericConversions;
+        }
+        // A declaration can be unused, or lowered entirely to literal VM operands.
+        if constants.iter().any(constants::Declaration::is_array) {
+            return Self::WideArrays;
+        }
         let bytes = sources::total_bytes(entry, imports);
         if bytes > MAX_SOURCE_BYTES {
             let user = sources::user_bytes(entry, imports);
@@ -314,7 +324,7 @@ impl Data {
         }
         // std:num reads decimal digits with the bundled byte lookup. Earlier
         // readers only accept that operation inside std:string.
-        if imports.iter().any(sources::ImportedFile::is_number_module) {
+        if imports.iter().any(|file| file.is_module("std:num")) {
             Self::Arguments
         } else if imports.iter().any(sources::ImportedFile::is_standard) {
             Self::StandardSources
@@ -335,6 +345,9 @@ impl Data {
             ValueType::Dynamic { dynamic } => (dynamic, None),
             _ => return Ok(()),
         };
+        if outer.is_some_and(|n| n > LEGACY_ARRAY_LEN) || element.has_wide_dimension() {
+            *self = (*self).max(Self::WideArrays);
+        }
         let Some(id) = element.record() else {
             return Ok(());
         };
@@ -389,6 +402,8 @@ impl Data {
             Self::Flush => Some((IR_FLUSH, VM_FLUSH)),
             Self::ProcessTasks => Some((IR_PROCESS_TASKS, VM_PROCESS_TASKS)),
             Self::WideBundle => Some((IR_WIDE_BUNDLE, VM_WIDE_BUNDLE)),
+            Self::WideArrays => Some((IR_WIDE_ARRAYS, VM_WIDE_ARRAYS)),
+            Self::NumericConversions => Some((IR_NUMERIC_CONVERSIONS, VM_NUMERIC_CONVERSIONS)),
             Self::Process => Some((IR_PROCESS, VM_PROCESS)),
             Self::BundledAllowance => Some((IR_BUNDLED, VM_BUNDLED)),
             Self::Equality => Some((IR_EQUALITY, VM_EQUALITY)),
@@ -471,6 +486,7 @@ pub(super) fn program_arrays(
                 ExprKind::FileReadText { .. } | ExprKind::FileReadBytes { .. } => Data::Files,
                 ExprKind::StringFromUtf8Bytes { .. } => Data::Utf8,
                 ExprKind::BorrowFixed { .. } => Data::Slices,
+                ExprKind::ConvertNumeric { .. } => Data::NumericConversions,
                 ExprKind::ConvertInteger {
                     syntax: ConversionSyntax::Compact | ConversionSyntax::Explicit,
                     ..

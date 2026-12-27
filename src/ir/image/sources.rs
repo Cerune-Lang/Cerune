@@ -57,8 +57,10 @@ pub(super) fn standard_origin<'a>(
     }
 }
 
+pub(super) const BYTE_LOOKUP_MODULES: [&str; 3] = ["std:string", "std:num", "std:num::float"];
+
 pub(super) fn bundled_lookup(map: &SourceMap, span: super::Span) -> bool {
-    ["std:string", "std:num"]
+    BYTE_LOOKUP_MODULES
         .iter()
         .any(|module| standard_origin(map, span, module) == Some("__cerune_string_byte_at"))
 }
@@ -68,8 +70,8 @@ impl ImportedFile {
         (self.id == id && self.is_standard() && self.name == module).then_some(&self.text)
     }
 
-    pub(super) fn is_number_module(&self) -> bool {
-        self.is_standard() && self.name == "std:num"
+    pub(super) fn is_module(&self, name: &str) -> bool {
+        self.is_standard() && self.name == name
     }
 
     pub(super) fn is_standard(&self) -> bool {

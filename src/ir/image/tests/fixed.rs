@@ -91,24 +91,30 @@ fn element_assignment_preserves_the_index_until_the_matching_write() {
 
 #[test]
 fn signatures_require_fixed_array_support_even_without_an_array_literal() {
-    let (ir, vm) = images("fn size(a:[i64;2])->i64{return array_len(a);}");
-    reject_edits(
-        &ir,
-        &[
-            ("/format_version", json!(11)),
-            (
-                "/functions/0/signature/parameters/0/binding/ty/length",
-                json!(65),
-            ),
-        ],
-    );
-    reject_edits(
-        &vm,
-        &[
-            ("/vm_format_version", json!(6)),
-            ("/functions/0/body/slots/0/ty/length", json!(65)),
-        ],
-    );
+    for code in [
+        "fn size(a:[i64;2])->i64{return array_len(a);}",
+        // The version check must catch a changed length even if no instruction reads a.
+        "fn f(a:[i64;64])->i64{return 0;}",
+    ] {
+        let (ir, vm) = images(code);
+        reject_edits(
+            &ir,
+            &[
+                ("/format_version", json!(11)),
+                (
+                    "/functions/0/signature/parameters/0/binding/ty/length",
+                    json!(65),
+                ),
+            ],
+        );
+        reject_edits(
+            &vm,
+            &[
+                ("/vm_format_version", json!(6)),
+                ("/functions/0/body/slots/0/ty/length", json!(65)),
+            ],
+        );
+    }
 }
 
 #[test]
@@ -144,4 +150,92 @@ fn shared_for_in_origins_do_not_allow_skipping_the_cursor_update() {
             ),
         ],
     );
+}
+
+#[test]
+fn wide_fixed_literals_keep_copy_semantics_and_previous_lengths_keep_their_formats() {
+    for n in [64, 65, 128] {
+        let index = n - 1;
+        let code = format!(
+            "mut a:[i64;{n}]=[{}7]; b:=a; a[{index}]=4; print(b[{index}]); print(a[{index}]);",
+            "0,".repeat(index)
+        );
+        let (ir, vm) = save(&code);
+        let hir = load_ir(&ir[..]).unwrap();
+        let machine = load_vm(&vm[..]).unwrap();
+        assert_eq!(ir_executor::run(hir.program()).unwrap(), "7\n4\n");
+        assert_eq!(crate::run_bytecode(machine.program()).unwrap(), "7\n4\n");
+        for (bytes, key, legacy, wide) in [
+            (ir, "/format_version", 14, IR_WIDE_ARRAYS),
+            (vm, "/vm_format_version", 9, VM_WIDE_ARRAYS),
+        ] {
+            let image: Json = serde_json::from_slice(&bytes).unwrap();
+            if n == 64 {
+                assert_eq!(*image.pointer(key).unwrap(), legacy);
+                reject_edits(&image, &[(key, json!(wide))]);
+            } else {
+                assert_eq!(*image.pointer(key).unwrap(), wide);
+                reject_edits(&image, &[(key, json!(wide - 1))]);
+            }
+        }
+    }
+}
+
+#[test]
+fn inner_width_counts_in_fields_and_unused_function_parameters() {
+    for code in [
+        "type Buffer { data: [u8;128] } print(1);",
+        "fn f(rows:[[i64;128];32])->i64{return 0;} print(1);",
+        "type Pair{x:i64,y:i64} fn f(rows:[[[Pair;128];16]])->i64{return 0;} print(1);",
+        "fn f(rows:[[[i64;128]];64])->i64{return 0;} print(1);",
+        // Repolarium's board imports more than 32 KiB of bundled sources.
+        r#"import "std:gui" as ui;
+           import "std:bytes" as scan;
+           import "std:env" as env;
+           import "std:process::run" as child;
+           import "std:process::task" as jobs;
+           fn f(a:[i64;65])->i64{return 0;} print(1);"#,
+    ] {
+        let (ir, vm) = save(code);
+        let hir = load_ir(&ir[..]).unwrap();
+        let machine = load_vm(&vm[..]).unwrap();
+        assert_eq!(hir.format_version(), IR_WIDE_ARRAYS);
+        assert_eq!(machine.format_version(), VM_WIDE_ARRAYS);
+        assert_eq!(ir_executor::run(hir.program()).unwrap(), "1\n");
+        assert_eq!(crate::run_bytecode(machine.program()).unwrap(), "1\n");
+    }
+}
+
+#[test]
+fn wide_fixed_dimensions_keep_the_total_item_limit() {
+    for (code, reason) in [
+        (
+            "fn f(a:[i64;129])->i64{return 1;}",
+            "invalid fixed array length",
+        ),
+        ("fn f(a:[[i64;129]])->i64{return 1;}", "invalid row length"),
+        (
+            "fn f(a:[[i64;128];33])->i64{return 1;}",
+            "too many fixed array elements",
+        ),
+        (
+            "type Pair{x:i64,y:i64} fn f(rows:[[[Pair;128];17]])->i64{return 0;}",
+            "too many elements in an array of records",
+        ),
+    ] {
+        let map = SourceMap::with_anonymous("wide.ceru", code);
+        let file = map.get(crate::source::SourceId::ANONYMOUS).unwrap();
+        let program = crate::compile_source_to_ir(file).unwrap();
+        let depth = NonZeroU32::new(128).unwrap();
+        assert_eq!(
+            save_ir(&program, file, depth).unwrap_err(),
+            reason,
+            "{code}"
+        );
+        assert_eq!(
+            save_vm(&program, file, depth).unwrap_err(),
+            reason,
+            "{code}"
+        );
+    }
 }

@@ -40,6 +40,125 @@ fn full_generic_example_replays_without_source_compilation() {
 }
 
 #[test]
+fn fixed_integer_constants_keep_each_element_and_its_use_sites() {
+    let (ir, vm) = replay_versions(
+        "const N:i64=array_len(B); const B:[i64;3]=[X,3+1,-2]; const X:i64=2;
+         mut a:[i64;3]=B; a[0]=7; print(N); print(B); print(a);",
+        "3\n[2, 4, -2]\n[7, 4, -2]\n",
+        IR_WIDE_ARRAYS,
+        VM_WIDE_ARRAYS,
+    );
+    for image in [&ir, &vm] {
+        let row = "/constants/1/array_value";
+        let item = format!("{row}/4/0");
+        let src = "/constants/1/expression/4/array/values";
+        let copy = "/constants/0/expression/4/length/4/array_constant";
+        let mut both = image["constants"][1].clone();
+        both["value"] = image["constants"][2]["value"].clone();
+        let mut short = image.pointer(&format!("{row}/4")).unwrap().clone();
+        short.as_array_mut().unwrap().pop();
+        reject_edits(
+            image,
+            &[
+                ("/constants/1", both),
+                (row, Json::Null),
+                (&format!("{row}/4"), short),
+                (&format!("{item}/4/value"), json!(8)),
+                (&format!("{item}/4/ty"), json!("i32")),
+                (
+                    &format!("{item}/0"),
+                    image.pointer(&format!("{row}/0")).unwrap().clone(),
+                ),
+                (
+                    &format!("{item}/2"),
+                    image.pointer(&format!("{src}/0/2")).unwrap().clone(),
+                ),
+                (
+                    &format!("{src}/2/2"),
+                    image.pointer(&format!("{src}/0/2")).unwrap().clone(),
+                ),
+                (&format!("{copy}/element_ids"), json!([])),
+                (
+                    &format!("{copy}/element_ids/0"),
+                    image
+                        .pointer(&format!("{copy}/element_ids/1"))
+                        .unwrap()
+                        .clone(),
+                ),
+                (&format!("{copy}/element_ids/0"), json!(131072)),
+                (&format!("{copy}/constant"), json!(2)),
+                (
+                    "/constants/0/expression/4/length/4",
+                    json!({"constant":{"constant":1,"value_id":99}}),
+                ),
+            ],
+        );
+    }
+    reject_edits(&ir, &[("/format_version", json!(IR_WIDE_BUNDLE))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(VM_WIDE_BUNDLE))]);
+}
+
+#[test]
+fn equal_integers_cannot_hide_a_cycle_through_array_length() {
+    let (ir, vm) = replay_versions(
+        "const N:i64=array_len(A); const A:[i64;1]=[X]; const X:i64=1; print(N);",
+        "1\n",
+        IR_WIDE_ARRAYS,
+        VM_WIDE_ARRAYS,
+    );
+    // Replace X with N. Both are 1, so recomputation alone would accept the cycle.
+    for image in [&ir, &vm] {
+        reject_edits(
+            image,
+            &[(
+                "/constants/1/expression/4/array/values/0/4/constant/constant",
+                json!(0),
+            )],
+        );
+    }
+    let instruction_id = vm["entry"]["instructions"][0][0][0].as_u64().unwrap();
+    reject_edits(
+        &vm,
+        &[("/constants/1/array_value/4/0/0", json!(instruction_id))],
+    );
+}
+
+#[test]
+fn copied_elements_need_a_nonempty_use_site() {
+    let (ir, _) = images("const A:[i64;1]=[3];print(A[0]);");
+    let copy = "/entry/top_level/0/4/print_i64/4/index/0";
+    reject_edits(
+        &ir,
+        &[(
+            &format!("{copy}/3"),
+            ir.pointer(&format!("{copy}/2")).unwrap().clone(),
+        )],
+    );
+}
+
+#[test]
+fn a_copy_of_a_full_width_constant_can_change_without_mutating_the_original() {
+    let code = format!(
+        "const ZERO:[i64;128]=[{}0];mut a:[i64;128]=ZERO;a[127]=9;print(a[127]);print(ZERO[127]);",
+        "0,".repeat(127)
+    );
+    replay_versions(&code, "9\n0\n", IR_WIDE_ARRAYS, VM_WIDE_ARRAYS);
+}
+
+#[test]
+fn unused_array_constants_still_select_a_compatible_reader() {
+    let (ir, vm) =
+        save(r#"import "std:option" as opt; const A:[u64;1]=[18446744073709551615u64]; print(1);"#);
+    let ir: Json = serde_json::from_slice(&ir).unwrap();
+    let vm: Json = serde_json::from_slice(&vm).unwrap();
+    assert_eq!(ir["format_version"], IR_WIDE_ARRAYS);
+    assert_eq!(vm["vm_format_version"], VM_WIDE_ARRAYS);
+    assert_eq!(ir["constants"], vm["constants"]);
+    reject_edits(&ir, &[("/format_version", json!(IR_STANDARD_SOURCES))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(VM_STANDARD_SOURCES))]);
+}
+
+#[test]
 fn literal_constants_keep_their_definitions_and_copy_sites() {
     let (ir, vm) = replay(
         "const N:u8=2; xs:[i64;N]=[7,8]; print(xs[1]); print(N);",
