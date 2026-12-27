@@ -14,3 +14,11 @@ entry = "hypot.ceru"
 [targets.probe]
 kind = "application"
 entry = "mixed.ceru"
+
+[targets.pid-windows]
+kind = "application"
+entry = "pid_windows.ceru"
+
+[targets.pid-posix]
+kind = "application"
+entry = "pid_posix.ceru"

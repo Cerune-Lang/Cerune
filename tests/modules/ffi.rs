@@ -116,6 +116,192 @@ fn extern_c_checks_calls_and_records_origins() {
     }
 }
 
+#[cfg(all(
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    any(
+        windows,
+        target_os = "macos",
+        all(target_os = "linux", target_env = "gnu")
+    )
+))]
+#[test]
+fn os_process_id_matches_the_spawned_process_with_and_without_tracing() {
+    use std::path::PathBuf;
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
+    #[cfg(windows)]
+    let (source, binding, symbol, result, library) = (
+        include_str!("../../examples/ffi/pid_windows.ceru"),
+        "kernel32::GetCurrentProcessId",
+        "GetCurrentProcessId",
+        "u32",
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32/kernel32.dll"),
+    );
+    #[cfg(unix)]
+    let (source, binding, symbol, result) = (
+        include_str!("../../examples/ffi/pid_posix.ceru"),
+        "posix::getpid",
+        "getpid",
+        "i32",
+    );
+    #[cfg(target_os = "macos")]
+    // dyld may serve this install name from its shared cache.
+    let library = PathBuf::from("/usr/lib/libSystem.B.dylib");
+    #[cfg(target_os = "linux")]
+    let library = match std::env::var_os("CERUNE_TEST_LIBC") {
+        Some(path) => {
+            let path = PathBuf::from(path);
+            assert!(
+                path.is_absolute() && path.is_file(),
+                "CERUNE_TEST_LIBC must be an absolute path to the system libc.so.6"
+            );
+            path
+        }
+        None => [
+            PathBuf::from(format!("/lib/{}-linux-gnu", std::env::consts::ARCH)),
+            PathBuf::from("/lib64"),
+            PathBuf::from("/usr/lib"),
+        ]
+        .into_iter()
+        .map(|dir| dir.join("libc.so.6"))
+        .find(|file| file.is_file())
+        .expect("set CERUNE_TEST_LIBC to the absolute path of the system libc.so.6"),
+    };
+
+    let w = Workspace::new();
+    let entry = w.put("pid.ceru", source);
+    #[cfg(windows)]
+    let template = include_str!("../../examples/ffi/pid.windows.example.json");
+    #[cfg(target_os = "linux")]
+    let template = include_str!("../../examples/ffi/pid.linux.example.json");
+    #[cfg(target_os = "macos")]
+    let template = include_str!("../../examples/ffi/pid.macos.example.json");
+    let mut registration: serde_json::Value = serde_json::from_str(template).unwrap();
+    let function = &mut registration["functions"][0];
+    assert_eq!(function["name"], binding);
+    assert_eq!(function["symbol"], symbol);
+    assert_eq!(function["parameters"], json!([]));
+    assert_eq!(function["result"], result);
+    // CI and local installations can have different Windows roots or libc paths.
+    function["library"] = json!(library);
+    let config = w.put("pid.json", &registration.to_string());
+    let mut expected = None;
+    for (index, &(route, flags)) in ROUTES.iter().enumerate() {
+        let trace = w.0.join(format!("pid-{index}.jsonl"));
+        for observe in [false, true] {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
+            cmd.current_dir(&w.0)
+                .arg(route)
+                .arg(&entry)
+                .args(flags)
+                .arg("--ffi-config")
+                .arg(&config);
+            if observe {
+                cmd.arg("--trace").arg(&trace);
+            }
+            // Each invocation gets its own PID. Only the call site is shared.
+            let (pid, out) = super::process::bounded_output_with_pid(
+                &mut cmd,
+                &w.0,
+                route,
+                Duration::from_secs(30),
+                Stdio::null(),
+            )
+            .unwrap();
+            assert!(
+                out.status.success() && out.stderr.is_empty(),
+                "{route}: {out:?}"
+            );
+            assert_eq!(out.stdout, format!("{pid}\n").as_bytes(), "{route}");
+        }
+        let events: Vec<_> = std::fs::read_to_string(trace)
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str::<serde_json::Value>(s).unwrap())
+            .filter(|e| e["event"] == "ffi")
+            .collect();
+        assert_eq!(events.len(), 1, "{route}");
+        let call = &events[0];
+        assert_eq!(call["status"], "ok");
+        assert_eq!(call["binding"], 0);
+        assert_eq!(call["argument_count"], 0);
+        assert!(call["node"].is_number());
+        let start = source.rfind(symbol).unwrap();
+        assert_eq!(call["start"], start);
+        assert_eq!(call["end"], start + symbol.len() + 2);
+        assert_eq!(expected.get_or_insert(events.clone()), &events, "{route}");
+    }
+}
+
+#[test]
+fn extern_groups_keep_function_sites_and_exact_host_names() {
+    let source = r#"extern "C" from "calc_2" {fn size()->u32;fn next(x:u32)->u32;}
+from: u32 = size();
+print(next(from));"#;
+    let hir = cerune_lang::compile_to_ir(source).unwrap();
+    let mir = cerune_lang::mir::lower(&hir).unwrap();
+    let ssa = cerune_lang::mir::ssa::construct(&mir).unwrap();
+    let lowered = cerune_lang::mir::ssa::lower(&ssa).unwrap();
+    let formatted = cerune_lang::format::format(source, Default::default()).unwrap();
+    assert!(
+        formatted
+            .contains("from \"calc_2\" {\n    fn size() -> u32;\n    fn next(x: u32) -> u32;\n}"),
+        "{formatted}"
+    );
+    assert_eq!(
+        cerune_lang::format::format(&formatted, Default::default()).unwrap(),
+        formatted
+    );
+    for (i, name) in ["size", "next"].iter().enumerate() {
+        let f = &hir.function_definitions[i];
+        let start = source.find(&format!("fn {name}")).unwrap();
+        assert_eq!(f.span.start(), start);
+        assert_eq!(f.span.end(), start + source[start..].find(';').unwrap() + 1);
+        let registration = format!("calc_2::{name}");
+        assert_eq!(f.external.as_ref(), Some(&registration));
+        assert_eq!(lowered.program.functions[i].external, f.external);
+        for text in [
+            cerune_lang::compile_to_ir_text(source).unwrap(),
+            cerune_lang::compile_to_bytecode_text(source).unwrap(),
+        ] {
+            assert!(text.contains(&registration), "{text}");
+        }
+    }
+}
+
+#[test]
+fn extern_groups_reject_ambiguous_or_unregistrable_declarations() {
+    let compile = cerune_lang::compile_to_ir;
+    for source in [
+        r#"extern "C" from posix { fn a() -> void; }"#,
+        r#"extern "C" from "" { fn a() -> void; }"#,
+        r#"extern "C" from "a::b" { fn a() -> void; }"#,
+        r#"extern "C" from "../b" { fn a() -> void; }"#,
+        r#"extern "C" from "1a" { fn a() -> void; }"#,
+        r#"extern "C" from "bad\nname" { fn a() -> void; }"#,
+        r#"extern "C" from "a" {}"#,
+        r#"extern "C" from "a" { fn main() -> void; }"#,
+        r#"extern "C" from "a" { fn f<T>(x: T) -> void; }"#,
+        r#"extern "C" from "a" { fn f() -> void {} }"#,
+        r#"extern "C" from "a" { fn f(x: string) -> u64; }"#,
+        r#"extern "C" from "a" { fn f() -> void; fn f() -> void; }"#,
+        r#"extern "C" from "a" { fn f() -> void; } extern "C" from "b" { fn f() -> void; }"#,
+        r#"extern "C" from "a" { fn f() -> void;"#,
+        r#"extern "C" from "a" { print(0); }"#,
+    ] {
+        assert!(compile(source).is_err(), "{source}");
+    }
+    let declaration = |n| {
+        format!(
+            r#"extern "C" from "{}" {{ fn x() -> void; }}"#,
+            "g".repeat(n)
+        )
+    };
+    assert!(compile(&declaration(253)).is_ok());
+    assert!(compile(&declaration(254)).is_err());
+}
+
 #[test]
 fn external_declarations_are_concrete_and_preserve_the_registration_name() {
     let w = Workspace::new();

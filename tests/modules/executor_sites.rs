@@ -61,6 +61,8 @@ fn native_checks_executor_calls_before_requesting_or_opening_archives() {
             "registered C functions",
         ),
         ("ffi/hypot.ceru", "at 4:11", "registered C functions"),
+        ("ffi/pid_posix.ceru", "at 6:11", "registered C functions"),
+        ("ffi/pid_windows.ceru", "at 6:11", "registered C functions"),
     ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("examples")

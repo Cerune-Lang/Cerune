@@ -2,7 +2,7 @@
 
 [English](c-ffi.en.md) · [標準モジュールと外部関数](runtime-roadmap.ja.md)
 
-[C 関数の呼出し例](../../examples/ffi/README.md)のうち、静的宣言の2例はファイル指定と `project run` で試せます。HIR・MIR・SSA・VM は `--ffi-config` の[登録表](../../src/runtime/ffi.rs)を使います。生成経路は未対応の宣言や呼出しの位置を示します。
+[C 関数の呼出し例](../../examples/ffi/README.md)のうち、静的宣言を使う例はファイル指定と `project run` で試せます。HIR・MIR・SSA・VM は `--ffi-config` の[登録表](../../src/runtime/ffi.rs)を使います。生成経路は未対応の宣言や呼出しの位置を示します。
 
 ```text
 静的  extern "C" fn mixed(...) -> f64; ─ 宣言と引数 ──┐
@@ -12,6 +12,23 @@
 ```
 
 静的な呼出しではコンパイル時に宣言と引数を照合し、実行時に戻り値を含む宣言全体を登録内容と照合します。動的な呼出しでは実行時に名前を検索し、引数の型を順に照合します。戻り値の型は登録内容から取得し、呼出しに失敗した場合は呼出し元が結果を受け取ります。どちらも対象環境の C 呼出し規約を使います。
+
+## OS の関数名を登録名に対応させる（開発版）
+
+[Windows の例](../../examples/ffi/pid_windows.ceru)では次の順で呼び出します。
+
+| 操作 | 名前と型 |
+|---|---|
+| ソースで `extern "C" from "kernel32"` を宣言 | `fn GetCurrentProcessId() -> u32;` |
+| [プロジェクトで使用を申告](../../examples/ffi/Cerune.permissions.toml) | `kernel32::GetCurrentProcessId` |
+| [実行者が登録](../../examples/ffi/pid.windows.example.json) | システム DLL の絶対パスと [GetCurrentProcessId](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getcurrentprocessid)、引数0個、戻り値 [DWORD](https://learn.microsoft.com/en-us/windows/win32/winprog/windows-data-types) |
+| HIR・MIR・SSA・VM で実行 | 完全な登録名の許可と型を照合し、1回呼ぶ |
+
+`kernel32` は登録名の一部です。ライブラリを開くときには登録表の絶対パスを使います。import の別名を変えても登録名は保たれます。[権限の試験](../../tests/modules/project_ffi.rs)では、関数名だけの許可や別の登録名での許可を拒否することを確認します。
+
+この例は [Windows x64 の呼出し規約](https://learn.microsoft.com/en-us/cpp/cpp/stdcall?view=msvc-170) を前提にしています。[POSIX の例](../../examples/ffi/pid_posix.ceru)では `getpid` の戻り値 `pid_t` を [Linux x86-64 の glibc](https://raw.githubusercontent.com/bminor/glibc/master/sysdeps/unix/sysv/linux/x86/bits/typesizes.h) と [macOS](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/_types.h) に合わせて `i32` と宣言します。新しい OS や CPU へ移すときは、ヘッダーにある型の幅、符号、呼出し規約を確認します。
+
+[実行試験](../../tests/modules/ffi.rs)では、起動した子プロセスごとに OS が割り当てた ID と出力を比べます。経路間では命令の位置、登録番号、呼出し回数、成否を照合します。
 
 ## 動的な呼出し
 
@@ -87,6 +104,8 @@ Cerune の計算      0 → 1    1 → 2    2
 cargo test --locked --lib runtime::ffi::
 cargo test --locked --test modules ffi::
 ```
+
+Linux でプロセス ID の試験が `libc.so.6` を見つけられない場合は、システムの `libc.so.6` の絶対パスを `CERUNE_TEST_LIBC` に指定して再実行します。この変数を読むのは試験コードだけです。
 
 試験では `CERUNE_TEST_CC`（既定は Windows が clang、Unix が cc）で [C ライブラリ](../../tests/fixtures/ffi/probe.c)を作ります。`mixed` に `-1, 4, -2, 6, 0.25, 0.5` を渡すと `7.75` が返ります。どちらの呼出しでもカウンタは1回増えます。記録を2回読んでも同じ回数を確認できます。
 

@@ -2,7 +2,7 @@
 
 [日本語](issue-triage.ja.md) · [Roadmap](language-roadmap.en.md) · [Live list](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-The table covers the 29 issues open on 2026-12-27 and the results for closed issues #131, #610, #646 and #657. Use the [priorities and route table](v1-readiness.en.md) to select tests for each 0.x candidate. For completed work, link the PR, commit, tests and user documentation.
+The tables cover the 38 issues open on 2026-12-27 and the results for closed issues #131, #610, #646 and #657. Use the [priorities and route table](v1-readiness.en.md) to select tests for each 0.x candidate. For completed work, link the PR, commit, tests and user documentation.
 
 | Issue | Status | Suggested update |
 | --- | --- | --- |
@@ -26,6 +26,22 @@ The table covers the 29 issues open on 2026-12-27 and the results for closed iss
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | Design. CPU and OS | RV64 depends on Sashimi encoding. Start LiseOS I/O with device, permissions and observation requirements. |
 | [#93](https://github.com/Cerune-Lang/Cerune/issues/93) [#325](https://github.com/Cerune-Lang/Cerune/issues/325) | Research. Circuits and pre-link transforms | Compare circuits with CPU results. Check object transformations against original instructions and origins. |
 
+## OS calls and proposals for libraries and language features
+
+The last column suggests experiments based on current features and examples. Release decisions follow the findings.
+
+| Issue and topic | Current support and examples | Suggested experiment |
+| --- | --- | --- |
+| [#669](https://github.com/Cerune-Lang/Cerune/issues/669) OS functions | The development compiler matches the full name `kernel32::GetCurrentProcessId` in the [registry](c-ffi.en.md) for the [Windows declaration](../../examples/ffi/pid_windows.ceru) under `extern "C" from "kernel32"`. [Linux and macOS](../../examples/ffi/pid_posix.ceru) use `posix::getpid`. Both examples read the process ID on HIR, MIR, SSA and VM. | Study handle lifetimes, C record layout and calling conventions on each CPU before adding Native calls. |
+| [#671](https://github.com/Cerune-Lang/Cerune/issues/671) Collections and search | [`std:collections`](../../examples/sample_window.ceru) supports indexed access, linear search and binary search in sorted integer sequences. | Study comparison order, duplicate keys, copies and memory use in queues, maps and sorting algorithms. |
+| [#672](https://github.com/Cerune-Lang/Cerune/issues/672) Resource cleanup | Cerune copies [output allocated by C](c-ffi-bytes.en.md) and calls the registered release function. | Compare cleanup rules at scope exit. Check order and call counts on early `return`, `?`, cancellation and cleanup failure. |
+| [#673](https://github.com/Cerune-Lang/Cerune/issues/673) Multiple values | The [number parsing example](../../examples/files/count_report.ceru) extracts enum fields with `binding-else` and `match`. | Try returning a quotient and remainder as a tuple to study destructuring, nested patterns and evaluation order. |
+| [#674](https://github.com/Cerune-Lang/Cerune/issues/674) JSON and type conversion | [Luve](https://github.com/Cerune-Lang/Luve/blob/edc37cb231bc6a25b1517add3c4e2194f3095a3f/src/guides.ceru) reads search filters with Paletta’s `json` module. | Compare number precision, duplicate keys, nesting limits and error positions in candidate APIs. Try converting JSON to named types. |
+| [#675](https://github.com/Cerune-Lang/Cerune/issues/675) Text and formatting | [`std:string`](../../src/standard/string.ceru) finds UTF-8 byte offsets and counts Unicode scalar values. | Measure copying during string construction and explore number formatting and grapheme cluster operations. |
+| [#676](https://github.com/Cerune-Lang/Cerune/issues/676) Concurrency and synchronization | Tickets support polling, waiting and cancellation for [child processes and TCP](async-io.en.md). | Explore message passing and synchronization for concurrent functions and how to collect child tasks when the parent exits. |
+| [#677](https://github.com/Cerune-Lang/Cerune/issues/677) Files and streams | Cerune can read text and bytes and create files in a [designated directory](file-io.en.md). | Check permissions for listing, overwriting and deleting files and the results of partial reads and writes on each OS. |
+| [#678](https://github.com/Cerune-Lang/Cerune/issues/678) Compile-time computation | Cerune evaluates [typed constants](constants.en.md) and accepts integer constants as [array lengths](constant-array-lengths.en.md). | Try generating a table with a user-defined function. Limit evaluation steps and external effects, then compare results and failure sites with runtime calls. |
+
 ## Replaying saved applications
 
 The CLI and Rust API read the same [IR and VM images](owned-routes.en.md). The numbers below identify image formats supported by the development compiler. The writer selects a format based on program features and size.
@@ -38,9 +54,10 @@ The CLI and Rust API read the same [IR and VM images](owned-routes.en.md). The n
 | 43 / 37 | Trace machine instructions back to the original expressions with Symnexa’s [`origins`](owned-routes.en.md#saving-an-application-that-traces-machine-code-to-the-source) |
 | 44 / 38 | Run an authorized child process with [Paletta](owned-routes.en.md#run-a-child-process-from-a-saved-application) |
 | 45 / 39 | Use `flush();` to [send a reply before waiting for input](owned-routes.en.md#send-a-reply-before-waiting-for-input) |
-| 46 / 40 | Save [all three Luve servers](owned-routes.en.md#save-a-multi-file-application) with up to 64 KiB of user sources and 32 KiB per file |
+| 46 / 40 | Save [three Luve servers at `4858a67`](owned-routes.en.md#save-a-multi-file-application) with up to 64 KiB of user sources and 32 KiB per file |
 | 47 / 41 | Save [3,625 functions from Ribuné](owned-routes.en.md#save-a-multi-file-application) and reproduce Windows and Linux assembly and diagnostics for invalid input |
 | 48 / 42 | Switch repositories, cancel a scan and restart it on the [Repolarium board](owned-routes.en.md#keep-the-screen-responsive-while-git-runs) |
+| 49 / 43 | Save [Luve with scoped searches](https://github.com/Cerune-Lang/Luve/pull/10). Each route supports [up to 8 MiB](owned-routes.en.md#save-a-multi-file-application) when its IR 46 or VM 40 JSON exceeds 2 MiB |
 
 The development command `inspect-image` lists [sources, limits and I/O instructions](owned-routes.en.md#inspect-instructions-and-sources-before-running) before execution.
 

@@ -1,0 +1,13 @@
+{
+  "schema": "cerune-ffi-v1",
+  "functions": [
+    {
+      "name": "posix::getpid",
+      "library": "/lib/x86_64-linux-gnu/libc.so.6",
+      "symbol": "getpid",
+      "abi": "C",
+      "parameters": [],
+      "result": "i32"
+    }
+  ]
+}
