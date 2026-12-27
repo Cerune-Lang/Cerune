@@ -13,6 +13,7 @@ Tested on 2026-12-27 with Docker Engine 29.10.2, Linux x86-64 and the Cerune v0.
 | C library and GCC | glibc 2.39 / 13.3.0 | glibc 2.41 / 14.2.0 | musl 1.2.6 / 15.2.0 |
 | Start the GNU kit | OK | OK | GNU loader absent, shell exit 127 |
 | HIR, MIR, SSA, VM and FFI | All four agree | All four agree | Unavailable |
+| Replay saved IR and VM | Matched 4 images from Debian | Matched 4 images from Ubuntu | GNU kit unavailable |
 | Run the unchanged executable linked from the Object on Ubuntu | Match | Match | GNU loader absent, 127 |
 | Build the same C, ASM and Object locally with GCC | Three matches | Three matches | Three matches |
 
@@ -49,11 +50,21 @@ The `run` command uses local images only. It executes linked programs in the ori
 | `inputs`, `experiment` | SHA-256 of inputs and procedures. Core examples normalize CRLF to LF. Project files keep the original bytes. |
 | `startup`, `libraries` in each environment | OS, image, loader and library hashes. The Alpine startup failure appears here. |
 | `execution.programs` | Division by zero after two lines of output at node 3, bytes 168..183. An intentionally missing library produces empty stdout and `ffi-load-failed` at node 1, bytes 75..96. Both exit with 1. |
+| `replay.built_on`, `replay.results` | The system that built the images, format versions, the SHA-256 of each image and stdout, the exit status and the diagnostic |
 | `execution.hypot`, `linked.ffi` | Math, mixed integer and floating-point arguments, byte transfers. Compare output with tracing on and off, then compare call order, sites and results on four routes. |
 | `execution.projects`, `execution.luve_exports_sha256` | With `--projects`, run counts per project and the SHA-256 of all eight Luve replies per route. One session counts as one run. |
 | `emitted`, `linked` | Artifact hashes, GCC and ld versions, requested ELF interpreter and direct libraries, executable and output hashes. |
 
 The [byte transfer](../../examples/ffi/bytes.ceru) succeeds with four bytes, then C returns -7 after processing two. The check covers the partial result and release code 0. Any unexpected result stops the comparison. Only completed comparisons produce a report.
+
+## Replay on the other system
+
+On 2026-12-28 we used the same GNU kit on Ubuntu and Debian to save [generic functions](../../examples/generic_functions.ceru) and [division inside a function](../../examples/runtime_failures/function_division.ceru) in both IR and VM formats. We checked the versions (IR 26 and VM 21 for the first case, IR 11 and VM 6 for the second) and the embedded source names and text. With the same source filenames and line endings, all four images were byte-identical across systems.
+
+Each [replay](replay.sh) starts in a fresh container on the other system with the compiler and four images. It checks that the original `.ceru` files are absent. The images themselves contain the complete sources. The report stores SHA-256 hashes for the images and standard output.
+
+- The successful case checks every byte, including the original and replaced Japanese strings, NUL, CR and LF.
+- The division case checks both lines printed before the stop, exit status 1, node 3 and UTF-8 offsets 168..183. Both cases match the four routes that run from source.
 
 ## Run the same machine code in three environments
 

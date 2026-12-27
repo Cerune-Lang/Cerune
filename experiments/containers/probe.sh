@@ -29,3 +29,10 @@ for kind in llvm qbe; do
 done
 ./cerune emit-asm calls.ceru --target "$target" -o out/program.s
 ./cerune emit-obj calls.ceru --target "$target" -o out/program.o
+
+echo stage=save >&3
+for kind in ir vm; do
+    for sample in generic stop; do
+        ./cerune build "$kind" "$sample.ceru" --include-sources -o "out/$sample.$kind"
+    done
+done

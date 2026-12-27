@@ -29,6 +29,7 @@ def fixtures():
     absent = json.loads(math)
     absent["functions"][0]["library"] = "/work/missing.so"
     return {
+        "generic.ceru": source("examples/generic_functions.ceru"),
         "calls.ceru": source("examples/ir_stages/native_calls.ceru"),
         "stop.ceru": source("examples/runtime_failures/function_division.ceru"),
         "hypot.ceru": source("examples/ffi/hypot.ceru"),
@@ -120,12 +121,13 @@ def compare(archive, root, builders, version, pair_root=None):
               "routes": projects.ROUTES, "inputs": hashes(inputs), "environments": records,
               "experiment": hashes({k: source("experiments/containers/" + k) for k in (
                   "compare.py", "engine.py", "checks.py", "projects.py",
-                  "probe.sh", "routes.sh", "link.sh", "execute.sh")})}
+                  "probe.sh", "routes.sh", "replay.sh", "link.sh", "execute.sh")})}
     pair_files = None
     if pair_root:
         pair_inputs = object_pair.collect(pair_root)
         report["inputs"].update(hashes(pair_inputs))
         report["experiment"]["object_pair.py"] = sha(source("experiments/containers/object_pair.py"))
+    saved = {}
     emitted = None
     for name, base in engine.BASES.items():
         image_id = engine.inspect(base, base)
@@ -139,6 +141,8 @@ def compare(archive, root, builders, version, pair_root=None):
         records[name] = env
         if name == "alpine":
             continue
+        saved[name] = {f"{case}.{kind}": out[f"{case}.{kind}"]
+                       for case in ("generic", "stop") for kind in ("ir", "vm")}
         result = {"programs": checks.executions(out, inputs["stop.ceru"]),
                   "hypot": checks.ffi(out, "hypot", inputs["hypot.ceru"])}
         if root:
@@ -159,6 +163,14 @@ def compare(archive, root, builders, version, pair_root=None):
             for key in checks.ARTIFACTS:
                 expect(generated[key], emitted[key], "Ubuntu vs Debian " + key)
             expect(result, records["ubuntu"]["execution"], "Ubuntu vs Debian execution")
+    # The replay jobs receive only the compiler and the four saved programs.
+    expect(saved["ubuntu"], saved["debian"], "Ubuntu vs Debian saved IR and VM")
+    for writer, reader in (("ubuntu", "debian"), ("debian", "ubuntu")):
+        images = saved[writer]
+        out = engine.run(engine.BASES[reader], {"cerune": kit, **images}, script("replay.sh"),
+                         f"{writer} to {reader} replay")
+        records[reader]["replay"] = {"built_on": writer, "results": checks.replay(images, out, inputs)}
+        print(f"{writer} -> {reader}: replay matched four saved programs")
     if builders is not None:
         probe = {p: source(p) for p in PROBE_C}
         report["inputs"].update(hashes({**probe, **bindings()}))

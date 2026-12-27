@@ -13,6 +13,7 @@
 | C ライブラリと GCC | glibc 2.39 / 13.3.0 | glibc 2.41 / 14.2.0 | musl 1.2.6 / 15.2.0 |
 | GNU 配布キットの起動 | 成功 | 成功 | GNU ローダー欠落、シェル終了値 127 |
 | HIR・MIR・SSA・VM と FFI | 4 経路で一致 | 4 経路で一致 | 実行不可 |
+| 保存した IR・VM の読込み | Debian で作った 4 件が一致 | Ubuntu で作った 4 件が一致 | GNU キットを起動できないため対象外 |
 | Ubuntu で Object から作った実行ファイルをそのまま起動 | 同じ出力 | 同じ出力 | GNU ローダー欠落、127 |
 | 同じ C・ASM・Object から各環境の GCC で作成 | 3 件とも同じ出力 | 3 件とも同じ出力 | 3 件とも同じ出力 |
 
@@ -49,11 +50,21 @@ python -B experiments/containers/compare.py run target/kit.tar.gz target/linked.
 | `inputs`、`experiment` | 手順と入力の SHA-256。Cerune の固定例は CRLF を LF に統一し、周辺プロジェクトは元のバイト列を使う |
 | `environments` 内の `startup`、`libraries` | OS、イメージ、ローダーと共有ライブラリの指紋。Alpine の起動不可はここに記録する |
 | `execution.programs` | ゼロ除算は停止前の2行と node 3、168..183。共有ライブラリを意図的に欠いた場合は出力が空で `ffi-load-failed`、node 1、75..96。どちらも終了値 1 |
+| `replay.built_on`、`replay.results` | 保存した OS 名、形式番号、4 ファイルの SHA-256、終了値、標準出力の SHA-256、停止した式の位置 |
 | `execution.hypot`、`linked.ffi` | 数学関数、整数と浮動小数点の混合引数、バイト列。4 経路でトレースの有無による出力と、観測した呼出し順・位置・結果を照合 |
 | `execution.projects`、`execution.luve_exports_sha256` | `--projects` 指定時のプロジェクトごとの実行数と、Luve が返した全8応答の SHA-256。経路ごとに一連の応答を1件と数える |
 | `emitted`、`linked` | 生成物、GCC と ld の版、ELF が指定するローダーと直接必要なライブラリ、実行ファイルと出力の SHA-256 |
 
 [バイト列の例](../../examples/ffi/bytes.ceru)は 4 バイトの成功に続き、2 バイト処理後に C 側が -7 を返します。部分結果と解放結果 0 まで検査します。検査に失敗するとコマンドはエラーで終了し、最後まで確認できた実行だけを JSON に保存します。
+
+## 別の OS に保存ファイルだけを渡す
+
+2026-12-28 に同じ GNU キットで確認しました。Ubuntu と Debian で [型と配列の長さを指定する例](../../examples/generic_functions.ceru)と[関数内で止まる例](../../examples/runtime_failures/function_division.ceru)をそれぞれ IR と VM に保存します。前者は IR 26・VM 21、後者は IR 11・VM 6 を使います。ファイル名と本文を入力と照合しました。同じファイル名と改行を使うと、両 OS で作った 4 件はすべてバイト単位で一致しました。
+
+次に、相手の OS の新しいコンテナにコンパイラと保存した 4 件を渡します。[再実行](replay.sh)では作業場所に元の `.ceru` がないことを確かめます。保存ファイル自体にはソース全文が含まれます。比較記録には出力とファイルの SHA-256 を残します。
+
+- 正常終了する例では、コピー元の「日本語」と変更後の「変更」、NUL・CR・LF を含めて全出力を照合します。
+- ゼロ除算の例では、先に表示した `false` と「除算を開始」、終了値 1、ノード 3、UTF-8 のバイト位置 168..183 を確かめます。どちらもソースからの 4 経路と同じ結果です。
 
 ## 同じ機械語を 3 環境で実行する
 
