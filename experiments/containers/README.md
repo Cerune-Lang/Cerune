@@ -57,25 +57,27 @@ python -B experiments/containers/compare.py run target/kit.tar.gz target/linked.
 
 ## 周辺プロジェクトで再現する
 
-`run` の末尾に `--projects ..` を追加すると、同じ親ディレクトリにある次の公開プロジェクトから [指定したファイル](projects.py) を読みます。Ubuntu と Debian で各 64 件が通りました。登録テストの総数も検査するため、追試には表のコミットを使います。
+`run` の末尾に `--projects ..` を追加すると、同じ親ディレクトリにある次の公開プロジェクトから [指定したファイル](projects.py) を読みます。Ubuntu と Debian で各 72 件が通りました。登録テストの総数も検査するため、追試には表のコミットを使います。
 
 | 試したコミット | 4 経路で照合したもの |
 | --- | --- |
 | [Cordette](https://github.com/Cerune-Lang/Cordette/tree/edf69076ca1faaffb7e060444e3a6684e5ade967) | Discord ライブラリの権限とメンション、8 件 |
-| [Paletta](https://github.com/Cerune-Lang/Paletta/tree/072cfd822d2470ea866c3c5665e0d152781c3e5e) | JSON、検証結果、Native と WAT の公開関数の比較と入力エラー、配列上限の試験、32 件 |
-| [Luve](https://github.com/Cerune-Lang/Luve/tree/530f2b54efd6f37ac39489ee69ee2db8442eeafd) | ツール入力、不正要求、検索の再開、公開関数の比較結果の読取り、16 件 |
+| [Paletta](https://github.com/Cerune-Lang/Paletta/tree/1bc84d8dd35bbf33d0c9231abeb7b914144964ac) | JSON、検証結果、Native と WAT の公開関数の比較と入力エラー、配列上限の試験、40 件 |
+| [Luve](https://github.com/Cerune-Lang/Luve/tree/82069503a655625dd485fdcbddd404aeddf55839) | ツール入力、不正要求、検索の再開、公開関数の比較結果の読取り、16 件 |
 | [Cisa](https://github.com/Cerune-Lang/Cisa/tree/894b6dea7cf9794cfcfd6f6d938cf4a98d351294) | 仮想 CPU の入れ子の呼出し、4 件 |
 | [Nerune](https://github.com/Cerune-Lang/Nerune/tree/1e3404adda57a15db3277b187c40089270274793) | 数値計算の検証用出力、4 件 |
 
-[配列の例](https://github.com/Cerune-Lang/Paletta/blob/072cfd822d2470ea866c3c5665e0d152781c3e5e/examples/array_space.ceru)には、空白を挟まずに `7` を 4,096 個並べた配列を引数として渡します。各経路で 2 通りの読取り方を選び、成功する配列上限と、そこから 1 バイト減らした場合の停止を調べます。合計 16 件です。`execution.paletta_array_heap` に上限と停止位置が残ります。
+[配列の例](https://github.com/Cerune-Lang/Paletta/blob/1bc84d8dd35bbf33d0c9231abeb7b914144964ac/examples/array_space.ceru)には、空白を挟まずに `7` を 4,096 個並べた配列を引数として渡します。各経路で 2 通りの読取り方を選び、成功する配列上限と、そこから 1 バイト減らした場合の停止を調べます。合計 16 件です。`execution.paletta_array_heap` に上限と停止位置が残ります。
 
 | 読み方 | 件数 4096 を出力 | 出力前に `allocation-limit-exceeded` で停止 |
 | --- | ---: | ---: |
 | 全件保持 | 196,592 B | 196,591 B |
 | 1 件ずつ | 8 B | 7 B |
 
-これは配列に指定した上限です。入力全文は文字列として保持します。Windows で [公開関数 2 件の試験](https://github.com/Cerune-Lang/Paletta/blob/072cfd822d2470ea866c3c5665e0d152781c3e5e/Cerune.test.toml)に必要な上限を測ると、引数を順に読む変更の前後とも 5,280 B でした。最大の割当は `exports` の値全体を `std:string` の `slice` で切り出すときに発生しました。
+[公開関数 2 件の試験](https://github.com/Cerune-Lang/Paletta/blob/1bc84d8dd35bbf33d0c9231abeb7b914144964ac/Cerune.test.toml)では、同じ標準入力を HIR・MIR・SSA・VM に渡します。配列上限 2,032 B なら `match` と `2` が順に出力され、2,031 B なら全経路が出力前に同じ理由・位置で停止しました。上の 16 件と合わせて 24 件です。`execution.paletta_array_heap.limits.exports` で両方の上限と診断を確認できます。
 
-Luve のディレクトリで `git submodule update --init -- vendor/Paletta` を実行します。試験では依存ロックと許可一覧を確認し、`luve-exports` にテスト用の `native.json` と `wat.json` の読取りを許可します。[MCP の要求](https://github.com/Cerune-Lang/Luve/blob/530f2b54efd6f37ac39489ee69ee2db8442eeafd/tests/exports.jsonl)に対して、宣言の一致件数、関数名の検索結果が空であること、ファイルの直接参照と検証ツールの呼出しを拒む応答まで、順序とバイト列を照合します。[以前の32件を追試する手順](https://github.com/Cerune-Lang/Cerune/tree/462add099d4f638ec1e42918347468dca288707f/experiments/containers)
+Windows でも同じ結果でした。[以前の版](https://github.com/Cerune-Lang/Paletta/tree/072cfd822d2470ea866c3c5665e0d152781c3e5e)では、公開関数の一覧全体を切り出すために 5,280 B が必要でした。現在は元の JSON での位置を調べて必要な値を取り出します。ここで測るのは配列に使う上限で、入力文字列には別途メモリを使います。
+
+Luve のディレクトリで `git submodule update --init -- vendor/Paletta` を実行します。試験では依存ロックと許可一覧を確認し、`luve-exports` にテスト用の `native.json` と `wat.json` の読取りを許可します。[MCP の要求](https://github.com/Cerune-Lang/Luve/blob/82069503a655625dd485fdcbddd404aeddf55839/tests/exports.jsonl)に対して、宣言の一致件数、関数名の検索結果が空であること、ファイルの直接参照と検証ツールの呼出しを拒む応答まで、順序とバイト列を照合します。[以前の32件を追試する手順](https://github.com/Cerune-Lang/Cerune/tree/462add099d4f638ec1e42918347468dca288707f/experiments/containers)
 
 入力には確認済みの公開コードを使います。コンテナへの転送は標準入力で行い、各実行は一般ユーザー、読取り専用のルート、[ループバックのみ](https://docs.docker.com/engine/network/drivers/none/)、作業用 [tmpfs](https://docs.docker.com/engine/storage/tmpfs/) 160 MiB、メモリ 768 MiB、1 CPU、64 プロセス、150 秒までです。tmpfs はホストのスワップに書き出される場合があります。実際の Bot や認証情報は使わず、公開テスト用の小さな例に限定します。

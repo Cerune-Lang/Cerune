@@ -395,7 +395,7 @@ impl VmImage {
                 .any(|step| step.origin.as_ref().is_some_and(|(id, _)| *id >= nodes))
     }
 
-    // When the body fits, only a constant's origin can require VM 37.
+    // When the body fits, only a constant's origin can require more IDs.
     fn constant_threshold(&self, version: u16) -> Option<usize> {
         let nodes = node_limit(version);
         (!self.body_exceeds(super::function_limit(ir_capacity(version)), nodes)).then_some(nodes)
@@ -1159,18 +1159,20 @@ fn save_vm_from(
         )?,
     };
     let data = image.data_version(None)?;
-    image.vm_format_version = if let Some(version @ super::VM_UTF8..) = data
-        && (version >= super::VM_PROCESS
-            || image
-                .constant_threshold(version)
-                .is_none_or(|limit| constants_reach(&program.constant_definitions, limit)))
-    {
-        // IR declarations do not appear in bytecode. Only function and
-        // origin IDs (including constants) can require the larger VM limits.
-        image.constants = constants::encode(super::NodeLayout::OrderedBindings, program)?;
-        version.max(super::VM_EXTENDED_IDS)
-    } else if let Some(version @ super::VM_UTF8..) = data {
-        version
+    image.vm_format_version = if let Some(version @ super::VM_UTF8..) = data {
+        // Bytecode uses local slots. Count functions and origin IDs,
+        // including constants, independently of the IR's binding IDs.
+        let more_ids = image
+            .constant_threshold(version)
+            .is_none_or(|limit| constants_reach(&program.constant_definitions, limit));
+        if version >= super::VM_PROCESS || more_ids {
+            image.constants = constants::encode(super::NodeLayout::OrderedBindings, program)?;
+        }
+        match version {
+            super::VM_MULTI_FILE if more_ids => super::VM_PROJECT_IDS,
+            _ if more_ids => version.max(super::VM_EXTENDED_IDS),
+            _ => version,
+        }
     } else if image.body_exceeds(super::WIDE_FUNCTIONS, NESTED_NODES)
         || constants_reach(&program.constant_definitions, NESTED_NODES)
     {
@@ -1250,7 +1252,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         {
             Some(NESTED_NODES)
         }
-        super::VM_EXTENDED_IDS => {
+        super::VM_EXTENDED_IDS | super::VM_PROJECT_IDS => {
             data_version.and_then(|version| image.constant_threshold(version))
         }
         _ => None,
@@ -1285,7 +1287,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         return Err("VM format exceeds the required capacity");
     }
     let definitions = records::restore(&image.records, &sources)?;
-    if image.vm_format_version >= super::VM_PROCESS_TASKS {
+    if image.vm_format_version == super::VM_PROCESS_TASKS {
         let types = super::process::TaskTypes::restore(&definitions, &sources)?;
         for f in &image.functions {
             for step in &f.body.instructions {

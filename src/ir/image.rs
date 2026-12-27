@@ -173,8 +173,12 @@ const VM_PROCESS_TASKS: u16 = 42;
 // retain the source, ID, and instruction checks of IR 46 and VM 40.
 const IR_DENSE_PROJECT: u16 = 49;
 const VM_DENSE_PROJECT: u16 = 43;
-const MAX_IR_FORMAT: u16 = IR_DENSE_PROJECT;
-const MAX_VM_FORMAT: u16 = VM_DENSE_PROJECT;
+// The same source sizes as IR 46 / VM 40, with more generated functions
+// or higher IDs. The number of bytes in the encoding is independent of IDs.
+const IR_PROJECT_IDS: u16 = 50;
+const VM_PROJECT_IDS: u16 = 44;
+const MAX_IR_FORMAT: u16 = IR_PROJECT_IDS;
+const MAX_VM_FORMAT: u16 = VM_PROJECT_IDS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -525,6 +529,14 @@ fn exceeds_ir_ids(program: &Program, (node, binding): (usize, usize), version: u
     program.function_definitions.len() > function_limit(version)
         || node >= ir_node_limit(version)
         || binding >= ir_binding_limit(version)
+}
+
+fn project_ir_version(program: &Program, ids: (usize, usize)) -> u16 {
+    if exceeds_ir_ids(program, ids, IR_MULTI_FILE) {
+        IR_PROJECT_IDS
+    } else {
+        IR_MULTI_FILE
+    }
 }
 
 fn operation_version(program: &Program) -> (u16, bool) {
@@ -1207,7 +1219,9 @@ fn encode(
         };
     Ok(Image {
         node_fields: layout,
-        format_version: if let Some((ir @ IR_PROCESS.., _)) = format {
+        format_version: if let Some((IR_MULTI_FILE, _)) = format {
+            project_ir_version(program, ids)
+        } else if let Some((ir @ IR_PROCESS.., _)) = format {
             ir
         } else if layout == NodeLayout::OrderedBindings {
             IR_ORDERED_BINDINGS
@@ -2518,7 +2532,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     if image.format_version >= IR_PROCESS && process::has_wrapper(&sources) {
         decoder.process = Some(process::Types::restore(&type_definitions, &sources)?);
     }
-    if image.format_version >= IR_PROCESS_TASKS {
+    if image.format_version == IR_PROCESS_TASKS {
         decoder.tasks = Some(process::TaskTypes::restore(&type_definitions, &sources)?);
     }
     decoder.records = &image.records;
@@ -2560,7 +2574,9 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     let format = data
         .formats(&image.records, || split_index || required >= 13)
         .map(|(ir, _)| ir);
-    let required_format = if image.format_version == IR_ORDERED_BINDINGS
+    let required_format = if format == Some(IR_MULTI_FILE) {
+        Some(project_ir_version(&program, largest_ids(&program)))
+    } else if image.format_version == IR_ORDERED_BINDINGS
         && (matches!(format, Some(IR_STDIN..=IR_BUNDLED))
             || (format == Some(IR_UTF8)
                 && exceeds_ir_ids(&program, largest_ids(&program), IR_UTF8)))

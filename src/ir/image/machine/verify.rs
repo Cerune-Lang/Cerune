@@ -1,6 +1,6 @@
 //! Starting at instruction zero, follow every possible successor. At a join,
 //! retain only slots initialized on all incoming paths and require identical stacks.
-use super::super::{VM_EXTENDED_IDS, VM_UTF8};
+use super::super::{VM_EXTENDED_IDS, VM_MULTI_FILE, VM_PROJECT_IDS, VM_UTF8};
 use super::records::{self, Fact, Input};
 use super::{
     Body, Helper, LEGACY_SLOTS, MAX_SLOTS, Op, Owners, Scalar, VM_NESTED, VM_WIDE, ValueType,
@@ -34,6 +34,7 @@ pub(super) fn program(
     let sizes = records::validate(&image.records, record_format || wide_records)?;
     let data_version = image.data_version(Some(&sizes))?;
     let data = match data_version {
+        Some(VM_MULTI_FILE) if image.vm_format_version == VM_PROJECT_IDS => Some(VM_PROJECT_IDS),
         Some(VM_UTF8..=VM_EXTENDED_IDS) if image.vm_format_version == VM_EXTENDED_IDS => {
             Some(VM_EXTENDED_IDS)
         }
