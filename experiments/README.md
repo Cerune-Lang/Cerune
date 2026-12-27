@@ -6,6 +6,7 @@
 
 | 実験 | 内容 |
 | --- | --- |
+| [containers](containers/README.md) | Ubuntu・Debian・Alpine で配布キットの起動、FFI、生成物、再リンク後の出力を比較 |
 | [lean](lean/README.md) | 有限例のHIR／MIR／SSAとLeanモデルの対応、プログラムの性質、実行比較 |
 | [host_calls](host_calls/README.md) | 同じ関数をVM埋め込みと生成WATから呼び、値・停止・型変換・サイズを比較 |
 | [call_depth](call_depth/README.md) | 4実行器と生成経路の深さ上限を比較。各表現の保存、物理スタックと意味上の深さを分けた実測 |

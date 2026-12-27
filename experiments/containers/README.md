@@ -1,0 +1,69 @@
+# Ubuntu・Debian・Alpine で同じプログラムを比べる
+
+[English](README.en.md) · [実験一覧](../README.md) · [Native ビルド](../../docs/design/native-build.ja.md)
+
+実行ファイルを別の Linux に持っていったとき、どこまで動くでしょうか。[7 引数の関数を呼ぶ例](../../examples/ir_stages/native_calls.ceru)を使い、コンパイラの起動、生成物のバイト列、リンク、プログラムの出力を順に調べます。通常の開発と CI は従来の手順で進められます。
+
+## 今回分かったこと
+
+2026-12-27、Docker Engine 29.10.2、Linux x86-64、Cerune v0.12.0 の GNU 配布キットで確認しました。表の「同じ出力」は UTF-8 の標準出力が期待値とバイト単位で一致し、終了値が 0 だったことを表します。
+
+| 調べたもの | Ubuntu 24.04.5 | Debian 13.8 | Alpine 3.25.1 |
+| --- | --- | --- | --- |
+| C ライブラリと GCC | glibc 2.39 / 13.3.0 | glibc 2.41 / 14.2.0 | musl 1.2.6 / 15.2.0 |
+| GNU 配布キットの起動 | 成功 | 成功 | GNU ローダー欠落、シェル終了値 127 |
+| HIR・MIR・SSA・VM と FFI | 4 経路で一致 | 4 経路で一致 | 実行不可 |
+| Ubuntu で Object から作った実行ファイルをそのまま起動 | 同じ出力 | 同じ出力 | GNU ローダー欠落、127 |
+| 同じ C・ASM・Object から各環境の GCC で作成 | 3 件とも同じ出力 | 3 件とも同じ出力 | 3 件とも同じ出力 |
+
+- Ubuntu と Debian で生成した C・LLVM IR・QBE IL・WAT・ASM・Object はそれぞれ同一でした。LLVM IR・QBE IL・WAT の比較は生成までです。
+- Ubuntu でリンクした ELF が要求する `/lib64/ld-linux-x86-64.so.2` は Alpine にありません。起動判定ではファイルの存在と実行属性、ELF の `PT_INTERP`、ローダーの有無、終了値を照合します。[Linux の execve](https://man7.org/linux/man-pages/man2/execve.2.html) はローダーが見つからない場合も `ENOENT` を返します。
+- 今回の Object の SHA-256 は `c12ad9957e5f4de1ffb0a189b491c756f6d64b6e36afd61def20e2ef31bdad4e` です。これを Alpine でリンクすると、ローダーは `/lib/ld-musl-x86_64.so.1`、直接の依存先は `libc.musl-x86_64.so.1` に変わりました。結果はこの例に限ります。[正式な配布対象](../../docs/distribution/compiler/README.md)と `build native` の Clang 設定は従来どおりです。
+- `cc program.s -lm` を繰り返すと、3 環境とも ELF の文字列表に残る一時 Object 名が変わりました。同じ環境では `.text` と `.rodata` は一致しました。[リンク手順](link.sh)で中間名を `assembled.o` に固定すると、再実行時に実行ファイル全体も一致しました。
+
+## 試す方法
+
+Python 3.11 以上の標準ライブラリと、Linux x86-64 コンテナを実行できるローカルの Docker を使います。Cerune のルートで実行します。以下の `python` は環境に応じて `python3` に読み替えてください。
+
+1. [GNU 配布キット](https://github.com/Cerune-Lang/Cerune/releases/download/v0.12.0/cerune-kit-0.12.0-x86_64-unknown-linux-gnu.tar.gz)を `target/kit.tar.gz` に保存します。先に `target` ディレクトリを用意します。[engine.py](engine.py) がサイズと SHA-256 を確認します。
+2. `python -B experiments/containers/compare.py images` が表示する 3 件の [digest 付きイメージ](https://docs.docker.com/engine/containers/run/#image-digests)を、それぞれ `docker pull --platform linux/amd64 <表示された名前>` で用意します。
+3. 次のコマンドで、配布キットの起動、4 経路、数学関数、異常停止、生成結果を調べます。
+
+```sh
+python -B experiments/containers/compare.py run target/kit.tar.gz target/base.json
+```
+
+リンクまで調べる場合は次の 2 行を使います。`prepare` は Dockerfile だけを渡し、OS の配布元から GCC、開発用ヘッダー、binutils を取得します。パッケージは更新されるため、同じ条件を繰り返すときは作成したローカルイメージと ID 一覧を保持してください。
+
+```sh
+python -B experiments/containers/compare.py prepare target/compilers.json
+python -B experiments/containers/compare.py run target/kit.tar.gz target/linked.json --toolchains target/compilers.json
+```
+
+`run` は準備したイメージだけを使います。実行ファイルは開発ツールを追加する前のイメージで試します。前の記録を残すため、比較を繰り返すときは新しい出力名を指定します。判定処理だけを試すには `python -B experiments/containers/test_compare.py -v` を実行します。
+
+## 記録の読み方
+
+| JSON の項目 | 確認できること |
+| --- | --- |
+| `inputs`、`experiment` | 手順と入力の SHA-256。Cerune の固定例は CRLF を LF に統一し、周辺プロジェクトは元のバイト列を使う |
+| `environments` 内の `startup`、`libraries` | OS、イメージ、ローダーと共有ライブラリの指紋。Alpine の起動不可はここに記録する |
+| `execution.programs` | ゼロ除算は停止前の2行と node 3、168..183。共有ライブラリを意図的に欠いた場合は出力が空で `ffi-load-failed`、node 1、75..96。どちらも終了値 1 |
+| `execution.hypot`、`linked.ffi` | 数学関数、整数と浮動小数点の混合引数、バイト列。4 経路でトレースの有無による出力と、観測した呼出し順・位置・結果を照合 |
+| `emitted`、`linked` | 生成物、GCC と ld の版、ELF が指定するローダーと直接必要なライブラリ、実行ファイルと出力の SHA-256 |
+
+[バイト列の例](../../examples/ffi/bytes.ceru)は 4 バイトの成功に続き、2 バイト処理後に C 側が -7 を返します。部分結果と解放結果 0 まで検査します。検査に失敗するとコマンドはエラーで終了し、最後まで確認できた実行だけを JSON に保存します。
+
+## 周辺プロジェクトで再現する
+
+`run` の末尾に `--projects ..` を追加すると、同じ親ディレクトリにある次の公開プロジェクトから [指定したファイル](projects.py) を読みます。Ubuntu と Debian で各 32 件が通りました。登録テストの総数も検査するため、追試には表のコミットを使います。
+
+| 試したコミット | 4 経路で照合したもの |
+| --- | --- |
+| [Cordette](https://github.com/Cerune-Lang/Cordette/tree/edf69076ca1faaffb7e060444e3a6684e5ade967) | Discord ライブラリの権限とメンション、8 件 |
+| [Paletta](https://github.com/Cerune-Lang/Paletta/tree/6b9b5c16dddb6aa7877361d60ede4191cb807a76) | JSON と検証結果、8 件 |
+| [Luve](https://github.com/Cerune-Lang/Luve/tree/87e73acfcb7dbda8a420fb69cd435eb113ce9c46) | ツール入力と不正要求、8 件。事前に `vendor/Paletta` を指定コミットに用意し、依存ロックも照合 |
+| [Cisa](https://github.com/Cerune-Lang/Cisa/tree/894b6dea7cf9794cfcfd6f6d938cf4a98d351294) | 仮想 CPU の入れ子の呼出し、4 件 |
+| [Nerune](https://github.com/Cerune-Lang/Nerune/tree/1e3404adda57a15db3277b187c40089270274793) | 数値計算の検証用出力、4 件 |
+
+入力には確認済みの公開コードを使います。コンテナへの転送は標準入力で行い、各実行は一般ユーザー、読取り専用のルート、[ループバックのみ](https://docs.docker.com/engine/network/drivers/none/)、作業用 [tmpfs](https://docs.docker.com/engine/storage/tmpfs/) 160 MiB、メモリ 768 MiB、1 CPU、64 プロセス、150 秒までです。tmpfs はホストのスワップに書き出される場合があります。実際の Bot や認証情報は使わず、公開テスト用の小さな例に限定します。

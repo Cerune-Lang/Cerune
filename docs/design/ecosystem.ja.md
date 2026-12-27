@@ -60,6 +60,17 @@ Windows では開発版 [`1cf49dad`](https://github.com/Cerune-Lang/Cerune/commi
 2. 同じフォルダで Symnexa の [`pair-exec`](https://github.com/Cerune-Lang/Symnexa/blob/671a23c7cce8fbde841a1343f18150cc5bb68fa4/examples/pc32/README.md) に ELF 2個を渡します。4経路で、計4個の Object と `pair.elf` の内容がそれぞれ一致しました。
 3. LiseOS 向けの `pair.elf` は、Rust 版 Symnexa が出力した入口とロード先 `0xffffffff80001000`、整列、再配置後の42バイトと一致しました。Linux では同じ `first.o` と `second.o` を Clang でリンクして起動し、4経路で終了値 37 を確認しました。LiseOS での起動確認には、ブートローダーが読むデータも必要です。
 
+## Linux の環境を変えて試す
+
+[コンテナでの比較手順](../../experiments/containers/README.md)は Docker を使いたいときに選べます。公開キット v0.12.0 では、Cordette・Paletta・Luve・Cisa・Nerune の選択した 32 件が Ubuntu と Debian の両方で通りました。Alpine では配布キットの起動に必要な GNU ローダーが見つからず、同じ Object を現地でリンクした作例が動きました。
+
+| 次に調べたいこと | 使うプロジェクトと手順 |
+| --- | --- |
+| 実行ファイルを作るとき、どの段階で差が出るか | Ribuné の関数呼出しと Sashimi の 2 個の Object で再配置と終了値を比較。Symnexa のカーネル用 ELF は LiseOS の起動試験で確認する。 |
+| 外部ライブラリの版でファイルの判定が変わるか | Repolarium の試験用 Git リポジトリで、Git CLI と libgit2 が返す状態と解放結果を比較する。 |
+| OS を変えても失敗した式と出力を追えるか | Parallax と Fracta の固定例で各経路の出力、停止理由、ソース位置を照合する。 |
+| 浮動小数点関数の呼び方が一致するか | Whitebase の外部関数で戻り値のビット列を照合する。速度の比較にはホスト側の測定を使う。 |
+
 ## GUI をアプリで試す
 
 [Repolarium の画面](https://github.com/Cerune-Lang/Repolarium/blob/main/docs/board.md)では実際の Git 操作をテスト用の作業ツリーで試します。[6つの描画実験](../../experiments/gui/README.md)は、各プロジェクトのコードやデータを小さな画面で試すところまで進んでいます。

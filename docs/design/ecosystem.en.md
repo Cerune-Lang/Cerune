@@ -60,6 +60,17 @@ Development commit [`1cf49dad`](https://github.com/Cerune-Lang/Cerune/commit/1cf
 2. Give the two ELF objects to Symnexa’s [`pair-exec`](https://github.com/Cerune-Lang/Symnexa/blob/671a23c7cce8fbde841a1343f18150cc5bb68fa4/examples/pc32/README.en.md) in the same directory. Each of the four objects and `pair.elf` matched byte for byte across the four routes.
 3. For the LiseOS image, the entry and load address `0xffffffff80001000`, alignment and 42 relocated bytes matched the Rust Symnexa output. On Linux we linked the same `first.o` and `second.o` with Clang. Each program exited with 37. A LiseOS boot test also needs data for the bootloader.
 
+## Vary the Linux environment
+
+The [optional container comparison](../../experiments/containers/README.en.md) ran 32 selected checks from Cordette, Paletta, Luve, Cisa and Nerune with kit v0.12.0 on both Ubuntu and Debian. Alpine lacked the kit's GNU loader. One example linked locally from the same Object ran successfully.
+
+| Next question | Projects and method |
+| --- | --- |
+| At what stage do executables diverge? | Compare relocations and exit codes with Ribuné calls and Sashimi's two Objects. Verify Symnexa kernel ELF files with the LiseOS boot test. |
+| Does the library version change file status? | Compare Git CLI and libgit2 output and cleanup in Repolarium's test repositories. |
+| Can each route locate the same failing expression on different systems? | Compare output, stop reason and source range for fixed Parallax and Fracta cases. |
+| Does the floating-point calling convention match? | Compare return bits on an external function from Whitebase. Keep performance measurements on the host. |
+
 ## GUI checks in applications
 
 The [Repolarium board](https://github.com/Cerune-Lang/Repolarium/blob/main/docs/board.md) exercises Git in temporary working trees. The [six rendering experiments](../../experiments/gui/README.en.md) use code or data from individual projects in small test views.

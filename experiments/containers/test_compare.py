@@ -1,0 +1,146 @@
+"""Run on the host with Python's standard library. No Docker daemon required."""
+
+import io
+import json
+import os
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import checks
+import compare
+import engine
+import projects
+
+
+class Comparison(unittest.TestCase):
+    def test_missing_loader_requires_all_observations(self):
+        out = {"arch": b"x86_64\n", "status": b"127\n", "gnu": b"no\n", "version": b""}
+        self.assertEqual(checks.startup("alpine", out), "missing-gnu-loader")
+        for name, change in (("ubuntu", {}), ("alpine", {"gnu": b"yes\n"}),
+                             ("alpine", {"status": b"126\n"}), ("alpine", {"version": b"ok\n"})):
+            with self.assertRaises(ValueError):
+                checks.startup(name, {**out, **change})
+
+    def test_failure_keeps_earlier_output_and_site(self):
+        source = compare.fixtures()["stop.ceru"]
+        run = {"calls": checks.NORMAL, "stop": checks.PRIOR, "exit": b"1\n",
+               "error": b"cerune: runtime-v1 code=division-by-zero node=3 bytes=168..183\n",
+               "missing-exit": b"1\n", "missing-stdout": b"",
+               "missing-error": b"cerune: runtime-v1 code=ffi-load-failed node=1 bytes=75..96\n"}
+        data = {f"{route}.{k}": v for route in projects.ROUTES for k, v in run.items()}
+        checks.executions(data, source)
+        for key, value in (("hir.stop", b""), ("mir.error", run["error"].replace(b"168", b"169")),
+                           ("vm.missing-stdout", b"5\n"), ("ssa.missing-exit", b"0\n")):
+            with self.assertRaises(ValueError):
+                checks.executions({**data, key: value}, source)
+
+    def test_observation_and_release_are_checked(self):
+        source = compare.bindings()["bytes.ceru"]
+        common = dict(schema="trace-v1", event="ffi-bytes", input=4, capacity=4,
+                      node=1, file=1, start=94, end=134)
+        first = dict(common, binding=3, owner="cerune", processed=4, written=4, copied=4,
+                     code=0, release_code=None, status="ok")
+        last = dict(common, binding=4, owner="c", processed=2, written=2, copied=2,
+                    code=-7, release_code=0, status="ffi-call-failed")
+
+        def trace(**changes):
+            return (json.dumps(first) + "\n" + json.dumps({**last, **changes})).encode()
+
+        out = {}
+        for route in projects.ROUTES:
+            out[route + ".bytes"] = out[route + ".bytes.observed"] = checks.FFI["bytes"]
+            out[route + ".bytes.trace"] = trace()
+        checks.ffi(out, "bytes", source)
+        for key, value in (("vm.bytes.observed", b""), ("ssa.bytes.trace", trace(node=2))):
+            with self.assertRaises(ValueError):
+                checks.ffi({**out, key: value}, "bytes", source)
+        for change in ({"release_code": None}, {"copied": 4}, {"status": "ok"}):
+            with self.assertRaises(ValueError):
+                checks.ffi({k: trace(**change) if k.endswith(".trace") else v for k, v in out.items()},
+                           "bytes", source)
+
+    def test_identical_count_calls_have_distinct_spans(self):
+        calls = [
+            dict(schema="trace-v1", event="ffi", file=0, status="ok", binding=binding,
+                 node=node, argument_count=n, start=start, end=end)
+            for binding, node, n, start, end in (
+                (2, 1, 0, 172, 185), (0, 3, 6, 198, 245), (1, 12, 0, 252, 259), (2, 14, 0, 172, 185)
+            )
+        ]
+        out = {}
+        for route in projects.ROUTES:
+            out[route + ".mixed"] = out[route + ".mixed.observed"] = checks.FFI["mixed"]
+            out[route + ".mixed.trace"] = "\n".join(map(json.dumps, calls)).encode()
+        with self.assertRaisesRegex(ValueError, "mixed span"):
+            checks.ffi(out, "mixed", compare.bindings()["mixed.ceru"])
+
+    def test_empty_emission_is_an_error_even_on_both_hosts(self):
+        with self.assertRaises(ValueError):
+            checks.artifacts({k: b"" for k in checks.ARTIFACTS})
+
+    def test_invalid_toolchains_cannot_skip_linking(self):
+        for text in ("null", "{}", "[]", '{"ubuntu": "foo"}'):
+            with patch.object(Path, "read_text", return_value=text), self.assertRaises(ValueError):
+                compare.toolchains(Path("links.json"))
+
+    def test_archive_rejects_traversal_links_and_duplicates(self):
+        for name in ("../x", "/etc/file", "bin/../file", "a\\b"):
+            with self.assertRaises(ValueError):
+                engine.pack({name: b"x"})
+        for name, kind, count in (("../x", tarfile.REGTYPE, 1), ("link", tarfile.SYMTYPE, 1),
+                                  ("out", tarfile.REGTYPE, 2)):
+            stream = io.BytesIO()
+            with tarfile.open(fileobj=stream, mode="w") as tar:
+                for _ in range(count):
+                    item = tarfile.TarInfo(name)
+                    item.type = kind
+                    tar.addfile(item)
+            with self.assertRaises(ValueError):
+                engine.unpack(stream.getvalue())
+
+    def test_no_remote_engine_or_implicit_image_pull(self):
+        with patch.dict(os.environ, {"DOCKER_HOST": "tcp://example.invalid:1234"}, clear=True), \
+                patch.object(engine, "docker") as docker:
+            with self.assertRaises(ValueError):
+                engine.engine()
+            docker.assert_not_called()
+            docker.return_value = engine.pack({"ok": b"ok"})
+            engine.run(engine.BASES["ubuntu"], {}, "true", "test")
+            args = docker.call_args.args[0]
+            for arg in ("--network=none", "--pull=never", "--user=65534:65534", "--read-only", "--rm"):
+                self.assertIn(arg, args)
+            self.assertFalse(any(a.startswith(("--mount", "-v", "--volume", "--privileged")) for a in args))
+
+    def test_context_change_cannot_redirect_a_running_comparison(self):
+        with patch.dict(os.environ, {"DOCKER_HOST": "unix:///local.sock"}, clear=True), \
+                patch.object(engine, "_socket", None), patch("subprocess.run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = b"29.10.2"
+            engine.engine()
+            os.environ["DOCKER_CONTEXT"] = "other"
+            engine.docker(["image", "inspect", engine.BASES["debian"]])
+            self.assertEqual(run.call_args.args[0][1], "--host=unix:///local.sock")
+            self.assertNotIn("DOCKER_CONTEXT", run.call_args.kwargs["env"])
+
+    def test_project_inputs_use_explicit_files_and_keep_bytes(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(projects, "FILES", {"App": ("a.ceru",)}):
+            root = Path(folder).resolve()
+            (root / "App").mkdir()
+            (root / "App/.env").write_bytes(b"not an input")
+            path = root / "App/a.ceru"
+            with self.assertRaises(ValueError):
+                projects.collect(root)
+            path.write_bytes(b"a\r\n")
+            self.assertEqual(projects.collect(root), {"apps/App/a.ceru": b"a\r\n"})
+            path.write_bytes(b"x" * (projects.MAX_BYTES + 1))
+            with self.assertRaises(ValueError):
+                projects.collect(root)
+        with self.assertRaisesRegex(ValueError, "luve-lock"):
+            projects.verify({"project-luve-lock.txt": b"changed\n"})
+
+
+if __name__ == "__main__":
+    unittest.main()

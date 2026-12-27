@@ -1,0 +1,69 @@
+# Compare the same program on Ubuntu, Debian and Alpine
+
+[日本語](README.md) · [Experiments](../README.en.md) · [Native build](../../docs/design/native-build.en.md)
+
+What happens when you move a Linux executable to another distribution? This experiment follows a [seven-argument function](../../examples/ir_stages/native_calls.ceru) through compiler startup, code generation, linking and execution. Docker is optional. Regular development and CI keep their existing commands.
+
+## Results
+
+Tested on 2026-12-27 with Docker Engine 29.10.2, Linux x86-64 and the Cerune v0.12.0 GNU kit. A match means byte-for-byte equality with the expected UTF-8 stdout and exit code 0.
+
+| Check | Ubuntu 24.04.5 | Debian 13.8 | Alpine 3.25.1 |
+| --- | --- | --- | --- |
+| C library and GCC | glibc 2.39 / 13.3.0 | glibc 2.41 / 14.2.0 | musl 1.2.6 / 15.2.0 |
+| Start the GNU kit | OK | OK | GNU loader absent, shell exit 127 |
+| HIR, MIR, SSA, VM and FFI | All four agree | All four agree | Unavailable |
+| Run the unchanged executable linked from the Object on Ubuntu | Match | Match | GNU loader absent, 127 |
+| Build the same C, ASM and Object locally with GCC | Three matches | Three matches | Three matches |
+
+- C, LLVM IR, QBE IL, WAT, ASM and Object emitted on Ubuntu and Debian matched byte for byte. The LLVM IR, QBE IL and WAT checks cover emission only.
+- The Ubuntu ELF requests `/lib64/ld-linux-x86-64.so.2`. Alpine lacks this file. The check combines executable presence and mode, ELF `PT_INTERP`, loader availability and shell status. [Linux execve](https://man7.org/linux/man-pages/man2/execve.2.html) can return `ENOENT` for a missing interpreter.
+- The shared Object had SHA-256 `c12ad9957e5f4de1ffb0a189b491c756f6d64b6e36afd61def20e2ef31bdad4e`. Linking it on Alpine selected `/lib/ld-musl-x86_64.so.1` and a direct dependency on `libc.musl-x86_64.so.1`. This result covers one program. The [supported distributions](../../docs/distribution/compiler/README.en.md) and Clang policy for `build native` are unchanged.
+- Repeated `cc program.s -lm` runs left different temporary object names in the ELF string table on all three systems. Within each system, `.text` and `.rodata` matched. Using `assembled.o` in the [link step](link.sh) made the entire executable reproducible in our repeat runs.
+
+## Run it
+
+Use Python 3.11 or later with its standard library, and a local Docker engine for Linux x86-64 containers. Run from the Cerune root. Substitute `python3` for `python` if needed.
+
+1. Create `target` if needed. Save the [GNU kit](https://github.com/Cerune-Lang/Cerune/releases/download/v0.12.0/cerune-kit-0.12.0-x86_64-unknown-linux-gnu.tar.gz) as `target/kit.tar.gz`. [engine.py](engine.py) checks the size and SHA-256.
+2. Run `python -B experiments/containers/compare.py images`. For each of the three [digest references](https://docs.docker.com/engine/containers/run/#image-digests), run `docker pull --platform linux/amd64 <reference>`.
+3. Check startup, four execution routes, the math function, failures and generated artifacts.
+
+```sh
+python -B experiments/containers/compare.py run target/kit.tar.gz target/base.json
+```
+
+For linking, use the two commands below. Only a Dockerfile goes to the builder. The `prepare` step fetches GCC, development headers and binutils from distribution repositories. Package updates can change a fresh build. Retain the local images and their ID file to repeat the same experiment.
+
+```sh
+python -B experiments/containers/compare.py prepare target/compilers.json
+python -B experiments/containers/compare.py run target/kit.tar.gz target/linked.json --toolchains target/compilers.json
+```
+
+The `run` command uses local images only. It executes linked programs in the original minimal images. Choose a fresh report name on every run. To test just the checks on the host, run `python -B experiments/containers/test_compare.py -v`.
+
+## Read the report
+
+| JSON field | What to check |
+| --- | --- |
+| `inputs`, `experiment` | SHA-256 of inputs and procedures. Core examples normalize CRLF to LF. Project files keep the original bytes. |
+| `startup`, `libraries` in each environment | OS, image, loader and library hashes. The Alpine startup failure appears here. |
+| `execution.programs` | Division by zero after two lines of output at node 3, bytes 168..183. An intentionally missing library produces empty stdout and `ffi-load-failed` at node 1, bytes 75..96. Both exit with 1. |
+| `execution.hypot`, `linked.ffi` | Math, mixed integer and floating-point arguments, byte transfers. Compare output with tracing on and off, then compare call order, sites and results on four routes. |
+| `emitted`, `linked` | Artifact hashes, GCC and ld versions, requested ELF interpreter and direct libraries, executable and output hashes. |
+
+The [byte transfer](../../examples/ffi/bytes.ceru) succeeds with four bytes, then C returns -7 after processing two. The check covers the partial result and release code 0. Any unexpected result stops the comparison. Only completed comparisons produce a report.
+
+## Include related projects
+
+Append `--projects ..` to either `run` command to read the [listed files](projects.py) from sibling checkouts. The five projects together passed 32 checks per distribution on Ubuntu and Debian. Use these revisions because the checks include the registered test totals.
+
+| Revision | Checks across four routes |
+| --- | --- |
+| [Cordette](https://github.com/Cerune-Lang/Cordette/tree/edf69076ca1faaffb7e060444e3a6684e5ade967) | Discord permissions and mentions, 8 |
+| [Paletta](https://github.com/Cerune-Lang/Paletta/tree/6b9b5c16dddb6aa7877361d60ede4191cb807a76) | JSON and evidence, 8 |
+| [Luve](https://github.com/Cerune-Lang/Luve/tree/87e73acfcb7dbda8a420fb69cd435eb113ce9c46) | Tool inputs and malformed requests, 8. Initialize `vendor/Paletta` at the recorded commit. The experiment also verifies the dependency lock. |
+| [Cisa](https://github.com/Cerune-Lang/Cisa/tree/894b6dea7cf9794cfcfd6f6d938cf4a98d351294) | Nested calls on the virtual CPU, 4 |
+| [Nerune](https://github.com/Cerune-Lang/Nerune/tree/1e3404adda57a15db3277b187c40089270274793) | Numerical verification output, 4 |
+
+Use reviewed public code. Inputs travel through stdin. Each job uses a non-root user, a read-only root, [loopback only](https://docs.docker.com/engine/network/drivers/none/), a 160 MiB [tmpfs](https://docs.docker.com/engine/storage/tmpfs/), 768 MiB memory, one CPU, 64 processes and a 150-second timeout. The host can swap tmpfs contents to disk. Use the small public test cases only and keep real bots and credentials out of the inputs.
