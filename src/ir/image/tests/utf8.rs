@@ -222,3 +222,94 @@ fn enum_managers_check_tag_order_jump_and_every_string_field() {
         ],
     );
 }
+
+#[test]
+fn utf8_examples_can_use_more_ir_bytes_without_changing_vm_format() {
+    for (source, output) in [
+        (
+            include_str!("../../../../examples/packet_fields.ceru"),
+            "港\ninvalid name length\nshort header\n",
+        ),
+        (
+            include_str!("../../../../examples/path_record.ceru"),
+            "12\nsrc/星.ceru\nnone\n星.ceru\nceru\ntrue\ntrue\ntrue\n",
+        ),
+    ] {
+        let (ir, vm) = save(source);
+        let loaded = load_ir(&ir[..]).unwrap();
+        let machine = load_vm(&vm[..]).unwrap();
+        assert_eq!(loaded.format_version(), IR_DENSE_UTF8);
+        assert_eq!(machine.format_version(), VM_UTF8);
+        assert_eq!(ir_executor::run(loaded.program()).unwrap(), output);
+        assert_eq!(crate::run_bytecode(machine.program()).unwrap(), output);
+        let mut doc: Json = serde_json::from_slice(&ir).unwrap();
+        let node = "/entry/top_level/0/id";
+        *doc.pointer_mut(node).unwrap() = json!(16383);
+        load_ir(&serde_json::to_vec(&doc).unwrap()[..]).unwrap();
+        reject_edits(
+            &doc,
+            &[("/format_version", json!(IR_UTF8)), (node, json!(16384))],
+        );
+    }
+}
+
+#[test]
+fn utf8_dense_ir_uses_the_encoded_length_and_retains_both_cutoffs() {
+    let source = format!(r#"print("x"); {MANAGED}"#);
+    let sources = SourceMap::with_anonymous("example.ceru", source);
+    let file = sources.get(crate::source::SourceId::ANONYMOUS).unwrap();
+    let mut program = crate::compile_source_to_ir(file).unwrap();
+    let mut image = |len| {
+        // The managed enum enables ownership lowering, which binds the
+        // literal before printing. Only the literal length changes here.
+        let StatementKind::Binding {
+            value,
+            borrowed: true,
+            ..
+        } = &mut program.statements[0].kind
+        else {
+            panic!("expected the borrowed string literal");
+        };
+        value.kind = ExprKind::String("x".repeat(len));
+        save_ir(&program, file, NonZeroU32::new(4).unwrap())
+    };
+    let overhead = image(1).unwrap().len() - 1;
+    for (n, format) in [
+        (UTF8_BYTES, IR_UTF8),
+        (UTF8_BYTES + 1, IR_DENSE_UTF8),
+        (COMPACT_BYTES, IR_DENSE_UTF8),
+    ] {
+        let data = image(n - overhead).unwrap();
+        assert_eq!(data.len(), n);
+        assert_eq!(load_ir(&data[..]).unwrap().format_version(), format);
+        if n == COMPACT_BYTES {
+            // Omitting a field with a default can make the input fit even
+            // when the restored representation is one byte too large.
+            let mut doc: Json = serde_json::from_slice(&data).unwrap();
+            doc.as_object_mut().unwrap().remove("source_id").unwrap();
+            let expanded = serde_json::to_string(&doc)
+                .unwrap()
+                .replacen("xxxx", "xxxxx", 1);
+            assert!(expanded.len() < COMPACT_BYTES);
+            assert_eq!(load_ir(expanded.as_bytes()).err(), Some("image too large"));
+        }
+    }
+    assert_eq!(
+        image(COMPACT_BYTES + 1 - overhead).err(),
+        Some("image too large")
+    );
+    let data = image(UTF8_BYTES - overhead).unwrap();
+    let mut doc: Json = serde_json::from_slice(&data).unwrap();
+    doc["format_version"] = json!(IR_DENSE_UTF8);
+    let text = serde_json::to_string(&doc).unwrap();
+    for padded in [format!("{text} "), text.replacen("xxxx", "\\u0078xxx", 1)] {
+        assert!(padded.len() > UTF8_BYTES);
+        assert_eq!(
+            load_ir(padded.as_bytes()).err(),
+            Some("image fits the smaller project format")
+        );
+    }
+    let mut data = image(UTF8_BYTES + 1 - overhead).unwrap();
+    data.resize(COMPACT_BYTES + 1, b' ');
+    assert_eq!(load_ir(&data[..]).err(), Some("image too large"));
+}

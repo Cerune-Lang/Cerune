@@ -1308,7 +1308,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     }
     let format_version = image.vm_format_version;
     if format_version == super::VM_DENSE_PROJECT {
-        super::check_dense_size(&image, bytes.len())?;
+        super::check_dense_size(&image, bytes.len(), super::COMPACT_BYTES, super::MAX_BYTES)?;
         image.vm_format_version = super::VM_MULTI_FILE;
     }
     if !matches!(image.vm_format_version, 1..=super::MAX_VM_FORMAT) || image.semantics_version != 1

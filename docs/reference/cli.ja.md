@@ -211,6 +211,7 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 | 浮動小数点数を含む型変換（`std:num::float` を含む） | 53 | 47 |
 | 1次元の整数配列定数、または各次元のどれかが65〜128要素の固定長配列 | 52 | 46 |
 | 合計32 KiBを超える標準モジュール | 51 | 45 |
+| [パケットから名前を読む例](../design/owned-routes.ja.md#必要な区間だけを文字列にする)のように、IR 35 の JSON だけが 1 MiB を超え、2 MiB 以内に収まる場合 | 55 | 30（上限 1 MiB） |
 
 IR 46・VM 40 で保存を試みたとき、関数の総数や番号が上限を超えた経路では IR 50・VM 44 を使います。関数の総数と番号が収まり、JSON が 2 MiB を超えた経路では IR 49・VM 43 を使います。IR 47〜54・VM 41〜48 の JSON は最大 8 MiB です。再実行にはその形式に対応する開発版を使います。
 

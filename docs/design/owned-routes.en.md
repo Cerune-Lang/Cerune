@@ -762,6 +762,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | A fixed dimension has 65 to 128 entries or the program declares a one-dimensional integer array constant (development compiler) | 52 | 46 |
 | Conversions involving floats (development compiler) | 53 | 47 |
 | Direct enum match selecting an integer constant (development compiler) | 54 | 48 |
+| JSON encoded as IR 35 exceeds 1 MiB and fits in 2 MiB (development compiler) | 55 | 30 (1 MiB limit) |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -935,7 +936,7 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 17–19 | 12–14 | 0–511 | 0–127 |
 | 20–33 | 15–28 | 0–1,023 | 0–255 |
 | 34 | 29 | 0–4,095 | 0–1,023 |
-| 35 | 30 | 0–16,383 | 0–4,095 |
+| 35, 55 | 30 | 0–16,383 | 0–4,095 |
 | 36–42 | 31–36 | 0–32,767 | 0–8,191 |
 | 43–46, 49 | 37–40, 43 | 0–65,535 | 0–16,383 |
 | 47–48, 50–54 | 41–42, 44–48 | 0–131,071 | 0–32,767 |
@@ -944,7 +945,7 @@ IR assigns binding IDs across the entire program. The VM counts parameters, loca
 
 The [binding tests](../../src/ir/image/tests/origins.rs) spread 65 parameters across 17 functions taking at most four parameters each. This program uses IR 24 and VM 1. A single function with 65 slots requires VM 19. Where branches join, a read is valid only if every incoming path initialized that slot.
 
-JSON limits are 8 MiB for IR 47–54 and VM 41–48, 2 MiB for IR 36–46 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
+JSON limits are 8 MiB for IR 47–54 and VM 41–48, 2 MiB for IR 36–46, IR 55 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
 
 The [sample window](../../examples/sample_window.ceru) has 57 functions including bundled modules and generated helpers. Its node IDs exceed 1,023, so it uses IR 34 and VM 29. The [capacity tests](../../src/ir/image/tests/large.rs) cover the increase from 64 to 128 functions and up to 512 KiB of JSON. Each VM body, including the entry, still fits within 2,050 instructions and 256 slots.
 
@@ -959,6 +960,10 @@ The [UTF-8 example](../../experiments/images/utf8_slice.ceru) puts `255` at both
 | `field[5..5]` | `Ok{text: ""}` | Equal endpoints give an empty string |
 
 The reader checks the decoder's location in the bundled `std:string` and verifies that both endpoints describe one array or one borrowed range. `Ok` holds a string to release. `Invalid` holds only an integer. The [loader tests](../../src/ir/image/tests/utf8.rs) check that swapping the endpoints or changing which tag releases a string fails before execution.
+
+In the [packet reader](../../examples/packet_fields.ceru) and [path parser](../../examples/path_record.ceru), including the standard module functions pushes only the IR image over 1 MiB. The development compiler selects IR 55 and VM 30. IR 55 keeps the instructions, source limits, function and ID limits, and origin checks of IR 35.
+
+The IR 55 loader checks both the input JSON and the JSON it writes from the decoded values using the same encoding as the compiler. Each must exceed 1 MiB and fit in 2 MiB. The loader rejects an IR 55 file if only whitespace or escape sequences push it over 1 MiB.
 
 The [matrix update](../../examples/runtime_failures/array_update.ceru) prints `4` before reaching `matrix[1][2] = replacement();`.
 

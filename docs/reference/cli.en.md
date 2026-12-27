@@ -211,6 +211,7 @@ The development compiler uses the first matching row when a program needs any of
 | Conversions involving floats, including those in `std:num::float` | 53 | 47 |
 | One-dimensional integer array constants or a fixed dimension with 65 to 128 entries | 52 | 46 |
 | Bundled modules totaling over 32 KiB | 51 | 45 |
+| Only the IR 35 JSON exceeds 1 MiB and fits in 2 MiB, as in the [packet reader](../design/owned-routes.en.md#decode-a-selected-range-of-bytes) | 55 | 30 (1 MiB limit) |
 
 When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–54 and VM 41–48 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
 
