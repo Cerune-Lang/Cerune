@@ -196,7 +196,7 @@ The development compiler also saves [programs containing `flush();`](../design/o
 
 For [multi-file applications](../design/owned-routes.en.md#save-a-multi-file-application), the development compiler's `project build` accepts up to 64 files including the entry, dependencies and bundled modules. A single user file can contain up to 32 KiB. With at least two user files, the limits are 64 KiB each and 192 KiB combined.
 
-Bundled standard modules can contain up to 32 KiB each and 64 KiB combined. The development compiler selects IR 52 and VM 46 when any fixed array dimension has 65 to 128 entries. With at most 64 entries per fixed dimension, bundled modules totaling over 32 KiB select IR 51 and VM 45. The loader still checks each module's name, version and text. File access and child processes still require permissions supplied at launch.
+Bundled standard modules can contain up to 32 KiB each and 64 KiB combined. The development compiler selects IR 52 and VM 46 for one-dimensional integer array constants or any fixed dimension with 65 to 128 entries. Otherwise, bundled modules totaling over 32 KiB select IR 51 and VM 45. The loader still checks each module's name, version and text. File access and child processes still require permissions supplied at launch.
 
 When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–52 and VM 41–46 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
 

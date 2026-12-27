@@ -33,6 +33,11 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
     );
     let cases = [
         (wide_index.as_str(), false, "7\n"),
+        (
+            include_str!("../../examples/array_length.ceru"),
+            true,
+            "集計\n4\n20\n4\n118\n20\n型と長さ\n2\n3\n2\n9\n2\n2\n2\n",
+        ),
         (extended.as_str(), false, "7\n"),
         (
             r#"import "std:collections" as c;

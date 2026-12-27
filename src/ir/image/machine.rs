@@ -1088,7 +1088,8 @@ pub fn save_vm_with_sources(
 // Constant expressions have their own source nodes outside the bytecode.
 fn constants_reach(constants: &[crate::ir::ConstantDefinition], nodes: usize) -> bool {
     constants.iter().any(|c| {
-        let mut high = c.value.id.0 >= nodes;
+        let mut high = false;
+        crate::ir::input::visit_expr(&c.value, &mut |e| high |= e.id.0 >= nodes);
         crate::ir::input::visit_expr(&c.initializer, &mut |e| high |= e.id.0 >= nodes);
         high
     })

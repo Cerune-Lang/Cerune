@@ -300,6 +300,10 @@ impl Data {
         entry: &str,
         imports: &[sources::ImportedFile],
     ) -> Self {
+        // A declaration can be unused, or lowered entirely to literal VM operands.
+        if constants.iter().any(constants::Declaration::is_array) {
+            return Self::WideArrays;
+        }
         let bytes = sources::total_bytes(entry, imports);
         if bytes > MAX_SOURCE_BYTES {
             let user = sources::user_bytes(entry, imports);

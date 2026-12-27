@@ -162,8 +162,8 @@ Matching source digests establish which names and source texts the image contain
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
 | Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. The development compiler allows up to 192 KiB of user sources for [multi-file apps](#save-a-multi-file-application) and up to 32 KiB per bundled module, 64 KiB combined. The [format](#which-format-stores-65-print-statements) sets a JSON limit of up to 8 MiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
-| Constants | Integer literals, references to integer constants, conversions between integers, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. |
-| Current limits | Conversions involving floats, constant expressions that compute string or array lengths, copying dynamic rows inside two fixed dimensions such as `[[[i64]; 1]; 1]`, and enum variants with a direct fixed array of strings. |
+| Constants | Integer literals, references to integer constants, conversions between integers, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. The development compiler also saves one-dimensional integer array literals and `array_len` of a named array constant. |
+| Current limits | Conversions involving floats, constant expressions computing a string length or calling `array_len` directly on a literal such as `array_len([1, 2])`, copying dynamic rows inside two fixed dimensions such as `[[[i64]; 1]; 1]`, and enum variants with a direct fixed array of strings. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
 ### Compare aggregate values in a saved program
@@ -350,6 +350,10 @@ print(values[1]);
 In the Rust API, inspect the `initializer` of `COUNT` to find the addition and the reference to `BASE`. Its `value` holds the computed integer `2`. The JSON file stores a single literal under `initializer` and an operation or reference under `expression`. Each expression retains its node ID and source location. The VM uses the values embedded in the saved instructions and prints `8`.
 
 The loader recomputes the saved expression using the same integer operations as the executor and checks its type, value and location. For both `u8(n)` and `convert<u8>(n)`, the loader evaluates `n` in its original type and checks that the result lies between 0 and 255 inclusive. It also follows references to [catch cycles before execution](../../src/ir/image/tests/static_data.rs), even when all the constants in a cycle have the same value. The loader uses the saved expression for this check and the source text to look up locations.
+
+In the [array length example](../../examples/array_length.ceru), `VALUES` holds `[2, 4, 6, 8]` and `COUNT` is `array_len(VALUES)`. Changing the first element of a copy to 100 gives a sum of 118. The original still sums to 20.
+
+The development compiler saves the initializer in `expression` and its computed integers in `array_value`. The loader recomputes each element from left to right and checks values, types, positions and length. Each IR `array_constant` records fresh node IDs for the array and its elements. Copied elements share the source range of that occurrence of `VALUES`. In the VM, the instructions that push the elements carry their origins.
 
 ### Copy a packet and update two fields
 
@@ -744,7 +748,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | JSON over 2 MiB when encoded as IR 46 or VM 40 (development compiler) | 49 | 43 |
 | Multi-file sources fitting IR 46 or VM 40, with more functions or higher IDs than that format allows (development compiler) | 50 | 44 |
 | Bundled modules alone total over 32 KiB through 64 KiB, up to 32 KiB each (development compiler) | 51 | 45 |
-| At least one fixed dimension has 65 to 128 entries (development compiler) | 52 | 46 |
+| A fixed dimension has 65 to 128 entries or the program declares a one-dimensional integer array constant (development compiler) | 52 | 46 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -832,7 +836,7 @@ IR 51 (`IR_WIDE_BUNDLE`) and VM 45 (`VM_WIDE_BUNDLE`) apply only when the bundle
 
 ### Selecting a format by array length
 
-For example, `[[i64;128];32]` holds 32 rows of 128 integers. Each row contains more than 64 entries, so the development compiler selects IR 52 and VM 46. These formats also handle bundled modules totaling over 32 KiB and programs using `std:process::task`.
+For example, `[[i64;128];32]` holds 32 rows of 128 integers. Each row contains more than 64 entries, so the development compiler selects IR 52 and VM 46. An integer array constant selects the same formats even for a single element. These formats also handle bundled modules totaling over 32 KiB and programs using `std:process::task`.
 
 [Array tests](../../src/ir/image/tests/fixed.rs) check that the product of consecutive fixed lengths fits in 4,096 elements. Increasing the example to 33 rows gives 4,224 elements and stops the save. Arrays of records count the fields in each element as well. The loader checks even unused function parameters and fixed rows inside dynamic arrays when comparing the required format with the recorded version.
 
@@ -865,7 +869,7 @@ When the JSON for IR 36–39 exceeds 2 MiB, the builder tries ordered nodes firs
 
 ### Save a multi-file application
 
-The development compiler counts the UTF-8 bytes of the entry and its dependencies in `project build`. A single user file can contain 32 KiB. The following rules cover programs with at most 64 entries per fixed dimension. The table shows how user files determine the format when bundled modules total at most 32 KiB. In that range, importing `std:process::task` selects IR 48 and VM 42. [When bundled modules alone exceed 32 KiB](#when-bundled-modules-alone-exceed-32-kib), the compiler selects IR 51 and VM 45.
+The development compiler counts the UTF-8 bytes of the entry and its dependencies in `project build`. A single user file can contain 32 KiB. The following rules cover programs with at most 64 entries per fixed dimension and only scalar constants. The table shows how user files determine the format when bundled modules total at most 32 KiB. In that range, importing `std:process::task` selects IR 48 and VM 42. [When bundled modules alone exceed 32 KiB](#when-bundled-modules-alone-exceed-32-kib), the compiler selects IR 51 and VM 45.
 
 | Two or more user files | IR / VM | JSON limit |
 | --- | --- | ---: |

@@ -184,6 +184,7 @@ const VM_PROJECT_IDS: u16 = 44;
 // module must still fit in 32 KiB. User file limits remain unchanged.
 const IR_WIDE_BUNDLE: u16 = 51;
 const VM_WIDE_BUNDLE: u16 = 45;
+// Wider fixed dimensions and one-dimensional integer array constants.
 const IR_WIDE_ARRAYS: u16 = 52;
 const VM_WIDE_ARRAYS: u16 = 46;
 const MAX_IR_FORMAT: u16 = IR_WIDE_ARRAYS;
@@ -683,6 +684,11 @@ enum Value {
         constant: usize,
         value_id: u32,
     },
+    ArrayConstant {
+        constant: usize,
+        value_id: u32,
+        element_ids: Vec<u32>,
+    },
     Construct {
         record: usize,
         base: Option<Box<Node<Value>>>,
@@ -785,10 +791,7 @@ fn node<T>(layout: NodeLayout, id: NodeId, span: Span, op: T) -> Result<Node<T>,
 fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static str> {
     let encode_value = |e: &Expr| encode_expr(layout, e);
     let op = match &expr.kind {
-        ExprKind::Constant { id, value } => Value::Constant {
-            constant: *id,
-            value_id: u32::try_from(value.id.0).map_err(|_| "constant node exceeds u32")?,
-        },
+        ExprKind::Constant { id, value } => constants::encode_use(*id, value)?,
         ExprKind::Construct {
             type_id,
             base,
@@ -1482,7 +1485,14 @@ impl<'a> Decoder<'a> {
     ) -> Result<Expr, &'static str> {
         let (id, span) = self.check(&node)?;
         let (ty, kind) = match node.op {
-            Value::Constant { constant, value_id } => self.constant(constant, value_id, span)?,
+            Value::Constant { constant, value_id } => {
+                self.constant(constant, value_id, None, span)?
+            }
+            Value::ArrayConstant {
+                constant,
+                value_id,
+                element_ids,
+            } => self.constant(constant, value_id, Some(element_ids), span)?,
             Value::Construct {
                 record,
                 base,
