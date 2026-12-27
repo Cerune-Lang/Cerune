@@ -1101,6 +1101,36 @@ impl Body {
     }
 }
 
+/// A save failure, with the counts used by the verifier when a VM body exceeds its limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VmSaveError {
+    Message(&'static str),
+    BodySize {
+        /// Index in Program::function_definitions, or None for the top-level entry.
+        function: Option<usize>,
+        slots: usize,
+        slot_limit: usize,
+        instructions: usize,
+        instruction_limit: usize,
+    },
+}
+
+impl VmSaveError {
+    /// The same message returned by save_vm and save_vm_with_sources.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Message(message) => message,
+            Self::BodySize { .. } => "invalid VM body size",
+        }
+    }
+}
+
+impl From<&'static str> for VmSaveError {
+    fn from(message: &'static str) -> Self {
+        Self::Message(message)
+    }
+}
+
 /// Build VM bytecode from the same checked program as save_ir.
 /// The resulting bytes include the source and the VM instructions.
 pub fn save_vm(
@@ -1108,7 +1138,7 @@ pub fn save_vm(
     source: &SourceFile,
     limit: NonZeroU32,
 ) -> Result<Vec<u8>, &'static str> {
-    save_vm_from(program, super::sources::Inputs::one(source)?, limit)
+    save_vm_from(program, super::sources::Inputs::one(source)?, limit).map_err(VmSaveError::message)
 }
 
 /// Save VM instructions with the same source map and checks as save_ir_with_sources.
@@ -1117,6 +1147,15 @@ pub fn save_vm_with_sources(
     sources: &super::SourceMap,
     limit: NonZeroU32,
 ) -> Result<Vec<u8>, &'static str> {
+    save_vm_with_sources_detailed(program, sources, limit).map_err(VmSaveError::message)
+}
+
+/// Save a VM image and identify the first oversized function or entry on failure.
+pub fn save_vm_with_sources_detailed(
+    program: &Program,
+    sources: &super::SourceMap,
+    limit: NonZeroU32,
+) -> Result<Vec<u8>, VmSaveError> {
     save_vm_from(program, super::sources::Inputs::from_map(sources)?, limit)
 }
 
@@ -1134,7 +1173,7 @@ fn save_vm_from(
     program: &Program,
     inputs: super::sources::Inputs<'_>,
     limit: NonZeroU32,
-) -> Result<Vec<u8>, &'static str> {
+) -> Result<Vec<u8>, VmSaveError> {
     super::save_ir_from(program, inputs.clone(), limit)?;
     let source = inputs.entry;
     let vm = bc::lower(program).map_err(|_| "could not lower to VM")?;
@@ -1143,11 +1182,11 @@ fn save_vm_from(
     // Lowering keeps function and parameter order. Runtime slots carry no
     // borrow marker, so copy it from the checked IR for the image verifier.
     if vm.functions.len() != program.function_definitions.len() {
-        return Err("VM function count does not match IR");
+        return Err("VM function count does not match IR".into());
     }
     for (f, source_function) in vm.functions.into_iter().zip(&program.function_definitions) {
         if f.name != source_function.name || f.parameter_count != source_function.parameters.len() {
-            return Err("VM function does not match IR");
+            return Err("VM function does not match IR".into());
         }
         let result = match &f.return_type {
             bc::ReturnType::Value(ty) => Some(ValueType::from_machine(ty)?),
@@ -1242,14 +1281,14 @@ fn save_vm_from(
     }
     if image.vm_format_version == super::VM_MULTI_FILE && bytes.len() > super::COMPACT_BYTES {
         if bytes.len() > super::MAX_BYTES {
-            return Err("image too large");
+            return Err("image too large".into());
         }
         verify::program(&image)?;
         image.vm_format_version = super::VM_DENSE_PROJECT;
-        return serialize(&image);
+        return serialize(&image).map_err(Into::into);
     }
     if bytes.len() > image.byte_limit() {
-        return Err("image too large");
+        return Err("image too large".into());
     }
     verify::program(&image)?;
     Ok(bytes)
@@ -1280,7 +1319,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         image.array_heap_limit,
         image.call_depth_limit,
     )?;
-    let (layouts, data_version) = verify::program(&image)?;
+    let (layouts, data_version) = verify::program(&image).map_err(VmSaveError::message)?;
     let check_constants = match image.vm_format_version {
         super::VM_LARGE
             if bytes.len() <= super::WIDE_BYTES

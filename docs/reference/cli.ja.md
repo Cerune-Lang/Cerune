@@ -199,6 +199,10 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 
 標準モジュールは 1 件 32 KiB、合計 64 KiB までです。読込み時に名前、版、本文を照合します。ファイル操作や子プロセスの実行には起動時に指定した許可を使います。
 
+外部の C 関数を呼ぶ[距離の計算例](../../examples/ffi/hypot.ceru)は、[FFI の設定](../design/c-ffi.ja.md)を用意してソースから実行します。IR・VM の保存時に `images do not support extern "C" declarations` と表示された場合は、取り込んだモジュールも含めて `extern "C"` の宣言を確認してください。
+
+開発版の `build vm` と `project build vm` は、保存する関数ごとに、引数・局所変数・一時値の保存場所（スロット）と VM 命令を数えます。どちらかが上限を超えると、関数名（トップレベルなら `entry`）、実際の個数、保存形式ごとの上限を表示します。例えば `function "summarize" has 257 slots (limit 256)` と出たら、`summarize` の処理の一部を小さな関数に移してください。
+
 開発版は次のうち最初に当てはまる形式を選びます。
 
 | プログラムで使うもの | IR | VM |

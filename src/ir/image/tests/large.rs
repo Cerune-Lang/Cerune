@@ -101,10 +101,33 @@ fn global_binding_ids_and_local_vm_slots_have_independent_limits() {
     let map = SourceMap::with_anonymous("locals.ceru", code);
     let source = map.get(crate::source::SourceId::ANONYMOUS).unwrap();
     let program = crate::compile_source_to_ir(source).unwrap();
+    let depth = NonZeroU32::new(3).unwrap();
     assert_eq!(
-        save_vm(&program, source, NonZeroU32::new(3).unwrap()).unwrap_err(),
+        save_vm(&program, source, depth).unwrap_err(),
         "invalid VM body size"
     );
+    assert_eq!(
+        save_vm_with_sources(&program, &map, depth).unwrap_err(),
+        "invalid VM body size"
+    );
+    assert_eq!(
+        save_vm_with_sources_detailed(&program, &map, depth).unwrap_err(),
+        VmSaveError::BodySize {
+            function: None,
+            slots: 257,
+            slot_limit: 256,
+            instructions: 515,
+            instruction_limit: 2050,
+        }
+    );
+}
+
+#[test]
+fn vm_entry_accepts_both_exact_limits() {
+    let locals = (0..256).map(|i| format!("x{i}:={i};")).collect::<String>();
+    let (_, vm) = images(&format!("{locals}{}flush();", "print(1);".repeat(768)));
+    assert_eq!(vm["entry"]["slots"].as_array().unwrap().len(), 256);
+    assert_eq!(vm["entry"]["instructions"].as_array().unwrap().len(), 2050);
 }
 
 #[test]

@@ -4,7 +4,7 @@ use super::super::{VM_EXTENDED_IDS, VM_MULTI_FILE, VM_PROJECT_IDS, VM_UTF8};
 use super::records::{self, Fact, Input};
 use super::{
     Body, Helper, LEGACY_SLOTS, MAX_SLOTS, Op, Owners, Scalar, VM_NESTED, VM_WIDE, ValueType,
-    VmImage, validate_name,
+    VmImage, VmSaveError, validate_name,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 mod copies;
@@ -16,19 +16,17 @@ mod loops;
 mod manager;
 mod strings;
 
-pub(super) fn program(
-    image: &VmImage,
-) -> Result<(Vec<records::Layout>, Option<u16>), &'static str> {
+pub(super) fn program(image: &VmImage) -> Result<(Vec<records::Layout>, Option<u16>), VmSaveError> {
     if image.instruction_fields.named() != (image.vm_format_version < super::super::VM_ENUM_ARRAYS)
     {
-        return Err("instruction fields do not match VM format");
+        return Err("instruction fields do not match VM format".into());
     }
     let record_format =
         (super::super::VM_RECORDS..=super::super::VM_DEFAULTS).contains(&image.vm_format_version);
     if record_format
         && image.vm_format_version != records::formats(&image.records, image.displays_record()).1
     {
-        return Err("record declarations or display do not match the VM format");
+        return Err("record declarations or display do not match the VM format".into());
     }
     let wide_records = image.vm_format_version >= VM_WIDE && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || wide_records)?;
@@ -46,20 +44,20 @@ pub(super) fn program(
             != (image.vm_format_version >= super::super::VM_STATIC_DATA)
                 .then_some(image.vm_format_version)
     {
-        return Err("data or source table does not match VM format");
+        return Err("data or source table does not match VM format".into());
     }
     let (required, static_iteration) = image.operation_requirements();
     if image.vm_format_version < VM_NESTED && image.has_nested() {
-        return Err("nested arrays require VM format 15");
+        return Err("nested arrays require VM format 15".into());
     }
     if image.vm_format_version < required {
-        return Err("operation requires a newer VM format");
+        return Err("operation requires a newer VM format".into());
     }
     let mut names = HashSet::new();
     if image.functions.len()
         > super::super::function_limit(super::ir_capacity(image.vm_format_version))
     {
-        return Err("too many functions");
+        return Err("too many functions".into());
     }
     for f in &image.functions {
         validate_name(&f.name)?;
@@ -67,12 +65,12 @@ pub(super) fn program(
             result.check_record(&image.records)?;
         }
         if !names.insert(&f.name) {
-            return Err("duplicate function name");
+            return Err("duplicate function name".into());
         }
         if f.parameter_count > f.body.slots.len()
             || f.body.slots[..f.parameter_count].iter().any(|s| s.mutable)
         {
-            return Err("invalid parameter slots");
+            return Err("invalid parameter slots".into());
         }
     }
     let main = image.functions.iter().position(|f| f.name == "main");
@@ -86,7 +84,7 @@ pub(super) fn program(
             || image.entry.instructions[0].origin.is_some()
             || !matches!(image.entry.instructions[1].op, Op::Halt)
         {
-            return Err("invalid main entry");
+            return Err("invalid main entry".into());
         }
     }
     let owned =
@@ -119,6 +117,27 @@ pub(super) fn program(
             _ => None,
         })
         .collect();
+    let slot_limit = if image.vm_format_version >= VM_WIDE {
+        MAX_SLOTS
+    } else {
+        LEGACY_SLOTS
+    };
+    let instruction_limit =
+        2 * super::node_limit(image.vm_format_version).min(super::NESTED_NODES) + 2;
+    let check_size = |b: &Body, function| {
+        let slots = b.slots.len();
+        let instructions = b.instructions.len();
+        if slots > slot_limit || !(1..=instruction_limit).contains(&instructions) {
+            return Err(VmSaveError::BodySize {
+                function,
+                slots,
+                slot_limit,
+                instructions,
+                instruction_limit,
+            });
+        }
+        Ok(())
+    };
     let mut calls = vec![Vec::new(); image.functions.len()];
     let mut nodes = HashSet::new();
     for (id, f) in image.functions.iter().enumerate() {
@@ -135,13 +154,13 @@ pub(super) fn program(
         }
         if matches!(f.helper, Some(Helper::MatchBinding | Helper::MatchSelect)) {
             if image.vm_format_version < super::super::VM_VARIANTS {
-                return Err("match helper requires VM format 17");
+                return Err("match helper requires VM format 17".into());
             }
             check_match(f, image)?;
         } else if f.helper != Some(Helper::Equality) && f.name.starts_with("$equal") {
-            return Err("unmarked equality helper");
+            return Err("unmarked equality helper".into());
         } else if f.helper.is_none() && f.name.starts_with("$match_") {
-            return Err("unmarked match helper");
+            return Err("unmarked match helper".into());
         }
         if owned || f.helper.is_some() {
             let types = f.body.slots[..f.parameter_count]
@@ -159,9 +178,11 @@ pub(super) fn program(
         if f.helper == Some(Helper::SliceView) {
             check_slice(f, image)?;
         }
+        check_size(&f.body, Some(id))?;
         body(&f.body, Some(id), image, storage, &sizes, &mut nodes, &rows)?;
     }
     super::super::functions::check_helper_calls(&calls)?;
+    check_size(&image.entry, None)?;
     body(
         &image.entry,
         None,
@@ -424,17 +445,6 @@ fn body(
     let procedure = function_id.map(|id| &functions[id]);
     let steps = &b.instructions;
     let limit = super::node_limit(image.vm_format_version);
-    let slot_limit = if image.vm_format_version >= VM_WIDE {
-        MAX_SLOTS
-    } else {
-        LEGACY_SLOTS
-    };
-    if b.slots.len() > slot_limit
-        || steps.is_empty()
-        || steps.len() > 2 * limit.min(super::NESTED_NODES) + 2
-    {
-        return Err("invalid VM body size");
-    }
     for s in &b.slots {
         validate_name(&s.name)?;
         s.ty.check_record(&image.records)?;

@@ -199,6 +199,10 @@ For [multi-file applications](../design/owned-routes.en.md#save-a-multi-file-app
 
 Bundled standard modules can contain up to 32 KiB each and 64 KiB combined. The loader checks each module's name, version and text. File access and child processes require permissions supplied at launch.
 
+Run the [distance example](../../examples/ffi/hypot.ceru) from source with an [FFI configuration](../design/c-ffi.en.md). If saving an IR or VM image reports `images do not support extern "C" declarations`, check for `extern "C"` declarations in the entry file and imported modules.
+
+In the development compiler, `build vm` and `project build vm` count VM instructions and storage slots for parameters, locals and temporary values per function. If either count exceeds the image format's limit, the CLI reports the function name (`entry` for top-level code), counts and limits. For example, if you see `function "summarize" has 257 slots (limit 256)`, move some of the work in `summarize` into a smaller function.
+
 The development compiler uses the first matching row when a program needs any of these features.
 
 | Feature | IR | VM |
