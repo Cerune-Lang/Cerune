@@ -55,6 +55,27 @@ The `run` command uses local images only. It executes linked programs in the ori
 
 The [byte transfer](../../examples/ffi/bytes.ceru) succeeds with four bytes, then C returns -7 after processing two. The check covers the partial result and release code 0. Any unexpected result stops the comparison. Only completed comparisons produce a report.
 
+## Run the same machine code in three environments
+
+Check out [Sashimi](https://github.com/Cerune-Lang/Sashimi/blob/7aaa7109445df4e8ffdd855e4a4d6f863f1b2a1e/cerune/object_pair.ceru) and [Symnexa](https://github.com/Cerune-Lang/Symnexa/blob/6476125efcd8ba8506657af3359af0057414e809/examples/pc32/pair.ceru) at the linked commits alongside Cerune. Run `prepare` above to get GCC and binutils. The `--object-pair` option needs only these two projects. Add `--projects ..` to include the other examples.
+
+```sh
+python -B experiments/containers/compare.py run target/kit.tar.gz target/pair.json --toolchains target/compilers.json --object-pair ..
+```
+
+On Ubuntu and Debian, HIR, MIR, SSA and the VM run Sashimi to produce two ELF objects. One defines `main`, the other a function that returns 37. Symnexa places the two inputs in each order and patches the jump from `main` to the function. Positions below count bytes from the start of the code.
+
+| Input order | `main` | Destination | Distance from the end of the jump | Total |
+| --- | ---: | ---: | ---: | ---: |
+| `first.o` → `second.o` | 0 | 16 | +11 | 42 B |
+| `second.o` → `first.o` | 32 | 0 | −37 | 37 B |
+
+In reverse order, starting at byte 0 by mistake would still return 37 by going straight to the function. The [comparison](object_pair.py) checks the SHA-256 of both objects, Symnexa's reported entry and displacement, and every byte of the linked code. See `execution.object_pair` in the report.
+
+Each of Ubuntu, Debian and Alpine then runs two builds per order. GCC links the two objects directly in one build. In the other, GCC supplies Linux startup code for Symnexa's output. We use `objcopy` to wrap those bytes in `.text`, extract them again for comparison and check the position of `main` with `nm`. The jumps are relative so the distances survive moving this code. The high LiseOS address is used to verify the reported entry.
+
+All 12 runs returned 37 with empty stdout and stderr. See `linked.object_pair` for executable hashes and exit codes. Alpine receives the objects and linked bytes that matched on Ubuntu and Debian.
+
 ## Include related projects
 
 Append `--projects ..` to either `run` command to read the [listed files](projects.py) from sibling checkouts. The five projects together passed 72 checks per distribution on Ubuntu and Debian. Use these revisions because the checks include the registered test totals.
