@@ -164,8 +164,8 @@ impl Record {
             return Err("incomplete enum copy");
         }
         let mut transfers = Vec::new();
-        for (i, (f, &(index, direct))) in self.fields.iter().zip(fields).enumerate() {
-            let active = i != 0 && f.name.split('$').nth(1) == Some(name);
+        for (i, &(index, direct)) in fields.iter().enumerate() {
+            let active = self.payload_variant(i) == Some(name);
             if index != i || direct == active {
                 return Err("wrong field in enum copy");
             }

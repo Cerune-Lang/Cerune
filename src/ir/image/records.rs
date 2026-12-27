@@ -78,6 +78,16 @@ pub(super) fn temporary(name: &str) -> bool {
 }
 
 impl Record {
+    // A payload field is named $Variant$field. The tag has no second '$'.
+    pub(super) fn payload_variant(&self, field: usize) -> Option<&str> {
+        self.fields
+            .get(field)?
+            .name
+            .strip_prefix('$')?
+            .split_once('$')
+            .map(|(name, _)| name)
+    }
+
     pub(super) fn field_types(&self) -> impl Iterator<Item = ValueType> + '_ {
         self.fields.iter().map(|f| f.ty)
     }
@@ -168,9 +178,7 @@ impl Layout {
             .iter()
             .copied()
             .filter(|&id| {
-                variant.is_none_or(|(record, name)| {
-                    record.fields[id].name.split('$').nth(1) == Some(name)
-                })
+                variant.is_none_or(|(record, name)| record.payload_variant(id) == Some(name))
             })
             .map(Some);
         let valid = if retain {
@@ -293,6 +301,7 @@ pub(super) enum Data {
     WideBundle,
     WideArrays,
     NumericConversions,
+    ConstantMatches,
 }
 
 impl Data {
@@ -301,6 +310,9 @@ impl Data {
         entry: &str,
         imports: &[sources::ImportedFile],
     ) -> Self {
+        if constants.iter().any(constants::Declaration::is_match) {
+            return Self::ConstantMatches;
+        }
         // Older loaders do not recognize byte lookups from the decimal parser.
         if imports.iter().any(|file| file.is_module("std:num::float")) {
             return Self::NumericConversions;
@@ -403,6 +415,7 @@ impl Data {
             Self::ProcessTasks => Some((IR_PROCESS_TASKS, VM_PROCESS_TASKS)),
             Self::WideBundle => Some((IR_WIDE_BUNDLE, VM_WIDE_BUNDLE)),
             Self::WideArrays => Some((IR_WIDE_ARRAYS, VM_WIDE_ARRAYS)),
+            Self::ConstantMatches => Some((IR_CONSTANT_MATCHES, VM_CONSTANT_MATCHES)),
             Self::NumericConversions => Some((IR_NUMERIC_CONVERSIONS, VM_NUMERIC_CONVERSIONS)),
             Self::Process => Some((IR_PROCESS, VM_PROCESS)),
             Self::BundledAllowance => Some((IR_BUNDLED, VM_BUNDLED)),

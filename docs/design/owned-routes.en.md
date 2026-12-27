@@ -163,7 +163,7 @@ Matching source digests establish which names and source texts the image contain
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
 | Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. The development compiler allows up to 192 KiB of user sources for [multi-file apps](#save-a-multi-file-application) and up to 32 KiB per bundled module, 64 KiB combined. The [format](#which-format-stores-65-print-statements) sets a JSON limit of up to 8 MiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
-| Constants | Integer literals, references to integer constants, conversions between integers, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. The development compiler also saves one-dimensional integer array literals and `array_len` of a named array constant. |
+| Constants | Integer literals, references to integer constants, conversions between integers, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. The development compiler also saves one-dimensional integer array literals, `array_len` of a named array constant and simple `match` expressions on enums. |
 | Current limits | Float conversions in constant initializers, constant expressions computing a string length or calling `array_len` directly on a literal such as `array_len([1, 2])`, copying dynamic rows inside two fixed dimensions such as `[[[i64]; 1]; 1]`, and enum variants with a direct fixed array of strings. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
@@ -305,7 +305,7 @@ cerune run-image vm lines.vm.json --diagnostic-format runtime-v1
 
 The image stores instructions, sources and limits. The caller supplies the input at each run. In Rust, pass the loaded program and an [`Input`](standard-io.en.md) to `ir_executor::run_with_resources` or `run_bytecode_with_resources`.
 
-The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` requires at least IR 37 or VM 32. Counting bundled modules and generated helpers, IR 36–42 and VM 31–36 allow 1,024 functions. IR 43–46, 49 and VM 37–40, 43 allow 2,048. IR 47–48, 50–53 and VM 41–42, 44–47 allow 4,096. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
+The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` requires at least IR 37 or VM 32. Counting bundled modules and generated helpers, IR 36–42 and VM 31–36 allow 1,024 functions. IR 43–46, 49 and VM 37–40, 43 allow 2,048. IR 47–48, 50–54 and VM 41–42, 44–48 allow 4,096. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
 
 ### Send a reply before waiting for input
 
@@ -359,6 +359,12 @@ The loader recomputes the saved expression using the same integer operations as 
 In the [array length example](../../examples/array_length.ceru), `VALUES` holds `[2, 4, 6, 8]` and `COUNT` is `array_len(VALUES)`. Changing the first element of a copy to 100 gives a sum of 118. The original still sums to 20.
 
 The development compiler saves the initializer in `expression` and its computed integers in `array_value`. The loader recomputes each element from left to right and checks values, types, positions and length. Each IR `array_constant` records fresh node IDs for the array and its elements. Copied elements share the source range of that occurrence of `VALUES`. In the VM, the instructions that push the elements carry their origins.
+
+In [the enum match example](../../examples/match_values.ceru), the constructor stores `2` in `Count::Some`. The guard `n > 0` succeeds, so the first arm supplies the length `2`. Starting with IR 54 and VM 48, the loader follows the saved helper IDs, checks the call locations and reads the tag tests, comparisons and results as data. It checks every arm and compares the selected integer with the frozen value before running the program.
+
+For a saved constant, match directly on an enum with `i64` literals as fields. Bind at most one field per arm and use `_` for the others. A guard can compare that field with an `i64` literal. Return the field or an `i64` literal. Use nonnegative literals here because `-1` involves an additional operation.
+
+For `print(COUNT)`, the VM pushes the computed integer and prints it. The push instruction carries the value and source location but lacks a constant ID. The loader therefore checks the initializer against the stored declaration value. Compare output from source and from the saved VM to check the value printed at a use site.
 
 ### Copy a packet and update two fields
 
@@ -755,6 +761,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | Bundled modules alone total over 32 KiB through 64 KiB, up to 32 KiB each (development compiler) | 51 | 45 |
 | A fixed dimension has 65 to 128 entries or the program declares a one-dimensional integer array constant (development compiler) | 52 | 46 |
 | Conversions involving floats (development compiler) | 53 | 47 |
+| Direct enum match selecting an integer constant (development compiler) | 54 | 48 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -827,8 +834,8 @@ In a record the array can come first or follow consecutive field reads from the 
 
 | Files counted | UTF-8 limit | What the reader checks |
 | --- | ---: | --- |
-| Entry, relative imports and packages | 32 KiB in IR 42–45 and VM 36–39, 64 KiB in IR 46, 49 or 50 and VM 40, 43 or 44, 192 KiB in IR 47–48 or 51–53 and VM 41–42 or 45–47 | File IDs, relative names and the start and end offsets of expressions |
-| Bundled standard modules | 32 KiB each. Combined limit of 32 KiB for IR 42–50 and VM 36–44, 64 KiB for IR 51–53 and VM 45–47 | Identifier, version and text against the compiler’s own copy |
+| Entry, relative imports and packages | 32 KiB in IR 42–45 and VM 36–39, 64 KiB in IR 46, 49 or 50 and VM 40, 43 or 44, 192 KiB in IR 47–48 or 51–54 and VM 41–42 or 45–48 | File IDs, relative names and the start and end offsets of expressions |
+| Bundled standard modules | 32 KiB each. Combined limit of 32 KiB for IR 42–50 and VM 36–44, 64 KiB for IR 51–54 and VM 45–48 | Identifier, version and text against the compiler’s own copy |
 
 Importing a module under several aliases adds its text only once. IR 42 declares `id,file,start,end,op;read=id,name,ty` in `node_fields`. The reader checks the ID, name and type of each variable read, such as `{"read":[0,"sea","i64"]}`, against its declaration. VM 36 uses the VM 35 instruction order.
 
@@ -848,7 +855,7 @@ For example, `[[i64;128];32]` holds 32 rows of 128 integers. Each row contains m
 
 The [decimal example](../../examples/float_parsing/values.ceru) parses the text `"16777217"` as the nearest `f32`, 16777216. Starting with the integer instead, `convert<f32>(16777217)` stops with `conversion-inexact` because that value cannot be preserved.
 
-When a conversion involves a float, the development compiler selects IR 53 and VM 47 regardless of array width or bundled source size. Both formats record the input and output types and the `mode`, such as `exact` or `trunc`. IR also retains the original spelling. Rounding applies to float-to-integer conversions. [Loader and execution tests](../../src/ir/image/tests/conversions.rs) cover modified types and rounding modes, the expression that stopped and its preceding output.
+When a conversion involves a float, the development compiler requires at least IR 53 and VM 47. Both formats record the input and output types and the `mode`, such as `exact` or `trunc`. IR also retains the original spelling. Rounding applies to float-to-integer conversions. [Loader and execution tests](../../src/ir/image/tests/conversions.rs) cover modified types and rounding modes, the expression that stopped and its preceding output.
 
 [Array tests](../../src/ir/image/tests/fixed.rs) check that the product of consecutive fixed lengths fits in 4,096 elements. Increasing the example to 33 rows gives 4,224 elements and stops the save. Arrays of records count the fields in each element as well. The loader checks even unused function parameters and fixed rows inside dynamic arrays when comparing the required format with the recorded version.
 
@@ -901,7 +908,7 @@ Source length alone cannot predict the function count. For example, updating Pal
 
 A BindingId of 16,384–32,767 also requires IR 50. The VM assigns slots per function and may still fit VM 40 or 43. [Round-trip tests](../../src/ir/image/tests/project_ids.rs) check both sides of the limits and reject images whose only change is a version number claiming more capacity than needed.
 
-IR 46–53 record a variable read as `{"read":3}`. The loader finds declaration 3, recovers its name and type, and checks how the expression uses it. Each node retains its ID, file and byte range. [Loader tests](../../src/ir/image/tests/sources.rs) reject unknown IDs, reads encoded for another version and inputs that would expand to more than 2 MiB of variable names. VM 40–47 keep the VM 39 instruction layout.
+IR 46–54 record a variable read as `{"read":3}`. The loader finds declaration 3, recovers its name and type, and checks how the expression uses it. Each node retains its ID, file and byte range. [Loader tests](../../src/ir/image/tests/sources.rs) reject unknown IDs, reads encoded for another version and inputs that would expand to more than 2 MiB of variable names. VM 40–48 keep the VM 39 instruction layout.
 
 Each [Luve](https://github.com/Cerune-Lang/Luve/tree/4858a6791583f1689fdff4943eb6ddfe12db34fd) application uses seven user files and seven bundled modules (12,889 bytes). These sizes in bytes were measured with `project build` and `--include-sources` on Windows.
 
@@ -931,13 +938,13 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 35 | 30 | 0–16,383 | 0–4,095 |
 | 36–42 | 31–36 | 0–32,767 | 0–8,191 |
 | 43–46, 49 | 37–40, 43 | 0–65,535 | 0–16,383 |
-| 47–48, 50–53 | 41–42, 44–47 | 0–131,071 | 0–32,767 |
+| 47–48, 50–54 | 41–42, 44–48 | 0–131,071 | 0–32,767 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
 The [binding tests](../../src/ir/image/tests/origins.rs) spread 65 parameters across 17 functions taking at most four parameters each. This program uses IR 24 and VM 1. A single function with 65 slots requires VM 19. Where branches join, a read is valid only if every incoming path initialized that slot.
 
-JSON limits are 8 MiB for IR 47–53 and VM 41–47, 2 MiB for IR 36–46 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
+JSON limits are 8 MiB for IR 47–54 and VM 41–48, 2 MiB for IR 36–46 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
 
 The [sample window](../../examples/sample_window.ceru) has 57 functions including bundled modules and generated helpers. Its node IDs exceed 1,023, so it uses IR 34 and VM 29. The [capacity tests](../../src/ir/image/tests/large.rs) cover the increase from 64 to 128 functions and up to 512 KiB of JSON. Each VM body, including the entry, still fits within 2,050 instructions and 256 slots.
 
@@ -1031,7 +1038,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–53 and VM formats 1–47 | Check copies through multiple fixed dimensions and review which sources to distribute |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–54 and VM formats 1–48 | Check copies through multiple fixed dimensions and review which sources to distribute |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

@@ -7,6 +7,8 @@ use super::{
     VmImage, VmSaveError, validate_name,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
+mod constant_matches;
+pub(super) use constant_matches::constant_match;
 mod copies;
 mod defaults;
 mod display;

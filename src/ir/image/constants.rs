@@ -1,5 +1,6 @@
-//! Preserve integer expressions and their frozen scalars or rows. A check can
-//! use integer primitives, never a function, an instruction stream or source text.
+//! Preserve integer expressions and their frozen scalars or rows. Verify
+//! them with integer primitives and read generated match helpers as data.
+pub(super) mod matches;
 use super::{functions::SourceRange, *};
 use crate::ir::{ConstantDefinition, builder::constant_order};
 use crate::runtime::{numeric::Number, value as runtime};
@@ -72,6 +73,12 @@ pub(super) struct Declaration {
 }
 
 impl Declaration {
+    pub(super) fn is_match(&self) -> bool {
+        self.expression
+            .as_ref()
+            .is_some_and(|e| matches!(e.op, Value::Call(_)))
+    }
+
     pub(super) fn is_array(&self) -> bool {
         self.array_value.is_some()
     }
@@ -268,7 +275,31 @@ pub(super) fn restore(
         let mut decoded = Vec::new();
         for (index, source, node) in expressions {
             decoder.source = source;
-            let expr = decoder.value(node)?;
+            // Match initializers point to generated helpers. Both loaders
+            // check those references once their function tables are available.
+            let expr = if let Value::Call(call) = &node.op
+                && version >= IR_CONSTANT_MATCHES
+            {
+                let (id, span) = check_node(&node, source, &mut decoder.ids, version)?;
+                if !call.arguments.is_empty()
+                    || call.result != Some(Scalar::I64.into())
+                    || call.name != format!("$match_bind{}", call.id)
+                {
+                    return Err("invalid constant match call");
+                }
+                Expr {
+                    id,
+                    span,
+                    ty: Scalar::I64.ir(),
+                    kind: ExprKind::Call {
+                        function_id: crate::ir::FunctionId(call.id as usize),
+                        function_name: call.name.clone(),
+                        arguments: Vec::new(),
+                    },
+                }
+            } else {
+                decoder.value(node)?
+            };
             if matches!(expr.kind, ExprKind::Integer(_)) {
                 return Err("expected a computed constant initializer");
             }
@@ -279,11 +310,15 @@ pub(super) fn restore(
             constants[index].initializer = expr;
         }
     }
-    check_initializers(&constants)?;
     Ok(constants)
 }
 
-fn check_initializers(constants: &[ConstantDefinition]) -> Result<(), &'static str> {
+pub(super) fn check_initializers(
+    constants: &[ConstantDefinition],
+    records: &[records::Record],
+    read: impl Fn(usize, &SourceRange, &SourceRange) -> Option<matches::Part>,
+) -> Result<(), &'static str> {
+    let mut seen = HashSet::new();
     let mut dependencies = Vec::with_capacity(constants.len());
     for c in constants {
         let mut references = Vec::new();
@@ -291,6 +326,18 @@ fn check_initializers(constants: &[ConstantDefinition]) -> Result<(), &'static s
             return Err("constant value differs from its initializer");
         }
         match (&c.initializer.kind, &c.value.kind) {
+            (ExprKind::Call { function_id, .. }, ExprKind::Integer(n)) => {
+                let result = matches::selected(
+                    function_id.0,
+                    c.initializer.span,
+                    records,
+                    &mut seen,
+                    &read,
+                )?;
+                if i128::from(result) != *n {
+                    return Err("constant value differs from its match");
+                }
+            }
             (_, ExprKind::Integer(n)) if *n == evaluate(&c.initializer, &mut references)? => {}
             (ExprKind::Array(items), ExprKind::Array(frozen)) if items.len() == frozen.len() => {
                 let span = c.initializer.span;

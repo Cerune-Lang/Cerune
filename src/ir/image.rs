@@ -192,8 +192,10 @@ const IR_WIDE_ARRAYS: u16 = 52;
 const VM_WIDE_ARRAYS: u16 = 46;
 const IR_NUMERIC_CONVERSIONS: u16 = 53;
 const VM_NUMERIC_CONVERSIONS: u16 = 47;
-const MAX_IR_FORMAT: u16 = IR_NUMERIC_CONVERSIONS;
-const MAX_VM_FORMAT: u16 = VM_NUMERIC_CONVERSIONS;
+const IR_CONSTANT_MATCHES: u16 = 54;
+const VM_CONSTANT_MATCHES: u16 = 48;
+const MAX_IR_FORMAT: u16 = IR_CONSTANT_MATCHES;
+const MAX_VM_FORMAT: u16 = VM_CONSTANT_MATCHES;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2739,6 +2741,18 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         f.generic_origin = origins.remove(&f.name);
     }
     functions::check_helpers(&program, image.format_version)?;
+    constants::check_initializers(
+        &program.constant_definitions,
+        &image.records,
+        |id, site, root| {
+            constants::matches::ir(
+                program.function_definitions.get(id)?,
+                &image.records,
+                site,
+                root,
+            )
+        },
+    )?;
     display::verify(&program, image.format_version, &image.records)?;
     if image.format_version < IR_LARGE
         && bytes.len()

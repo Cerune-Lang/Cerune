@@ -44,6 +44,11 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             "2\n255\n",
         ),
         (
+            include_str!("../../examples/match_values.ceru"),
+            true,
+            "空\n空欄\n未登録\n[3, 4]\n[0, 18446744073709551615]\n",
+        ),
+        (
             include_str!("../../examples/array_length.ceru"),
             true,
             "集計\n4\n20\n4\n118\n20\n型と長さ\n2\n3\n2\n9\n2\n2\n2\n",

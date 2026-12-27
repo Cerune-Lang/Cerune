@@ -226,6 +226,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_CONSTANT_MATCHES.. => super::IR_CONSTANT_MATCHES,
         super::VM_LARGE_PROJECT.. => super::IR_LARGE_PROJECT,
         super::VM_EXTENDED_IDS.. => super::IR_ORDERED_BINDINGS,
         super::VM_BUNDLED => super::IR_BUNDLED,
@@ -1358,6 +1359,9 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         &mut ids,
         ir_capacity(image.vm_format_version),
     )?;
+    constants::check_initializers(&vm_constants, &image.records, |id, site, root| {
+        verify::constant_match(image.functions.get(id)?, &image.records, site, root)
+    })?;
     if check_constants.is_some_and(|limit| !constants_reach(&vm_constants, limit)) {
         return Err("VM format exceeds the required capacity");
     }
