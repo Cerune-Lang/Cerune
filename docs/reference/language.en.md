@@ -727,6 +727,21 @@ A declaration takes up to 64 fixed parameters. Use signed or unsigned 8-, 16-, 3
 
 Each call checks the [registered signature](../design/c-ffi.en.md). Use `call` in `std:ffi` to choose a name at runtime or [`call_bytes`](../design/c-ffi-bytes.en.md) to transfer bytes.
 
+#### Group C declarations by registration prefix (development compiler)
+
+```ceru
+extern "C" from "kernel32" {
+    fn GetCurrentProcessId() -> u32;
+}
+print(GetCurrentProcessId());
+```
+
+With `from "kernel32"`, the runtime looks up `kernel32::GetCurrentProcessId`. Use the usual function name at the call site. The [OS examples](../../examples/ffi/README.en.md) show how the operator maps a registration to a library and symbol.
+
+- Start the quoted prefix with an ASCII letter or `_`. Continue with ASCII letters, digits or `_`. The full name including `::` and the function name can occupy up to 256 bytes.
+- Declare at least one function inside the braces. Mark each exported function with `pub fn`.
+- Each function belongs to the enclosing module. To use two functions with the same name, declare them in different modules and call them through import aliases.
+
 ## Mutable bindings and reassignment
 
 A binding that needs to change is declared with `mut` before its name:

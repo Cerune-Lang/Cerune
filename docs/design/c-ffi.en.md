@@ -2,7 +2,7 @@
 
 [日本語](c-ffi.ja.md) · [Runtime plan](runtime-roadmap.en.md)
 
-Run [the examples](../../examples/ffi/README.en.md) by file. Both static examples also support `project run`. HIR, MIR, SSA and VM share the [registry](../../src/runtime/ffi.rs) supplied by `--ffi-config`. Compiled routes report the locations of unsupported declarations or calls.
+Run [the examples](../../examples/ffi/README.en.md) by file. The static examples also support `project run`. HIR, MIR, SSA and VM share the [registry](../../src/runtime/ffi.rs) supplied by `--ffi-config`. Compiled routes report the locations of unsupported declarations or calls.
 
 ```text
 Static   extern "C" fn mixed(...) -> f64; ─ declaration + values ┐
@@ -12,6 +12,23 @@ Dynamic  std:ffi                          ─ name + typed values ┴─ permiss
 ```
 
 A static call checks the declaration during compilation and compares the full signature at execution. A dynamic call looks up the name at execution, compares the argument types in order and gets the result type from the registration. The caller receives a value for a dynamic failure. Both use the platform C calling convention.
+
+## Map an OS function to a registration (development compiler)
+
+The [Windows example](../../examples/ffi/pid_windows.ceru) makes one call.
+
+| Step | Name and signature |
+|---|---|
+| Declare `extern "C" from "kernel32"` in the source | `fn GetCurrentProcessId() -> u32;` |
+| [Request access in the project](../../examples/ffi/Cerune.permissions.toml) | `kernel32::GetCurrentProcessId` |
+| [Supply the host registration](../../examples/ffi/pid.windows.example.json) | Absolute system DLL path, [GetCurrentProcessId](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getcurrentprocessid), zero parameters and a [DWORD](https://learn.microsoft.com/en-us/windows/win32/winprog/windows-data-types) result |
+| Execute on HIR, MIR, SSA or VM | Check permission for the full name and verify the signature before the call |
+
+`kernel32` forms part of the registration name. The loader uses the absolute path in the registry. An import alias preserves that registration name. [Permission tests](../../tests/modules/project_ffi.rs) cover grants for the bare function name and for a different registration.
+
+This example relies on the [Windows x64 calling convention](https://learn.microsoft.com/en-us/cpp/cpp/stdcall?view=msvc-170). The [POSIX example](../../examples/ffi/pid_posix.ceru) declares the `pid_t` returned by `getpid` as `i32` for [glibc on Linux x86-64](https://raw.githubusercontent.com/bminor/glibc/master/sysdeps/unix/sysv/linux/x86/bits/typesizes.h) and [macOS](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/_types.h). Check width, signedness and calling convention against the headers for each new OS or CPU.
+
+The [execution test](../../tests/modules/ffi.rs) compares each child’s output with the ID the OS assigned to that process. Across routes it compares the source location, registration index, call count and outcome.
 
 ## Dynamic calls
 

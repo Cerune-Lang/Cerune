@@ -1,4 +1,4 @@
-# C の hypot で斜辺を求める
+# Cerune から C 関数を呼ぶ
 
 [English](README.en.md) · [実行例一覧](../README.md)
 
@@ -18,6 +18,31 @@ cerune run examples/ffi/hypot.ceru --ffi-config examples/ffi/math.linux.example.
 [mixed.ceru](mixed.ceru) では[試験用ライブラリ](../../tests/fixtures/ffi/probe.c)を使い、整数と浮動小数点数の受渡しと呼出し回数を確認します。[登録方法と試験手順](../../docs/design/c-ffi.ja.md)を参照してください。
 
 [bytes.ceru](bytes.ceru) は4バイトの成功と2バイト処理後の失敗を比較します。[2通りの出力領域と解放の記録](../../docs/design/c-ffi-bytes.ja.md)を確認できます。
+
+## OS からプロセス ID を取得する（開発版）
+
+[Windows](pid_windows.ceru) は `kernel32::GetCurrentProcessId`、[Linux と macOS](pid_posix.ceru) は `posix::getpid` を使います。次の表からホストに合う行を選び、登録表のパスが手元のシステムライブラリを指していることを確認してください。
+
+| ホスト | 登録したアプリ | 登録表 | 戻り値 |
+|---|---|---|---|
+| Windows x64 | `pid-windows` | [pid.windows.example.json](pid.windows.example.json) | `u32` |
+| Linux x86-64、glibc | `pid-posix` | [pid.linux.example.json](pid.linux.example.json) | `i32` |
+| macOS Apple Silicon | `pid-posix` | [pid.macos.example.json](pid.macos.example.json) | `i32` |
+
+Windows で次のコマンドを実行すると、実行中の Cerune のプロセス ID が1行表示されます。起動ごとに OS が番号を割り当てます。
+
+```sh
+cerune run examples/ffi/pid_windows.ceru --ffi-config examples/ffi/pid.windows.example.json
+```
+
+Linux でプロジェクトから呼ぶ場合は、計画の `ffi-target` が `posix::getpid` であることを確かめ、`<SHA-256>` に表示された `permissions-sha256` の値を入れます。macOS では登録表を `pid.macos.example.json` に替えます。
+
+```sh
+cerune project plan pid-posix --manifest examples/ffi/Cerune.toml
+cerune project run pid-posix --manifest examples/ffi/Cerune.toml --allow-read examples/ffi --route vm --permissions-sha256 "<SHA-256>" --ffi-config examples/ffi/pid.linux.example.json
+```
+
+`--route` に `hir`、`mir`、`ssa` も指定できます。実行経路の指定は `--ffi-config` の前に置きます。[登録名と実際に呼ぶ関数の対応](../../docs/design/c-ffi.ja.md)も参照してください。
 
 ## プロジェクトから呼ぶ
 

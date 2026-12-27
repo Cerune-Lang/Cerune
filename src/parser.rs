@@ -169,8 +169,18 @@ impl Parser {
                         abi.span,
                     ));
                 }
+                if matches!(&self.peek().kind, TokenKind::Identifier(word) if word == "from") {
+                    if public {
+                        return Err(self.error(
+                            "use pub on individual functions inside an extern group".into(),
+                        ));
+                    }
+                    self.advance();
+                    self.parse_external_group(&mut items, &mut exports)?;
+                    continue;
+                }
                 if !matches!(self.peek().kind, TokenKind::Fn) {
-                    return Err(self.error("expected fn after extern ABI".into()));
+                    return Err(self.error("expected fn or from after extern ABI".into()));
                 }
                 Some(start)
             } else {
@@ -212,6 +222,60 @@ impl Parser {
             imports,
             exports,
         })
+    }
+
+    // Keep source names local to the module. Only the host registration
+    // includes the group, so an import alias cannot redirect a call.
+    fn parse_external_group(
+        &mut self,
+        items: &mut Vec<Item>,
+        exports: &mut Vec<(String, Span)>,
+    ) -> ParseResult<()> {
+        let group = self.advance().clone();
+        let TokenKind::String(prefix) = group.kind else {
+            return Err(Diagnostic::new(
+                "expected a quoted FFI group name",
+                group.span,
+            ));
+        };
+        let mut bytes = prefix.bytes();
+        if !matches!(bytes.next(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'_'))
+            || !bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return Err(Diagnostic::new(
+                "expected an FFI group name like \"kernel32\" or \"posix\"",
+                group.span,
+            ));
+        }
+        self.expect_simple(TokenKind::LeftBrace)?;
+        if matches!(self.peek().kind, TokenKind::RightBrace) {
+            return Err(self.error("expected at least one function in an extern group".into()));
+        }
+        while !matches!(self.peek().kind, TokenKind::RightBrace) {
+            let start = self.peek().span.start();
+            let public = matches!(self.peek().kind, TokenKind::Pub);
+            if public {
+                self.advance();
+            }
+            if !matches!(self.peek().kind, TokenKind::Fn) {
+                return Err(self.error("expected an external function declaration".into()));
+            }
+            let mut function = self.parse_function_definition(Some(start))?;
+            let limit = crate::runtime::ffi::MAX_NAME_BYTES;
+            if prefix.len() + 2 + function.name.len() > limit {
+                return Err(Diagnostic::new(
+                    format!("FFI group::function name exceeds {limit} bytes"),
+                    function.name_span,
+                ));
+            }
+            function.external = Some(format!("{prefix}::{}", function.name));
+            if public {
+                exports.push((function.name.clone(), function.name_span));
+            }
+            items.push(Item::FunctionDefinition(function));
+        }
+        self.advance();
+        Ok(())
     }
 
     fn parse_enum_definition(&mut self) -> ParseResult<TypeDefinition> {

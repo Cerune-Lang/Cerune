@@ -37,6 +37,65 @@ fn ffi_requires_an_explicit_plan_before_reading_the_registration_file() {
 }
 
 #[test]
+fn grouped_functions_require_the_exact_registration_across_imports() {
+    use serde_json::json;
+    let w = project();
+    let lib = probe::build(&w.0);
+    w.put(
+        "src/api.ceru",
+        r#"extern "C" from "probe" {
+    pub fn mark() -> void;
+    fn count_calls() -> u64;
+}
+pub fn calls() -> u64 { return count_calls(); }"#,
+    );
+    let entry = |body: &str| {
+        w.put(
+            "src/copy.ceru",
+            &format!(
+                r#"import "api.ceru" as renamed;
+fn main() -> void {{ {body} }}"#
+            ),
+        );
+    };
+    let grant = |targets: &str| {
+        w.put(
+            "Cerune.permissions.toml",
+            &format!("schema=1\n[run.copy]\nffi-targets=[{targets}]"),
+        );
+        pin(&w)
+    };
+    let config = |key: &str| {
+        w.put("probe.json", &json!({"schema":"cerune-ffi-v1","functions":[
+            {"name":key,"library":lib,"symbol":"mark","abi":"C","parameters":[],"result":"void"},
+            {"name":"probe::count_calls","library":lib,"symbol":"count_calls","abi":"C","parameters":[],"result":"u64"}
+        ]}).to_string());
+    };
+    let allowed = "'probe::mark','probe::count_calls'";
+    let approved = grant(allowed);
+    config("probe::mark");
+    entry("print(renamed::count_calls());");
+    let options = ["--ffi-config", "probe.json"];
+    let hidden = run(&w, Some(&approved), &options);
+    assert!(!hidden.status.success());
+    assert!(
+        String::from_utf8_lossy(&hidden.stderr).contains("count_calls"),
+        "{hidden:?}"
+    );
+    entry("renamed::mark(); print(renamed::calls());");
+    for route in super::super::project_routes() {
+        let args = ["--route", route, "--ffi-config", "probe.json"];
+        let ok = run(&w, Some(&approved), &args);
+        assert!(ok.status.success(), "{route}: {ok:?}");
+        assert_eq!(ok.stdout, b"1\n");
+    }
+    let other = grant("'mark','renamed::mark','probe::count_calls'");
+    failure(run(&w, Some(&other), &options), "ffi-permission-denied");
+    config("mark");
+    failure(run(&w, Some(&other), &options), "ffi-unregistered");
+}
+
+#[test]
 fn project_filters_c_and_byte_calls_by_approved_name_before_loading() {
     use serde_json::{Value, json};
     let w = project();

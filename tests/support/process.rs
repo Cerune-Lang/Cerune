@@ -23,6 +23,16 @@ pub fn bounded_output_with_stdin(
     limit: Duration,
     stdin: Stdio,
 ) -> Result<Output, String> {
+    bounded_output_with_pid(command, directory, label, limit, stdin).map(|(_, output)| output)
+}
+
+pub fn bounded_output_with_pid(
+    command: &mut Command,
+    directory: &Path,
+    label: &str,
+    limit: Duration,
+    stdin: Stdio,
+) -> Result<(u32, Output), String> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -44,6 +54,7 @@ pub fn bounded_output_with_stdin(
     let mut child = command
         .spawn()
         .map_err(|error| format!("{label}: {error}"))?;
+    let pid = child.id();
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child
@@ -90,9 +101,12 @@ pub fn bounded_output_with_stdin(
             start.elapsed()
         );
     }
-    Ok(Output {
-        status,
-        stdout: fs::read(stdout).unwrap(),
-        stderr: fs::read(stderr).unwrap(),
-    })
+    Ok((
+        pid,
+        Output {
+            status,
+            stdout: fs::read(stdout).unwrap(),
+            stderr: fs::read(stderr).unwrap(),
+        },
+    ))
 }

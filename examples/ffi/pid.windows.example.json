@@ -1,0 +1,13 @@
+{
+  "schema": "cerune-ffi-v1",
+  "functions": [
+    {
+      "name": "kernel32::GetCurrentProcessId",
+      "library": "C:\\Windows\\System32\\kernel32.dll",
+      "symbol": "GetCurrentProcessId",
+      "abi": "C",
+      "parameters": [],
+      "result": "u32"
+    }
+  ]
+}

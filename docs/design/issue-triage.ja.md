@@ -2,7 +2,7 @@
 
 [English](issue-triage.en.md) · [ロードマップ](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-2026-12-27 時点で進行中の 29 件と、完了した #131・#610・#646・#657 の検証結果を掲載しています。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
+2026-12-27 時点で進行中の 38 件と、完了した #131・#610・#646・#657 の検証結果を掲載しています。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
 
 | Issue | 状況 | 更新案 |
 | --- | --- | --- |
@@ -26,6 +26,22 @@
 | [#284](https://github.com/Cerune-Lang/Cerune/issues/284) [#244](https://github.com/Cerune-Lang/Cerune/issues/244) | 設計。CPU と OS | RV64 は Sashimi の符号化が先。LiseOS の I/O は対象機器、許可と観測方法から決める。 |
 | [#93](https://github.com/Cerune-Lang/Cerune/issues/93) [#325](https://github.com/Cerune-Lang/Cerune/issues/325) | 研究。回路とリンク前の変換 | 回路には CPU の参照結果、Object の変換には元の命令と出自を用意し、個別に比較する。 |
 
+## OS の関数と標準 API・言語機能の提案
+
+右の列は検証の候補です。既存の機能や利用例を起点に、必要な変更を検討します。
+
+| Issue・対象 | 現在使える機能と例 | 次に試す案 |
+| --- | --- | --- |
+| [#669](https://github.com/Cerune-Lang/Cerune/issues/669) OS の関数 | 開発版の [Windows 例](../../examples/ffi/pid_windows.ceru)は `extern "C" from "kernel32"` で宣言した `GetCurrentProcessId` を[登録表](c-ffi.ja.md)の `kernel32::GetCurrentProcessId` と照合する。[Linux・macOS 例](../../examples/ffi/pid_posix.ceru)は `posix::getpid` を使う。両例を HIR・MIR・SSA・VM で実行できる。 | OS ハンドルの寿命、C のレコードのメモリ配置、対象 CPU ごとの呼出し規約を調べ、Native からの呼出しを検討する。 |
+| [#671](https://github.com/Cerune-Lang/Cerune/issues/671) コレクションと探索 | [`std:collections`](../../examples/sample_window.ceru) で要素を読み、値を順に探し、昇順の整数列を二分探索できる。 | キューや辞書、整列を例に、比較順、同じキーの扱い、コピー回数、必要なメモリを調べる。 |
+| [#672](https://github.com/Cerune-Lang/Cerune/issues/672) 資源の解放 | [C が確保した出力領域](c-ffi-bytes.ja.md)をコピーした後、登録済みの解放関数を呼べる。 | スコープ終了時の解放方法を比較する。早期の `return`、`?`、取消、解放失敗でも順序と回数を確かめる。 |
+| [#673](https://github.com/Cerune-Lang/Cerune/issues/673) 複数の値の受け渡し | [数値の読取り例](../../examples/files/count_report.ceru)では `binding-else` と `match` で列挙値のフィールドを取り出す。 | 商と余りをタプルで返す例で、分解束縛、入れ子のパターン、評価順を検討する。 |
+| [#674](https://github.com/Cerune-Lang/Cerune/issues/674) JSON と型変換 | [Luve](https://github.com/Cerune-Lang/Luve/blob/edc37cb231bc6a25b1517add3c4e2194f3095a3f/src/guides.ceru) は Paletta の `json` モジュールで検索条件を読む。 | 共通 API の候補で数値の精度、重複キー、深さの上限、エラー位置を比較し、名前付き型への変換を試す。 |
+| [#675](https://github.com/Cerune-Lang/Cerune/issues/675) 文字列と書式 | [`std:string`](../../src/standard/string.ceru) で UTF-8 のバイト位置を検索し、Unicode スカラー値を数えられる。 | 文字列の組立てで生じるコピーを計測し、数値の書式や書記素単位の操作を検討する。 |
+| [#676](https://github.com/Cerune-Lang/Cerune/issues/676) 並行処理と同期 | [子プロセスと TCP](async-io.ja.md) で、受付番号を使って結果を確認し、待機や取消を指定できる。 | 一般の関数を並行に実行するときの値の受渡し、同期、親の終了時に子を回収する方法を検討する。 |
+| [#677](https://github.com/Cerune-Lang/Cerune/issues/677) ファイルとストリーム | [指定ディレクトリ](file-io.ja.md)でテキストやバイト列の読取り、新規ファイルへの保存ができる。 | 一覧取得、上書き、削除に必要な権限と、部分読取り・書込みの結果を OS ごとに調べる。 |
+| [#678](https://github.com/Cerune-Lang/Cerune/issues/678) コンパイル時の計算 | [型付きの定数式](constants.ja.md)を評価し、[配列の長さ](constant-array-lengths.ja.md)に整数定数を使える。 | 利用者が定義した関数で表を作る例を試し、評価回数の上限、外部操作の制限、実行時と同じ結果や失敗位置を得る条件を検討する。 |
+
 ## 保存したアプリで確かめたこと
 
 CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使います。表の番号は開発版が扱う保存形式の版です。アプリを保存するときは、使った機能と容量に応じて形式が決まります。
@@ -38,9 +54,10 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 | 43 / 37 | Symnexa の [`origins`](owned-routes.ja.md#機械語から元の式をたどるアプリを保存する) で機械語から元の式をたどる |
 | 44 / 38 | [Paletta](owned-routes.ja.md#保存したアプリで子プロセスを実行する) で許可した子プロセスを起動する |
 | 45 / 39 | `flush();` で[次の入力を待つ前に返信する](owned-routes.ja.md#次の入力を待つ前に返信する) |
-| 46 / 40 | [Luve の3本](owned-routes.ja.md#複数ファイルのアプリを保存する) を保存する。利用者ソースの合計は64 KiBまで、1ファイルは32 KiBまで |
+| 46 / 40 | [Luve `4858a67` の3本](owned-routes.ja.md#複数ファイルのアプリを保存する) を保存する。利用者ソースの合計は64 KiBまで、1ファイルは32 KiBまで |
 | 47 / 41 | [Ribuné の3,625関数](owned-routes.ja.md#複数ファイルのアプリを保存する)を保存し、Windows・Linux 向けのアセンブリと、不正な入力での診断を再現する |
 | 48 / 42 | [Repolarium の画面](owned-routes.ja.md#git-の読取り中に画面を操作する)で Git の読取り中に選択を変更し、中断して再読込みする |
+| 49 / 43 | [資料を指定して検索できる Luve](https://github.com/Cerune-Lang/Luve/pull/10) を保存する。IR 46・VM 40 の JSON が 2 MiB を超える経路で[最大 8 MiB](owned-routes.ja.md#複数ファイルのアプリを保存する)まで扱える |
 
 開発版では `inspect-image` で[同梱ソース、保存時の上限、入出力の命令](owned-routes.ja.md#保存した命令とソースを実行前に調べる)を実行前に確認できます。
 

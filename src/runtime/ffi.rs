@@ -43,6 +43,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub const MAX_PARAMETERS: usize = 64;
+pub(crate) const MAX_NAME_BYTES: usize = 256;
 
 /// Fixed-arity functions using the platform C calling convention. None means void.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,7 +153,7 @@ enum Target {
 }
 #[cfg(any(unix, windows))]
 fn valid(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 256 && !name.contains('\0')
+    !name.is_empty() && name.len() <= MAX_NAME_BYTES && !name.contains('\0')
 }
 
 #[cfg(any(unix, windows))]

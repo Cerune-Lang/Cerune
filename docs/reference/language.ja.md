@@ -727,6 +727,21 @@ print(hypot(3.0f64, 4.0f64));
 
 呼出し時に、実行者が [登録した型](../design/c-ffi.ja.md)と照合します。実行中に登録名を選ぶ場合は `std:ffi` の `call`、バイト列を渡す場合は [`call_bytes`](../design/c-ffi-bytes.ja.md) を使います。
 
+#### 登録名に共通の接頭辞を付ける（開発版）
+
+```ceru
+extern "C" from "kernel32" {
+    fn GetCurrentProcessId() -> u32;
+}
+print(GetCurrentProcessId());
+```
+
+`from "kernel32"` を付けると、実行時の登録名は `kernel32::GetCurrentProcessId` になります。呼出しは通常の関数名で書きます。[OS ごとの例](../../examples/ffi/README.md)で、実行者が登録名に対応するライブラリとシンボルを指定する手順を確認できます。
+
+- 引用符の中は ASCII 英字か `_` で始め、以降は英数字と `_` を使います。`::` と関数名を含む登録名は最大256バイトです。
+- 中括弧には関数を1件以上宣言します。外部に公開する関数には個別に `pub fn` を使います。
+- 各関数は宣言を書いたモジュールに属します。同名の関数を使うには、モジュールごとに宣言し、import の別名で呼び分けます。
+
 ## 可変な束縛と再代入
 
 変更が必要な束縛は、宣言の先頭へ`mut`を付けます。

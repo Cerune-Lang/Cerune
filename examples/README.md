@@ -32,7 +32,7 @@
 | [ir_stages](ir_stages/README.md) | 短絡・loop・関数呼出しを実行し、HIR→MIR→LIR→Nativeの変換とtarget別ABIを観測 |
 | [network](network/README.md) | TCP の送受信と EOF、TLS 接続、HTTPS GET の応答コードと本文サイズを確認 |
 | [process_execution](process_execution/README.md) | 明示登録した子を呼び、出力・終了・失敗を値として受け取って継続 |
-| [C 関数](ffi/README.md) | 登録した `hypot` で直角三角形の斜辺を求める |
+| [C 関数](ffi/README.md) | `hypot` で斜辺を求める。開発版では OS からプロセス ID を取得する |
 | [Repolarium](repolarium/README.md) | Git のブランチ名と変更件数を登録先ごとに表示 |
 | [process_results](process_results/README.md) | 子プロセスの結果型を構築し、非0終了・部分出力・後始末・コピーを処理。実際の起動はしない |
 | [modules](modules/README.md) | import、単一ファイル版との比較、意図した停止 |
