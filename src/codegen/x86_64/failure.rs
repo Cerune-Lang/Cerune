@@ -8,6 +8,7 @@ pub(super) struct Reporter {
     pub origin: Origin,
     target: Target,
     count: usize,
+    pub return_errors: bool,
     pub data: Vec<(String, String, super::machine::Provenance)>,
 }
 
@@ -17,7 +18,22 @@ impl Reporter {
             origin: Origin::Synthetic,
             target,
             count: 0,
+            return_errors: false,
             data: Vec::new(),
+        }
+    }
+
+    pub fn append_data(self, output: &mut NativeProgram) {
+        use super::machine::{EntryKind, Section};
+        if !self.data.is_empty() {
+            output.push(EntryKind::Section(Section::ReadOnlyData));
+            for (name, value, provenance) in self.data {
+                let symbol = output.symbol(&name, Linkage::Local);
+                output
+                    .program
+                    .push(EntryKind::Label(symbol), provenance.clone());
+                output.program.push(EntryKind::CString(value), provenance);
+            }
         }
     }
 
@@ -270,6 +286,10 @@ impl Reporter {
         self.count += 1;
         self.data
             .push((label.clone(), record.clone(), output.provenance()));
+        if self.return_errors {
+            super::library::abi::return_error(output, &label);
+            return;
+        }
         // 既に実行したprintを保持してから、明示したOSのCRTでstderrへ記録します。
         // stderrへの書き込みに失敗しても、元の異常停止を必ず実行します。
         if self.target.is_linux() {

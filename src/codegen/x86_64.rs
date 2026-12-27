@@ -16,6 +16,7 @@ mod host_call;
 mod input;
 pub mod ir;
 mod layout;
+pub mod library;
 pub mod lir;
 mod lower;
 mod machine;

@@ -110,6 +110,7 @@
 - [MIRからNativeへの変換](design/native-mir.ja.md)
 - [ネイティブコードの観測](design/native-code.ja.md)
 - [自前オブジェクトエンコーダ](design/native-encoder.ja.md)
+- [Linux x86-64 で Cerune の関数を C から呼ぶ](design/native-library.ja.md)
 - [Native全体の型付きProgram構築](design/native-typed-runtime.ja.md)
 - [QBEのWindows対応](design/qbe-windows.ja.md)
 - [WAT子プロセスhost契約とABI試験](design/wat-process-host.ja.md)

@@ -6,6 +6,9 @@ use process::bounded_output;
 #[path = "support/crash_dialogs.rs"]
 mod crash_dialogs;
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+#[path = "support/native_exports.rs"]
+mod native_exports;
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 #[path = "support/native_shared.rs"]
 mod native_shared;
 #[path = "support/string_cases.rs"]

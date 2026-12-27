@@ -121,7 +121,7 @@ pub(super) fn build_into(
         super::tcp::append(&mut output);
     }
     for function in &module.functions {
-        emit_function(function, module, annotate, &mut reporter, &mut output);
+        emit_function(function, module, annotate, &mut reporter, &mut output, None);
     }
 
     output.synthetic();
@@ -209,16 +209,7 @@ pub(super) fn build_into(
     if arguments {
         super::arguments::append_entry_with_files(&mut output, files, process, database, tcp);
     }
-    if !reporter.data.is_empty() {
-        output.push(EntryKind::Section(Section::ReadOnlyData));
-        for (name, value, provenance) in reporter.data {
-            let symbol = output.symbol(&name, Linkage::Local);
-            output
-                .program
-                .push(EntryKind::Label(symbol), provenance.clone());
-            output.program.push(EntryKind::CString(value), provenance);
-        }
-    }
+    reporter.append_data(&mut output);
     if trace {
         super::trace::finish(&mut output, arguments, files, process, database, tcp);
     } else if clock {
@@ -238,12 +229,13 @@ pub(super) fn build_into(
     output
 }
 
-fn emit_function(
+pub(super) fn emit_function(
     function: &Function,
     module: &Module,
     annotate: bool,
     reporter: &mut Reporter,
     output: &mut NativeProgram,
+    export: Option<&super::library::Export>,
 ) {
     output.synthetic();
     if annotate {
@@ -252,7 +244,13 @@ fn emit_function(
 
     output.push(EntryKind::Align(4));
 
-    output.label(&function_name(function).to_string());
+    if let Some(export) = export {
+        output.global_label(export.symbol());
+    } else {
+        output.label(&function_name(function));
+    }
+    let checked = export.filter(|e| e.checked());
+    let frame_size = function.frame_size + if checked.is_some() { 16 } else { 0 };
 
     output.emit(Opcode::Push, [r64(5)]);
 
@@ -270,7 +268,10 @@ fn emit_function(
         output.emit(Opcode::Sub64, [Operand::Immediate(16), r64(4)]);
         output.emit(Opcode::Mov64, [r64(0), address(4, None, 0)]);
     }
-    emit_stack_allocation(function.frame_size, module.target, output);
+    emit_stack_allocation(frame_size, module.target, output);
+    if let Some(export) = checked {
+        export.save_result_pointer(output);
+    }
     if save_result_pointer {
         output.emit(
             Opcode::Mov64,
@@ -308,14 +309,23 @@ fn emit_function(
         if output.reuse_load(&function.instructions, index) {
             continue;
         }
+        if let Some(export) = checked
+            && matches!(instruction, Instruction::Return)
+        {
+            export.store_result(output);
+        }
         emit_instruction(
             instruction,
-            function.frame_size,
+            frame_size,
             &format!("fn_{}", function.id),
             module,
             reporter,
             output,
         );
+        // LIR writes the parameters in declaration order before the entry jump.
+        if let (Some(export), Instruction::StoreParameter { offset, .. }) = (export, instruction) {
+            export.normalize_parameter(index, *offset, output);
+        }
     }
 }
 

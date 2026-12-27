@@ -110,6 +110,7 @@ Select a version to read its release notes.
 - [Native lowering from MIR](design/native-mir.en.md)
 - [Native-code observation](design/native-code.en.md)
 - [Native object encoder](design/native-encoder.en.md)
+- [Calling Cerune functions from C on Linux x86-64](design/native-library.en.md)
 - [Typed Program construction for complete Native programs](design/native-typed-runtime.en.md)
 - [QBE Windows support](design/qbe-windows.en.md)
 - [WAT subprocess host contract and ABI probe](design/wat-process-host.en.md)

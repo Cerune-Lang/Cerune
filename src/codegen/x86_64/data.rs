@@ -6,6 +6,19 @@ use super::{
 
 /// Add data to an explicit-target Program; no assembly is parsed.
 pub(super) fn append(program: &mut Program, module: &Module) {
+    let strings: &[String] = if module.uses_strings {
+        &module.strings
+    } else {
+        &[]
+    };
+    append_values(program, strings, &module.float_constants);
+}
+
+pub(super) fn append_values<'a>(
+    program: &mut Program,
+    strings: &[String],
+    constants: impl IntoIterator<Item = &'a FloatConstant>,
+) {
     push(program, EntryKind::Section(Section::ReadOnlyData));
     let mask32 = program.declare(".Lcerune_sign_f32", Linkage::Local);
     push(program, EntryKind::Align(4));
@@ -18,20 +31,18 @@ pub(super) fn append(program: &mut Program, module: &Module) {
     push(program, EntryKind::Label(mask64));
     push(program, EntryKind::Data64(0x8000_0000_0000_0000));
     push(program, EntryKind::Data64(0));
-    if module.uses_strings {
-        for (id, value) in module.strings.iter().enumerate() {
-            let label = program.declare(format!(".Lcerune_string_{id}"), Linkage::Local);
-            push(program, EntryKind::Align(3));
-            push(program, EntryKind::Label(label));
-            push(
-                program,
-                EntryKind::Data64(u64::try_from(value.len()).expect("x86-64 string length")),
-            );
-            // Empty contents retain a zero-byte entry, distinct from the length header.
-            push(program, EntryKind::Data(value.as_bytes().to_vec()));
-        }
+    for (id, value) in strings.iter().enumerate() {
+        let label = program.declare(format!(".Lcerune_string_{id}"), Linkage::Local);
+        push(program, EntryKind::Align(3));
+        push(program, EntryKind::Label(label));
+        push(
+            program,
+            EntryKind::Data64(u64::try_from(value.len()).expect("x86-64 string length")),
+        );
+        // Empty contents retain a zero-byte entry, distinct from the length header.
+        push(program, EntryKind::Data(value.as_bytes().to_vec()));
     }
-    for constant in &module.float_constants {
+    for constant in constants {
         let (name, align, data) = match *constant {
             FloatConstant::F32 { id, bits } => {
                 (format!(".Lcerune_f32_{id}"), 2, EntryKind::Data32(bits))

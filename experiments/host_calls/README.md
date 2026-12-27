@@ -1,8 +1,26 @@
-# VM埋め込みとWAT関数公開の比較
+# Cerune の関数を C と JavaScript から呼ぶ
 
 [English](README.en.md)
 
-[#161の設計](../../docs/design/typed-host-calls.ja.md)に使う固定関数の実験です。**固定関数の比較実験そのものは製品の公開APIではありません。** 末尾には、別途実装した製品Rust APIの利用例も置いています。 Ceruneのプログラムは[examples/host_calls](../../examples/host_calls/README.md)、補助コードはこちらに分けています。
+## C から Native の関数を呼ぶ
+
+Linux x86-64 GNU で Rust と C コンパイラを使います。リポジトリ直下で実行すると、[関数の選択と生成](native/main.rs)から [C での呼出し](native/host.c)まで試せます。生成した Object と ASM を順にリンクします。
+
+```sh
+d=$(mktemp -d)/demo
+cargo run --locked --example native_library -- "$d"
+for input in "$d/demo.o" "$d/demo.s"; do
+  cc -shared -nostdlib -Wl,-z,defs,-z,text "$input" -o "$d/demo.so"
+  cc -std=c11 -O2 -Wall -Werror -I"$d" experiments/host_calls/native/host.c "$d/demo.so" -o "$d/host"
+  "$d/host"
+done
+```
+
+[同じ2関数](native/demo.ceru)をどちらの経路でも呼びます。加算結果は `3.75` です。次の減算は桁あふれの位置を返し、出力先には `10` が残ります。最後の減算は `-15` を返します。`$d/demo.h` で引数の型、`$d/exports.json` で関数名と宣言位置、`$d/demo.s` で命令と出自を確認できます。[呼出し規約と対象範囲](../../docs/design/native-library.ja.md)も参照してください。
+
+## VM 埋め込みと WAT 関数公開を比較する
+
+[#161 の設計](../../docs/design/typed-host-calls.ja.md)に使った固定関数の実験です。[Cerune のサンプル](../../examples/host_calls/README.md)とこのディレクトリの補助コードを使います。末尾に公開 Rust API の利用例があります。
 
 ## 再現
 

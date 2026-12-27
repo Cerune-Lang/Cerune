@@ -103,6 +103,8 @@ movq 0(%rdi), %rdi
 
 [共有リンク試験](../../tests/support/native_shared.rs)では、同じプログラムの ASM と Object から実行ファイルと共有ライブラリを作ります。Linux x86-64 GNU で子プロセスが `dlopen` で読み込み、既存の `main` を呼びます。正常時と深さ上限を超えたときの出力、診断、終了値を比較します。`build native` が配布用に作るのは引き続き実行ファイルです。
 
+数値関数を C から直接呼ぶ場合は、[Native ライブラリの Rust API](native-library.ja.md) で公開名と失敗時の戻り方を選べます。
+
 ### 移行時の試験
 
 [接続試験](../../tests/support/sashimi_connection.rs)では移行時の135例を使い、Windows と Linux、通常の MIR と SSA 経由、出自注釈の有無を組み合わせます。[移行時のエンコーダ](../../tests/support/native_object_reference/README.md)と Object 全体や診断を照合します。Linux で `flush();` を使う3例では `stdout` の読出しを移行時の1命令に戻して比較します。現在の2命令は[出自と再配置の試験](../../tests/native_program.rs)と共有リンク試験で確認します。[Sashimi の Cerune 移植](https://github.com/Cerune-Lang/Sashimi/issues/2)と公開 ABI の安定化は今後の作業です。
