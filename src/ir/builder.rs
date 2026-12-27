@@ -4,7 +4,7 @@ use std::{
 };
 
 mod constants;
-pub(super) use constants::constant_order;
+pub(super) use constants::{constant_order, float_text};
 mod slices;
 
 use crate::{

@@ -57,6 +57,9 @@ struct Procedure {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Body {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    // (last instruction, declaration index, reference expression NodeId)
+    constant_uses: Vec<(usize, usize, usize)>,
     slots: Vec<Slot>,
     instructions: Vec<Step>,
 }
@@ -226,7 +229,8 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
-        super::VM_CONSTANT_MATCHES.. => super::IR_CONSTANT_MATCHES,
+        super::VM_DATA_CONSTANTS.. => super::IR_DATA_CONSTANTS,
+        super::VM_CONSTANT_MATCHES => super::IR_CONSTANT_MATCHES,
         super::VM_LARGE_PROJECT.. => super::IR_LARGE_PROJECT,
         super::VM_EXTENDED_IDS.. => super::IR_ORDERED_BINDINGS,
         super::VM_BUNDLED => super::IR_BUNDLED,
@@ -544,6 +548,7 @@ impl Scalar {
 // parsing the source or lowering the program again.
 #[derive(Default)]
 struct Branches {
+    constants: HashMap<NodeId, (usize, NodeId)>,
     string_indices: std::collections::HashSet<NodeId>,
     logical: HashMap<NodeId, LogicalOp>,
     loops: HashMap<NodeId, LoopJump>,
@@ -562,6 +567,11 @@ impl Branches {
         crate::ir::visit_program(
             program,
             &mut |e| {
+                if let ExprKind::Constant { id, value } = &e.kind
+                    && constants::typed(&value.ty)
+                {
+                    branches.constants.insert(value.id, (*id, e.id));
+                }
                 if let ExprKind::ConvertInteger {
                     syntax: ConversionSyntax::StringIndex,
                     ..
@@ -1061,6 +1071,19 @@ impl Body {
         types: &[crate::ir::TypeDefinition],
     ) -> Result<Self, &'static str> {
         Ok(Self {
+            constant_uses: instructions
+                .iter()
+                .enumerate()
+                .filter_map(|(pc, step)| {
+                    let InstructionOrigin::Source { node_id, .. } = step.origin else {
+                        return None;
+                    };
+                    branches
+                        .constants
+                        .get(&node_id)
+                        .map(|&(id, site)| (pc, id, site.0))
+                })
+                .collect(),
             slots: slots
                 .into_iter()
                 .enumerate()
@@ -1301,7 +1324,9 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
 }
 
 fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
-    super::check_image_size(bytes, super::VM_LARGE_PROJECT..=super::MAX_VM_FORMAT)?;
+    super::check_image_size(bytes, |version| {
+        (super::VM_LARGE_PROJECT..=super::MAX_VM_FORMAT).contains(&version)
+    })?;
     let mut image: VmImage = serde_json::from_slice(bytes).map_err(|_| "invalid VM image")?;
     if bytes.len() > image.byte_limit() {
         return Err("image too large");
@@ -1346,6 +1371,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let mut ids = std::collections::HashSet::new();
     if !image.constants.is_empty() {
         for body in std::iter::once(&image.entry).chain(image.functions.iter().map(|f| &f.body)) {
+            ids.extend(body.constant_uses.iter().map(|&(_, _, id)| NodeId(id)));
             ids.extend(
                 body.instructions
                     .iter()
@@ -1353,11 +1379,13 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
             );
         }
     }
-    let vm_constants = constants::restore(
+    let (vm_constants, _) = constants::restore(
         image.constants,
         &sources,
         &mut ids,
         ir_capacity(image.vm_format_version),
+        &image.records,
+        &layouts,
     )?;
     constants::check_initializers(&vm_constants, &image.records, |id, site, root| {
         verify::constant_match(image.functions.get(id)?, &image.records, site, root)

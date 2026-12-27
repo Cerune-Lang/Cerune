@@ -197,8 +197,11 @@ const VM_CONSTANT_MATCHES: u16 = 48;
 // IR 35 with a named encoding over 1 MiB. Its operations and ID limits
 // stay the same. A VM image has its own encoding and size check.
 const IR_DENSE_UTF8: u16 = 55;
-const MAX_IR_FORMAT: u16 = IR_DENSE_UTF8;
-const MAX_VM_FORMAT: u16 = VM_CONSTANT_MATCHES;
+// Typed constants keep their initializer and the complete computed value.
+const IR_DATA_CONSTANTS: u16 = 56;
+const VM_DATA_CONSTANTS: u16 = 49;
+const MAX_IR_FORMAT: u16 = IR_DATA_CONSTANTS;
+const MAX_VM_FORMAT: u16 = VM_DATA_CONSTANTS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -734,6 +737,10 @@ impl Binding {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Value {
+    DataConstant {
+        constant: usize,
+        node_ids: Vec<u32>,
+    },
     Constant {
         constant: usize,
         value_id: u32,
@@ -1381,6 +1388,8 @@ struct Decoder<'a> {
     // A short read ID can refer to a long name many times. Bound the
     // expanded names as well as the serialized input.
     remaining_read_names: usize,
+    // Shared between initializers and executable code in the same image.
+    remaining_constant_bytes: usize,
 }
 
 impl<'a> Decoder<'a> {
@@ -1413,6 +1422,7 @@ impl<'a> Decoder<'a> {
             split_index: false,
             bindings: HashMap::new(),
             remaining_read_names: MAX_READ_NAME_BYTES,
+            remaining_constant_bytes: MAX_BYTES,
         }
     }
 
@@ -1562,6 +1572,9 @@ impl<'a> Decoder<'a> {
     ) -> Result<Expr, &'static str> {
         let (id, span) = self.check(&node)?;
         let (ty, kind) = match node.op {
+            Value::DataConstant { constant, node_ids } => {
+                self.data_constant(constant, node_ids, span)?
+            }
             Value::Constant { constant, value_id } => {
                 self.constant(constant, value_id, None, span)?
             }
@@ -2584,7 +2597,7 @@ fn check_dense_size(
 // Serde skips all other fields and accepts either field order.
 fn check_image_size(
     bytes: &[u8],
-    large_versions: std::ops::RangeInclusive<u16>,
+    large_version: impl FnOnce(u16) -> bool,
 ) -> Result<(), &'static str> {
     #[derive(Deserialize)]
     struct Header {
@@ -2595,7 +2608,7 @@ fn check_image_size(
         return Ok(());
     }
     if bytes.len() > MAX_BYTES
-        || !matches!(serde_json::from_slice::<Header>(bytes), Ok(header) if large_versions.contains(&header.format_version))
+        || !matches!(serde_json::from_slice::<Header>(bytes), Ok(header) if large_version(header.format_version))
     {
         return Err("image too large");
     }
@@ -2604,7 +2617,12 @@ fn check_image_size(
 
 fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     // IR 55 still fits in 2 MiB. Reject larger input before decoding the nodes.
-    check_image_size(bytes, IR_LARGE_PROJECT..=IR_CONSTANT_MATCHES)?;
+    check_image_size(bytes, |version| {
+        matches!(
+            version,
+            IR_LARGE_PROJECT..=IR_CONSTANT_MATCHES | IR_DATA_CONSTANTS
+        )
+    })?;
     let mut image: Image = serde_json::from_slice(bytes).map_err(|_| "invalid image")?;
     let format_version = image.format_version;
     if format_version == IR_DENSE_PROJECT {
@@ -2660,8 +2678,14 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     let has_records = image.format_version >= IR_GENERICS && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || has_records)?;
     let mut ids = HashSet::new();
-    let constant_definitions =
-        constants::restore(image.constants, &sources, &mut ids, image.format_version)?;
+    let (constant_definitions, remaining_constant_bytes) = constants::restore(
+        image.constants,
+        &sources,
+        &mut ids,
+        image.format_version,
+        &image.records,
+        &sizes,
+    )?;
     let mut type_definitions = records::restore(&image.records, &sources)?;
     let mut decoder = Decoder::new(
         image.format_version,
@@ -2678,6 +2702,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     {
         decoder.tasks = Some(process::TaskTypes::restore(&type_definitions, &sources)?);
     }
+    decoder.remaining_constant_bytes = remaining_constant_bytes;
     decoder.records = &image.records;
     decoder.layouts = &sizes;
     decoder.signatures = &signatures;
