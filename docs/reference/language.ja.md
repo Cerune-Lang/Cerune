@@ -244,6 +244,20 @@ print(text);  // こんにちは、世界！
 
 結果が空なら静的な空文字列を使い、それ以外は新しく確保します。右辺の評価後に旧値を解放するため、自己代入や旧値を引数に使う再代入も有効です。動的内容の既定予算は64 MiBで、`--string-heap-limit <bytes>`により実行前に変更できます。定数評価は独立した64 MiBです。[所有・寿命と失敗の契約](../design/dynamic-data.ja.md)を参照してください。
 
+### 配列の文字列を区切り文字でつなぐ
+
+`std:string` の `join(borrow parts: [string], separator: string) -> string` は、隣り合う要素の間に区切り文字を入れます。固定長配列と動的配列のどちらも、全体または指定した範囲を渡せます。
+
+```cerune
+import "std:string" as str;
+fields: [string; 3] = ["東京", "", "横浜"];
+print(str::join(borrow fields, ","));       // 東京,,横浜
+print(str::join(borrow fields, ""));        // 東京横浜
+print(str::join(borrow fields[1..3], "/")); // /横浜
+```
+
+空の要素も 1 件として数えます。範囲が空なら `""`、1 件ならその文字列を返します。[駅名をつなぐ例](../../examples/string_join.ceru)と[作業配列の使用量](../design/strings.ja.md)も参照してください。
+
 ### UTF-8のバイト数
 
 `byte_len(text)`は`string`を一つ受け取り、保持しているUTF-8のバイト数を`i64`で返します。引数は一度だけ評価します。

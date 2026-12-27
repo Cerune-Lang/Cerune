@@ -117,6 +117,9 @@ print(s::validate_utf8_offset(block));"#, 64, Some("水\0A\r\n\n\n01234567A\0BCD
             (utf8_cases::DYNAMIC.0, 5, Some(utf8_cases::DYNAMIC.1), Some("56")),
             (utf8_cases::FIXED.0, 11, Some(utf8_cases::FIXED.1), Some("0")),
             (utf8_cases::FIXED.0, 10, None, Some("0")),
+            (utf8_cases::JOIN.0, 21, Some(utf8_cases::JOIN.1), Some("216")),
+            (utf8_cases::JOIN.0, 20, None, Some("216")),
+            (utf8_cases::JOIN.0, 21, None, Some("215")),
         ]).enumerate() {
         let source_path = w.0.join("source.ceru");
         fs::write(&source_path, source).unwrap();
@@ -128,6 +131,10 @@ print(s::validate_utf8_offset(block));"#, 64, Some("水\0A\r\n\n\n01234567A\0BCD
         let vm = output(&w, Command::new(cerune).arg("run-vm").arg(&source_path).args(&limits).args(["--diagnostic-format", "runtime-v1"]), "vm");
         if let Some(expected) = expected { assert!(vm.status.success()); assert_eq!(vm.stdout, expected.as_bytes()); }
         else { assert!(!vm.status.success()); assert!(vm.stderr.starts_with(b"cerune: runtime-v1 code=")); }
+        if source == utf8_cases::JOIN.0 && expected.is_none() {
+            assert_eq!(vm.stdout, b"before\n");
+            assert!(vm.stderr.starts_with(b"cerune: runtime-v1 code=allocation-limit-exceeded "));
+        }
         if source == utf8_cases::FIXED.0 && expected.is_none() {
             let (prior, _) = utf8_cases::FIXED.1.split_once("Ok{text: \"A🚀\"}").unwrap();
             assert_eq!(vm.stdout, prior.as_bytes());

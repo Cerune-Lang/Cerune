@@ -137,6 +137,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `bool` | `true` / `false` | [boolean_comparisons.ceru](boolean_comparisons.ceru)、[short_circuit.ceru](short_circuit.ceru) | 比較・否定と、評価を省く短絡評価 |
 | `string` | 内容が不変のUTF-8文字列 | [string_values.ceru](string_values.ceru)、[string_byte_length.ceru](string_byte_length.ceru)、[string_scalar_count.ceru](string_scalar_count.ceru)、[string_concat.ceru](string_concat.ceru) | 日本語・比較・バイト数・連結・再代入とコピーの独立性 |
 
+[string_join.ceru](string_join.ceru) は、駅名の配列から「品川・川崎」を作ります。空の項目があるときも区切り文字の数を確認できます。
+
 [string_origins.ceru](string_origins.ceru)は文字列の処理をCerune IRと出自注釈付きLLVMで辿る例です。文字列の内容は不変ですが、mutな束縛への再代入はできます。
 
 ### 配列と構造体：型を組み合わせる

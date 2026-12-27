@@ -131,3 +131,35 @@ pub fn slice(text: string, start: i64, end: i64) -> opt::Option<string> {
     }
     return opt::Option::<string>::Some { value: __cerune_string_from_utf8_bytes(data) };
 }
+
+// Count complete strings first so the buffer has one slot per output byte.
+pub fn join(borrow parts: [string], separator: string) -> string {
+    count: i64 = array_len(parts);
+    if count == 0 { return ""; }
+    if count == 1 { return parts[0]; }
+    gap: i64 = byte_len(separator);
+    mut size: i64 = (count - 1) * gap;
+    for (mut i: i64 = 0; i < count; i = i + 1) {
+        size = size + byte_len(parts[i]);
+    }
+    if size == 0 { return ""; }
+
+    mut data: [u8] = array_repeat::<u8>(0u8, size);
+    mut offset: i64 = 0;
+    for (mut i: i64 = 0; i < count; i = i + 1) {
+        if i > 0 {
+            for (mut j: i64 = 0; j < gap; j = j + 1) {
+                data[offset + j] = separator[j];
+            }
+            offset = offset + gap;
+        }
+        part: string = parts[i];
+        length: i64 = byte_len(part);
+        for (mut j: i64 = 0; j < length; j = j + 1) {
+            data[offset + j] = part[j];
+        }
+        offset = offset + length;
+    }
+    // Every part and separator contributes an entire valid UTF-8 sequence.
+    return __cerune_string_from_utf8_bytes(data);
+}

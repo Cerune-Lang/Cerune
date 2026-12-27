@@ -244,6 +244,20 @@ print(text);  // こんにちは、世界！
 
 An empty result uses static storage; every nonempty result allocates. Reassignment releases the old value after evaluating the RHS, allowing self-assignment and use of the old value as an argument. The default live payload budget is 64 MiB, configurable before execution with `--string-heap-limit <bytes>`. Constant evaluation has an independent 64 MiB budget. See the [ownership, lifetime, and failure contract](../design/dynamic-data.en.md).
 
+### Joining strings from an array
+
+The `std:string` function `join(borrow parts: [string], separator: string) -> string` places the separator between adjacent elements. Pass all or part of a fixed or dynamic array.
+
+```cerune
+import "std:string" as str;
+fields: [string; 3] = ["Tokyo", "", "Yokohama"];
+print(str::join(borrow fields, ","));       // Tokyo,,Yokohama
+print(str::join(borrow fields, ""));        // TokyoYokohama
+print(str::join(borrow fields[1..3], "/")); // /Yokohama
+```
+
+An empty string still counts as an element. An empty range returns `""`. A single element returns that string. See the [station names example](../../examples/string_join.ceru) and [temporary array costs](../design/strings.en.md).
+
 ### UTF-8 byte length
 
 `byte_len(text)` accepts one `string` and returns its stored UTF-8 byte count as `i64`. Its argument is evaluated once.

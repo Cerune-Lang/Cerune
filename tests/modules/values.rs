@@ -150,6 +150,31 @@ fn byte_field_failure_keeps_the_next_read_and_original_array() {
 }
 
 #[test]
+fn join_inserts_separators_between_fields_and_reuses_single_strings() {
+    check(
+        include_str!("../../examples/string_join.ceru"),
+        "東京 → 品川 → 川崎 → 横浜\n品川・川崎\n東京,,横浜\n東京横浜\n",
+        &[],
+    );
+    check(
+        r#"import "std:string" as s;
+        fields: [string; 3] = ["", "", "last"];
+        print(s::join(borrow fields[1..1], "/"));
+        print(s::join(borrow fields[2..3], "/"));
+        print(s::join(borrow fields[0..2], ""));"#,
+        "\nlast\n\n",
+        &["--string-heap-limit", "0", "--array-heap-limit", "0"],
+    );
+    check(
+        r#"import "std:string" as s;
+        fields: [string; 3] = ["", "", ""];
+        print(s::join(borrow fields, "\0\r\n"));"#,
+        "\0\r\n\0\r\n\n",
+        &["--string-heap-limit", "6", "--array-heap-limit", "48"],
+    );
+}
+
+#[test]
 fn utf8_limits_empty_substrings_nul_and_lexical_separators() {
     check(
         r#"

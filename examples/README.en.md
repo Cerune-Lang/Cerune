@@ -137,6 +137,8 @@ Ordinary integer overflow stops execution. [wrapping.ceru](wrapping.ceru) detect
 | `bool` | `true` / `false` | [boolean_comparisons.ceru](boolean_comparisons.ceru), [short_circuit.ceru](short_circuit.ceru) | comparison, negation, and skipped evaluation through short-circuiting |
 | `string` | immutable UTF-8 content | [string_values.ceru](string_values.ceru), [string_byte_length.ceru](string_byte_length.ceru), [string_scalar_count.ceru](string_scalar_count.ceru), [string_concat.ceru](string_concat.ceru) | Japanese text, equality, byte length, concatenation, and independent copies after reassignment |
 
+[string_join.ceru](string_join.ceru) joins the station names in a slice to produce `品川・川崎`. It also shows how separators preserve empty fields.
+
 [string_origins.ceru](string_origins.ceru) traces string operations through Cerune IR and annotated LLVM. String content is immutable; mutable bindings can be reassigned.
 
 ### Arrays and products: combining types

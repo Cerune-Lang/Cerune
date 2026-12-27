@@ -157,3 +157,14 @@ Windows x64、Rust 1.98.0。[変更前](https://github.com/Cerune-Lang/Cerune/co
 `stream` の行は、`run_with_output` などで受け取ったバイトをその都度、用意しておいた期待値と照合した結果です。3通りの行数すべてで、変更前後とも `peak_live_delta` は 14,352〜19,408 バイトでした。出力を後で読み返すときは文字列を受け取る API、その場で比較を終えられるときは逐次出力を選べます。
 
 プロセス全体も各版2回、5 ms 間隔で `PeakWorkingSet64` を読みました。観測した最大値は 2,047 行で 32,276 → 24,012 KiB、2,049 行で 32,260 → 32,316 KiB でした。後者は出力の作成中に領域が広がるため、プロセス全体での削減は確認できませんでした。
+
+## 1,000 行をつなぐ
+
+[計測例](string_join.ceru)は、各行に `[concat のループ, join]` の所要時間をナノ秒で表示します。Windows で生成 C と VM を比較するには、リポジトリの先頭で次のコマンドを実行します。[測定結果と使用量](../../docs/design/strings.ja.md)に入力と測定回数を記載しています。
+
+```sh
+cerune run-vm experiments/timing/string_join.ceru
+cerune emit-c experiments/timing/string_join.ceru -o target/string-join.c
+clang -O2 target/string-join.c -o target/string-join.exe
+./target/string-join.exe
+```

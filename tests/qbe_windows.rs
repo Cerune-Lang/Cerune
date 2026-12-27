@@ -253,6 +253,8 @@ mod execution {
             (utf8_cases::FIXED.0, 11, Some(utf8_cases::FIXED.1)),
             (utf8_cases::FIXED.0, 10, None),
             (utf8_cases::DYNAMIC.0, 5, Some(utf8_cases::DYNAMIC.1)),
+            (utf8_cases::JOIN.0, 21, Some(utf8_cases::JOIN.1)),
+            (utf8_cases::JOIN.0, 20, None),
             (concat_cases::BORROWED_READS.0, 30, Some(concat_cases::BORROWED_READS.1)),
             (concat_cases::BORROWED_READS.0, 29, None),
             (concat_cases::INLINE_READS.0, 2, Some(concat_cases::INLINE_READS.1)),

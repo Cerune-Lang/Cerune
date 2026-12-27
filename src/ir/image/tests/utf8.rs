@@ -142,7 +142,8 @@ fn utf8_ranges_and_module_origins_are_checked_before_execution() {
             }
             checked += 1;
         }
-        assert_eq!(checked, 4);
+        // try_from_utf8, try_from_utf8_slice, from_utf8, slice and join.
+        assert_eq!(checked, 5);
         // Each table also has a limit independent of the serialized byte count.
         let mut extra = image.clone();
         let functions = extra["functions"].as_array_mut().unwrap();

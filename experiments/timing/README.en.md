@@ -157,3 +157,14 @@ Row 2,049 grew the buffer to 16,781,312 bytes. The returned string had capacity 
 Rows marked `stream` compare each write from APIs such as `run_with_output` against the prepared bytes. Across all three row counts, `peak_live_delta` ranged from 14,352 to 19,408 bytes in both versions. Use capture when the caller needs to read the result later, or stream when it can finish checking as it goes.
 
 We also sampled `PeakWorkingSet64` for the entire process every 5 ms over two runs per version. The highest readings were 32,276 → 24,012 KiB at 2,047 rows and 32,260 → 32,316 KiB at 2,049 rows. With the extra growth during printing, the second case showed no reduction in peak working set.
+
+## Joining 1,000 lines
+
+The [benchmark](string_join.ceru) prints one pair of durations per line in nanoseconds, ordered as `[concat loop, join]`. Run these commands from the repository root to compare generated C and the VM on Windows. See [timing and memory results](../../docs/design/strings.en.md) for the input and sampling method.
+
+```sh
+cerune run-vm experiments/timing/string_join.ceru
+cerune emit-c experiments/timing/string_join.ceru -o target/string-join.c
+clang -O2 target/string-join.c -o target/string-join.exe
+./target/string-join.exe
+```
