@@ -290,6 +290,7 @@ pub(super) enum Data {
     MultiFile,
     LargeProject,
     ProcessTasks,
+    WideBundle,
 }
 
 impl Data {
@@ -301,7 +302,9 @@ impl Data {
         let bytes = sources::total_bytes(entry, imports);
         if bytes > MAX_SOURCE_BYTES {
             let user = sources::user_bytes(entry, imports);
-            return if user > MULTI_FILE_BYTES || sources::has_wide_user_file(entry, imports) {
+            return if bytes - user > MAX_SOURCE_BYTES {
+                Self::WideBundle
+            } else if user > MULTI_FILE_BYTES || sources::has_wide_user_file(entry, imports) {
                 Self::LargeProject
             } else if user > MAX_SOURCE_BYTES {
                 Self::MultiFile
@@ -385,6 +388,7 @@ impl Data {
             Self::LargeProject => Some((IR_LARGE_PROJECT, VM_LARGE_PROJECT)),
             Self::Flush => Some((IR_FLUSH, VM_FLUSH)),
             Self::ProcessTasks => Some((IR_PROCESS_TASKS, VM_PROCESS_TASKS)),
+            Self::WideBundle => Some((IR_WIDE_BUNDLE, VM_WIDE_BUNDLE)),
             Self::Process => Some((IR_PROCESS, VM_PROCESS)),
             Self::BundledAllowance => Some((IR_BUNDLED, VM_BUNDLED)),
             Self::Equality => Some((IR_EQUALITY, VM_EQUALITY)),

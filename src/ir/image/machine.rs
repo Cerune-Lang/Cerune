@@ -1287,7 +1287,10 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         return Err("VM format exceeds the required capacity");
     }
     let definitions = records::restore(&image.records, &sources)?;
-    if image.vm_format_version == super::VM_PROCESS_TASKS {
+    if image.vm_format_version == super::VM_PROCESS_TASKS
+        || (image.vm_format_version == super::VM_WIDE_BUNDLE
+            && super::process::has_task_wrapper(&sources))
+    {
         let types = super::process::TaskTypes::restore(&definitions, &sources)?;
         for f in &image.functions {
             for step in &f.body.instructions {

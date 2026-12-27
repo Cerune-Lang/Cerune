@@ -54,13 +54,15 @@ const DYNAMIC_BYTES: usize = 32 * 1024;
 const DISPLAY_BINDINGS: usize = 128;
 // Formats through IR 30 and VM 25 also cap the total source text at 16 KiB.
 const LEGACY_BYTES: usize = 16 * 1024;
-/// Maximum UTF-8 bytes for a single user source or all bundled modules.
+/// Maximum UTF-8 bytes for one standard module or a standalone user source.
 pub const MAX_SOURCE_BYTES: usize = 32 * 1024;
+/// Combined allowance for standard modules verified against this compiler.
+pub const MAX_BUNDLED_SOURCE_BYTES: usize = 64 * 1024;
 /// Maximum per file when at least two user files are present.
 pub const MAX_PROJECT_FILE_BYTES: usize = 64 * 1024;
 const MULTI_FILE_BYTES: usize = 64 * 1024;
 /// Combined UTF-8 bytes for user files in a multi-file program.
-/// Verified standard modules have their own 32 KiB allowance.
+/// Verified standard modules count towards MAX_BUNDLED_SOURCE_BYTES.
 pub const MAX_PROJECT_SOURCE_BYTES: usize = 192 * 1024;
 
 /// Per-file limit used by the image writer and its diagnostics.
@@ -177,8 +179,12 @@ const VM_DENSE_PROJECT: u16 = 43;
 // or higher IDs. The number of bytes in the encoding is independent of IDs.
 const IR_PROJECT_IDS: u16 = 50;
 const VM_PROJECT_IDS: u16 = 44;
-const MAX_IR_FORMAT: u16 = IR_PROJECT_IDS;
-const MAX_VM_FORMAT: u16 = VM_PROJECT_IDS;
+// More than 32 KiB of verified standard sources. A single standard
+// module must still fit in 32 KiB. User file limits remain unchanged.
+const IR_WIDE_BUNDLE: u16 = 51;
+const VM_WIDE_BUNDLE: u16 = 45;
+const MAX_IR_FORMAT: u16 = IR_WIDE_BUNDLE;
+const MAX_VM_FORMAT: u16 = VM_WIDE_BUNDLE;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2532,7 +2538,9 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     if image.format_version >= IR_PROCESS && process::has_wrapper(&sources) {
         decoder.process = Some(process::Types::restore(&type_definitions, &sources)?);
     }
-    if image.format_version == IR_PROCESS_TASKS {
+    if image.format_version == IR_PROCESS_TASKS
+        || (image.format_version == IR_WIDE_BUNDLE && process::has_task_wrapper(&sources))
+    {
         decoder.tasks = Some(process::TaskTypes::restore(&type_definitions, &sources)?);
     }
     decoder.records = &image.records;

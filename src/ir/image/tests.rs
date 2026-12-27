@@ -5,6 +5,7 @@ mod arguments;
 mod arrays;
 mod bindings;
 mod branches;
+mod bundled_sources;
 mod capacity;
 mod compact;
 mod conversions;

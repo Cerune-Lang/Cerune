@@ -126,7 +126,7 @@ fn build_error(route: &str, error: &str, sources: &SourceMap) -> String {
     }
     for (kind, bytes, limit) in [
         ("user sources", user, image::MAX_PROJECT_SOURCE_BYTES),
-        ("bundled modules", bundled, image::MAX_SOURCE_BYTES),
+        ("bundled modules", bundled, image::MAX_BUNDLED_SOURCE_BYTES),
     ] {
         if bytes > limit {
             message.push_str(&format!("; {kind} total {bytes} bytes (limit {limit})"));

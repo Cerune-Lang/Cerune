@@ -39,6 +39,10 @@ pub(super) struct Types {
 
 pub(super) const TASK_MODULE: &str = "std:process::task";
 
+pub(super) fn has_task_wrapper(sources: &SourceMap) -> bool {
+    module_id(sources, TASK_MODULE).is_some()
+}
+
 // Only an instruction crosses the save/load boundary. Job slots, grants and
 // results belong to an execution. TCP uses different arguments and ownership.
 #[derive(Clone, Copy, Serialize, Deserialize)]
