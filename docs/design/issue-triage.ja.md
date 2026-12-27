@@ -2,7 +2,7 @@
 
 [English](issue-triage.en.md) · [ロードマップ](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-2026-12-27 時点で進行中の 38 件と、完了した #131・#610・#646・#657 の検証結果を掲載しています。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
+2026-12-27 時点で進行中の 40 件と、完了した #131・#610・#646・#657・#674 の検証結果を掲載しています。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
 
 | Issue | 状況 | 更新案 |
 | --- | --- | --- |
@@ -36,11 +36,13 @@
 | [#671](https://github.com/Cerune-Lang/Cerune/issues/671) コレクションと探索 | [`std:collections`](../../examples/sample_window.ceru) で要素を読み、値を順に探し、昇順の整数列を二分探索できる。 | キューや辞書、整列を例に、比較順、同じキーの扱い、コピー回数、必要なメモリを調べる。 |
 | [#672](https://github.com/Cerune-Lang/Cerune/issues/672) 資源の解放 | [C が確保した出力領域](c-ffi-bytes.ja.md)をコピーした後、登録済みの解放関数を呼べる。 | スコープ終了時の解放方法を比較する。早期の `return`、`?`、取消、解放失敗でも順序と回数を確かめる。 |
 | [#673](https://github.com/Cerune-Lang/Cerune/issues/673) 複数の値の受け渡し | [数値の読取り例](../../examples/files/count_report.ceru)では `binding-else` と `match` で列挙値のフィールドを取り出す。 | 商と余りをタプルで返す例で、分解束縛、入れ子のパターン、評価順を検討する。 |
-| [#674](https://github.com/Cerune-Lang/Cerune/issues/674) JSON と型変換 | [Paletta の JSON ライブラリ](https://github.com/Cerune-Lang/Paletta/blob/296a62350992ad0b179e6c5e2e9619abb505380b/docs/json.ja.md)は数値の表記を保ち、キーの重複や深さの超過をバイト位置付きで返す。検証計画で空文字列と項目の欠落を判別できる。[公開関数の比較](https://github.com/Cerune-Lang/Paletta/blob/6f7c8c565c9620c456c897316b583e01acd69889/docs/exports.ja.md)では、Native と WAT の JSON から型・名前・ソース位置を照合し、Luve が要約を返す。 | 名前付き型への変換と、大きな配列を順に読むときのメモリ使用量を調べる。 |
-| [#675](https://github.com/Cerune-Lang/Cerune/issues/675) 文字列と書式 | `std:string` で UTF-8 のバイト位置を検索し、Unicode スカラー値を数えられる。開発版の [`join`](../../examples/string_join.ceru) で文字列をつなぎ、[1,000 行のコピー量と実行時間](strings.ja.md)を比較した。 | 数値の書式や書記素単位の操作を検討する。 |
+| [#675](https://github.com/Cerune-Lang/Cerune/issues/675) 文字列と書式 | `std:string` で UTF-8 のバイト位置を検索し、Unicode スカラー値を数えられる。開発版の [`join`](../../examples/string_join.ceru) で文字列をつなぎ、[1,000 行のコピー量と実行時間](strings.ja.md)を比較した。 | 長い JSON の値を `slice` で切り出す際の一時配列を測る。数値の書式や書記素単位の操作も検討する。 |
 | [#676](https://github.com/Cerune-Lang/Cerune/issues/676) 並行処理と同期 | [子プロセスと TCP](async-io.ja.md) で、受付番号を使って結果を確認し、待機や取消を指定できる。 | 一般の関数を並行に実行するときの値の受渡し、同期、親の終了時に子を回収する方法を検討する。 |
 | [#677](https://github.com/Cerune-Lang/Cerune/issues/677) ファイルとストリーム | [指定ディレクトリ](file-io.ja.md)でテキストやバイト列の読取り、新規ファイルへの保存ができる。 | 一覧取得、上書き、削除に必要な権限と、部分読取り・書込みの結果を OS ごとに調べる。 |
 | [#678](https://github.com/Cerune-Lang/Cerune/issues/678) コンパイル時の計算 | [型付きの定数式](constants.ja.md)を評価し、[配列の長さ](constant-array-lengths.ja.md)に整数定数を使える。 | 利用者が定義した関数で表を作る例を試し、評価回数の上限、外部操作の制限、実行時と同じ結果や失敗位置を得る条件を検討する。 |
+| [#687](https://github.com/Cerune-Lang/Cerune/issues/687) TOML | [プロジェクトの設定](project-core.ja.md)を例に、アプリで扱いたい項目を調べる。 | 値の往復と、コメントや順序を保つ編集の需要を確認する。 |
+| [#688](https://github.com/Cerune-Lang/Cerune/issues/688) CSV | 計測や数値計算の表を入力例にする。 | 引用符内の改行、空欄、先頭ゼロを含む表を読み、元の行・列とメモリ使用量を確認する。 |
+| [#689](https://github.com/Cerune-Lang/Cerune/issues/689) CBOR・MessagePack | バイト列を含む検証記録で形式の候補を比較する。 | JSON で Base64 を使う場合も含めて、値の往復、出力サイズ、時間を測る。 |
 
 ## 保存したアプリで確かめたこと
 
@@ -78,6 +80,8 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 3. 仕様案は採否と理由、外部ツールの制約は対象版と再現例、研究は検証方法と普段使う経路への影響を記録する。公開前に[親 Issue](https://github.com/Cerune-Lang/Cerune/issues/498)から全件を再確認する。
 
 ## 今回完了した調査と実装
+
+- [#674](https://github.com/Cerune-Lang/Cerune/issues/674) では [Paletta の JSON ライブラリ](https://github.com/Cerune-Lang/Paletta/blob/072cfd822d2470ea866c3c5665e0d152781c3e5e/docs/json.ja.md)で空文字列、未指定、`null`、型違いを区別し、[名前付きの型に読み込む例](https://github.com/Cerune-Lang/Paletta/blob/072cfd822d2470ea866c3c5665e0d152781c3e5e/tests/json.ceru)を4経路で検証しました。[Luve](https://github.com/Cerune-Lang/Luve/blob/530f2b54efd6f37ac39489ee69ee2db8442eeafd/README.md) は検索再開の行番号を整数で受け取り、Native と WAT の公開関数を照合した結果を返せます。[配列の試験](../../experiments/containers/README.md)では1件ずつ読む効果と、入力を切り出すときに必要なメモリを調べました。
 
 - [#198](https://github.com/Cerune-Lang/Cerune/issues/198) で[入れ子のブロックコメント](../../examples/formatting/comments.ceru)に対応。整形後も本文が残り、閉じ忘れた場合は一番外側の `/*` を指します。[VS Code 拡張](https://github.com/Cerune-Lang/Cerune-vscode/pull/2)でも入れ子の範囲を正しく強調表示できます。
 

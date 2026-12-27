@@ -62,7 +62,7 @@ Development commit [`1cf49dad`](https://github.com/Cerune-Lang/Cerune/commit/1cf
 
 ## Vary the Linux environment
 
-The [optional container comparison](../../experiments/containers/README.en.md) ran 44 selected checks from Cordette, Paletta, Luve, Cisa and Nerune with kit v0.12.0 on both Ubuntu and Debian. Alpine lacked the kit's GNU loader. One example linked locally from the same Object ran successfully.
+The [optional container comparison](../../experiments/containers/README.en.md) ran 64 selected checks from Cordette, Paletta, Luve, Cisa and Nerune with kit v0.12.0 on both Ubuntu and Debian. Alpine lacked the kit's GNU loader. One example linked locally from the same Object ran successfully.
 
 | Next question | Projects and method |
 | --- | --- |
