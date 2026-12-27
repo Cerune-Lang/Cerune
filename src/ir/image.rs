@@ -194,7 +194,10 @@ const IR_NUMERIC_CONVERSIONS: u16 = 53;
 const VM_NUMERIC_CONVERSIONS: u16 = 47;
 const IR_CONSTANT_MATCHES: u16 = 54;
 const VM_CONSTANT_MATCHES: u16 = 48;
-const MAX_IR_FORMAT: u16 = IR_CONSTANT_MATCHES;
+// IR 35 with a named encoding over 1 MiB. Its operations and ID limits
+// stay the same. A VM image has its own encoding and size check.
+const IR_DENSE_UTF8: u16 = 55;
+const MAX_IR_FORMAT: u16 = IR_DENSE_UTF8;
 const MAX_VM_FORMAT: u16 = VM_CONSTANT_MATCHES;
 
 #[derive(Serialize, Deserialize)]
@@ -2439,7 +2442,10 @@ fn encode_checked(
         image = encode(next, program, inputs, limit)?;
         bytes = serialize(&image)?;
     }
-    if bytes.len() > WIDE_BYTES && image.format_version < IR_LARGE {
+    if image.format_version == IR_UTF8 && bytes.len() > UTF8_BYTES {
+        image.format_version = IR_DENSE_UTF8;
+        bytes = serialize(&image)?;
+    } else if bytes.len() > WIDE_BYTES && image.format_version < IR_LARGE {
         image.format_version = IR_LARGE;
         bytes = serialize(&image)?;
     } else if bytes.len() > LEGACY_BYTES
@@ -2544,7 +2550,12 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 // Count the typed representation without allocating another copy of the image.
 // JSON whitespace, escaped characters and alternate spellings of numbers
 // cannot turn a small program into one that requires the larger byte budget.
-fn check_dense_size(image: &impl Serialize, input_bytes: usize) -> Result<(), &'static str> {
+fn check_dense_size(
+    image: &impl Serialize,
+    input_bytes: usize,
+    smaller_limit: usize,
+    larger_limit: usize,
+) -> Result<(), &'static str> {
     struct Count(usize);
     impl std::io::Write for Count {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
@@ -2555,15 +2566,15 @@ fn check_dense_size(image: &impl Serialize, input_bytes: usize) -> Result<(), &'
             Ok(())
         }
     }
-    if input_bytes <= COMPACT_BYTES {
+    if input_bytes <= smaller_limit {
         return Err("image fits the smaller project format");
     }
     let mut size = Count(0);
     serde_json::to_writer(&mut size, image).map_err(|_| "invalid project image")?;
-    if size.0 <= COMPACT_BYTES {
+    if size.0 <= smaller_limit {
         return Err("image fits the smaller project format");
     }
-    if size.0 > MAX_BYTES {
+    if size.0 > larger_limit {
         return Err("image too large");
     }
     Ok(())
@@ -2592,12 +2603,16 @@ fn check_image_size(
 }
 
 fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
-    check_image_size(bytes, IR_LARGE_PROJECT..=MAX_IR_FORMAT)?;
+    // IR 55 still fits in 2 MiB. Reject larger input before decoding the nodes.
+    check_image_size(bytes, IR_LARGE_PROJECT..=IR_CONSTANT_MATCHES)?;
     let mut image: Image = serde_json::from_slice(bytes).map_err(|_| "invalid image")?;
     let format_version = image.format_version;
     if format_version == IR_DENSE_PROJECT {
-        check_dense_size(&image, bytes.len())?;
+        check_dense_size(&image, bytes.len(), COMPACT_BYTES, MAX_BYTES)?;
         image.format_version = IR_MULTI_FILE;
+    } else if format_version == IR_DENSE_UTF8 {
+        check_dense_size(&image, bytes.len(), UTF8_BYTES, COMPACT_BYTES)?;
+        image.format_version = IR_UTF8;
     }
     if !matches!(image.format_version, 1..=MAX_IR_FORMAT) || image.semantics_version != 1 {
         return Err("unsupported version");
@@ -2610,7 +2625,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     )?;
     if (image.format_version < IR_LARGE && bytes.len() > WIDE_BYTES)
         || (image.format_version == IR_LARGE && bytes.len() > LARGE_BYTES)
-        || (image.format_version == IR_UTF8 && bytes.len() > UTF8_BYTES)
+        || (format_version == IR_UTF8 && bytes.len() > UTF8_BYTES)
     {
         return Err("image too large");
     }
