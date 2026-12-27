@@ -51,7 +51,7 @@ luve-check → paletta_verify {"name":"stop"} ┘
 
 [検証処理](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/lib/verify.ceru)は出力4バイトに続き、`5 / n` のバイト範囲で `division-by-zero` が起きることと、NodeId を含む診断が4経路で一致することを確かめます。起動先とメモリの上限は実行者が[子プロセスの設定](subprocess-cli.ja.md)で指定します。各回に同じソースを渡し、作例の標準入力は EOF、外部接続の許可は0件です。初版は審査済みの単一ファイルを対象とし、コメント内を含め `import` があれば拒否します。
 
-資料だけを読む場合は `luve` で起動し、`cerune_search` に `{"query":"print","language":"ja"}` を渡します。[検索処理](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/src/guides.ceru)は ASCII 英字の大小を同一視し、URI、行番号、UTF-8 のバイト範囲を返します。[3つの起動計画](project-core.ja.md#既存のアプリを登録する)で、使えるファイルと子プロセスを確認できます。
+資料だけを読む場合は `luve` で起動し、`cerune_search` に `{"query":"print","language":"ja"}` を渡します。[検索処理](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/src/guides.ceru)は ASCII 英字の大小を同一視し、URI、行番号、UTF-8 のバイト範囲を返します。[4つの起動計画](project-core.ja.md#既存のアプリを登録する)で、使えるファイルと子プロセスを確認できます。
 
 ## 仮想 CPU とカーネルの実行記録を読む
 

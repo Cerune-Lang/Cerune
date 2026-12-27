@@ -125,6 +125,22 @@ class Comparison(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][1], "--host=unix:///local.sock")
             self.assertNotIn("DOCKER_CONTEXT", run.call_args.kwargs["env"])
 
+    def test_luve_checks_every_route_and_the_complete_reply_stream(self):
+        transcript = b'{"id":1}\n{"id":2}\n'
+        files = {f"project-luve-exports-{route}.txt": transcript for route in projects.ROUTES}
+        expected = engine.sha(transcript)
+        with patch.object(projects, "LUVE_REPLIES_SHA256", expected):
+            self.assertEqual(projects.verify_replies(files), dict.fromkeys(projects.ROUTES, expected))
+            for route in projects.ROUTES:
+                key = f"project-luve-exports-{route}.txt"
+                changed = files.copy()
+                del changed[key]
+                with self.assertRaisesRegex(ValueError, route):
+                    projects.verify_replies(changed)
+                for data in (b'{"id":1}\n', b'{"id":2}\n{"id":1}\n', transcript + b"extra\n"):
+                    with self.assertRaisesRegex(ValueError, route):
+                        projects.verify_replies({**files, key: data})
+
     def test_project_inputs_use_explicit_files_and_keep_bytes(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(projects, "FILES", {"App": ("a.ceru",)}):
             root = Path(folder).resolve()

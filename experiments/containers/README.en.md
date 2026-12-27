@@ -50,20 +50,23 @@ The `run` command uses local images only. It executes linked programs in the ori
 | `startup`, `libraries` in each environment | OS, image, loader and library hashes. The Alpine startup failure appears here. |
 | `execution.programs` | Division by zero after two lines of output at node 3, bytes 168..183. An intentionally missing library produces empty stdout and `ffi-load-failed` at node 1, bytes 75..96. Both exit with 1. |
 | `execution.hypot`, `linked.ffi` | Math, mixed integer and floating-point arguments, byte transfers. Compare output with tracing on and off, then compare call order, sites and results on four routes. |
+| `execution.projects`, `execution.luve_exports_sha256` | With `--projects`, run counts per project and the SHA-256 of all eight Luve replies per route. One session counts as one run. |
 | `emitted`, `linked` | Artifact hashes, GCC and ld versions, requested ELF interpreter and direct libraries, executable and output hashes. |
 
 The [byte transfer](../../examples/ffi/bytes.ceru) succeeds with four bytes, then C returns -7 after processing two. The check covers the partial result and release code 0. Any unexpected result stops the comparison. Only completed comparisons produce a report.
 
 ## Include related projects
 
-Append `--projects ..` to either `run` command to read the [listed files](projects.py) from sibling checkouts. The five projects together passed 32 checks per distribution on Ubuntu and Debian. Use these revisions because the checks include the registered test totals.
+Append `--projects ..` to either `run` command to read the [listed files](projects.py) from sibling checkouts. The five projects together passed 44 checks per distribution on Ubuntu and Debian. Use these revisions because the checks include the registered test totals.
 
 | Revision | Checks across four routes |
 | --- | --- |
 | [Cordette](https://github.com/Cerune-Lang/Cordette/tree/edf69076ca1faaffb7e060444e3a6684e5ade967) | Discord permissions and mentions, 8 |
-| [Paletta](https://github.com/Cerune-Lang/Paletta/tree/6b9b5c16dddb6aa7877361d60ede4191cb807a76) | JSON and evidence, 8 |
-| [Luve](https://github.com/Cerune-Lang/Luve/tree/87e73acfcb7dbda8a420fb69cd435eb113ce9c46) | Tool inputs and malformed requests, 8. Initialize `vendor/Paletta` at the recorded commit. The experiment also verifies the dependency lock. |
+| [Paletta](https://github.com/Cerune-Lang/Paletta/tree/6f7c8c565c9620c456c897316b583e01acd69889) | JSON, evidence, Native and WAT export comparisons and invalid inputs, 16 |
+| [Luve](https://github.com/Cerune-Lang/Luve/tree/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31) | Tool inputs, malformed requests and the export summary, 12 |
 | [Cisa](https://github.com/Cerune-Lang/Cisa/tree/894b6dea7cf9794cfcfd6f6d938cf4a98d351294) | Nested calls on the virtual CPU, 4 |
 | [Nerune](https://github.com/Cerune-Lang/Nerune/tree/1e3404adda57a15db3277b187c40089270274793) | Numerical verification output, 4 |
+
+In Luve, run `git submodule update --init -- vendor/Paletta`. The experiment checks the lock and permissions, then allows `luve-exports` to read two fixtures, `native.json` and `wat.json`. It checks the complete reply stream for the [MCP requests](https://github.com/Cerune-Lang/Luve/blob/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31/tests/exports.jsonl) in order, including the matched declaration count, empty results for the function name and refusals of direct file access and tool execution. [Replay the earlier 32 checks](https://github.com/Cerune-Lang/Cerune/blob/462add099d4f638ec1e42918347468dca288707f/experiments/containers/README.en.md).
 
 Use reviewed public code. Inputs travel through stdin. Each job uses a non-root user, a read-only root, [loopback only](https://docs.docker.com/engine/network/drivers/none/), a 160 MiB [tmpfs](https://docs.docker.com/engine/storage/tmpfs/), 768 MiB memory, one CPU, 64 processes and a 150-second timeout. The host can swap tmpfs contents to disk. Use the small public test cases only and keep real bots and credentials out of the inputs.

@@ -51,7 +51,7 @@ luve-check → paletta_verify {"name":"stop"} ┘
 
 [The verifier](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/lib/verify.ceru) expects four output bytes followed by `division-by-zero` at the byte range of `5 / n`. All four diagnostics must match, including the NodeId. The operator chooses the executable and memory cap in the [process configuration](subprocess-cli.en.md). The child receives the same reviewed bytes, EOF for program input and no external grants. The initial harness accepts one reviewed file and rejects `import` even in comments.
 
-For documentation alone, run `luve`. Ask `cerune_search` for `{"query":"print","language":"en"}`. [The search](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/src/guides.ceru) ignores ASCII case and returns a URI, line number and UTF-8 byte range. [Compare the three launch plans](project-core.en.md#register-an-existing-application) to see which files and processes each app can access.
+For documentation alone, run `luve`. Ask `cerune_search` for `{"query":"print","language":"en"}`. [The search](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/src/guides.ceru) ignores ASCII case and returns a URI, line number and UTF-8 byte range. [Compare the four launch plans](project-core.en.md#register-an-existing-application) to see which files and processes each app can access.
 
 ## Read virtual CPU and kernel reports
 

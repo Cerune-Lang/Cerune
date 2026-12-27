@@ -3,12 +3,15 @@
 import os
 from pathlib import Path
 
+from engine import sha
+
 
 MANIFEST = ("Cerune.toml", "Cerune.test.toml")
 # Cerune validates every registered target before choosing the requested test.
 PALETTA = (
     "Cerune.toml", "src/paletta.ceru", "src/configure.ceru",
     "lib/json.ceru", "lib/evidence.ceru", "lib/plan.ceru", "lib/verify.ceru",
+    "lib/exports.ceru", "tests/exports.ceru", "tests/export_cases.ceru",
     "tests/json.ceru", "tests/evidence.ceru", "tests/verify.ceru", "tests/rejections.ceru",
     "examples/sum.ceru", "examples/stop.ceru", "examples/array.ceru", "examples/matrix.ceru",
 )
@@ -20,7 +23,8 @@ FILES = {
     "Luve": MANIFEST + (
         "Cerune.lock", "src/guides.ceru", "src/session.ceru", "src/luve.ceru",
         "src/luve-evidence.ceru", "src/luve-check.ceru", "tests/session.ceru",
-        "tests/replies.ceru", "tests/search.ceru",
+        "tests/replies.ceru", "tests/search.ceru", "src/luve-exports.ceru",
+        "Cerune.permissions.toml", "tests/exports.jsonl", "tests/exports/native.json", "tests/exports/wat.json",
     ),
     "Luve/vendor/Paletta": PALETTA,
     "Cisa": MANIFEST + ("src/cpu.ceru",),
@@ -28,7 +32,7 @@ FILES = {
 }
 
 MAX_BYTES = 64 * 1024
-LUVE_LOCK = b"363f04f68c09c7851b974ae0b6c951726a32cde5c693ab4bc706efc7539a6473  Cerune.lock\n"
+LUVE_LOCK = b"d484aa8a1f1961b7da141851a3f96b57ab8be13d7ed4bca82f32834c5f063b75  Cerune.lock\n"
 
 
 def read_input(root, name):
@@ -65,9 +69,17 @@ project_test() {
 project_test Cordette/packages/discord > out/project-cordette.txt
 project_test Paletta --case json > out/project-paletta-json.txt
 project_test Paletta --case evidence > out/project-paletta-evidence.txt
+project_test Paletta --case exports > out/project-paletta-exports.txt
+project_test Paletta --case export-cases > out/project-paletta-export-cases.txt
 ./cerune project lock --manifest apps/Luve/Cerune.toml --allow-read apps/Luve --check > out/project-luve-lock.txt
 project_test Luve --case tool-input > out/project-luve-tool-input.txt
 project_test Luve --case malformed > out/project-luve-malformed.txt
+for route in hir mir ssa vm; do
+    ./cerune project run luve-exports --manifest apps/Luve/Cerune.toml --allow-read apps/Luve \\
+        --permissions-sha256 c197cc0878694bc16d6260d5376365e0c0826856e2a3c92b3d75bad0c75f83c0 \\
+        --route "$route" --file-root apps/Luve/tests/exports \\
+        < apps/Luve/tests/exports.jsonl > "out/project-luve-exports-$route.txt"
+done
 project_test Cisa --case nested-calls > out/project-cisa.txt
 program=apps/Nerune/examples/paletta/program.ceru
 ./cerune run "$program" > out/project-nerune-hir.txt
@@ -79,11 +91,27 @@ program=apps/Nerune/examples/paletta/program.ceru
 ROUTES = ("hir", "mir", "ssa", "vm")
 
 
+# Include initialization, the matched declaration, redacted searches and both refusals.
+LUVE_REPLIES_SHA256 = "6df26a40a1b714ee60420a4f0db4fdbc558028885946276f06d928c6db985b81"
+
+
+def verify_replies(outputs: dict[str, bytes]) -> dict[str, str]:
+    """Check all eight JSON-RPC replies in order without copying them into the report."""
+    digests = {}
+    for route in ROUTES:
+        data = outputs.get(f"project-luve-exports-{route}.txt")
+        digest = sha(data) if data is not None else None
+        if digest != LUVE_REPLIES_SHA256:
+            raise ValueError(f"Missing or unexpected Luve exports replies for {route}")
+        digests[route] = digest
+    return digests
+
+
 def _passes(case: str, entry: str) -> bytes:
     return "".join(f"PASS\t{case}\t{entry}\t{route}\n" for route in ROUTES).encode()
 
 
-def verify(outputs: dict[str, bytes]) -> dict[str, int]:
+def verify(outputs: dict[str, bytes]) -> tuple[dict[str, int], dict[str, str]]:
     """Compare entire reports, including route order and the registered test totals."""
     def check(label: str, expected: bytes) -> None:
         if outputs.get(f"project-{label}.txt") != expected:
@@ -93,8 +121,10 @@ def verify(outputs: dict[str, bytes]) -> dict[str, int]:
     check("cordette", _passes("access", "tests/permissions.ceru") + _passes("mentions", "tests/messages.ceru"))
     counts = {"cordette": 8}
     for label, case, entry, total in (
-        ("paletta-json", "json", "tests/json.ceru", 36),
-        ("paletta-evidence", "evidence", "tests/evidence.ceru", 36),
+        ("paletta-json", "json", "tests/json.ceru", 44),
+        ("paletta-evidence", "evidence", "tests/evidence.ceru", 44),
+        ("paletta-exports", "exports", "tests/exports.ceru", 44),
+        ("paletta-export-cases", "export-cases", "tests/export_cases.ceru", 44),
         ("luve-tool-input", "tool-input", "tests/session.ceru", 20),
         ("luve-malformed", "malformed", "tests/session.ceru", 20),
         ("cisa", "nested-calls", "src/cpu.ceru", 4),
@@ -107,4 +137,6 @@ def verify(outputs: dict[str, bytes]) -> dict[str, int]:
     for route in ROUTES:
         check(f"nerune-{route}", b"NERUNE_PALETTA_DIFF_VERIFY:\n" + b"true\n" * 7)
     counts["nerune"] = len(ROUTES)
-    return counts
+    replies = verify_replies(outputs)
+    counts["luve"] += len(replies)
+    return counts, replies

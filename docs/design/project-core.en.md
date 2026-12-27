@@ -93,24 +93,26 @@ entry = "src/copy.ceru"
 
 Run `cerune project check --manifest Cerune.toml --allow-read .` to check the entry and imports. Before running the program, declare [the files it may open](../../examples/project_permissions/Cerune.permissions.toml) in `Cerune.permissions.toml`.
 
-Give each application its own private `fn main() -> void` and import shared functions from each entry file. In [Luve](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/README.en.md), choose the application by what the MCP client needs.
+Give each application its own private `fn main() -> void` and import shared functions from each entry file. In [Luve](https://github.com/Cerune-Lang/Luve/blob/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31/README.en.md), choose the application by what the MCP client needs.
 
-| Task | Application | [Readable files](https://github.com/Cerune-Lang/Luve/blob/cd1feae7cc5072f3b37d897906c04fbfac4e8f25/Cerune.permissions.toml) | Child processes |
+| Task | Application | [Readable files](https://github.com/Cerune-Lang/Luve/blob/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31/Cerune.permissions.toml) | Child processes |
 | --- | --- | --- | --- |
 | Look up a language rule | `luve` | Ten manuals in Japanese and English | None |
 | Read Cisa and LiseOS results | `luve-evidence` | `program.record.json`, `liseos.entry.json` | None |
-| Verify an example | `luve-check` | Ten manuals, a plan and two examples | `compiler` |
+| Compare Native and WAT exports | `luve-exports` | `native.json`, `wat.json` | None |
+| Verify an example | `luve-check` | Ten manuals, a plan and four examples | `compiler` |
 
-In a Luve checkout with its submodule initialized, inspect the three plans.
+In a Luve checkout with its submodule initialized, inspect the four plans.
 
 ```sh
 cerune project plan luve --manifest Cerune.toml --route vm
 cerune project plan luve-evidence --manifest Cerune.toml --route vm
+cerune project plan luve-exports --manifest Cerune.toml --route vm
 cerune project plan luve-check --manifest Cerune.toml --route vm
 cerune project graph luve-evidence --manifest Cerune.toml --allow-read .
 ```
 
-All three plans show the same `permissions-sha256` because it covers the entire permissions file. Read the `file-read` and `process-target` rows to see what each application can do. The graph traces `pkg:paletta::evidence` to [the code that checks the reports](https://github.com/Cerune-Lang/Paletta/blob/3740118d515e49631e40b8039c578ac077abc1be/lib/evidence.ceru).
+All four plans show the same `permissions-sha256` because it covers the entire permissions file. Read the `file-read` and `process-target` rows to see what each application can do. The graph traces `pkg:paletta::evidence` to [the code that checks the reports](https://github.com/Cerune-Lang/Paletta/blob/6f7c8c565c9620c456c897316b583e01acd69889/lib/evidence.ceru).
 
 ## Manifest fields
 

@@ -211,12 +211,12 @@ The builder reads sources under `--allow-read`. At run time you need the image, 
 
 ### Run a child process from a saved application
 
-The development compiler saves programs that import `std:process::run` starting with IR 44 and VM 38. For example, [Paletta](https://github.com/Cerune-Lang/Paletta) calls a compiler registered as `compiler` to compare test results. On Windows or Linux, follow Paletta’s instructions to prepare `process.json` and the inputs in `examples`. Review the operations in `project plan` and replace `<digest>` with the SHA-256 of the permissions file.
+The development compiler saves programs that import `std:process::run` starting with IR 44 and VM 38. For example, [Paletta](https://github.com/Cerune-Lang/Paletta) calls a compiler registered as `compiler` to compare test results. On Windows or Linux, follow Paletta’s instructions to prepare `target/process.json` and the inputs in `examples`. Review the operations in `project plan` and replace `<digest>` with the SHA-256 of the permissions file.
 
 ```text
 cerune project build ir paletta --manifest Cerune.toml --allow-read . --include-sources -o paletta.ir.json
 cerune project plan paletta --manifest Cerune.toml --json
-cerune run-image ir paletta.ir.json --manifest Cerune.toml --target paletta --permissions-sha256 <digest> --file-root examples --process-config process.json -- list plan.json
+cerune run-image ir paletta.ir.json --manifest Cerune.toml --target paletta --permissions-sha256 <digest> --file-root examples --process-config target/process.json -- list plan.json
 ```
 
 Choose a trusted image and executable. `--permissions-sha256` detects changes to the permissions file. The image includes instructions and source text, including any literals in the program. The runtime reads executable paths, environment variables and process limits from the configuration supplied at launch.
