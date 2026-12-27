@@ -1,7 +1,7 @@
 //! Source records are display data. Loading never opens a recorded path.
 use super::{
-    MAX_PROJECT_FILE_BYTES, MAX_PROJECT_SOURCE_BYTES, MAX_SOURCE_BYTES, SourceFile, SourceMap,
-    image_source,
+    MAX_BUNDLED_SOURCE_BYTES, MAX_PROJECT_FILE_BYTES, MAX_PROJECT_SOURCE_BYTES, MAX_SOURCE_BYTES,
+    SourceFile, SourceMap, image_source,
 };
 use crate::{project::portable_relative, source::SourceKind};
 use serde::{Deserialize, Serialize};
@@ -77,7 +77,7 @@ impl ImportedFile {
     }
 }
 
-// Count each file once. An imported file has the same maximum as the entry.
+// Count each file once against the allowance for its kind.
 #[derive(Default)]
 struct SourceBytes {
     user: usize,
@@ -86,12 +86,20 @@ struct SourceBytes {
 
 impl SourceBytes {
     fn add(&mut self, bytes: usize, standard: bool) -> Result<(), &'static str> {
-        let (total, limit) = if standard {
-            (&mut self.standard, MAX_SOURCE_BYTES)
+        let (total, limit, per_file) = if standard {
+            (
+                &mut self.standard,
+                MAX_BUNDLED_SOURCE_BYTES,
+                MAX_SOURCE_BYTES,
+            )
         } else {
-            (&mut self.user, MAX_PROJECT_SOURCE_BYTES)
+            (
+                &mut self.user,
+                MAX_PROJECT_SOURCE_BYTES,
+                MAX_PROJECT_FILE_BYTES,
+            )
         };
-        if bytes > MAX_PROJECT_FILE_BYTES || bytes > limit - *total {
+        if bytes > per_file || bytes > limit - *total {
             return Err("source too large");
         }
         *total += bytes;
@@ -248,7 +256,15 @@ mod tests {
         );
         counts.add(MAX_PROJECT_FILE_BYTES, false).unwrap();
         counts.add(MAX_PROJECT_FILE_BYTES, false).unwrap();
-        for (standard, remaining) in [(true, MAX_SOURCE_BYTES), (false, MAX_PROJECT_FILE_BYTES)] {
+        assert_eq!(
+            counts.add(MAX_SOURCE_BYTES + 1, true),
+            Err("source too large")
+        );
+        counts.add(MAX_SOURCE_BYTES, true).unwrap();
+        for (standard, remaining) in [
+            (true, MAX_BUNDLED_SOURCE_BYTES - MAX_SOURCE_BYTES),
+            (false, MAX_PROJECT_FILE_BYTES),
+        ] {
             counts.add(remaining - 3, standard).unwrap();
             counts.add("月".len(), standard).unwrap();
             assert_eq!(counts.add(1, standard), Err("source too large"));
