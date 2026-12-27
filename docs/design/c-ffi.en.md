@@ -105,6 +105,8 @@ cargo test --locked --lib runtime::ffi::
 cargo test --locked --test modules ffi::
 ```
 
+If the process ID test cannot find `libc.so.6` on Linux, set `CERUNE_TEST_LIBC` to the absolute path of your system’s `libc.so.6` and rerun the test. Only the test code reads this variable.
+
 The test builds [a C library](../../tests/fixtures/ffi/probe.c) with `CERUNE_TEST_CC` (default clang on Windows, cc on Unix). Passing `-1, 4, -2, 6, 0.25, 0.5` to `mixed` gives `7.75`. Both call forms increment the same counter once. Reading the report twice preserves the count.
 
 The scalar prototype accepts up to 64 fixed arguments using signed and unsigned integers of 8, 16, 32 or 64 bits, plus f32 and f64. Results may also be void. See [passing bytes to C](c-ffi-bytes.en.md) for partial results and release tracking. [Repolarium](https://github.com/Cerune-Lang/Repolarium/pull/2) manages libgit2 handles in a small C adapter and compares read-only status with the Git CLI.

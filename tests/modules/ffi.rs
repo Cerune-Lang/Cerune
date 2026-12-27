@@ -149,15 +149,25 @@ fn os_process_id_matches_the_spawned_process_with_and_without_tracing() {
     // dyld may serve this install name from its shared cache.
     let library = PathBuf::from("/usr/lib/libSystem.B.dylib");
     #[cfg(target_os = "linux")]
-    let library = [
-        PathBuf::from(format!("/lib/{}-linux-gnu", std::env::consts::ARCH)),
-        PathBuf::from("/lib64"),
-        PathBuf::from("/usr/lib"),
-    ]
-    .into_iter()
-    .map(|dir| dir.join("libc.so.6"))
-    .find(|file| file.is_file())
-    .expect("system glibc");
+    let library = match std::env::var_os("CERUNE_TEST_LIBC") {
+        Some(path) => {
+            let path = PathBuf::from(path);
+            assert!(
+                path.is_absolute() && path.is_file(),
+                "CERUNE_TEST_LIBC must be an absolute path to the system libc.so.6"
+            );
+            path
+        }
+        None => [
+            PathBuf::from(format!("/lib/{}-linux-gnu", std::env::consts::ARCH)),
+            PathBuf::from("/lib64"),
+            PathBuf::from("/usr/lib"),
+        ]
+        .into_iter()
+        .map(|dir| dir.join("libc.so.6"))
+        .find(|file| file.is_file())
+        .expect("set CERUNE_TEST_LIBC to the absolute path of the system libc.so.6"),
+    };
 
     let w = Workspace::new();
     let entry = w.put("pid.ceru", source);

@@ -105,6 +105,8 @@ cargo test --locked --lib runtime::ffi::
 cargo test --locked --test modules ffi::
 ```
 
+Linux でプロセス ID の試験が `libc.so.6` を見つけられない場合は、システムの `libc.so.6` の絶対パスを `CERUNE_TEST_LIBC` に指定して再実行します。この変数を読むのは試験コードだけです。
+
 試験では `CERUNE_TEST_CC`（既定は Windows が clang、Unix が cc）で [C ライブラリ](../../tests/fixtures/ffi/probe.c)を作ります。`mixed` に `-1, 4, -2, 6, 0.25, 0.5` を渡すと `7.75` が返ります。どちらの呼出しでもカウンタは1回増えます。記録を2回読んでも同じ回数を確認できます。
 
 現在の試作は符号付き・符号なしの8、16、32、64ビット整数と f32、f64 を固定個数で最大64個受け取ります。戻り値には void も指定できます。[バイト列を渡す例](c-ffi-bytes.ja.md)では、処理済みの長さと解放結果を照合します。[Repolarium](https://github.com/Cerune-Lang/Repolarium/pull/2) では小さな C 関数で libgit2 のハンドルを管理し、読み取った状態を Git CLI と照合します。
