@@ -36,3 +36,15 @@ print(s::try_from_utf8_slice(borrow chunk[1..8]));
 print(saved == "水\0\r\n");"#,
     "true\n水\0\r\n\n0\nInvalid{offset: 0}\n-1\nOk{text: \"\"}\nInvalid{offset: 1}\nOk{text: \"A🚀\"}\nInvalid{offset: 6}\ntrue\n",
 );
+
+// The five string slots use 80 bytes. The 17-byte result needs 136 bytes of
+// scratch space, and the four bytes of the first dynamic part stay live.
+pub const JOIN: (&str, &str) = (
+    r#"import "std:string" as s;
+mut parts: [string] = array_copy(["left", concat("海", "\0"), "", "e\u{301}🚀", "right"]);
+print("before");
+saved: string = s::join(borrow parts[1..4], "・");
+parts[1] = "new";
+print(saved);"#,
+    "before\n海\0・・e\u{301}🚀\n",
+);

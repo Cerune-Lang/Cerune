@@ -1,0 +1,38 @@
+import "std:string" as str;
+import "std:time" as time;
+
+fn build(borrow rows: [string], use_join: bool) -> string {
+    if use_join { return str::join(borrow rows, ""); }
+    mut text: string = "";
+    for (row: string in borrow rows) { text = concat(text, row); }
+    return text;
+}
+
+fn main() -> void {
+    mut rows: [string] = array_repeat::<string>("line=17\n", 1000);
+    for (mut i: i64 = 1; i < array_len(rows); i = i + 2) {
+        rows[i] = "line=42\n";
+    }
+
+    // Warm up three times, then print nine pairs of durations in nanoseconds.
+    // Alternate the order and check the complete results outside both intervals.
+    for (mut i: i64 = 0; i < 12; i = i + 1) {
+        join_first: bool = i % 2 == 0;
+        start: = time::monotonic_ns();
+        first: = build(borrow rows, join_first);
+        middle: = time::monotonic_ns();
+        second: = build(borrow rows, !join_first);
+        end: = time::monotonic_ns();
+        if first != second || byte_len(first) != 8000 {
+            print("result mismatch");
+            break;
+        }
+        if i >= 3 {
+            if join_first {
+                print([end - middle, middle - start]);
+            } else {
+                print([middle - start, end - middle]);
+            }
+        }
+    }
+}

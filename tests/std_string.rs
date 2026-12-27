@@ -19,6 +19,23 @@ fn nested_utf8_slices_keep_relative_offsets_and_own_their_text() {
 }
 
 #[test]
+fn join_keeps_each_utf8_byte_and_charges_only_the_selected_range() {
+    let (source, expected) = utf8_cases::JOIN;
+    let mut program = compile_hir(source);
+    for (strings, arrays, success) in [(21, 216, true), (20, 216, false), (21, 215, false)] {
+        program.string_heap_limit = strings;
+        program.array_heap_limit = arrays;
+        for (route, result) in run_four_executors(&program).into_iter().enumerate() {
+            if success {
+                assert_eq!(result.unwrap(), expected, "route {route}");
+            } else {
+                assert!(result.is_err(), "route {route} with {strings}/{arrays}");
+            }
+        }
+    }
+}
+
+#[test]
 fn validating_either_parameter_form_needs_one_source_call() {
     let p = compile_hir(
         r#"

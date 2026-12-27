@@ -14,6 +14,34 @@ Comparison uses the entire contents without Unicode normalization or case conver
 
 `emit-ir` shows `byte_at.string` and `convert.checked.i64->u8[string-index]`. The internal byte lookup returns `-1` outside the string. The conversion then stops at the subscript's NodeId and Span. The bundled `std:string::byte_at` uses the same syntax.
 
+### Storage for joining strings
+
+In the [station names example](../../examples/string_join.ceru), `str::join(borrow stations[1..3], "・")` returns `"品川・川崎"`. The two names occupy six bytes each. The separator adds three bytes, bringing the total to 15.
+
+The current [`join` implementation](../../src/standard/string.ceru) adds up the byte lengths of the elements and separators, fills one `[u8]` of that length in order, then builds one string. Copying complete UTF-8 sequences preserves combining characters and embedded NUL bytes. An empty range, a single element or an empty result skips the temporary array.
+
+The [array budget](owned-arrays.en.md) charges eight bytes per `u8` slot. For `"品川・川崎"`, the temporary array costs 120 bytes and the result costs 15 string bytes. With the default 64 MiB array limit and no other live dynamic arrays, this temporary array can hold up to 8 MiB of output.
+
+#### Joining 1,000 lines
+
+The [benchmark](../../experiments/timing/string_join.ceru) joins 1,000 lines of eight bytes each, including the newline. Both methods use a 16,000-byte dynamic input array. The table shows the additional cost of running each method on its own.
+
+| Method | Total bytes written into new strings | Peak live string bytes | Temporary array charge |
+| --- | ---: | ---: | ---: |
+| 1,000 calls to `text = concat(text, row)` | 4,004,000 | 15,992 | 0 |
+| One call to `str::join(borrow rows, "")` | 8,000 | 8,000 | 64,000 |
+
+Each `concat` copies from the first line, for a total of `8 + 16 + … + 8,000` bytes. The last assignment holds the previous 7,992 bytes alongside the new 8,000 bytes. The `join` implementation zeroes the temporary array, writes 8,000 bytes into it, then reads those bytes back into the result string.
+
+On Windows x64 with a Ryzen 9 5950X, we built Cerune with `cargo build --release --locked --bin cerune`. After three warmups per method, the benchmark recorded nine pairs of timings, alternating the order. It checked the full contents and length after each pair. The table gives the median time to join 1,000 lines.
+
+| Execution method | `concat` loop | `join` |
+| --- | ---: | ---: |
+| VM | 6.53 ms | 43.50 ms |
+| Generated C (Clang 22.1.8, `-O2`) | 0.253 ms | 0.064 ms |
+
+On this input, the VM was faster with `concat` and generated C was faster with `join`. The VM interprets the loop that writes individual bytes into the temporary array. See the [benchmark instructions](../../experiments/timing/README.en.md) to repeat the measurement.
+
 ### Turning a byte array into a string
 
 For example, [std:string](../../src/standard/string.ceru) detects invalid UTF-8 at the third byte of `[65u8, 0u8, 255u8]`. The zero-based result of `try_from_utf8` is `Invalid { offset: 2 }`. The embedded zero belongs to the text.

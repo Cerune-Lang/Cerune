@@ -37,3 +37,7 @@ entry = "pixels.ceru"
 [targets.literals]
 kind = "application"
 entry = "literals.ceru"
+
+[targets.string-join]
+kind = "application"
+entry = "string_join.ceru"

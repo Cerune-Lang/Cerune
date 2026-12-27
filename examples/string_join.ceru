@@ -1,0 +1,9 @@
+import "std:string" as str;
+
+stations: [string; 4] = ["東京", "品川", "川崎", "横浜"];
+print(str::join(borrow stations, " → "));
+print(str::join(borrow stations[1..3], "・"));
+
+fields: [string; 3] = ["東京", "", "横浜"];
+print(str::join(borrow fields, ","));
+print(str::join(borrow fields, ""));
