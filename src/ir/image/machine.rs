@@ -133,6 +133,7 @@ enum Op {
     Not,
     BitNot(Scalar),
     String(String),
+    MonotonicNs,
     ArgumentCount,
     ArgumentGet,
     ProcessTask {
@@ -229,7 +230,8 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
-        super::VM_DATA_CONSTANTS.. => super::IR_DATA_CONSTANTS,
+        super::VM_CLOCK.. => super::IR_CLOCK,
+        super::VM_DATA_CONSTANTS => super::IR_DATA_CONSTANTS,
         super::VM_CONSTANT_MATCHES => super::IR_CONSTANT_MATCHES,
         super::VM_LARGE_PROJECT.. => super::IR_LARGE_PROJECT,
         super::VM_EXTENDED_IDS.. => super::IR_ORDERED_BINDINGS,
@@ -312,13 +314,14 @@ impl VmImage {
         layouts: Option<&[records::Layout]>,
     ) -> Result<Option<u16>, &'static str> {
         let mut data = records::Data::new(&self.constants, &self.source_text, &self.imports);
-        // An explicit flush needs a new encoding even in a literal-only
-        // program. It cannot tell us whether ownership lowering ran.
+        // Flush and clock reads need their own encodings even when the
+        // program has no owned values. Neither implies ownership lowering.
         for step in std::iter::once(&self.entry)
             .chain(self.functions.iter().map(|f| &f.body))
             .flat_map(|body| &body.instructions)
         {
             data = data.max(match step.op {
+                Op::MonotonicNs => records::Data::Clock,
                 Op::Flush => records::Data::Flush,
                 Op::ConvertInteger { .. } => records::Data::Extended,
                 Op::ConvertNumeric { .. } => records::Data::NumericConversions,
@@ -715,6 +718,7 @@ impl Step {
             I::Load(s) => Op::Load(*s),
             I::Store(s) if node.is_some_and(|id| branches.borrowed.contains(&id)) => Op::Borrow(*s),
             I::Store(s) => Op::Store(*s),
+            I::MonotonicNs => Op::MonotonicNs,
             I::ArgumentCount => Op::ArgumentCount,
             I::ArgumentGet => Op::ArgumentGet,
             I::FileReadText => Op::FileRead(FileData::Text),
@@ -946,6 +950,7 @@ impl Step {
             Op::StringNotEqual => I::NotEqual(bc::Type::String),
             Op::Load(s) => I::Load(s),
             Op::Borrow(s) | Op::Store(s) => I::Store(s),
+            Op::MonotonicNs => I::MonotonicNs,
             Op::ArgumentCount => I::ArgumentCount,
             Op::ArgumentGet => I::ArgumentGet,
             Op::FileRead(FileData::Text) => I::FileReadText,

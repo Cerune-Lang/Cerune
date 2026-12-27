@@ -1,5 +1,6 @@
 use super::{Workspace, fs};
 use serde_json::Value;
+use std::path::Path;
 
 const ROUTES: &[(&str, &[&str])] = &[
     ("run", &[]),
@@ -20,27 +21,51 @@ print(time::monotonic_ns());
 print(time::monotonic_ns());
 "#;
 
+// Run the same clock assertions against source and both saved programs.
+// Only the execution commands receive the readings.
+fn clock_runs(
+    w: &Workspace,
+    source: &str,
+) -> impl Iterator<Item = (&'static str, &'static Path, &'static [&'static str])> {
+    w.put("time.ceru", source);
+    for route in ["ir", "vm"] {
+        let built = w.cli(
+            "build",
+            Path::new(route),
+            &["time.ceru", "--include-sources", "-o", route],
+        );
+        assert!(built.status.success(), "{route}: {built:?}");
+    }
+    let images: [(_, _, &[&str]); 2] = [
+        ("run-image", Path::new("ir"), &["ir"]),
+        ("run-image", Path::new("vm"), &["vm"]),
+    ];
+    ROUTES
+        .iter()
+        .map(|&(command, flags)| (command, Path::new("time.ceru"), flags))
+        .chain(images)
+}
+
 #[test]
 fn replay_preserves_order_origins_and_prior_output() {
     let w = Workspace::new();
-    let entry = w.put("time.ceru", SOURCE);
     let calls: Vec<_> = SOURCE
         .match_indices("time::monotonic_ns()")
         .map(|(i, s)| (i, i + s.len()))
         .collect();
     let mut reference = None;
     let mut expected_failure = None;
-    for (index, &(route, flags)) in ROUTES.iter().enumerate() {
+    for (index, (route, entry, flags)) in clock_runs(&w, SOURCE).enumerate() {
         let mut args = flags.to_vec();
         args.extend(["--clock-samples-ns", "0,0,18446744073709551615"]);
-        let plain = w.cli(route, &entry, &args);
+        let plain = w.cli(route, entry, &args);
         assert!(plain.status.success(), "{route}: {plain:?}");
         assert_eq!(plain.stdout, b"0\n0\n18446744073709551615\n");
         for limit in ["1", "1000"] {
             let name = format!("trace-{index}-{limit}.jsonl");
             let traced = w.cli(
                 route,
-                &entry,
+                entry,
                 &[&args[..], &["--trace", &name, "--trace-event-limit", limit]].concat(),
             );
             assert!(traced.status.success(), "{route}: {traced:?}");
@@ -77,7 +102,7 @@ fn replay_preserves_order_origins_and_prior_output() {
         }
         let failure = w.cli(
             route,
-            &entry,
+            entry,
             &[
                 flags,
                 &[
@@ -107,12 +132,8 @@ fn replay_preserves_order_origins_and_prior_output() {
 #[test]
 fn live_clock_and_replayed_measurements() {
     let w = Workspace::new();
-    let entry = w.put(
-        "elapsed.ceru",
-        include_str!("../../examples/time/elapsed.ceru"),
-    );
-    for &(route, flags) in ROUTES {
-        let out = w.cli(route, &entry, flags);
+    for (route, entry, flags) in clock_runs(&w, include_str!("../../examples/time/elapsed.ceru")) {
+        let out = w.cli(route, entry, flags);
         assert!(out.status.success(), "{out:?}");
         assert_eq!(out.stdout, b"4950\ntrue\n");
     }
@@ -128,37 +149,41 @@ fn live_clock_and_replayed_measurements() {
 #[test]
 fn invalid_samples_fail_before_execution() {
     let w = Workspace::new();
-    let entry = w.put("bad.ceru", SOURCE);
     let long = "0,".repeat(10000) + "0";
-    for invalid in [
-        "1",
-        "0,2,1",
-        "0,,1",
-        "0,-1",
-        "0,18446744073709551616",
-        &long,
-    ] {
-        let out = w.cli("run", &entry, &["--clock-samples-ns", invalid]);
-        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
-    }
-    let out = w.cli(
-        "run",
-        &entry,
-        &["--clock-samples-ns", "0", "--clock-samples-ns", "0"],
-    );
-    assert!(String::from_utf8_lossy(&out.stderr).contains("duplicate --clock-samples-ns"));
-    let out = w.cli(
-        "run",
-        &entry,
-        &[
+    for (command, entry, flags) in
+        clock_runs(&w, SOURCE).filter(|(cmd, _, _)| matches!(*cmd, "run" | "run-image"))
+    {
+        let reject = |args: &[&str]| {
+            let args = [flags, &["--trace", "invalid"], args].concat();
+            let out = w.cli(command, entry, &args);
+            assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+            assert!(!w.0.join("invalid").exists());
+            String::from_utf8(out.stderr).unwrap()
+        };
+        for invalid in [
+            "1",
+            "0,2,1",
+            "0,,1",
+            "0,-1",
+            "0,18446744073709551616",
+            &long,
+        ] {
+            reject(&["--clock-samples-ns", invalid]);
+        }
+        reject(&["--clock-samples-ns"]);
+        let error = reject(&["--clock-samples-ns", "0", "--clock-samples-ns", "0"]);
+        assert!(error.contains("duplicate --clock-samples-ns"), "{error}");
+        let args = [
             "--clock-samples-ns",
             "0,4,9",
             "--",
             "--clock-samples-ns",
             "1",
-        ],
-    );
-    assert_eq!(out.stdout, b"0\n4\n9\n");
+        ];
+        let out = w.cli(command, entry, &[flags, &args].concat());
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"0\n4\n9\n");
+    }
 }
 
 #[test]

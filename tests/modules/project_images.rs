@@ -75,6 +75,65 @@ fn main() -> void { print(SLOT); }"#;
 }
 
 #[test]
+fn project_timing_replays_a_new_clock_on_each_run_without_project_files() {
+    let w = Workspace::new();
+    w.put(
+        "Cerune.toml",
+        include_str!("../../examples/project_timing/Cerune.toml"),
+    );
+    w.put(
+        "src/main.ceru",
+        include_str!("../../examples/project_timing/src/main.ceru"),
+    );
+    let standalone = Workspace::new();
+    let app = ["measure", "--manifest", "Cerune.toml", "--allow-read", "."];
+    for route in ["ir", "vm"] {
+        let args = [&[route][..], &app, &["--include-sources", "-o", route]].concat();
+        let built = w.cli("project", Path::new("build"), &args);
+        assert!(built.status.success(), "{route}: {built:?}");
+        fs::copy(w.0.join(route), standalone.0.join(route)).unwrap();
+    }
+    for (case, samples, stdout) in [
+        ("elapsed", "0,77", "sum\n5550\n77\n"),
+        ("short", "0", "sum\n"),
+    ] {
+        let flags = [
+            "--clock-samples-ns",
+            samples,
+            "--diagnostic-format",
+            "runtime-v1",
+            "--",
+            "elapsed",
+        ];
+        let direct = w.cli(
+            "project",
+            Path::new("run"),
+            &[&app[..], &["--trace", case], &flags].concat(),
+        );
+        assert_eq!(direct.status.success(), case == "elapsed", "{direct:?}");
+        assert_eq!(direct.stdout, stdout.as_bytes());
+        if case == "short" {
+            assert!(
+                String::from_utf8_lossy(&direct.stderr).contains("code=clock-samples-exhausted")
+            );
+        }
+        let trace = fs::read(w.0.join(case)).unwrap();
+        for route in ["ir", "vm"] {
+            let log = format!("{route}-{case}");
+            let saved = standalone.cli(
+                "run-image",
+                Path::new(route),
+                &[&[route, "--trace", &log][..], &flags].concat(),
+            );
+            assert_eq!(saved.status, direct.status, "{route}: {saved:?}");
+            assert_eq!(saved.stdout, direct.stdout);
+            assert_eq!(saved.stderr, direct.stderr);
+            assert_eq!(fs::read(standalone.0.join(log)).unwrap(), trace);
+        }
+    }
+}
+
+#[test]
 fn inspect_matches_project_check_after_moving_the_images() {
     for single_file in [true, false] {
         let w = project();
@@ -559,10 +618,16 @@ fn project_images_copy_only_explicitly_authorized_sources() {
     let flags = ["--allow-read", ".", "--include-sources"];
     w.put(
         "src/main.ceru",
-        r#"import "std:time" as t; fn main() -> void { print(7); }"#,
+        r#"import "std:net::tcp" as tcp; fn main() -> void { print(7); }"#,
     );
-    assert!(!build(&w, "ir", &flags).status.success());
-    assert!(!w.0.join("ir").exists());
+    for route in ["ir", "vm"] {
+        let refused = build(&w, route, &flags);
+        assert!(!refused.status.success() && !w.0.join(route).exists());
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains("images do not support TCP"),
+            "{refused:?}"
+        );
+    }
     w.put("src/main.ceru", "fn main() -> void { print(7); }");
     for route in ["ir", "vm"] {
         let result = build(&w, route, &flags);

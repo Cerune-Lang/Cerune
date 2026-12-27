@@ -427,6 +427,7 @@ impl Frame<'_> {
             | E::Boolean(_)
             | E::Integer(_)
             | E::Float { .. }
+            | E::MonotonicNs
             | E::ArgumentCount => {}
             E::Call {
                 function_id,

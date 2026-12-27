@@ -303,6 +303,7 @@ pub(super) enum Data {
     NumericConversions,
     ConstantMatches,
     TypedConstants,
+    Clock,
 }
 
 impl Data {
@@ -419,6 +420,7 @@ impl Data {
             Self::ProcessTasks => Some((IR_PROCESS_TASKS, VM_PROCESS_TASKS)),
             Self::WideBundle => Some((IR_WIDE_BUNDLE, VM_WIDE_BUNDLE)),
             Self::WideArrays => Some((IR_WIDE_ARRAYS, VM_WIDE_ARRAYS)),
+            Self::Clock => Some((IR_CLOCK, VM_CLOCK)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
             Self::ConstantMatches => Some((IR_CONSTANT_MATCHES, VM_CONSTANT_MATCHES)),
             Self::NumericConversions => Some((IR_NUMERIC_CONVERSIONS, VM_NUMERIC_CONVERSIONS)),
@@ -497,6 +499,7 @@ pub(super) fn program_arrays(
         program,
         &mut |e| {
             required = required.max(match e.kind {
+                ExprKind::MonotonicNs => Data::Clock,
                 ExprKind::ArgumentCount | ExprKind::ArgumentGet { .. } => Data::Arguments,
                 ExprKind::ProcessRun { .. } => Data::Process,
                 ExprKind::Task { .. } => Data::ProcessTasks,
