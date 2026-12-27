@@ -11,6 +11,7 @@ mod functions;
 mod generics;
 mod machine;
 mod nodes;
+mod numeric;
 use nodes::NodeLayout;
 mod operations;
 mod operators;
@@ -187,8 +188,10 @@ const VM_WIDE_BUNDLE: u16 = 45;
 // Wider fixed dimensions and one-dimensional integer array constants.
 const IR_WIDE_ARRAYS: u16 = 52;
 const VM_WIDE_ARRAYS: u16 = 46;
-const MAX_IR_FORMAT: u16 = IR_WIDE_ARRAYS;
-const MAX_VM_FORMAT: u16 = VM_WIDE_ARRAYS;
+const IR_NUMERIC_CONVERSIONS: u16 = 53;
+const VM_NUMERIC_CONVERSIONS: u16 = 47;
+const MAX_IR_FORMAT: u16 = IR_NUMERIC_CONVERSIONS;
+const MAX_VM_FORMAT: u16 = VM_NUMERIC_CONVERSIONS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -747,6 +750,15 @@ enum Value {
         explicit: bool,
         value: Box<Node<Value>>,
     },
+    ConvertNumeric {
+        from: Scalar,
+        to: Scalar,
+        #[serde(with = "numeric")]
+        mode: crate::types::ConversionMode,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        explicit: bool,
+        value: Box<Node<Value>>,
+    },
     // Keep both the checked conversion and the signed lookup's origin.
     StringIndex(Box<Node<[Node<Value>; 2]>>),
     StringEqual(Box<[Node<Value>; 2]>),
@@ -994,9 +1006,23 @@ fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static 
             };
             Value::BorrowFixed(Binding::encode(*id, name, &ty)?)
         }
-        ExprKind::ConvertNumeric { .. } => {
-            return Err("images do not support floating-point conversions");
-        }
+        ExprKind::ConvertNumeric {
+            mode,
+            from,
+            to,
+            syntax,
+            value,
+        } => Value::ConvertNumeric {
+            from: (*from).into(),
+            to: (*to).into(),
+            mode: *mode,
+            explicit: match syntax {
+                ConversionSyntax::Explicit => true,
+                ConversionSyntax::Compact => false,
+                ConversionSyntax::StringIndex => return Err("invalid numeric conversion syntax"),
+            },
+            value: Box::new(encode_value(value)?),
+        },
         ExprKind::StringFromUtf8Bytes { bytes, start, end } => Value::DecodeUtf8(Box::new([
             encode_value(bytes)?,
             encode_value(start)?,
@@ -1764,6 +1790,36 @@ impl<'a> Decoder<'a> {
                     ExprKind::StringByteAt {
                         value: Box::new(self.typed_value(text, Scalar::String)?),
                         index: Box::new(self.typed_value(index, Scalar::I64)?),
+                    },
+                )
+            }
+            Value::ConvertNumeric {
+                from,
+                to,
+                mode,
+                explicit,
+                value,
+            } => {
+                if span.start() == span.end() {
+                    return Err("empty numeric conversion source range");
+                }
+                if !explicit && mode.rounding().is_some() {
+                    return Err("rounded conversion requires an explicit operation");
+                }
+                let (input, output) = numeric::checked(from, to, mode)?;
+                let syntax = if explicit {
+                    ConversionSyntax::Explicit
+                } else {
+                    ConversionSyntax::Compact
+                };
+                (
+                    to.ir(),
+                    ExprKind::ConvertNumeric {
+                        syntax,
+                        mode,
+                        from: input,
+                        to: output,
+                        value: Box::new(self.typed_value(*value, from)?),
                     },
                 )
             }

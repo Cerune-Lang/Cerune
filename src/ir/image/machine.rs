@@ -155,6 +155,12 @@ enum Op {
         from: Scalar,
         to: Scalar,
     },
+    ConvertNumeric {
+        from: Scalar,
+        to: Scalar,
+        #[serde(with = "super::numeric")]
+        mode: crate::types::ConversionMode,
+    },
     StringEqual,
     StringNotEqual,
     I64(i64),
@@ -310,6 +316,7 @@ impl VmImage {
             data = data.max(match step.op {
                 Op::Flush => records::Data::Flush,
                 Op::ConvertInteger { .. } => records::Data::Extended,
+                Op::ConvertNumeric { .. } => records::Data::NumericConversions,
                 _ => records::Data::Basic,
             });
         }
@@ -676,6 +683,11 @@ impl Step {
                 from: IntegerType::I64,
                 to: IntegerType::U8,
             } if node.is_some_and(|n| branches.string_indices.contains(&n)) => Op::StringIndex,
+            I::ConvertNumeric { from, to, mode } => Op::ConvertNumeric {
+                from: (*from).into(),
+                to: (*to).into(),
+                mode: *mode,
+            },
             I::ConvertInteger { from, to } => Op::ConvertInteger {
                 from: Scalar::Integer(*from),
                 to: Scalar::Integer(*to),
@@ -900,6 +912,10 @@ impl Step {
             Op::String(text) => I::PushString(text),
             Op::ByteLength => I::StringByteLength,
             Op::ByteAt => I::StringByteAt,
+            Op::ConvertNumeric { from, to, mode } => {
+                let (from, to) = super::numeric::checked(from, to, mode)?;
+                I::ConvertNumeric { from, to, mode }
+            }
             Op::ConvertInteger { from, to } => I::ConvertInteger {
                 from: from.integer()?,
                 to: to.integer()?,

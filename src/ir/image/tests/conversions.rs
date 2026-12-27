@@ -48,6 +48,143 @@ fn conversions_keep_both_spellings_and_check_operand_and_result_types() {
 }
 
 #[test]
+fn numeric_images_keep_the_spelling_and_reject_invalid_type_and_mode_pairs() {
+    let (ir, vm) = images("print(i32(2.0));print(convert<i32>(3.0));print(convert<f64>(4));");
+    assert_eq!(ir["format_version"], IR_NUMERIC_CONVERSIONS);
+    assert_eq!(vm["vm_format_version"], VM_NUMERIC_CONVERSIONS);
+    let compact = "/entry/top_level/0/4/print_number/value/4/convert_numeric";
+    let explicit = "/entry/top_level/1/4/print_number/value/4/convert_numeric";
+    let step = "/entry/instructions/1/2/convert_numeric";
+    assert!(ir.pointer(compact).unwrap().get("explicit").is_none());
+    assert_eq!(ir.pointer(explicit).unwrap()["explicit"], true);
+    assert_eq!(ir.pointer(compact).unwrap()["mode"], "exact");
+    assert_eq!(
+        vm.pointer(step).unwrap(),
+        &json!({"from":"f64","to":"i32","mode":"exact"})
+    );
+    reject_edits(
+        &ir,
+        &[
+            ("/format_version", json!(IR_WIDE_ARRAYS)),
+            (&format!("{compact}/mode"), json!("trunc")),
+            (&format!("{explicit}/explicit"), json!("true")),
+        ],
+    );
+    reject_edits(&vm, &[("/vm_format_version", json!(VM_WIDE_ARRAYS))]);
+    for (image, path, to_float) in [
+        (
+            &ir,
+            compact,
+            "/entry/top_level/2/4/print_f64/4/convert_numeric",
+        ),
+        (&vm, step, "/entry/instructions/7/2/convert_numeric"),
+    ] {
+        reject_edits(
+            image,
+            &[
+                (&format!("{path}/from"), json!("f32")),
+                (&format!("{path}/to"), json!("i8")),
+                (&format!("{path}/mode"), json!("unknown")),
+                (&format!("{path}/mode"), json!("convert")),
+                (&format!("{to_float}/mode"), json!("round")),
+            ],
+        );
+    }
+
+    // Matching stack types alone cannot justify an integer-only conversion here.
+    let mut fake = vm.clone();
+    fake["entry"]["instructions"][0][2] = json!({"i64":2});
+    reject_edits(&fake, &[(&format!("{step}/from"), json!("i64"))]);
+}
+
+#[test]
+fn numeric_failure_requires_a_nonempty_source_range() {
+    let (ir, vm) = images("print(i32(1.5));");
+    for (image, path) in [
+        (&ir, "/entry/top_level/0/4/print_number/value"),
+        (&vm, "/entry/instructions/1/0"),
+    ] {
+        let range = image.pointer(path).unwrap();
+        assert!(range[2].as_u64().unwrap() < range[3].as_u64().unwrap());
+        reject_edits(image, &[(&format!("{path}/3"), range[2].clone())]);
+    }
+}
+
+#[test]
+fn saved_numeric_conversions_replay_ties_overflow_and_exact_width_changes() {
+    let mut code = String::from("print(i64(f64(convert<f32>(16777216))));");
+    let mut expected = String::from("16777216\n");
+    for (name, positive, negative) in [
+        ("trunc", 2, -2),
+        ("floor", 2, -3),
+        ("ceil", 3, -2),
+        ("round", 3, -3),
+        ("round_ties_even", 2, -2),
+    ] {
+        for prefix in ["", "saturating_"] {
+            code.push_str(&format!(
+                "print({prefix}{name}<i32>(2.5f32));print({prefix}{name}<i32>(-2.5));"
+            ));
+            expected.push_str(&format!("{positive}\n{negative}\n"));
+        }
+        code.push_str(&format!("print(saturating_{name}<u8>(256.5));"));
+        expected.push_str("255\n");
+    }
+    let (ir, vm) = save(&code);
+    let ir = load_ir(&ir[..]).unwrap();
+    let vm = load_vm(&vm[..]).unwrap();
+    assert_eq!(ir_executor::run(ir.program()).unwrap(), expected);
+    assert_eq!(crate::run_bytecode(vm.program()).unwrap(), expected);
+}
+
+#[test]
+fn bundled_float_parser_replays_from_the_same_sources_and_conversion_modes() {
+    let (ir, vm) = save(include_str!(
+        "../../../../examples/float_parsing/values.ceru"
+    ));
+    let hir = load_ir(&ir[..]).unwrap();
+    let machine = load_vm(&vm[..]).unwrap();
+    assert_eq!(hir.format_version(), IR_NUMERIC_CONVERSIONS);
+    assert_eq!(machine.format_version(), VM_NUMERIC_CONVERSIONS);
+    let expected = "Value{value: -125}\nValue{value: 16777216}\nValue{value: 16777220}\nValue{value: -0}\nOutOfRange{}\nInvalidFormat{}\n";
+    assert_eq!(ir_executor::run(hir.program()).unwrap(), expected);
+    assert_eq!(crate::run_bytecode(machine.program()).unwrap(), expected);
+    for bytes in [ir, vm] {
+        let image: Json = serde_json::from_slice(&bytes).unwrap();
+        let text = image["imports"][0]["text"].as_str().unwrap();
+        reject_edits(
+            &image,
+            &[("/imports/0/text", json!(text.replacen(' ', "\t", 1)))],
+        );
+    }
+}
+
+#[test]
+fn saved_numeric_failures_preserve_the_conversion_origin_and_prior_output() {
+    for (expression, reason) in [
+        ("f32(16777217)", "conversion-inexact"),
+        ("convert<i32>(1.5)", "conversion-inexact"),
+        ("i64(-0.0)", "conversion-negative-zero"),
+        ("ceil<u8>(255.5)", "conversion-out-of-range"),
+        ("trunc<i32>(1.0 / 0.0)", "conversion-not-finite"),
+        ("f32(0.0 / 0.0)", "conversion-nan"),
+    ] {
+        let code = format!("print(7); print({expression}); print(9);");
+        let (ir, vm) = save(&code);
+        let ir = load_ir(&ir[..]).unwrap();
+        let vm = load_vm(&vm[..]).unwrap();
+        let error = ir_executor::run(ir.program()).unwrap_err();
+        let other = crate::run_bytecode(vm.program()).unwrap_err();
+        let failure = error.runtime_failure().unwrap();
+        assert_eq!(failure.code.name(), reason, "{expression}");
+        assert_eq!(ir.sources().slice(failure.span), Some(expression));
+        assert_eq!(other.runtime_failure(), Some(failure));
+        assert_eq!(error.output(), "7\n");
+        assert_eq!(other.vm_error().output(), error.output());
+    }
+}
+
+#[test]
 fn conversion_cannot_replace_the_byte_check_after_a_release() {
     let (ir, vm) = images(r#"print(concat("a","b")[0]); print(u8(65));"#);
     let path = "/entry/top_level/6/op/bind/value/op";

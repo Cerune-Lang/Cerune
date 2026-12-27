@@ -501,7 +501,10 @@ fn body(
             _ => {}
         }
         match &i.origin {
-            Some((id, _)) => {
+            Some((id, range)) => {
+                if matches!(i.op, Op::ConvertNumeric { .. }) && range.start == range.end {
+                    return Err("empty numeric conversion source range");
+                }
                 if *id >= limit || matches!(i.op, Op::Halt) {
                     return Err("invalid VM origin");
                 }
@@ -924,6 +927,11 @@ fn body(
                 state.pop(Scalar::I64)?;
                 state.pop(Scalar::String)?;
                 state.push(Scalar::I64);
+            }
+            Op::ConvertNumeric { from, to, mode } => {
+                super::super::numeric::checked(from, to, mode)?;
+                state.pop(from)?;
+                state.push(to);
             }
             Op::ConvertInteger { from, to } => {
                 from.integer()?;
