@@ -223,16 +223,12 @@ fn execute_configured(p: &ir::Program, limit: NonZeroU32, opt: &str, allocation_
     let mut outputs = Vec::new();
     for (id, input) in inputs.iter().enumerate() {
         let exe = dir.join(format!("program-{id}{}", std::env::consts::EXE_SUFFIX));
-        let result = run(
-            Command::new(&cc)
-                .arg(format!("--target={target}"))
-                .arg(opt)
-                .arg(input)
-                .arg("-o")
-                .arg(&exe),
-            &dir,
-            "compile",
-        );
+        let mut link = Command::new(&cc);
+        link.arg(format!("--target={target}")).arg(opt);
+        if ROUTE == "qbe" && target == "x86_64-unknown-linux-gnu" {
+            link.args(["-pie", "-Wl,-z,text"]);
+        }
+        let result = run(link.arg(input).arg("-o").arg(&exe), &dir, "compile");
         assert!(
             result.status.success(),
             "{}; {}",

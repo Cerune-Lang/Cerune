@@ -79,8 +79,8 @@ pub(super) fn support(m: &Module, trace: bool, out: &mut String) {
         data(m, &format!("{name}_alloc"), &allocation, out);
         writeln!(
             out,
-            "section \"{}\" data ${name} = {{l ${name}_text,l {},l ${name}_alloc,l {}}}",
-            m.target.unwrap().read_only_section(),
+            "{} data ${name} = {{l ${name}_text,l {},l ${name}_alloc,l {}}}",
+            m.target.unwrap().address_table_section(),
             length,
             allocation.len()
         )
