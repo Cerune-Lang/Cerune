@@ -232,6 +232,113 @@ fn inactive_array_must_be_empty_even_for_an_in_bounds_range() {
     );
 }
 
+// Like the list of exported functions in Paletta, each row owns an array.
+const REPORT: &str = r#"type Row { id: i64, parameters: [string] }
+enum Reply { Found{rows:[Row]}, Missing }
+a:=Reply::Missing{}; b:=a; print(b);"#;
+const PUSH_RECORD: &str = r#"type Row { id: i64, code: i64, name: string, parameters: [string], tags: [string] }
+row:=Row{id:7, code:8, name:concat("f","n"), parameters:array_copy(["x"]), tags:array_copy(["a"])};
+mut rows:[Row]=array_repeat::<Row>(row,0);
+array_reserve(rows,1);
+print(array_try_push(rows,row));
+print(array_try_push(rows,row));print(rows);"#;
+
+#[test]
+fn saved_rows_preserve_push_capacity_and_parameter_values() {
+    use crate::runtime::array_heap::count_array_ops;
+
+    for (source, output) in [
+        (REPORT, "Missing{}\n"),
+        (
+            r#"type Row { values: [i64] }
+            row:=Row{ values:array_copy([1,2]) };
+            mut rows:[Row]=array_repeat::<Row>(row,0);
+            array_reserve(rows,1);
+            print(array_try_push(rows,row));print(rows);"#,
+            "true\n[{values: [1, 2]}]\n",
+        ),
+        (
+            PUSH_RECORD,
+            "true\nfalse\n[{id: 7, code: 8, name: \"fn\", parameters: [\"x\"], tags: [\"a\"]}]\n",
+        ),
+    ] {
+        let original = crate::compile_to_ir(source).unwrap();
+        let expected = count_array_ops(|| ir_executor::run(&original).unwrap());
+        assert_eq!(expected.0, output);
+        let (ir, vm) = save(source);
+        let ir = load_ir(&ir[..]).unwrap();
+        let vm = load_vm(&vm[..]).unwrap();
+        assert_eq!(
+            count_array_ops(|| ir_executor::run(ir.program()).unwrap()),
+            expected
+        );
+        assert_eq!(
+            count_array_ops(|| crate::run_bytecode(vm.program()).unwrap()),
+            expected
+        );
+    }
+}
+
+#[test]
+fn inactive_rows_require_zero_fields_and_empty_inner_and_outer_ranges() {
+    let (ir, vm) = images(REPORT);
+    // Row.id, the end of parameters[0..0], then the end of rows[0..0].
+    for (statement, pc) in [(1, 2), (6, 13), (15, 69)] {
+        let body = "/functions/14/body";
+        reject_edits(
+            &ir,
+            &[(&format!("{body}/{statement}/4/bind/value/4/i64"), json!(1))],
+        );
+        reject_edits(
+            &vm,
+            &[(&format!("{body}/instructions/{pc}/2/i64"), json!(1))],
+        );
+    }
+}
+
+#[test]
+fn pushed_record_must_use_each_completed_copy_in_field_order() {
+    let (ir, vm) = images(PUSH_RECORD);
+    // id and code share a type, as do parameters and tags. Replacing
+    // either with its neighbour would still satisfy the type checker.
+    let arm = "/entry/top_level/6/op/if/then_body";
+    let fields = format!("{arm}/15/op/bind/value/op/construct/fields");
+    // Swap the two input bindings while preserving ownership counts, types and origins.
+    let mut swapped = ir.pointer(&fields).unwrap().clone();
+    let (parameters, tags) = swapped.as_array_mut().unwrap().split_at_mut(4);
+    std::mem::swap(
+        &mut parameters[3]["value"]["op"]["read"],
+        &mut tags[0]["value"]["op"]["read"],
+    );
+    let name = ir.pointer(&format!("{arm}/4/op/retain")).unwrap();
+    let input = ir.pointer(&format!("{arm}/0/op/bind/declaration")).unwrap();
+    reject_edits(
+        &ir,
+        &[
+            (&format!("{arm}/1/op/bind/value/op/field/field"), json!(1)),
+            (&format!("{arm}/5/op/bind/value/op/field/field"), json!(4)),
+            (&format!("{arm}/4/op"), json!({"release": name})),
+            (&fields, swapped),
+            (&format!("{arm}/17/op/initialize/1/op/read"), input.clone()),
+        ],
+    );
+    let mut instructions = vm["entry"]["instructions"].clone();
+    let (parameters, tags) = instructions.as_array_mut().unwrap().split_at_mut(136);
+    std::mem::swap(&mut parameters[135]["op"], &mut tags[0]["op"]);
+    reject_edits(
+        &vm,
+        &[
+            ("/entry/instructions/24/op/field/field", json!(1)),
+            ("/entry/instructions/35/op/field/field", json!(4)),
+            ("/entry/instructions", instructions),
+            ("/entry/instructions/142/op/load", json!(5)),
+            // Retaining the name and each string in a row are mandatory.
+            ("/entry/instructions/33/op", json!("release")),
+            ("/entry/instructions/74/op", json!("release")),
+        ],
+    );
+}
+
 // A plan contains the array one level below the enum, as in Paletta.
 const PLAN: &str = r#"type Row { text: string, n: i64 }
 type Plan { name: string, rows: [Row] }

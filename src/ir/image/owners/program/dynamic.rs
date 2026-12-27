@@ -298,6 +298,7 @@ fn guarded_pushes(body: &[Statement], remaining: &Remaining<'_>) -> Check<i32> {
                             }
                             copies::row_copy(*id, range, count, alloc, cycle)?
                         }
+                        [read, steps @ .., last] => copies::pushed_record(read, steps, last)?,
                         _ => return Err("invalid push item"),
                     };
                     if !matches!(&init.kind, S::ArrayInitialize { array: dst, value }

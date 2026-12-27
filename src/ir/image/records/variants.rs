@@ -9,6 +9,10 @@ pub(in crate::ir::image) enum Fact {
     // A checked difference used as a length, never as a variant tag.
     ZeroLength,
     EmptyArray,
+    // A deep copy of a dynamic record field allocates length(source) - 0.
+    ArrayLength,
+    CopyLength,
+    CopiedArray,
     // Only a literal i64 can be a tag. For other types zero denotes a
     // literal false, empty string, positive zero or all-zero fixed array.
     Literal(usize),
@@ -19,6 +23,7 @@ pub(in crate::ir::image) enum Fact {
 impl Fact {
     pub(in crate::ir::image) fn difference(left: Self, right: Self) -> Self {
         match (left, right) {
+            (Self::ArrayLength, Self::Literal(0)) => Self::CopyLength,
             (Self::Literal(a), Self::Literal(b)) if a == b => Self::ZeroLength,
             _ => Self::Unknown,
         }
@@ -26,6 +31,7 @@ impl Fact {
 
     pub(in crate::ir::image) fn allocation(count: Self) -> Self {
         match count {
+            Self::CopyLength => Self::CopiedArray,
             Self::Literal(0) | Self::ZeroLength => Self::EmptyArray,
             _ => Self::Unknown,
         }
@@ -50,6 +56,9 @@ impl Decoder<'_> {
                 left,
                 right,
             } if e.ty == I64 => Fact::difference(self.fact(left), self.fact(right)),
+            ExprKind::ArrayLength { value } if matches!(value.ty, Type::DynamicArray { .. }) => {
+                Fact::ArrayLength
+            }
             ExprKind::ArrayAllocate { length, .. } => Fact::allocation(self.fact(length)),
             ExprKind::Float { text } => Fact::zero(text.parse::<f64>() == Ok(0.0)),
             ExprKind::Boolean(b) => Fact::zero(!b),
@@ -250,10 +259,15 @@ impl Record {
             // verification separately requires a transfer for each managed input.
             if copies_arrays
                 && !base
-                && inputs
-                    .iter()
-                    .enumerate()
-                    .all(|(i, x)| x.id == i && x.generated && !x.default && x.fact != Fact::Fill)
+                && inputs.iter().enumerate().all(|(i, x)| {
+                    x.id == i
+                        && x.generated
+                        && !x.default
+                        && match self.fields[i].ty {
+                            ValueType::Dynamic { .. } => x.fact == Fact::CopiedArray,
+                            _ => x.fact != Fact::Fill,
+                        }
+                })
             {
                 return Ok(Fact::Unknown);
             }
