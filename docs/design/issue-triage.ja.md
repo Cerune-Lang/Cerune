@@ -36,7 +36,7 @@
 | [#671](https://github.com/Cerune-Lang/Cerune/issues/671) コレクションと探索 | [`std:collections`](../../examples/sample_window.ceru) で要素を読み、値を順に探し、昇順の整数列を二分探索できる。 | キューや辞書、整列を例に、比較順、同じキーの扱い、コピー回数、必要なメモリを調べる。 |
 | [#672](https://github.com/Cerune-Lang/Cerune/issues/672) 資源の解放 | [C が確保した出力領域](c-ffi-bytes.ja.md)をコピーした後、登録済みの解放関数を呼べる。 | スコープ終了時の解放方法を比較する。早期の `return`、`?`、取消、解放失敗でも順序と回数を確かめる。 |
 | [#673](https://github.com/Cerune-Lang/Cerune/issues/673) 複数の値の受け渡し | [数値の読取り例](../../examples/files/count_report.ceru)では `binding-else` と `match` で列挙値のフィールドを取り出す。 | 商と余りをタプルで返す例で、分解束縛、入れ子のパターン、評価順を検討する。 |
-| [#675](https://github.com/Cerune-Lang/Cerune/issues/675) 文字列と書式 | `std:string` で UTF-8 のバイト位置を検索し、Unicode スカラー値を数えられる。開発版の [`join`](../../examples/string_join.ceru) で文字列をつなぎ、[1,000 行のコピー量と実行時間](strings.ja.md)を比較した。 | 長い JSON の値を `slice` で切り出す際の一時配列を測る。数値の書式や書記素単位の操作も検討する。 |
+| [#675](https://github.com/Cerune-Lang/Cerune/issues/675) 文字列と書式 | 開発版の [`join`](../../examples/string_join.ceru) で文字列をつなぎ、[`find_in` と `range_equals`](../../examples/string_range.ceru) で部分文字列を作らずに検索・比較できる。[1,000 件のコピー量と時間](strings.ja.md)を比較した。 | JSON の大きな値を必要になるまで切り出さずに扱う。数値の書式や書記素単位の操作も検討する。 |
 | [#676](https://github.com/Cerune-Lang/Cerune/issues/676) 並行処理と同期 | [子プロセスと TCP](async-io.ja.md) で、受付番号を使って結果を確認し、待機や取消を指定できる。 | 一般の関数を並行に実行するときの値の受渡し、同期、親の終了時に子を回収する方法を検討する。 |
 | [#677](https://github.com/Cerune-Lang/Cerune/issues/677) ファイルとストリーム | [指定ディレクトリ](file-io.ja.md)でテキストやバイト列の読取り、新規ファイルへの保存ができる。 | 一覧取得、上書き、削除に必要な権限と、部分読取り・書込みの結果を OS ごとに調べる。 |
 | [#678](https://github.com/Cerune-Lang/Cerune/issues/678) コンパイル時の計算 | [型付きの定数式](constants.ja.md)を評価し、[配列の長さ](constant-array-lengths.ja.md)に整数定数を使える。 | 利用者が定義した関数で表を作る例を試し、評価回数の上限、外部操作の制限、実行時と同じ結果や失敗位置を得る条件を検討する。 |

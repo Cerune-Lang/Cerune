@@ -244,6 +244,26 @@ print(text);  // こんにちは、世界！
 
 結果が空なら静的な空文字列を使い、それ以外は新しく確保します。右辺の評価後に旧値を解放するため、自己代入や旧値を引数に使う再代入も有効です。動的内容の既定予算は64 MiBで、`--string-heap-limit <bytes>`により実行前に変更できます。定数評価は独立した64 MiBです。[所有・寿命と失敗の契約](../design/dynamic-data.ja.md)を参照してください。
 
+### 文字列の一部を探す
+
+`std:string` の次の関数は、元の文字列内の UTF-8 バイト位置を使います。先頭が 0 で、`start` から `end` の直前までが対象です。
+
+| 関数 | 結果 |
+| --- | --- |
+| `valid_range(text, start, end)` | `0 <= start <= end <= byte_len(text)` を満たし、両端が Unicode スカラー値の先頭か文字列の末尾なら `true` |
+| `range_equals(text, start, end, expected)` | 範囲全体が `expected` とバイト単位で一致すれば `true`。無効な範囲は `false` |
+| `find_in(text, start, end, needle)` | 範囲内に収まる最初の一致を、元の文字列の位置で `Option<i64>` に入れて返す。空の検索語は `Some(start)`、無効な範囲や一致なしは `None` |
+
+```cerune
+import "std:string" as str;
+text: string = "海|print|printf";
+print(str::find_in(text, 4, 14, "|"));        // Some{value: 9}
+print(str::range_equals(text, 4, 9, "print")); // true
+print(str::valid_range(text, 1, 3));           // false
+```
+
+[項目を探す例](../../examples/string_range.ceru)では、検索結果の位置を次の比較にそのまま使えます。文字列として取り出すときは `slice(text, start, end)` を使います。
+
 ### 配列の文字列を区切り文字でつなぐ
 
 `std:string` の `join(borrow parts: [string], separator: string) -> string` は、隣り合う要素の間に区切り文字を入れます。固定長配列と動的配列のどちらも、全体または指定した範囲を渡せます。

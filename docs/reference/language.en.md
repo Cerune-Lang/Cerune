@@ -244,6 +244,26 @@ print(text);  // こんにちは、世界！
 
 An empty result uses static storage; every nonempty result allocates. Reassignment releases the old value after evaluating the RHS, allowing self-assignment and use of the old value as an argument. The default live payload budget is 64 MiB, configurable before execution with `--string-heap-limit <bytes>`. Constant evaluation has an independent 64 MiB budget. See the [ownership, lifetime, and failure contract](../design/dynamic-data.en.md).
 
+### Search within a string
+
+These `std:string` functions take zero-based UTF-8 byte offsets in the original string, from `start` up to but excluding `end`.
+
+| Function | Result |
+| --- | --- |
+| `valid_range(text, start, end)` | True if `0 <= start <= end <= byte_len(text)` and both positions start a Unicode scalar or mark the end of the string. |
+| `range_equals(text, start, end, expected)` | True if the entire range equals `expected` byte for byte. Invalid ranges return false. |
+| `find_in(text, start, end, needle)` | The first match contained in the range as an `Option<i64>` holding its position in the original string. An empty needle returns `Some(start)`. Invalid ranges and missing matches return `None`. |
+
+```cerune
+import "std:string" as str;
+text: string = "海|print|printf";
+print(str::find_in(text, 4, 14, "|"));        // Some{value: 9}
+print(str::range_equals(text, 4, 9, "print")); // true
+print(str::valid_range(text, 1, 3));           // false
+```
+
+The [field search example](../../examples/string_range.ceru) uses the position returned by a search directly in the next comparison. To extract a string, use `slice(text, start, end)`.
+
 ### Joining strings from an array
 
 The `std:string` function `join(borrow parts: [string], separator: string) -> string` places the separator between adjacent elements. Pass all or part of a fixed or dynamic array.

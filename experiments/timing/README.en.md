@@ -168,3 +168,14 @@ cerune emit-c experiments/timing/string_join.ceru -o target/string-join.c
 clang -O2 target/string-join.c -o target/string-join.exe
 ./target/string-join.exe
 ```
+
+## Compare 1,000 positions
+
+The [range comparison](string_range.ceru) prepares the input, then alternates extracting each 32-byte candidate for comparison and comparing it directly. Each row reports nanoseconds for comparison after `slice` on the left and `range_equals` on the right. See the [measurements](../../docs/design/strings.en.md) for temporary storage. Use a development build of Cerune.
+
+```sh
+cerune run-vm experiments/timing/string_range.ceru
+cerune emit-c experiments/timing/string_range.ceru -o target/string-range.c
+clang -O2 target/string-range.c -o target/string-range.exe
+./target/string-range.exe
+```

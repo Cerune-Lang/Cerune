@@ -19,6 +19,48 @@ fn nested_utf8_slices_keep_relative_offsets_and_own_their_text() {
 }
 
 #[test]
+fn range_operations_match_utf8_substrings_with_no_extra_heap() {
+    use std::fmt::Write;
+
+    let source = r#"import "std:string" as s;
+text: string = "A海\0🚀海";
+for (mut a: i64 = -1; a <= byte_len(text) + 1; a = a + 1) {
+    for (mut b: i64 = -1; b <= byte_len(text) + 1; b = b + 1) {
+        print(s::valid_range(text, a, b));
+        print(s::range_equals(text, a, b, ""));
+        print(s::range_equals(text, a, b, "海"));
+        print(s::find_in(text, a, b, "海"));
+        print(s::find_in(text, a, b, ""));
+    }
+}"#;
+    let text = "A海\0🚀海";
+    let offsets = -1..=text.len() as i64 + 1;
+    let mut expected = String::new();
+    for a in offsets.clone() {
+        for b in offsets.clone() {
+            let range = text.get(a as usize..b as usize);
+            writeln!(expected, "{}", range.is_some()).unwrap();
+            writeln!(expected, "{}", range == Some("")).unwrap();
+            writeln!(expected, "{}", range == Some("海")).unwrap();
+            for needle in ["海", ""] {
+                match range.and_then(|s| s.find(needle)) {
+                    Some(i) => writeln!(expected, "Some{{value: {}}}", a as usize + i).unwrap(),
+                    None => expected.push_str("None{}\n"),
+                }
+            }
+        }
+    }
+    for (src, out) in [utf8_cases::RANGE, (source, expected.as_str())] {
+        let mut program = compile_hir(src);
+        program.string_heap_limit = 0;
+        program.array_heap_limit = 0;
+        for (route, run) in run_four_executors(&program).into_iter().enumerate() {
+            assert_eq!(run.unwrap(), out, "route {route}");
+        }
+    }
+}
+
+#[test]
 fn join_keeps_each_utf8_byte_and_charges_only_the_selected_range() {
     let (source, expected) = utf8_cases::JOIN;
     let mut program = compile_hir(source);
