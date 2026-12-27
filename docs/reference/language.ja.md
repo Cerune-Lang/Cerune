@@ -605,6 +605,8 @@ print(item.amount);
 
 `std:num::float` を import して `parse_f32(text)` または `parse_f64(text)` を使います。符号、小数点、指数を記述できます。指定した型で最も近い値を選び、ちょうど中間なら仮数の末尾ビットが 0 の値へ丸めます。結果は `Value`、`InvalidFormat`、`OutOfRange` のいずれかです。[書式と実行例](../design/float-parsing.ja.md)
 
+`parse_f32_in(text, start, end)` と `parse_f64_in(text, start, end)` は開発版で利用できます。`start` と `end` は元の文字列の先頭から数えた `i64` のバイト位置です。`start` を含み `end` を除く範囲に同じ書式と丸め方を適用します。空、逆順、範囲外、UTF-8 の文字の途中で切れた入力は `InvalidFormat` です。
+
 ### 明示的な整数読取り
 
 `num::parse_u64(text)` は `num::ParseU64` を返します。`Value { value: u64 }` の上限は 18446744073709551615 です。`-0` は 0、負の非ゼロ値は `OutOfRange {}`、数字の後の不正な文字は `InvalidFormat {}` になります。

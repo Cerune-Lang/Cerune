@@ -605,6 +605,8 @@ Currently available through HIR/MIR/SSA/VM Rust input connection APIs. [CLI and 
 
 Import `std:num::float` and call `parse_f32(text)` or `parse_f64(text)`. An optional sign, decimal point and exponent are accepted. Rounding uses the nearest value of the requested type, with ties going to the even significand. The result is `Value`, `InvalidFormat` or `OutOfRange`. [Syntax and examples](../design/float-parsing.en.md)
 
+Development builds also provide `parse_f32_in(text, start, end)` and `parse_f64_in(text, start, end)`. Both offsets are `i64` byte positions from the start of the string. The same syntax and rounding rules apply to the range `[start, end)`. Empty, reversed or out-of-bounds ranges and offsets inside a UTF-8 character produce `InvalidFormat`.
+
 ### Explicit integer parsing
 
 `num::parse_u64(text)` returns `num::ParseU64`. The largest `Value { value: u64 }` is 18446744073709551615. `-0` yields zero, negative nonzero values yield `OutOfRange {}`, and malformed suffixes yield `InvalidFormat {}`.

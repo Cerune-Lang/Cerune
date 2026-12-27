@@ -98,6 +98,7 @@ In the [record example](../../examples/path_record.ceru), NUL follows `src/星.c
 - [Decode a selected range](strings.en.md) with `string::try_from_utf8_slice(borrow bytes[start..end])`. Use `string::validate_utf8_slice` for validation alone.
 - `string::slice(text, start, end)` returns a half-open range as `Option<string>`. Negative, reversed, out-of-range or mid-scalar offsets give `None`. Equal valid positions give the empty string and the full range returns the original value. Other valid ranges copy just the requested bytes to a temporary array. Array and string allocation limits still apply.
 - [`string::find_in` and `range_equals`](../../examples/string_range.ceru) search and compare fields using offsets into the original string. Use `valid_range` to check both positions.
+- In development builds, [`std:num::float`](float-parsing.en.md) provides `parse_f32_in` and `parse_f64_in` to read a numeric field directly from the original string.
 - [`string::join(borrow parts, separator)`](../../examples/string_join.ceru) joins strings in the borrowed range in order. Pass `""` to place each element’s UTF-8 bytes directly after the previous element.
 - [`path::file_name` and `path::extension`](../../src/standard/path.ceru) take a string and `Separators::Slash {}` (`/`) or `Separators::SlashOrBackslash {}` (`/` and `\`). An empty final component gives `None`. A missing dot or a last dot at the start or end of the component gives no extension. These functions operate on text. When opening a file, `std:fs` enforces access permissions and path checks.
 
