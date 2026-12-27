@@ -12,10 +12,44 @@ from unittest.mock import patch
 import checks
 import compare
 import engine
+import object_pair
 import projects
 
 
 class Comparison(unittest.TestCase):
+    def test_pair_relocation_rejects_a_single_route_drift(self):
+        answer = bytes.fromhex("48b82500000000000000e90a00000048b80100000000000000c3")
+        forward = b"\xe9\x0b" + bytes(14) + answer
+        reverse = answer + bytes(6) + bytes.fromhex("e9dbffffff")
+        out = {}
+        for route in projects.ROUTES:
+            out.update({
+                route + "-first.o": b"caller", route + "-second.o": b"provider",
+                route + "-report": b"same report",
+                route + "-forward-text": forward, route + "-reverse-text": reverse,
+                route + "-forward-entry": b"18446744071562072064\n11\n",
+                route + "-reverse-entry": b"18446744071562072096\n-37\n",
+            })
+        objects = {"first.o": engine.sha(b"caller"), "second.o": engine.sha(b"provider")}
+        with patch.object(object_pair, "OBJECTS", objects):
+            files, _ = object_pair.verify(out)
+            self.assertEqual(files["reverse.bin"], reverse)
+            for key, wrong in (("mir-second.o", b"changed"), ("hir-forward-text", forward[:-1]),
+                               ("ssa-reverse-entry", out["ssa-forward-entry"]),
+                               ("vm-reverse-text", reverse[:-4] + bytes(4))):
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    object_pair.verify({**out, key: wrong})
+
+    def test_reverse_entry_must_reach_the_jump_even_when_the_answer_matches(self):
+        entries = {"main-forward": b"0\n", "main-reverse": b"32\n"}
+        object_pair.check_entries(entries)
+        with self.assertRaises(ValueError):
+            object_pair.check_entries({**entries, "main-reverse": b"0\n"})
+        exits = {key: b"37\n" for key in object_pair.PROGRAMS}
+        object_pair.check_exits(exits)
+        with self.assertRaises(ValueError):
+            object_pair.check_exits({**exits, "symnexa-reverse": b"0\n"})
+
     def test_array_limits_require_success_and_precise_stop_on_every_route(self):
         manifest = b"""[tests.exports]
 stdin = '''
