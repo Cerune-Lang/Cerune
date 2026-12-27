@@ -111,6 +111,7 @@ def compare(archive, root, builders, version):
     job = script("probe.sh") + script("routes.sh")
     if root:
         inputs.update(projects.collect(root))
+        inputs.update(projects.array_inputs())
         job += "echo stage=projects >&3\n" + projects.SCRIPT
     records = {}
     report = {"schema": "cerune-linux-comparison-v1", "engine": version, "platform": "linux/amd64",
@@ -135,7 +136,7 @@ def compare(archive, root, builders, version):
         result = {"programs": checks.executions(out, inputs["stop.ceru"]),
                   "hypot": checks.ffi(out, "hypot", inputs["hypot.ceru"])}
         if root:
-            result["projects"], result["luve_exports_sha256"] = projects.verify(out)
+            result["projects"], result["luve_exports_sha256"], result["paletta_array_heap"] = projects.verify(out)
         env["execution"] = result
         generated = checks.artifacts(out)
         env["emitted"] = hashes(generated)

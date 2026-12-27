@@ -19,7 +19,7 @@ FILES = {
     "Cordette/packages/discord": MANIFEST + (
         "src/permissions.ceru", "src/messages.ceru", "tests/permissions.ceru", "tests/messages.ceru",
     ),
-    "Paletta": PALETTA + ("Cerune.test.toml",),
+    "Paletta": PALETTA + ("Cerune.test.toml", "examples/array_space.ceru"),
     "Luve": MANIFEST + (
         "Cerune.lock", "src/guides.ceru", "src/session.ceru", "src/luve.ceru",
         "src/luve-evidence.ceru", "src/luve-check.ceru", "tests/session.ceru",
@@ -32,7 +32,7 @@ FILES = {
 }
 
 MAX_BYTES = 64 * 1024
-LUVE_LOCK = b"d484aa8a1f1961b7da141851a3f96b57ab8be13d7ed4bca82f32834c5f063b75  Cerune.lock\n"
+LUVE_LOCK = b"03c5107a04d8c8e7053da8a3823a217409564d647cc0a2c29e25c7180ada86de  Cerune.lock\n"
 
 
 def read_input(root, name):
@@ -72,6 +72,7 @@ project_test Paletta --case evidence > out/project-paletta-evidence.txt
 project_test Paletta --case exports > out/project-paletta-exports.txt
 project_test Paletta --case export-cases > out/project-paletta-export-cases.txt
 ./cerune project lock --manifest apps/Luve/Cerune.toml --allow-read apps/Luve --check > out/project-luve-lock.txt
+project_test Luve --case search > out/project-luve-search.txt
 project_test Luve --case tool-input > out/project-luve-tool-input.txt
 project_test Luve --case malformed > out/project-luve-malformed.txt
 for route in hir mir ssa vm; do
@@ -89,6 +90,38 @@ program=apps/Nerune/examples/paletta/program.ceru
 """
 
 ROUTES = ("hir", "mir", "ssa", "vm")
+
+
+# A fixed array of single-byte numbers isolates array storage from input-line buffers.
+ARRAY_ELEMENTS = 4096
+ARRAY_INPUT = b"[" + b"7," * (ARRAY_ELEMENTS - 1) + b"7]"
+# Successful array allowance in bytes and the stop one byte below it (Cerune 0.12.0).
+ARRAY_LIMITS = {
+    "keep": (196592, "node=11832 file=2 bytes=11113..11119"),
+    "walk": (8, "node=25800 file=3 bytes=4186..4215"),
+}
+
+
+def array_inputs() -> dict[str, bytes]:
+    files = {"array.json": ARRAY_INPUT}
+    for mode, (limit, _) in ARRAY_LIMITS.items():
+        files[f"array-{mode}.limit"] = str(limit).encode()
+    return files
+
+
+def verify_arrays(outputs: dict[str, bytes]) -> dict:
+    results = {}
+    for mode, (limit, origin) in ARRAY_LIMITS.items():
+        failure = f"cerune: runtime-v1 code=allocation-limit-exceeded {origin}"
+        for route in ROUTES:
+            name = f"project-array-{mode}-{route}"
+            if (outputs.get(name + ".ok") != f"{ARRAY_ELEMENTS}\n".encode()
+                    or outputs.get(name + ".exit") != b"1\n"
+                    or outputs.get(name + ".prior") != b""
+                    or outputs.get(name + ".error") != (failure + "\n").encode()):
+                raise ValueError(f"Missing or unexpected Paletta array result for {mode} on {route}")
+        results[mode] = {"success_bytes": limit, "stop_bytes": limit - 1, "diagnostic": failure}
+    return {"elements": ARRAY_ELEMENTS, "limits": results}
 
 
 # Include initialization, the matched declaration, redacted searches and both refusals.
@@ -111,7 +144,7 @@ def _passes(case: str, entry: str) -> bytes:
     return "".join(f"PASS\t{case}\t{entry}\t{route}\n" for route in ROUTES).encode()
 
 
-def verify(outputs: dict[str, bytes]) -> tuple[dict[str, int], dict[str, str]]:
+def verify(outputs: dict[str, bytes]) -> tuple[dict[str, int], dict[str, str], dict]:
     """Compare entire reports, including route order and the registered test totals."""
     def check(label: str, expected: bytes) -> None:
         if outputs.get(f"project-{label}.txt") != expected:
@@ -125,6 +158,7 @@ def verify(outputs: dict[str, bytes]) -> tuple[dict[str, int], dict[str, str]]:
         ("paletta-evidence", "evidence", "tests/evidence.ceru", 44),
         ("paletta-exports", "exports", "tests/exports.ceru", 44),
         ("paletta-export-cases", "export-cases", "tests/export_cases.ceru", 44),
+        ("luve-search", "search", "tests/search.ceru", 20),
         ("luve-tool-input", "tool-input", "tests/session.ceru", 20),
         ("luve-malformed", "malformed", "tests/session.ceru", 20),
         ("cisa", "nested-calls", "src/cpu.ceru", 4),
@@ -139,4 +173,6 @@ def verify(outputs: dict[str, bytes]) -> tuple[dict[str, int], dict[str, str]]:
     counts["nerune"] = len(ROUTES)
     replies = verify_replies(outputs)
     counts["luve"] += len(replies)
-    return counts, replies
+    arrays = verify_arrays(outputs)
+    counts["paletta"] += 2 * len(ARRAY_LIMITS) * len(ROUTES)
+    return counts, replies, arrays

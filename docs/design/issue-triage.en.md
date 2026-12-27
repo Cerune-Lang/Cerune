@@ -2,7 +2,7 @@
 
 [日本語](issue-triage.ja.md) · [Roadmap](language-roadmap.en.md) · [Live list](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-The tables cover the 38 issues open on 2026-12-27 and the results for closed issues #131, #610, #646 and #657. Use the [priorities and route table](v1-readiness.en.md) to select tests for each 0.x candidate. For completed work, link the PR, commit, tests and user documentation.
+The tables cover the 40 issues open on 2026-12-27 and the results for closed issues #131, #610, #646, #657 and #674. Use the [priorities and route table](v1-readiness.en.md) to select tests for each 0.x candidate. For completed work, link the PR, commit, tests and user documentation.
 
 | Issue | Status | Suggested update |
 | --- | --- | --- |
@@ -36,11 +36,13 @@ The last column suggests experiments based on current features and examples. Rel
 | [#671](https://github.com/Cerune-Lang/Cerune/issues/671) Collections and search | [`std:collections`](../../examples/sample_window.ceru) supports indexed access, linear search and binary search in sorted integer sequences. | Study comparison order, duplicate keys, copies and memory use in queues, maps and sorting algorithms. |
 | [#672](https://github.com/Cerune-Lang/Cerune/issues/672) Resource cleanup | Cerune copies [output allocated by C](c-ffi-bytes.en.md) and calls the registered release function. | Compare cleanup rules at scope exit. Check order and call counts on early `return`, `?`, cancellation and cleanup failure. |
 | [#673](https://github.com/Cerune-Lang/Cerune/issues/673) Multiple values | The [number parsing example](../../examples/files/count_report.ceru) extracts enum fields with `binding-else` and `match`. | Try returning a quotient and remainder as a tuple to study destructuring, nested patterns and evaluation order. |
-| [#674](https://github.com/Cerune-Lang/Cerune/issues/674) JSON and type conversion | [Paletta’s JSON library](https://github.com/Cerune-Lang/Paletta/blob/296a62350992ad0b179e6c5e2e9619abb505380b/docs/json.en.md) preserves number spellings and reports duplicate keys and excessive nesting with byte offsets. Its plan reader distinguishes empty strings from missing fields. [Paletta compares types, names and source spans](https://github.com/Cerune-Lang/Paletta/blob/6f7c8c565c9620c456c897316b583e01acd69889/docs/exports.en.md) in Native and WAT export reports. Luve returns a summary. | Explore conversion to named types and measure memory use when reading large arrays incrementally. |
-| [#675](https://github.com/Cerune-Lang/Cerune/issues/675) Text and formatting | `std:string` finds UTF-8 byte offsets and counts Unicode scalar values. The development build adds [`join`](../../examples/string_join.ceru), with a [comparison of bytes copied and execution time for 1,000 lines](strings.en.md). | Explore number formatting and grapheme cluster operations. |
+| [#675](https://github.com/Cerune-Lang/Cerune/issues/675) Text and formatting | `std:string` finds UTF-8 byte offsets and counts Unicode scalar values. The development build adds [`join`](../../examples/string_join.ceru), with a [comparison of bytes copied and execution time for 1,000 lines](strings.en.md). | Measure temporary arrays when `slice` extracts long JSON values. Explore number formatting and grapheme cluster operations. |
 | [#676](https://github.com/Cerune-Lang/Cerune/issues/676) Concurrency and synchronization | Tickets support polling, waiting and cancellation for [child processes and TCP](async-io.en.md). | Explore message passing and synchronization for concurrent functions and how to collect child tasks when the parent exits. |
 | [#677](https://github.com/Cerune-Lang/Cerune/issues/677) Files and streams | Cerune can read text and bytes and create files in a [designated directory](file-io.en.md). | Check permissions for listing, overwriting and deleting files and the results of partial reads and writes on each OS. |
 | [#678](https://github.com/Cerune-Lang/Cerune/issues/678) Compile-time computation | Cerune evaluates [typed constants](constants.en.md) and accepts integer constants as [array lengths](constant-array-lengths.en.md). | Try generating a table with a user-defined function. Limit evaluation steps and external effects, then compare results and failure sites with runtime calls. |
+| [#687](https://github.com/Cerune-Lang/Cerune/issues/687) TOML | Start with the [project settings](project-core.en.md) an application needs to read. | Check when value round trips suffice and when editing must preserve comments and order. |
+| [#688](https://github.com/Cerune-Lang/Cerune/issues/688) CSV | Try tables from measurements and numerical work. | Check quoted newlines, empty fields, leading zeros, original row and column positions and storage needs. |
+| [#689](https://github.com/Cerune-Lang/Cerune/issues/689) CBOR and MessagePack | Compare candidate formats for records containing bytes. | Check value round trips, size and time, including JSON with Base64. |
 
 ## Replaying saved applications
 
@@ -78,6 +80,8 @@ The development command `inspect-image` lists [sources, limits and I/O instructi
 3. Record decisions and reasons for proposals, versions and examples for external tool limits, and the experiments and impact of research on everyday routes. Review every item in the [parent issue](https://github.com/Cerune-Lang/Cerune/issues/498) before publication.
 
 ## Completed in this review
+
+- [#674](https://github.com/Cerune-Lang/Cerune/issues/674) checked [Paletta's JSON library](https://github.com/Cerune-Lang/Paletta/blob/072cfd822d2470ea866c3c5665e0d152781c3e5e/docs/json.en.md) on four routes. The [typed example](https://github.com/Cerune-Lang/Paletta/blob/072cfd822d2470ea866c3c5665e0d152781c3e5e/tests/json.ceru) distinguishes empty strings, omitted fields, `null` and type errors. [Luve](https://github.com/Cerune-Lang/Luve/blob/530f2b54efd6f37ac39489ee69ee2db8442eeafd/README.en.md) reads a search continuation line as an integer and reports how Native and WAT export declarations compare. The [array experiment](../../experiments/containers/README.en.md) measures the effect of reading one item at a time and the cost of extracting the input field.
 
 - [#198](https://github.com/Cerune-Lang/Cerune/issues/198) adds [nested block comments](../../examples/formatting/comments.ceru). Formatting preserves the comment text. An unclosed comment points to its outermost opener. The [VS Code extension](https://github.com/Cerune-Lang/Cerune-vscode/pull/2) highlights nested comments.
 

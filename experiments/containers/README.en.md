@@ -57,16 +57,25 @@ The [byte transfer](../../examples/ffi/bytes.ceru) succeeds with four bytes, the
 
 ## Include related projects
 
-Append `--projects ..` to either `run` command to read the [listed files](projects.py) from sibling checkouts. The five projects together passed 44 checks per distribution on Ubuntu and Debian. Use these revisions because the checks include the registered test totals.
+Append `--projects ..` to either `run` command to read the [listed files](projects.py) from sibling checkouts. The five projects together passed 64 checks per distribution on Ubuntu and Debian. Use these revisions because the checks include the registered test totals.
 
 | Revision | Checks across four routes |
 | --- | --- |
 | [Cordette](https://github.com/Cerune-Lang/Cordette/tree/edf69076ca1faaffb7e060444e3a6684e5ade967) | Discord permissions and mentions, 8 |
-| [Paletta](https://github.com/Cerune-Lang/Paletta/tree/6f7c8c565c9620c456c897316b583e01acd69889) | JSON, evidence, Native and WAT export comparisons and invalid inputs, 16 |
-| [Luve](https://github.com/Cerune-Lang/Luve/tree/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31) | Tool inputs, malformed requests and the export summary, 12 |
+| [Paletta](https://github.com/Cerune-Lang/Paletta/tree/072cfd822d2470ea866c3c5665e0d152781c3e5e) | JSON, evidence, Native and WAT export comparisons and invalid inputs and array limits, 32 |
+| [Luve](https://github.com/Cerune-Lang/Luve/tree/530f2b54efd6f37ac39489ee69ee2db8442eeafd) | Tool inputs, malformed requests, search continuation and the export summary, 16 |
 | [Cisa](https://github.com/Cerune-Lang/Cisa/tree/894b6dea7cf9794cfcfd6f6d938cf4a98d351294) | Nested calls on the virtual CPU, 4 |
 | [Nerune](https://github.com/Cerune-Lang/Nerune/tree/1e3404adda57a15db3277b187c40089270274793) | Numerical verification output, 4 |
 
-In Luve, run `git submodule update --init -- vendor/Paletta`. The experiment checks the lock and permissions, then allows `luve-exports` to read two fixtures, `native.json` and `wat.json`. It checks the complete reply stream for the [MCP requests](https://github.com/Cerune-Lang/Luve/blob/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31/tests/exports.jsonl) in order, including the matched declaration count, empty results for the function name and refusals of direct file access and tool execution. [Replay the earlier 32 checks](https://github.com/Cerune-Lang/Cerune/blob/462add099d4f638ec1e42918347468dca288707f/experiments/containers/README.en.md).
+The [array example](https://github.com/Cerune-Lang/Paletta/blob/072cfd822d2470ea866c3c5665e0d152781c3e5e/examples/array_space.ceru) receives a single argument containing 4,096 copies of `7` in a JSON array without spaces. Each of the four routes runs both readers at two array limits, for 16 checks. See `execution.paletta_array_heap` for the limits and stop locations.
+
+| Reader | Prints 4096 | Stops before output with `allocation-limit-exceeded` |
+| --- | ---: | ---: |
+| Keep all | 196,592 B | 196,591 B |
+| One at a time | 8 B | 7 B |
+
+These limits cover array storage. The full input stays in a string. On Windows, the [two-export test](https://github.com/Cerune-Lang/Paletta/blob/072cfd822d2470ea866c3c5665e0d152781c3e5e/Cerune.test.toml) required 5,280 B both before and after switching to incremental parameter reading. The largest allocation occurred when `std:string` extracted the entire `exports` value with `slice`.
+
+In Luve, run `git submodule update --init -- vendor/Paletta`. The experiment checks the lock and permissions, then allows `luve-exports` to read two fixtures, `native.json` and `wat.json`. It checks the complete reply stream for the [MCP requests](https://github.com/Cerune-Lang/Luve/blob/530f2b54efd6f37ac39489ee69ee2db8442eeafd/tests/exports.jsonl) in order, including the matched declaration count, empty results for the function name and refusals of direct file access and tool execution. [Replay the earlier 32 checks](https://github.com/Cerune-Lang/Cerune/blob/462add099d4f638ec1e42918347468dca288707f/experiments/containers/README.en.md).
 
 Use reviewed public code. Inputs travel through stdin. Each job uses a non-root user, a read-only root, [loopback only](https://docs.docker.com/engine/network/drivers/none/), a 160 MiB [tmpfs](https://docs.docker.com/engine/storage/tmpfs/), 768 MiB memory, one CPU, 64 processes and a 150-second timeout. The host can swap tmpfs contents to disk. Use the small public test cases only and keep real bots and credentials out of the inputs.
