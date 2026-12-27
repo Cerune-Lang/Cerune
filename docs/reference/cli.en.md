@@ -203,11 +203,12 @@ The development compiler uses the first matching row when a program needs any of
 
 | Feature | IR | VM |
 | --- | --- | --- |
+| An `i64` constant selected by an enum `match` ([supported expressions](../design/owned-routes.en.md#trace-a-length-back-to-its-constant)) | 54 | 48 |
 | Conversions involving floats, including those in `std:num::float` | 53 | 47 |
 | One-dimensional integer array constants or a fixed dimension with 65 to 128 entries | 52 | 46 |
 | Bundled modules totaling over 32 KiB | 51 | 45 |
 
-When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–53 and VM 41–47 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
+When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–54 and VM 41–48 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 

@@ -38,7 +38,7 @@ struct SavedParameter {
     span: SourceRange,
 }
 
-#[derive(PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SourceRange {
     pub(super) file: u32,

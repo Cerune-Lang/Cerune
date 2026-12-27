@@ -549,3 +549,138 @@ fn allocation_requires_a_supported_element_width() {
         )],
     );
 }
+
+#[test]
+fn enum_matches_keep_the_constructor_guard_and_length_origin() {
+    let (ir, vm) = replay_versions(
+        include_str!("../../../../examples/match_values.ceru"),
+        "空\n空欄\n未登録\n[3, 4]\n[0, 18446744073709551615]\n",
+        IR_CONSTANT_MATCHES,
+        VM_CONSTANT_MATCHES,
+    );
+    for image in [&ir, &vm] {
+        let constant = &image["constants"][0];
+        assert_eq!(constant["name"], "COUNT");
+        assert_eq!(constant["array_length_uses"].as_array().unwrap().len(), 1);
+        let call = &constant["expression"][4]["call"];
+        let helper = &image["functions"][call["id"].as_u64().unwrap() as usize];
+        let span = helper.get("span").unwrap_or(&helper["declaration"]);
+        assert_eq!(span["start"], constant["expression"][2]);
+        assert_eq!(span["end"], constant["expression"][3]);
+    }
+    replay_versions(
+        "enum T{A{x:i64},B} const X:i64=match(T::A{x:7}){T::B{}=>1,T::A{x:n}=>n,};
+        const Y:i64=X+1; print(Y);",
+        "8\n",
+        IR_CONSTANT_MATCHES,
+        VM_CONSTANT_MATCHES,
+    );
+    replay_versions(
+        "enum N{A,B} const X:i64=match(N::B{}){N::A{}=>1,N::B{}=>2,}; print(X);",
+        "2\n",
+        IR_CONSTANT_MATCHES,
+        VM_CONSTANT_MATCHES,
+    );
+}
+
+#[test]
+fn constant_match_checks_even_skipped_arms_without_running_helpers() {
+    let code = "enum T{A{x:i64},B} const X:i64=match(T::A{x:2}){
+        T::A{x:n} if n>0=>n,T::A{x:_}=>1,T::B{}=>0,}; print(X);";
+    for (input, expected) in [("T::A{x:0}", "1\n"), ("T::B{}", "0\n")] {
+        replay_versions(
+            &code.replace("T::A{x:2}", input),
+            expected,
+            IR_CONSTANT_MATCHES,
+            VM_CONSTANT_MATCHES,
+        );
+    }
+    // A field read in a skipped guard cannot bind the tag itself, even
+    // when the variant is named "tag" and the frozen result is unchanged.
+    let skipped = code.replace("T::A{x:2}", "T::B{}").replace('A', "tag");
+    let (ir, vm) = replay_versions(&skipped, "0\n", IR_CONSTANT_MATCHES, VM_CONSTANT_MATCHES);
+    reject_edits(
+        &ir,
+        &[("/functions/0/body/0/4/bind/5/4/field/field", json!(0))],
+    );
+    reject_edits(
+        &vm,
+        &[("/functions/0/body/instructions/1/2/field/field", json!(0))],
+    );
+
+    let two_fields = "enum T{A{x:i64,y:i64},B} const X:i64=match(T::A{x:2,y:3}){
+        T::A{x:n,y:_} if n>0=>n,T::A{x:_,y:_}=>1,T::B{}=>0,}; print(X);";
+    let (ir, vm) = replay_versions(two_fields, "2\n", IR_CONSTANT_MATCHES, VM_CONSTANT_MATCHES);
+    // Comparing y and returning x would preserve the output but change
+    // which field the same name denotes inside a single arm.
+    reject_edits(
+        &ir,
+        &[("/functions/0/body/0/4/bind/5/4/field/field", json!(2))],
+    );
+    reject_edits(
+        &vm,
+        &[("/functions/0/body/instructions/1/2/field/field", json!(2))],
+    );
+    replay_versions(
+        &two_fields.replace("=>n,", "=>9,"),
+        "9\n",
+        IR_CONSTANT_MATCHES,
+        VM_CONSTANT_MATCHES,
+    );
+
+    let (ir, vm) = replay_versions(code, "2\n", IR_CONSTANT_MATCHES, VM_CONSTANT_MATCHES);
+    let call = "/constants/0/expression/4/call";
+    for image in [&ir, &vm] {
+        reject_edits(
+            image,
+            &[
+                ("/constants/0/value/4/value", json!(1)),
+                (&format!("{call}/name"), json!("main")),
+                (&format!("{call}/id"), json!(200)),
+                (&format!("{call}/result"), json!("u64")),
+                (
+                    &format!("{call}/arguments"),
+                    json!([image["constants"][0]["expression"]]),
+                ),
+            ],
+        );
+        // Both the ID and name can refer to a different, real binding.
+        let mut redirected = image.clone();
+        redirected.pointer_mut(call).unwrap()["name"] = json!("$match_bind1");
+        reject_edits(&redirected, &[(&format!("{call}/id"), json!(1))]);
+    }
+    let ctor = "/functions/4/body/0/4/bind/5/4/construct/fields";
+    let guard = "/functions/0/body/1/4/return/4/binary";
+    let fallback = "/functions/2/body/0/4/if/condition/4/binary";
+    reject_edits(
+        &ir,
+        &[
+            ("/format_version", json!(IR_NUMERIC_CONVERSIONS)),
+            (&format!("{ctor}/1/value/4/i64"), json!(9)),
+            (&format!("{guard}/operands/1/4/i64"), json!(2)),
+            (&format!("{fallback}/operands/1/4/i64"), json!(9)),
+            ("/functions/0/span/start", json!(0)),
+            // The input lies inside the initializer but outside its guard.
+            (&format!("{guard}/operands/1/2"), json!(42)),
+            ("/functions/0/body/0/2", json!(42)),
+            ("/functions/0/body/1/2", json!(42)),
+            ("/functions/3/body/0/2", json!(42)),
+            ("/functions/0/body/0/4/bind/5/4/field/field", json!(0)),
+        ],
+    );
+    reject_edits(
+        &vm,
+        &[
+            ("/vm_format_version", json!(VM_NUMERIC_CONVERSIONS)),
+            ("/functions/4/body/instructions/1/2/i64", json!(9)),
+            ("/functions/0/body/instructions/4/2/i64", json!(2)),
+            ("/functions/2/body/instructions/2/2/i64", json!(9)),
+            ("/functions/0/declaration/start", json!(0)),
+            ("/functions/0/body/instructions/4/0/2", json!(42)),
+            ("/functions/0/body/instructions/2/0/2", json!(42)),
+            ("/functions/0/body/instructions/6/0/2", json!(42)),
+            ("/functions/3/body/instructions/9/0/2", json!(42)),
+            ("/functions/0/body/instructions/1/2/field/field", json!(0)),
+        ],
+    );
+}
