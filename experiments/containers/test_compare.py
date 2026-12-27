@@ -99,16 +99,48 @@ stdin = '''
 
     def test_failure_keeps_earlier_output_and_site(self):
         source = compare.fixtures()["stop.ceru"]
-        run = {"calls": checks.NORMAL, "stop": checks.PRIOR, "exit": b"1\n",
+        run = {"calls": checks.NORMAL, "generic": checks.GENERIC, "stop": checks.PRIOR, "exit": b"1\n",
                "error": b"cerune: runtime-v1 code=division-by-zero node=3 bytes=168..183\n",
                "missing-exit": b"1\n", "missing-stdout": b"",
                "missing-error": b"cerune: runtime-v1 code=ffi-load-failed node=1 bytes=75..96\n"}
         data = {f"{route}.{k}": v for route in projects.ROUTES for k, v in run.items()}
         checks.executions(data, source)
-        for key, value in (("hir.stop", b""), ("mir.error", run["error"].replace(b"168", b"169")),
+        for key, value in (("ssa.generic", checks.GENERIC.replace(b"\0", b"")), ("hir.stop", b""), ("mir.error", run["error"].replace(b"168", b"169")),
                            ("vm.missing-stdout", b"5\n"), ("ssa.missing-exit", b"0\n")):
             with self.assertRaises(ValueError):
                 checks.executions({**data, key: value}, source)
+
+    def test_replay_checks_both_formats_including_bytes_before_a_stop(self):
+        inputs = compare.fixtures()
+        images = {}
+        outputs = {}
+        for kind in ("ir", "vm"):
+            for name, status, stdout, error in (
+                ("generic", b"0\n", checks.GENERIC, b""),
+                ("stop", b"1\n", checks.PRIOR,
+                 b"cerune: runtime-v1 code=division-by-zero node=3 bytes=168..183\n"),
+            ):
+                key = f"{name}.{kind}"
+                field = "format_version" if kind == "ir" else "vm_format_version"
+                version = {"generic.ir": 26, "generic.vm": 21, "stop.ir": 11, "stop.vm": 6}[key]
+                src = name + ".ceru"
+                images[key] = json.dumps({field: version, "source_name": src,
+                                          "source_text": inputs[src].decode()}).encode()
+                outputs[key + ".exit"] = status
+                outputs[key + ".stdout"] = stdout
+                outputs[key + ".stderr"] = error
+        report = checks.replay(images, outputs, inputs)
+        self.assertEqual(set(report), set(images))
+        for key, value in images.items():
+            self.assertEqual(report[key]["image_sha256"], engine.sha(value))
+            image = json.loads(value)
+            for field in image:
+                with self.subTest(key=key, field=field), self.assertRaises(ValueError):
+                    changed = json.dumps({**image, field: None}).encode()
+                    checks.replay({**images, key: changed}, outputs, inputs)
+        for key, value in outputs.items():
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                checks.replay(images, {**outputs, key: value + b"!"}, inputs)
 
     def test_observation_and_release_are_checked(self):
         source = compare.bindings()["bytes.ceru"]

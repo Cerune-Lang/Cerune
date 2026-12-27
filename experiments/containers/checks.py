@@ -11,6 +11,7 @@ MUSL = "/lib/ld-musl-x86_64.so.1"
 ARTIFACTS = ("program.c", "program.llvm", "program.qbe", "program.wat", "program.s", "program.o")
 LINKED = ("from-c", "from-asm", "from-obj")
 NORMAL = "MIR → Native\n0\n18446744073709551615\n7\n9\n4\n2\n18446744073709551615\n7\n9\n4\n".encode()
+GENERIC = "型と長さ\n6\n9223372036854775809\n4\n日本語\n変更\n\0\r\n\n保存\ntrue\n8\n選択\n".encode()
 PRIOR = "false\n除算を開始\n".encode()
 FFI = {
     "hypot": b"5\n",
@@ -47,22 +48,52 @@ def startup(name, out):
     return "cerune 0.12.0"
 
 
-def executions(out, source):
+def division_error(source):
     start = source.index(b"value / divisor")
     end = start + len(b"value / divisor")
-    diagnostic = f"cerune: runtime-v1 code=division-by-zero node=3 bytes={start}..{end}\n"
+    return f"cerune: runtime-v1 code=division-by-zero node=3 bytes={start}..{end}\n".encode()
+
+
+def executions(out, source):
+    diagnostic = division_error(source)
     missing = b"cerune: runtime-v1 code=ffi-load-failed node=1 bytes=75..96\n"
     for route in ROUTES:
         expect(out[f"{route}.calls"], NORMAL, f"{route} native_calls")
+        expect(out[f"{route}.generic"], GENERIC, f"{route} generic functions")
         expect(out[f"{route}.exit"], b"1\n", f"{route} stop exit")
-        expect(out[f"{route}.error"], diagnostic.encode(), f"{route} stop location")
+        expect(out[f"{route}.error"], diagnostic, f"{route} stop location")
         expect(out[f"{route}.stop"], PRIOR, f"{route} prior output")
         expect(out[f"{route}.missing-exit"], b"1\n", f"{route} missing library exit")
         expect(out[f"{route}.missing-stdout"], b"", f"{route} missing library output")
         expect(out[f"{route}.missing-error"], missing, f"{route} missing library call site")
     return {"native_calls": {"exit": 0, "stdout_sha256": sha(NORMAL)},
-            "division": {"exit": 1, "diagnostic": diagnostic.strip(), "prior_sha256": sha(PRIOR)},
+            "generic": {"exit": 0, "stdout_sha256": sha(GENERIC)},
+            "division": {"exit": 1, "diagnostic": diagnostic.decode().strip(), "prior_sha256": sha(PRIOR)},
             "missing_library": {"exit": 1, "diagnostic": missing.decode().strip(), "prior_sha256": sha(b"")}}
+
+
+def replay(images, out, inputs):
+    records = {}
+    for name, (status, stdout, stderr) in {
+        "generic": (0, GENERIC, b""),
+        "stop": (1, PRIOR, division_error(inputs["stop.ceru"])),
+    }.items():
+        # The published kit chooses IR 26 / VM 21 for the generic example
+        # and IR 11 / VM 6 for the function that divides by zero.
+        ir, vm = (26, 21) if name == "generic" else (11, 6)
+        for kind, field, version in (("ir", "format_version", ir), ("vm", "vm_format_version", vm)):
+            key = f"{name}.{kind}"
+            image = json.loads(images[key])
+            source = name + ".ceru"
+            expect(image[field], version, key + " version")
+            expect(image["source_name"], source, key + " source name")
+            expect(image["source_text"], inputs[source].decode(), key + " source text")
+            expect(out[key + ".exit"], f"{status}\n".encode(), key + " exit")
+            expect(out[key + ".stdout"], stdout, key + " stdout")
+            expect(out[key + ".stderr"], stderr, key + " diagnostic")
+            records[key] = {"format": version, "image_sha256": sha(images[key]), "exit": status,
+                            "stdout_sha256": sha(stdout), "diagnostic": stderr.decode().strip()}
+    return records
 
 
 def ffi(out, case, source):

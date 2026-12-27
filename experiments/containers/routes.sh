@@ -36,6 +36,7 @@ for route in hir mir ssa vm; do
             check_array exports apps/Paletta/tests/exports.ceru exports.stdin "$@"
         fi
         ./cerune "$command" calls.ceru "$@" > "out/$route.calls"
+        ./cerune "$command" generic.ceru "$@" > "out/$route.generic"
         status=0
         ./cerune "$command" stop.ceru "$@" --diagnostic-format runtime-v1 > "out/$route.stop" 2>"out/$route.error" || status=$?
         echo "$status" > "out/$route.exit"
