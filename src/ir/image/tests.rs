@@ -8,6 +8,7 @@ mod branches;
 mod capacity;
 mod compact;
 mod conversions;
+mod dense;
 mod display;
 mod enum_arrays;
 mod equality;

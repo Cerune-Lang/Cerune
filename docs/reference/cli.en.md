@@ -194,7 +194,7 @@ To let the program read lines, load the image from a file with `cerune run-image
 
 The development compiler also saves [programs containing `flush();`](../design/owned-routes.en.md#send-a-reply-before-waiting-for-input). Use it to send a reply before reading the next line.
 
-For [multi-file applications](../design/owned-routes.en.md#save-a-multi-file-application), the development compiler’s `project build` accepts up to 64 files including bundled modules. With at least two user files, each may contain 64 KiB and their total can reach 192 KiB. A single user file and all bundled modules each have a 32 KiB allowance. IR 47–48 and VM 41–42 allow up to 8 MiB of JSON and require a development compiler that reads these formats.
+For [multi-file applications](../design/owned-routes.en.md#save-a-multi-file-application), the development compiler’s `project build` accepts up to 64 files including bundled modules. With at least two user files, each may contain 64 KiB and their total can reach 192 KiB. A single user file and all bundled modules each have a 32 KiB allowance. When the JSON exceeds 2 MiB, the builder upgrades IR 46 to IR 49 or VM 40 to VM 43 independently. IR 47–49 and VM 41–43 allow up to 8 MiB of JSON and require a development compiler that reads these formats.
 
 After `source too large`, the CLI reports the first oversized file’s ID, relative name, byte count and limit. It also shows any totals over their limits. For example, `user sources total 65537 bytes (limit 65536)` means that the entry and dependencies together exceed the limit by one byte.
 
