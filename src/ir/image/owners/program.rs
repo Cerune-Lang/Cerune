@@ -12,6 +12,7 @@ type Check<T = ()> = Result<T, &'static str>;
 
 pub(in crate::ir::image) fn verify(
     program: &Program,
+    static_iteration: bool,
     layouts: &[records::Layout],
     records: &[records::Record],
     sources: Option<&SourceMap>,
@@ -36,6 +37,7 @@ pub(in crate::ir::image) fn verify(
     );
     let copies = copies::Copies::inspect(program, records, layouts, pending)?;
     let frame = Frame {
+        static_iteration,
         copies: &copies,
         function: None,
         sources,
@@ -351,6 +353,7 @@ fn decode_range(
 }
 
 struct Frame<'a> {
+    static_iteration: bool,
     copies: &'a copies::Copies,
     function: Option<&'a FunctionDefinition>,
     sources: Option<&'a SourceMap>,
@@ -361,7 +364,7 @@ struct Frame<'a> {
 
 impl Frame<'_> {
     fn managed(&self, ty: &Type) -> bool {
-        ValueType::from_ir(ty).is_ok_and(|t| t.managed(self.layouts))
+        !self.static_iteration && ValueType::from_ir(ty).is_ok_and(|t| t.managed(self.layouts))
     }
 
     fn call(&self, state: &mut Owners, id: usize, args: &[Expr]) -> Check {
@@ -411,7 +414,11 @@ impl Frame<'_> {
                 let fixed = Fixed::new(ValueType::from_ir(&e.ty)?.element()?, *length)?;
                 state.borrow_fixed(id.0, ValueType::Array(fixed).managed(self.layouts))?;
             }
-            E::String(_) => state.literal(),
+            E::String(_) => {
+                if !self.static_iteration {
+                    state.literal();
+                }
+            }
             E::Variable { id, .. } if self.managed(&e.ty) => state.read(id.0)?,
             E::Constant { value, .. } => self.expr(state, value)?,
             E::Variable { .. }
@@ -432,7 +439,9 @@ impl Frame<'_> {
             E::StringByteAt { .. } if self.bundled_lookup(e) => self.lookup(state, e)?,
             E::StringByteLength { value } => {
                 self.expr(state, value)?;
-                state.inspect()?;
+                if !self.static_iteration {
+                    state.inspect()?;
+                }
             }
             E::ConvertInteger {
                 syntax: ConversionSyntax::StringIndex,
@@ -467,7 +476,7 @@ impl Frame<'_> {
             E::Binary { left, right, .. } => {
                 self.expr(state, left)?;
                 self.expr(state, right)?;
-                if left.ty == Type::String {
+                if !self.static_iteration && left.ty == Type::String {
                     state.inspect()?;
                     state.inspect()?;
                 }
@@ -489,7 +498,10 @@ impl Frame<'_> {
         };
         self.expr(state, value)?;
         self.expr(state, index)?;
-        state.inspect()
+        if !self.static_iteration {
+            state.inspect()?;
+        }
+        Ok(())
     }
 
     fn manages(&self, s: &Statement, retain: bool, slot: Option<usize>) -> bool {
@@ -568,18 +580,27 @@ impl Frame<'_> {
         body: &[Statement],
         update: Option<&Statement>,
     ) -> Check {
-        let header = state.clone();
-        self.expr(state, condition)?;
-        let mut after = state.clone();
-        if self.block(&mut after, body, Some(state))? {
-            after.loop_edge(state)?;
+        let mut iteration = state.clone();
+        self.expr(&mut iteration, condition)?;
+        // The condition may be false on the first visit. Each branch keeps
+        // only loans that still point at the same owner on every incoming path.
+        let mut edges = LoopEdges {
+            next: iteration.clone(),
+            exit: iteration.clone(),
+        };
+        if self.block(&mut iteration, body, Some(&mut edges))? {
+            edges.next.merge(&iteration)?;
         }
         if let Some(update) = update {
-            let mut step = state.clone();
-            self.block(&mut step, std::slice::from_ref(update), None)?;
-            step.loop_edge(&header)?;
+            self.block(&mut edges.next, std::slice::from_ref(update), None)?;
         }
-        state.loop_edge(&header)
+        let mut header = state.clone();
+        if header.merge(&edges.next)? && state.reads_expired(&header, condition, body, update) {
+            return Err("borrowed value expired in loop");
+        }
+        header.merge(&edges.exit)?;
+        *state = header;
+        Ok(())
     }
 
     // False means control left this block via return, break or continue.
@@ -587,7 +608,7 @@ impl Frame<'_> {
         &self,
         state: &mut Owners,
         body: &[Statement],
-        loop_state: Option<&Owners>,
+        mut edges: Option<&mut LoopEdges>,
     ) -> Check<bool> {
         let mut live = true;
         let mut lookup = None;
@@ -644,9 +665,6 @@ impl Frame<'_> {
                         self.expr(state, value)?;
                         state.copy_seed(id.0)?;
                         continue;
-                    }
-                    if *borrowed && *mutable {
-                        return Err("mutable read binding");
                     }
                     if matches!(value.kind, E::StringByteAt { .. }) && !self.bundled_lookup(value) {
                         if *borrowed || *mutable || self.reads.get(&id.0) != Some(&1) {
@@ -826,7 +844,7 @@ impl Frame<'_> {
                 S::Flush => {}
                 S::Print { value } | S::Write { value, .. } => {
                     self.expr(state, value)?;
-                    if value.ty == Type::String {
+                    if !self.static_iteration && value.ty == Type::String {
                         state.inspect()?;
                     }
                 }
@@ -849,8 +867,8 @@ impl Frame<'_> {
                 } => {
                     self.expr(state, condition)?;
                     let mut other = state.clone();
-                    let yes = self.block(state, then_body, loop_state)?;
-                    let no = self.block(&mut other, else_body, loop_state)?;
+                    let yes = self.block(state, then_body, edges.as_deref_mut())?;
+                    let no = self.block(&mut other, else_body, edges.as_deref_mut())?;
                     if !yes {
                         *state = other;
                     } else if no {
@@ -869,7 +887,12 @@ impl Frame<'_> {
                     self.iteration(state, condition, body, Some(update))?;
                 }
                 S::Break | S::Continue => {
-                    state.loop_edge(loop_state.ok_or("missing loop ownership state")?)?;
+                    let edges = edges.as_deref_mut().ok_or("missing loop ownership state")?;
+                    if matches!(s.kind, S::Break) {
+                        edges.exit.merge(state)?;
+                    } else {
+                        edges.next.merge(state)?;
+                    }
                     live = false;
                 }
                 _ => return Err("unsupported statement in ownership check"),
@@ -885,11 +908,40 @@ impl Frame<'_> {
     }
 }
 
+struct LoopEdges {
+    next: Owners,
+    exit: Owners,
+}
+
 impl Owners {
-    fn loop_edge(&self, header: &Self) -> Check {
-        if header.clone().merge(self)? {
-            return Err("borrowed value expired in loop");
+    // A read of array_len(a) can leave an unused loan at the loop header.
+    // When the body replaces a, check whether another iteration could read
+    // that loan. This visits syntax once, without replaying nested loops.
+    fn reads_expired(
+        &self,
+        header: &Self,
+        condition: &Expr,
+        body: &[Statement],
+        update: Option<&Statement>,
+    ) -> bool {
+        let expired = |id| self.loans.contains_key(&id) && !header.loans.contains_key(&id);
+        let mut read = false;
+        let mut inspect = |e: &Expr| {
+            if let E::Variable { id, .. } | E::BorrowFixed { id, .. } = e.kind {
+                read |= expired(id.0);
+            }
+        };
+        let mut written = false;
+        let mut target = |s: &Statement| {
+            if let S::Assignment { target, .. } = &s.kind {
+                written |= expired(target.id.0);
+            }
+        };
+        crate::ir::input::visit_expr(condition, &mut inspect);
+        crate::ir::visit_body(body, &mut inspect, &mut target);
+        if let Some(update) = update {
+            crate::ir::visit_body(std::slice::from_ref(update), &mut inspect, &mut target);
         }
-        Ok(())
+        read || written
     }
 }
