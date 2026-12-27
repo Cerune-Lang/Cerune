@@ -196,15 +196,15 @@ The development compiler also saves [programs containing `flush();`](../design/o
 
 For [multi-file applications](../design/owned-routes.en.md#save-a-multi-file-application), the development compiler's `project build` accepts up to 64 files including the entry, dependencies and bundled modules. A single user file can contain up to 32 KiB. With at least two user files, the limits are 64 KiB each and 192 KiB combined.
 
-Bundled standard modules can contain up to 32 KiB each and 64 KiB combined. The development compiler selects IR 51 and VM 45 when the bundled modules alone exceed 32 KiB. The loader still checks each module's name, version and text. File access and child processes still require permissions supplied at launch.
+Bundled standard modules can contain up to 32 KiB each and 64 KiB combined. The development compiler selects IR 52 and VM 46 when any fixed array dimension has 65 to 128 entries. With at most 64 entries per fixed dimension, bundled modules totaling over 32 KiB select IR 51 and VM 45. The loader still checks each module's name, version and text. File access and child processes still require permissions supplied at launch.
 
-When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–51 and VM 41–45 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
+When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–52 and VM 41–46 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
 To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved-application) with the development compiler, choose a trusted image file. Select the app with `--manifest` and `--target`. Pass the digest of the permissions file you reviewed in `project plan` with `--permissions-sha256` and choose the working directory with `--file-root`. If you omit all four options, the first file operation stops with `unconfigured`.
 
-To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both. Development formats IR 48 and VM 42, as well as IR 51 and VM 45, accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). Use `--trace` to record ticket IDs and state changes.
+To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both. Development formats IR 48 and VM 42, as well as IR 51–52 and VM 45–46, accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). Use `--trace` to record ticket IDs and state changes.
 
 ## Run source from standard input
 

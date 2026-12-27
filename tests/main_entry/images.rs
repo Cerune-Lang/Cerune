@@ -27,7 +27,12 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
         x:=E::Data{items:array_copy_range([0u8],0,0)};
         print(7);print(match x{E::Data{items:b}=>b[0],E::Missing{}=>1u8});"#;
     let extended = format!("{source}{}", " ".repeat(32 * 1024 - source.len()));
+    let wide_index = format!(
+        "a:[i64;128]=[{}7]; print(a[127]); print(a[128]); print(9);",
+        "0,".repeat(127)
+    );
     let cases = [
+        (wide_index.as_str(), false, "7\n"),
         (extended.as_str(), false, "7\n"),
         (
             r#"import "std:collections" as c;

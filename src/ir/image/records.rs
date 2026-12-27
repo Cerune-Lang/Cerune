@@ -291,6 +291,7 @@ pub(super) enum Data {
     LargeProject,
     ProcessTasks,
     WideBundle,
+    WideArrays,
 }
 
 impl Data {
@@ -335,6 +336,9 @@ impl Data {
             ValueType::Dynamic { dynamic } => (dynamic, None),
             _ => return Ok(()),
         };
+        if outer.is_some_and(|n| n > LEGACY_ARRAY_LEN) || element.has_wide_dimension() {
+            *self = (*self).max(Self::WideArrays);
+        }
         let Some(id) = element.record() else {
             return Ok(());
         };
@@ -389,6 +393,7 @@ impl Data {
             Self::Flush => Some((IR_FLUSH, VM_FLUSH)),
             Self::ProcessTasks => Some((IR_PROCESS_TASKS, VM_PROCESS_TASKS)),
             Self::WideBundle => Some((IR_WIDE_BUNDLE, VM_WIDE_BUNDLE)),
+            Self::WideArrays => Some((IR_WIDE_ARRAYS, VM_WIDE_ARRAYS)),
             Self::Process => Some((IR_PROCESS, VM_PROCESS)),
             Self::BundledAllowance => Some((IR_BUNDLED, VM_BUNDLED)),
             Self::Equality => Some((IR_EQUALITY, VM_EQUALITY)),

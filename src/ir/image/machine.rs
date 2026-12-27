@@ -1288,7 +1288,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     }
     let definitions = records::restore(&image.records, &sources)?;
     if image.vm_format_version == super::VM_PROCESS_TASKS
-        || (image.vm_format_version == super::VM_WIDE_BUNDLE
+        || (image.vm_format_version >= super::VM_WIDE_BUNDLE
             && super::process::has_task_wrapper(&sources))
     {
         let types = super::process::TaskTypes::restore(&definitions, &sources)?;

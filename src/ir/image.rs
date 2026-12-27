@@ -110,7 +110,8 @@ const WIDE_FUNCTIONS: usize = 64;
 const LARGE_NODES: usize = 4096;
 const LARGE_BINDINGS: usize = 1024;
 const LARGE_FUNCTIONS: usize = 128;
-const MAX_ARRAY_LEN: usize = 64;
+const LEGACY_ARRAY_LEN: usize = 64;
+const MAX_ARRAY_LEN: usize = 128;
 const I64: Type = Type::Integer(IntegerType::I64);
 const IR_MODULES: u16 = 19;
 const VM_MODULES: u16 = 14;
@@ -183,8 +184,10 @@ const VM_PROJECT_IDS: u16 = 44;
 // module must still fit in 32 KiB. User file limits remain unchanged.
 const IR_WIDE_BUNDLE: u16 = 51;
 const VM_WIDE_BUNDLE: u16 = 45;
-const MAX_IR_FORMAT: u16 = IR_WIDE_BUNDLE;
-const MAX_VM_FORMAT: u16 = VM_WIDE_BUNDLE;
+const IR_WIDE_ARRAYS: u16 = 52;
+const VM_WIDE_ARRAYS: u16 = 46;
+const MAX_IR_FORMAT: u16 = IR_WIDE_ARRAYS;
+const MAX_VM_FORMAT: u16 = VM_WIDE_ARRAYS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2539,7 +2542,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         decoder.process = Some(process::Types::restore(&type_definitions, &sources)?);
     }
     if image.format_version == IR_PROCESS_TASKS
-        || (image.format_version == IR_WIDE_BUNDLE && process::has_task_wrapper(&sources))
+        || (image.format_version >= IR_WIDE_BUNDLE && process::has_task_wrapper(&sources))
     {
         decoder.tasks = Some(process::TaskTypes::restore(&type_definitions, &sources)?);
     }
