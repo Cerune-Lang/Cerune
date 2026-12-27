@@ -67,6 +67,8 @@ fn rejects_unknown_private_duplicate_and_empty_selections() {
 
 #[test]
 fn rejects_initialization_and_unsupported_export_signatures() {
+    let first = error("pub fn f()->i64{return 1;}", &["f", "missing"]);
+    assert!(first.message().contains("i32 or f64"));
     for (s, needle) in [
         ("pub fn f()->f64{return 1.0;} print(1);", "top-level"),
         (
@@ -112,6 +114,31 @@ fn rejects_stale_metadata_after_external_ast_changes() {
     f.name = "renamed".into();
     assert!(
         emit_library(&c, &["f"])
+            .unwrap_err()
+            .message()
+            .contains("no longer match")
+    );
+}
+
+#[test]
+fn rejects_changed_name_span_and_duplicate_ast_functions() {
+    let mut c =
+        modules::from_source("pub fn first()->f64{return 1.0;} pub fn second()->f64{return 2.0;}")
+            .unwrap();
+    let ast::Item::FunctionDefinition(f) = &mut c.program.items[0] else {
+        panic!()
+    };
+    f.name_span = f.span;
+    assert!(
+        emit_library(&c, &["first"])
+            .unwrap_err()
+            .message()
+            .contains("no longer match")
+    );
+
+    c.program.items[0] = c.program.items[1].clone();
+    assert!(
+        emit_library(&c, &["second"])
             .unwrap_err()
             .message()
             .contains("no longer match")

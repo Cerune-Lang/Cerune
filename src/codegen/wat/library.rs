@@ -1,13 +1,13 @@
 //! Explicit scalar exports using the ordinary WAT lowering.
 use crate::{
     ast,
+    codegen::exports,
     diagnostic::Diagnostic,
     ir,
     modules::{self, Compilation},
     source::Span,
     types::IntegerType,
 };
-use std::collections::HashSet;
 
 mod bindings;
 mod validate;
@@ -128,29 +128,7 @@ pub fn emit_library(compilation: &Compilation, selected: &[&str]) -> Result<Libr
             "select at least one WAT library export",
         ));
     }
-    let declarations = compilation.function_declarations();
-    let functions = compilation
-        .program
-        .items
-        .iter()
-        .filter_map(|i| match i {
-            ast::Item::FunctionDefinition(f) => Some(f),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    if functions.len() != declarations.len()
-        || declarations.iter().any(|d| {
-            !functions.iter().any(|f| {
-                f.name == d.resolved_name()
-                    && f.span == d.span()
-                    && f.generic_parameters.is_empty() == !d.is_generic()
-            })
-        })
-    {
-        return Err(Diagnostic::without_span(
-            "function declarations no longer match the resolved program",
-        ));
-    }
+    exports::validate_declarations(compilation)?;
     for item in &compilation.program.items {
         match item {
             ast::Item::Statement(s) => {
@@ -168,7 +146,7 @@ pub fn emit_library(compilation: &Compilation, selected: &[&str]) -> Result<Libr
             _ => {}
         }
     }
-    for d in declarations {
+    for d in compilation.function_declarations() {
         if d.is_generic() {
             return Err(Diagnostic::new(
                 "generic declarations are not supported in WAT libraries yet",
@@ -188,37 +166,9 @@ pub fn emit_library(compilation: &Compilation, selected: &[&str]) -> Result<Libr
     crate::codegen::support::reject_files(&program, "WAT")?;
     crate::codegen::support::reject_arguments(&program, "WAT")?;
     validate::program(&program)?;
-    let mut seen = HashSet::new();
     let mut exports = Vec::new();
-    for name in selected {
-        let d = declarations
-            .iter()
-            .find(|d| d.is_entry() && d.name() == *name)
-            .ok_or_else(|| {
-                Diagnostic::without_span(format!("unknown entry-module function `{name}`"))
-            })?;
-        if !seen.insert(*name) {
-            return Err(Diagnostic::new(
-                format!("duplicate export `{name}`"),
-                d.name_span(),
-            ));
-        }
-        if !d.is_public() {
-            return Err(Diagnostic::new(
-                format!("function `{name}` is not pub"),
-                d.name_span(),
-            ));
-        }
-        let f = program
-            .function_definitions
-            .iter()
-            .find(|f| f.name == d.resolved_name() && f.span == d.span())
-            .ok_or_else(|| {
-                Diagnostic::new(
-                    "resolved declaration is missing from completed IR",
-                    d.name_span(),
-                )
-            })?;
+    for selected_function in exports::select(compilation, &program, selected) {
+        let (d, f) = selected_function?;
         let parameters = f
             .parameters
             .iter()
@@ -234,7 +184,7 @@ pub fn emit_library(compilation: &Compilation, selected: &[&str]) -> Result<Libr
             }
         };
         exports.push(Export {
-            name: (*name).into(),
+            name: d.name().into(),
             function_id: f.id,
             parameters,
             result,

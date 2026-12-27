@@ -103,6 +103,8 @@ The first load obtains the address of the variable `stdout` from the Global Offs
 
 The [shared link test](../../tests/support/native_shared.rs) builds executables and shared objects from both the ASM and the Object of one program. On Linux x86-64 GNU a child process calls `dlopen` and invokes the existing `main`. The test compares output, diagnostics and exit status for success and call depth failure. The product of `build native` remains an executable.
 
+To call a numeric function directly from C, use the [Native library Rust API](native-library.en.md) to select exports and a failure convention.
+
 ### Migration tests
 
 [Connection tests](../../tests/support/sashimi_connection.rs) cover 135 examples from the migration across Windows and Linux, baseline MIR and SSA, and origins on and off. They compare complete objects and diagnostics against the [encoder saved at migration](../../tests/support/native_object_reference/README.en.md). For the three Linux examples with `flush();`, the comparison restores the single `stdout` load used at migration. The [origin and relocation tests](../../tests/native_program.rs) and shared link test check the current two instructions. [Porting Sashimi to Cerune](https://github.com/Cerune-Lang/Sashimi/issues/2) and stabilizing the public ABI remain future work.

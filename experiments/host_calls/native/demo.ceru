@@ -1,0 +1,7 @@
+pub fn add(lhs: f64, rhs: f64) -> f64 {
+    return lhs + rhs;
+}
+
+pub fn contrast(pixel: i32, average: i32) -> i32 {
+    return pixel - average;
+}

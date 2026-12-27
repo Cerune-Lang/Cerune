@@ -1,8 +1,26 @@
-# Comparing VM embedding and WAT exports
+# Calling Cerune functions from C and JavaScript
 
 [日本語](README.md)
 
-This fixed-function experiment supports the [#161 design](../../docs/design/typed-host-calls.en.md). **The fixed-function comparison itself is not a production public API.** The final section also contains a usage example for the separately implemented production Rust API. Cerune programs live in [examples/host_calls](../../examples/host_calls/README.en.md); supporting code lives here.
+## Call Native exports from C
+
+Use Rust and a C compiler on Linux x86-64 GNU. Run these commands at the repository root to [select and generate functions](native/main.rs), link the Object and ASM in turn and [call each library from C](native/host.c).
+
+```sh
+d=$(mktemp -d)/demo
+cargo run --locked --example native_library -- "$d"
+for input in "$d/demo.o" "$d/demo.s"; do
+  cc -shared -nostdlib -Wl,-z,defs,-z,text "$input" -o "$d/demo.so"
+  cc -std=c11 -O2 -Wall -Werror -I"$d" experiments/host_calls/native/host.c "$d/demo.so" -o "$d/host"
+  "$d/host"
+done
+```
+
+Each route calls the [same two functions](native/demo.ceru). Addition returns `3.75`. The next subtraction reports the overflow location and leaves `10` in the output slot. The final subtraction returns `-15`. Inspect `$d/demo.h` for the types, `$d/exports.json` for names and declaration locations, and `$d/demo.s` for instructions and origins. See [calling conventions and scope](../../docs/design/native-library.en.md).
+
+## Compare VM embedding and WAT exports
+
+The fixed-function experiment for the [#161 design](../../docs/design/typed-host-calls.en.md) uses [Cerune examples](../../examples/host_calls/README.en.md) and helpers in this directory. The final section shows the public Rust API.
 
 ## Reproduction
 

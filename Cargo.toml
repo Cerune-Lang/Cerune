@@ -39,6 +39,10 @@ name = "wat_library"
 path = "experiments/host_calls/library.rs"
 
 [[example]]
+name = "native_library"
+path = "experiments/host_calls/native/main.rs"
+
+[[example]]
 name = "call_depth_probe"
 path = "experiments/call_depth/main.rs"
 

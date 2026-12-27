@@ -252,3 +252,5 @@ fn forwarding_retains_lir_ids_and_zero_byte_origins_on_both_targets() {
 
 #[path = "native_build/mod.rs"]
 mod native_build;
+#[path = "support/native_library.rs"]
+mod native_library;

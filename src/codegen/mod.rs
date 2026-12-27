@@ -5,6 +5,7 @@ mod call;
 pub mod clock;
 pub mod compute;
 mod display;
+mod exports;
 pub mod llvm;
 mod output;
 pub mod qbe;
