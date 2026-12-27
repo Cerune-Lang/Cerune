@@ -17,7 +17,15 @@ import projects
 
 class Comparison(unittest.TestCase):
     def test_array_limits_require_success_and_precise_stop_on_every_route(self):
-        inputs = projects.array_inputs()
+        manifest = b"""[tests.exports]
+stdin = '''
+{}
+{}
+'''
+"""
+        inputs = projects.array_inputs(manifest)
+        self.assertEqual(inputs["exports.stdin"], b"{}\n{}\n")
+        self.assertEqual(inputs["array-exports.limit"], b"2032")
         self.assertEqual(json.loads(inputs["array.json"]), [7] * 4096)
         self.assertEqual(inputs["array-keep.limit"], b"196592")
         self.assertEqual(inputs["array-walk.limit"], b"8")
@@ -25,13 +33,14 @@ class Comparison(unittest.TestCase):
         for mode, (_, origin) in projects.ARRAY_LIMITS.items():
             for route in projects.ROUTES:
                 name = f"project-array-{mode}-{route}"
-                out[name + ".ok"] = b"4096\n"
+                out[name + ".ok"] = b"match\n2\n" if mode == "exports" else b"4096\n"
                 out[name + ".prior"] = b""
                 out[name + ".exit"] = b"1\n"
                 out[name + ".error"] = f"cerune: runtime-v1 code=allocation-limit-exceeded {origin}\n".encode()
         report = projects.verify_arrays(out)
         self.assertEqual(report["limits"]["keep"]["success_bytes"], 196592)
         self.assertEqual(report["limits"]["walk"]["stop_bytes"], 7)
+        self.assertEqual(report["limits"]["exports"]["stop_bytes"], 2031)
         for key in out:
             with self.subTest(key=key):
                 missing = out.copy()
@@ -40,6 +49,11 @@ class Comparison(unittest.TestCase):
                     projects.verify_arrays(missing)
                 with self.assertRaises(ValueError):
                     projects.verify_arrays({**out, key: out[key] + b"x"})
+
+    def test_exports_probe_requires_two_registered_input_lines(self):
+        for manifest in (b"", b"tests.exports.stdin=1", b'tests.exports.stdin="one"', b"unexpected"):
+            with self.subTest(manifest=manifest), self.assertRaises(ValueError):
+                projects.array_inputs(manifest)
 
     def test_missing_loader_requires_all_observations(self):
         out = {"arch": b"x86_64\n", "status": b"127\n", "gnu": b"no\n", "version": b""}

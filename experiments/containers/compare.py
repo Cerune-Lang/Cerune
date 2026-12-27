@@ -111,7 +111,7 @@ def compare(archive, root, builders, version):
     job = script("probe.sh") + script("routes.sh")
     if root:
         inputs.update(projects.collect(root))
-        inputs.update(projects.array_inputs())
+        inputs.update(projects.array_inputs(inputs["apps/Paletta/Cerune.test.toml"]))
         job += "echo stage=projects >&3\n" + projects.SCRIPT
     records = {}
     report = {"schema": "cerune-linux-comparison-v1", "engine": version, "platform": "linux/amd64",

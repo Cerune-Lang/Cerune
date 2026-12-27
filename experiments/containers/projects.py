@@ -1,6 +1,7 @@
 """Public sibling-project inputs and expected results for the container comparison."""
 
 import os
+import tomllib
 from pathlib import Path
 
 from engine import sha
@@ -32,7 +33,7 @@ FILES = {
 }
 
 MAX_BYTES = 64 * 1024
-LUVE_LOCK = b"03c5107a04d8c8e7053da8a3823a217409564d647cc0a2c29e25c7180ada86de  Cerune.lock\n"
+LUVE_LOCK = b"0ee8ad8ed5e9417ab4dee177a978cc2407a19fc422f3b05c82ef5784ecd0eed8  Cerune.lock\n"
 
 
 def read_input(root, name):
@@ -97,13 +98,21 @@ ARRAY_ELEMENTS = 4096
 ARRAY_INPUT = b"[" + b"7," * (ARRAY_ELEMENTS - 1) + b"7]"
 # Successful array allowance in bytes and the stop one byte below it (Cerune 0.12.0).
 ARRAY_LIMITS = {
-    "keep": (196592, "node=11832 file=2 bytes=11113..11119"),
-    "walk": (8, "node=25800 file=3 bytes=4186..4215"),
+    "keep": (196592, "node=12717 file=2 bytes=12173..12179"),
+    "walk": (8, "node=29829 file=3 bytes=4186..4215"),
+    "exports": (2032, "node=40180 file=4 bytes=4186..4215"),
 }
 
 
-def array_inputs() -> dict[str, bytes]:
-    files = {"array.json": ARRAY_INPUT}
+def array_inputs(manifest: bytes) -> dict[str, bytes]:
+    # Reuse the two JSON lines from the registered Paletta test.
+    try:
+        stdin = tomllib.loads(manifest.decode())["tests"]["exports"]["stdin"]
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Cannot read Paletta exports test input") from None
+    if not isinstance(stdin, str) or len(stdin.splitlines()) != 2:
+        raise ValueError("Expected two lines for the Paletta exports test")
+    files = {"array.json": ARRAY_INPUT, "exports.stdin": stdin.encode()}
     for mode, (limit, _) in ARRAY_LIMITS.items():
         files[f"array-{mode}.limit"] = str(limit).encode()
     return files
@@ -113,9 +122,10 @@ def verify_arrays(outputs: dict[str, bytes]) -> dict:
     results = {}
     for mode, (limit, origin) in ARRAY_LIMITS.items():
         failure = f"cerune: runtime-v1 code=allocation-limit-exceeded {origin}"
+        expected = b"match\n2\n" if mode == "exports" else f"{ARRAY_ELEMENTS}\n".encode()
         for route in ROUTES:
             name = f"project-array-{mode}-{route}"
-            if (outputs.get(name + ".ok") != f"{ARRAY_ELEMENTS}\n".encode()
+            if (outputs.get(name + ".ok") != expected
                     or outputs.get(name + ".exit") != b"1\n"
                     or outputs.get(name + ".prior") != b""
                     or outputs.get(name + ".error") != (failure + "\n").encode()):
