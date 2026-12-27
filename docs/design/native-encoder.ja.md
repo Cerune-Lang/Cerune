@@ -63,7 +63,7 @@ Ryzen 9 5950X で両版を交互に実行し、各2回の予熱後に12回ずつ
 
 ## Cerune が Sashimi に渡すもの
 
-Cerune は [Sashimi の Rust ライブラリ](https://github.com/Cerune-Lang/Sashimi/tree/a91e3f73513a4cf335ea7f3ee19f957d0ba4015b)をコンパイラに組み込みます。Cargo は初回ビルド時に `Cargo.toml` と `Cargo.lock` で指定したコミットを取得します。生成した実行ファイルは Sashimi を単独でインストールせずに使えます。
+Cerune は [Sashimi の Rust ライブラリ](https://github.com/Cerune-Lang/Sashimi/tree/7aaa7109445df4e8ffdd855e4a4d6f863f1b2a1e)をコンパイラに組み込みます。Cargo は初回ビルド時に `Cargo.toml` と `Cargo.lock` で指定したコミットを取得します。生成した実行ファイルは Sashimi を単独でインストールせずに使えます。
 
 ```text
 Cerune の MIR → LIR → x86-64 命令、データ、ラベル
@@ -84,19 +84,34 @@ Cerune が対象 OS の API と呼出規約を選び、[起動処理、関数、
 | 何バイト目に命令があるか | `assemble()` が返す位置は、Object 内の該当セクションの先頭から数えます。1つの `OriginId` に複数の範囲や長さ0の項目が対応することもあります。 |
 | どの式から生まれたか | `NativeProgram::origins()` で LIR、MIR、`NodeId`、`SourceId`、`Span` をたどります。コンパイラが補った命令も識別できます。 |
 
-[Program API](https://github.com/Cerune-Lang/Sashimi/blob/a91e3f73513a4cf335ea7f3ee19f957d0ba4015b/docs/design/typed-program.ja.md) は [#5](https://github.com/Cerune-Lang/Sashimi/pull/5) で導入され、[幅を指定したデータ](https://github.com/Cerune-Lang/Sashimi/pull/6)、[終端付き文字列](https://github.com/Cerune-Lang/Sashimi/pull/7)、[Windows のファイル操作で使う間接呼出し](https://github.com/Cerune-Lang/Sashimi/pull/9) が加わりました。[#16](https://github.com/Cerune-Lang/Sashimi/pull/16) からは、再配置に使うシンボル番号を名前順の表から二分探索します。
+[Program API](https://github.com/Cerune-Lang/Sashimi/blob/7aaa7109445df4e8ffdd855e4a4d6f863f1b2a1e/docs/design/typed-program.ja.md) は [#5](https://github.com/Cerune-Lang/Sashimi/pull/5) で導入され、[幅を指定したデータ](https://github.com/Cerune-Lang/Sashimi/pull/6)、[終端付き文字列](https://github.com/Cerune-Lang/Sashimi/pull/7)、[Windows のファイル操作で使う間接呼出し](https://github.com/Cerune-Lang/Sashimi/pull/9) が加わりました。[#16](https://github.com/Cerune-Lang/Sashimi/pull/16) からは、再配置に使うシンボル番号を名前順の表から二分探索します。
 
 [#18](https://github.com/Cerune-Lang/Sashimi/pull/18) でシンボル表を作る際の一時メモリを減らしました。[#20](https://github.com/Cerune-Lang/Sashimi/pull/20) 以降は ELF64 の行番号と COFF の表のサイズを形式ごとに調べます。[Ribuné での計測](compiler-roadmap.ja.md) に、出自の名前をすべて残した場合の例があります。
 
 ELF で外部の関数へ飛ぶ `call`、`jmp`、`jcc` は PLT32 を使い、ASM には `@PLT` を付けます。比較試験用の旧テキスト入力では外部 `jmp` に PC32 を使います。
 
-[接続試験](../../tests/support/sashimi_connection.rs)では移行時の135例を使い、Windows と Linux、通常の MIR と SSA 経由、出自注釈の有無を組み合わせます。[移行時のエンコーダ](../../tests/support/native_object_reference/README.md)と Object 全体や診断を照合し、外部アセンブラを使う試験とリンク後の実行でも確かめます。[Sashimi の Cerune 移植](https://github.com/Cerune-Lang/Sashimi/issues/2)と公開 ABI の安定化は今後の作業です。
+### Linux で標準出力とコールバックを参照する
+
+たとえば `flush();` から次の2命令を生成します。
+
+```asm
+movq stdout@GOTPCREL(%rip), %rdi
+movq 0(%rdi), %rdi
+```
+
+1行目はリンカが用意するグローバルオフセットテーブル（GOT）から変数 `stdout` のアドレスを読みます。2行目はその変数に入っている `FILE *` を読み、次の `fflush` に渡します。両方の命令から同じ `flush();` の位置をたどれます。呼出し深さの診断に使う `stderr` も同じ手順です。DB と TCP の記録用関数を引数に渡す場合は、1行目で得たアドレスをそのまま使います。
+
+[共有リンク試験](../../tests/support/native_shared.rs)では、同じプログラムの ASM と Object から実行ファイルと共有ライブラリを作ります。Linux x86-64 GNU で子プロセスが `dlopen` で読み込み、既存の `main` を呼びます。正常時と深さ上限を超えたときの出力、診断、終了値を比較します。`build native` が配布用に作るのは引き続き実行ファイルです。
+
+### 移行時の試験
+
+[接続試験](../../tests/support/sashimi_connection.rs)では移行時の135例を使い、Windows と Linux、通常の MIR と SSA 経由、出自注釈の有無を組み合わせます。[移行時のエンコーダ](../../tests/support/native_object_reference/README.md)と Object 全体や診断を照合します。Linux で `flush();` を使う3例では `stdout` の読出しを移行時の1命令に戻して比較します。現在の2命令は[出自と再配置の試験](../../tests/native_program.rs)と共有リンク試験で確認します。[Sashimi の Cerune 移植](https://github.com/Cerune-Lang/Sashimi/issues/2)と公開 ABI の安定化は今後の作業です。
 
 ## 符号化と再配置
 
 - レガシープレフィックス、REX、ModR/M、SIB、変位、即値を命令形式に従って書きます。レジスタの種別・幅、アドレスの倍率、即値の範囲を検査します。
 - ローカル分岐は32ビット相対変位で固定します。`.text`内のラベル参照は解決し、範囲外の変位は拒否します。
-- 定数・文字列は読み取り専用セクションへ置きます。RIP相対参照はELFのPC32、外部呼び出しはPLT32、COFFではREL32として残します。変位の後ろに即値がある形式も、命令末尾を基準にaddendを計算します。
+- 定数・文字列は読み取り専用セクションへ置きます。ELF では他のセクションへの直接参照に PC32、外部シンボルのアドレス取得に GOTPCREL、外部呼出しに PLT32 を使います。COFF では REL32 を使います。変位の後ろに即値がある形式も、命令末尾を基準にaddendを計算します。
 - 動的文字列の管理情報は非実行・書き込み可能な`.data`へ配置します。静的文字列の読み取り専用属性は維持します。
 - ELFには空の`.note.GNU-stack`を設け、実行スタックを要求しません。COFFのタイムスタンプは0固定です。シンボルとセクションの順序も固定します。
 - COFFの再配置は65,535件までです。セクション位置、数値、変位を狭いフィールドへ黙って切り捨てません。

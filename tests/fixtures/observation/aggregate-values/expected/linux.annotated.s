@@ -84,7 +84,8 @@ cerune_call_write:
   movq %rsp, %rbp
   subq $80, %rsp
   movq %rdi, -8(%rbp)
-  movq stderr(%rip), %rsi
+  movq stderr@GOTPCREL(%rip), %rsi
+  movq 0(%rsi), %rsi
   movq -8(%rbp), %rdi
   callq fputs@PLT
   movq %rbp, %rsp
@@ -147,7 +148,8 @@ cerune_call_enter:
   callq cerune_call_write
   movq $0, -40(%rbp)
 .Lcall_history:
-  movq stderr(%rip), %rdi
+  movq stderr@GOTPCREL(%rip), %rdi
+  movq 0(%rdi), %rdi
   leaq cerune_call_frame_format(%rip), %rsi
   movq -40(%rbp), %rdx
   xorl %eax, %eax

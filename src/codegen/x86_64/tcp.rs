@@ -187,8 +187,7 @@ pub(super) fn emit(
     pack_bytes(o, operation, argument_offset, &prefix, reporter);
     execute(o, operation);
     if o.trace_rows.is_some() {
-        let visitor = o.symbol("cerune_tcp_v1_trace_row", Linkage::External);
-        o.emit(Opcode::Lea64, [Operand::RipRelative(visitor), r64(0)]);
+        o.load_external_address("cerune_tcp_v1_trace_row", 0);
         let ctx = local(o, "cerune_tcp_context");
         call(o, "cerune_trace_v1_tcp", &[ctx, r64(0)]);
     }

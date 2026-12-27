@@ -46,7 +46,17 @@ fn migration_examples_keep_exact_objects_with_both_targets_ssa_and_origins() {
                     let baseline =
                         super::super::machine::tests::with_frozen_runtime(&baseline, target);
                     let expected = object_reference::assemble(&baseline, target).unwrap();
-                    let actual = emit_object_from_lir(&lir, origins).unwrap();
+                    // The frozen encoder predates GOT loads. Check every new flush
+                    // sequence before comparing its legacy spelling with the old object.
+                    let streams = baseline.matches("movq stdout(%rip), %rdi").count();
+                    let actual = if streams > 0 {
+                        assert!(target.is_linux());
+                        let asm = super::super::emit_asm_from_lir(&lir, origins).unwrap();
+                        assert_eq!(asm.matches(super::STDOUT_LOAD).count(), streams);
+                        assemble(&asm, target).unwrap()
+                    } else {
+                        emit_object_from_lir(&lir, origins).unwrap()
+                    };
                     assert!(
                         expected == actual,
                         "{} {target:?} origins={origins}: size {} / {}, first difference {:?}",

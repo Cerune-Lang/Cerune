@@ -123,6 +123,22 @@ impl NativeProgram {
         }
         self.program.declare(name, linkage)
     }
+    /// A callback needs the address itself. A FILE * variable needs one further load.
+    pub(super) fn load_external_address(&mut self, name: &str, dst: u8) {
+        let symbol = self.symbol(name, Linkage::External);
+        match self.program.target {
+            sashimi_assembler::Target::X86_64UnknownLinuxGnu => {
+                self.emit(Opcode::Mov64, [Operand::GotPcRelative(symbol), r64(dst)]);
+            }
+            sashimi_assembler::Target::X86_64PcWindowsMsvc => {
+                self.emit(Opcode::Lea64, [Operand::RipRelative(symbol), r64(dst)]);
+            }
+        }
+    }
+    pub(super) fn load_external_pointer(&mut self, name: &str, dst: u8) {
+        self.load_external_address(name, dst);
+        self.emit(Opcode::Mov64, [memory(dst, None, 0), r64(dst)]);
+    }
     pub(super) fn rename_symbol(&mut self, from: &str, to: &str, linkage: Linkage) {
         if let Some(symbol) = self
             .program

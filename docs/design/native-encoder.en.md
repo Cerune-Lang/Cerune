@@ -63,7 +63,7 @@ Medians on a Ryzen 9 5950X over 12 runs per version after two warm-ups each. Alt
 
 ## What Cerune passes to Sashimi
 
-Cerune includes the [Sashimi Rust library](https://github.com/Cerune-Lang/Sashimi/tree/a91e3f73513a4cf335ea7f3ee19f957d0ba4015b) in the compiler. On the first build, Cargo fetches the commit pinned in `Cargo.toml` and `Cargo.lock`. Generated executables run without a separate Sashimi installation.
+Cerune includes the [Sashimi Rust library](https://github.com/Cerune-Lang/Sashimi/tree/7aaa7109445df4e8ffdd855e4a4d6f863f1b2a1e) in the compiler. On the first build, Cargo fetches the commit pinned in `Cargo.toml` and `Cargo.lock`. Generated executables run without a separate Sashimi installation.
 
 ```text
 Cerune MIR → LIR → x86-64 instructions, data and labels
@@ -84,19 +84,34 @@ Cerune selects the target OS APIs and calling convention. It emits instructions 
 | Which bytes encode it? | Positions returned by `assemble()` count from the start of the corresponding object section. One `OriginId` can map to several ranges or zero-length entries. |
 | Which expression produced it? | Follow LIR, MIR, `NodeId`, `SourceId` and `Span` in `NativeProgram::origins()`. Compiler-generated instructions are also identifiable. |
 
-The [Program API](https://github.com/Cerune-Lang/Sashimi/blob/a91e3f73513a4cf335ea7f3ee19f957d0ba4015b/docs/design/typed-program.en.md) arrived in [#5](https://github.com/Cerune-Lang/Sashimi/pull/5). Later changes added [fixed-width data](https://github.com/Cerune-Lang/Sashimi/pull/6), [terminated strings](https://github.com/Cerune-Lang/Sashimi/pull/7) and [indirect calls used for Windows file operations](https://github.com/Cerune-Lang/Sashimi/pull/9). Since [#16](https://github.com/Cerune-Lang/Sashimi/pull/16), the encoder uses binary search on sorted names to find symbol indices for relocations.
+The [Program API](https://github.com/Cerune-Lang/Sashimi/blob/7aaa7109445df4e8ffdd855e4a4d6f863f1b2a1e/docs/design/typed-program.en.md) arrived in [#5](https://github.com/Cerune-Lang/Sashimi/pull/5). Later changes added [fixed-width data](https://github.com/Cerune-Lang/Sashimi/pull/6), [terminated strings](https://github.com/Cerune-Lang/Sashimi/pull/7) and [indirect calls used for Windows file operations](https://github.com/Cerune-Lang/Sashimi/pull/9). Since [#16](https://github.com/Cerune-Lang/Sashimi/pull/16), the encoder uses binary search on sorted names to find symbol indices for relocations.
 
 [#18](https://github.com/Cerune-Lang/Sashimi/pull/18) reduced temporary allocations for symbol tables. Since [#20](https://github.com/Cerune-Lang/Sashimi/pull/20) the encoder checks ELF64 row numbers and COFF table sizes for each format. The [Ribuné measurements](compiler-roadmap.en.md) keep every origin name.
 
 For external `call`, `jmp` and `jcc` instructions, ELF uses PLT32 and ASM shows `@PLT`. The legacy text input used in comparison tests uses PC32 for external jumps.
 
-[Connection tests](../../tests/support/sashimi_connection.rs) cover 135 examples from the migration across Windows and Linux, baseline MIR and SSA, and origins on and off. They compare complete objects and diagnostics against the [encoder saved at migration](../../tests/support/native_object_reference/README.en.md). External assembly and linked execution provide further checks. [Porting Sashimi to Cerune](https://github.com/Cerune-Lang/Sashimi/issues/2) and stabilizing the public ABI remain future work.
+### Standard streams and callbacks on Linux
+
+For example, `flush();` emits two loads.
+
+```asm
+movq stdout@GOTPCREL(%rip), %rdi
+movq 0(%rdi), %rdi
+```
+
+The first load obtains the address of the variable `stdout` from the Global Offset Table (GOT). The second reads the `FILE *` stored there for the next call to `fflush`. Both instructions point back to the same `flush();` statement. Call depth diagnostics read `stderr` the same way. For DB and TCP trace callbacks the first load already gives the function address to pass as an argument.
+
+The [shared link test](../../tests/support/native_shared.rs) builds executables and shared objects from both the ASM and the Object of one program. On Linux x86-64 GNU a child process calls `dlopen` and invokes the existing `main`. The test compares output, diagnostics and exit status for success and call depth failure. The product of `build native` remains an executable.
+
+### Migration tests
+
+[Connection tests](../../tests/support/sashimi_connection.rs) cover 135 examples from the migration across Windows and Linux, baseline MIR and SSA, and origins on and off. They compare complete objects and diagnostics against the [encoder saved at migration](../../tests/support/native_object_reference/README.en.md). For the three Linux examples with `flush();`, the comparison restores the single `stdout` load used at migration. The [origin and relocation tests](../../tests/native_program.rs) and shared link test check the current two instructions. [Porting Sashimi to Cerune](https://github.com/Cerune-Lang/Sashimi/issues/2) and stabilizing the public ABI remain future work.
 
 ## Encoding and relocations
 
 - Instructions contain the required legacy prefixes, REX, ModR/M, SIB, displacements, and immediates. Register classes and widths, address scales, and immediate ranges are checked.
 - Local branches use fixed 32-bit relative displacements. References within `.text` are resolved; displacements outside their representable range are rejected.
-- Constants and strings occupy a read-only section. ELF uses PC32 for RIP-relative data and PLT32 for external calls; COFF uses REL32. Addends account for immediates following a displacement.
+- Constants and strings occupy a read-only section. ELF uses PC32 for direct references to other sections, GOTPCREL for external symbol addresses and PLT32 for external calls. COFF uses REL32. Addends account for immediates following a displacement.
 - Dynamic string management state occupies non-executable writable `.data`; static strings remain read-only.
 - ELF includes an empty `.note.GNU-stack` and does not request executable stack memory. COFF timestamps are fixed at zero. Symbol and section ordering is deterministic.
 - COFF supports up to 65,535 relocations. Positions, values, and displacements are not silently truncated into narrower fields.
