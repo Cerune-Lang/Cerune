@@ -115,8 +115,7 @@ pub(super) fn support(m: &Module, out: &mut NativeProgram) {
     prologue(out);
     out.emit(Mov64, [r64(a), memory(5, None, -8)]);
     if linux {
-        let s = out.symbol("stderr", Linkage::External);
-        out.emit(Mov64, [rip(s), r64(b)]);
+        out.load_external_pointer("stderr", b);
     } else {
         out.emit(Mov32, [imm(2), r32(a)]);
         call(out, "__acrt_iob_func", true);
@@ -192,8 +191,7 @@ pub(super) fn support(m: &Module, out: &mut NativeProgram) {
     out.emit(Mov64, [imm(0), memory(5, None, -40)]);
     label(out, ".Lcall_history");
     if linux {
-        let s = out.symbol("stderr", Linkage::External);
-        out.emit(Mov64, [rip(s), r64(a)]);
+        out.load_external_pointer("stderr", a);
     } else {
         out.emit(Mov32, [imm(2), r32(a)]);
         call(out, "__acrt_iob_func", true);

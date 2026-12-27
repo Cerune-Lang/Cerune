@@ -158,8 +158,7 @@ impl Reporter {
 
             output.emit(Opcode::Mov64, [r64(0), address(4, None, 0)]);
 
-            let symbol = output.symbol("stdout", Linkage::External);
-            output.emit(Opcode::Mov64, [Operand::RipRelative(symbol), r64(7)]);
+            output.load_external_pointer("stdout", 7);
 
             let symbol = output.symbol("fflush", Linkage::External);
             output.emit(Opcode::Call, [Operand::Symbol(symbol)]);

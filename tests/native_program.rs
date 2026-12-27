@@ -127,6 +127,68 @@ fn typed_program_keeps_every_lir_origin_and_observation_does_not_change_objects(
 }
 
 #[test]
+fn external_streams_and_trace_callbacks_keep_their_address_and_origin() {
+    use sashimi_assembler::program::ReferenceKind::{CoffRel32, ElfGotPcRel, ElfPlt32};
+    let source = r#"import "std:net::tcp" as tcp;
+                    import "std:db::run" as database;
+                    flush();"#;
+    let hir = cerune_lang::compile_to_ir(source).unwrap();
+    let mir = cerune_lang::mir::lower(&hir).unwrap();
+    for target in [Target::X86_64UnknownLinuxGnu, Target::X86_64PcWindowsMsvc] {
+        let linux = target == Target::X86_64UnknownLinuxGnu;
+        let lir =
+            native::lower_mir_with_call_limit(&mir, target, std::num::NonZeroU32::MIN).unwrap();
+        for trace in [false, true] {
+            let program = native::build_program_for_execution(&lir, true, trace).unwrap();
+            let artifact = program.assemble().unwrap();
+            let asm = program.render_asm().unwrap();
+            assert_eq!(program.assemble().unwrap(), artifact);
+            let references = |name: &str| {
+                artifact
+                    .references
+                    .iter()
+                    .filter(|r| program.program().symbols[r.symbol.0].name == name)
+                    .collect::<Vec<_>>()
+            };
+            for name in ["cerune_tcp_v1_trace_row", "cerune_db_v1_trace_rows"] {
+                let refs = references(name);
+                assert_eq!(!refs.is_empty(), trace, "{target:?} {name}");
+                for r in refs {
+                    assert_eq!(r.kind, if linux { ElfGotPcRel } else { CoffRel32 });
+                    assert_eq!(r.addend, -4);
+                }
+            }
+            let stderr = references("stderr");
+            let stdout = references("stdout");
+            if linux {
+                assert_eq!(stderr.len(), 2);
+                assert_eq!(stdout.len(), 1);
+                for r in stderr.iter().chain(&stdout) {
+                    assert_eq!(r.kind, ElfGotPcRel);
+                    assert_eq!(r.addend, -4);
+                    let entry = r.entry.0;
+                    assert_eq!(
+                        artifact.entries[entry].provenance,
+                        artifact.entries[entry + 1].provenance
+                    );
+                }
+                assert!(artifact.entries[stderr[0].entry.0].provenance.synthetic);
+                let origins = &artifact.entries[stdout[0].entry.0].provenance.origins;
+                assert!(matches!(
+                    program.origins()[origins[0].0 as usize].source,
+                    native::ir::Origin::Source { .. }
+                ));
+                assert!(asm.contains("movq stdout@GOTPCREL(%rip), %rdi\n  movq 0(%rdi), %rdi"));
+                assert!(references("fflush").iter().any(|r| r.kind == ElfPlt32));
+            } else {
+                assert!(stderr.is_empty() && stdout.is_empty());
+                assert!(!asm.contains("@GOTPCREL"));
+            }
+        }
+    }
+}
+
+#[test]
 fn forwarding_retains_lir_ids_and_zero_byte_origins_on_both_targets() {
     let src = include_str!("../experiments/timing/registers.ceru");
     let hir = cerune_lang::compile_to_ir(src).unwrap();

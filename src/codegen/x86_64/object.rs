@@ -16,6 +16,8 @@ pub(super) fn assemble(assembly: &str, target: Target) -> Result<Vec<u8>, Diagno
 #[path = "../../../tests/support/sashimi_connection.rs"]
 mod tests;
 
+const STDOUT_LOAD: &str = "  movq stdout@GOTPCREL(%rip), %rdi\n  movq 0(%rdi), %rdi";
+
 // Test-only fault injection still substitutes external calls in saved ASM.
 // The frozen parser predates explicit external declarations and @PLT display.
 pub(super) fn legacy_text(assembly: &str) -> String {
@@ -25,4 +27,7 @@ pub(super) fn legacy_text(assembly: &str) -> String {
         .map(|line| line.strip_suffix("@PLT").unwrap_or(line))
         .collect::<Vec<_>>()
         .join("\n")
+        // The migration parser can encode the old single-load form of flush().
+        // The linked CLI test exercises the two original instructions unchanged.
+        .replace(STDOUT_LOAD, "  movq stdout(%rip), %rdi")
 }

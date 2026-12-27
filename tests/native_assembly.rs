@@ -5,6 +5,9 @@ mod runtime_cases;
 use process::bounded_output;
 #[path = "support/crash_dialogs.rs"]
 mod crash_dialogs;
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+#[path = "support/native_shared.rs"]
+mod native_shared;
 #[path = "support/string_cases.rs"]
 mod string_cases;
 #[path = "support/termination.rs"]
