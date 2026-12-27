@@ -2,6 +2,8 @@
 mod image_pipe;
 #[path = "main_entry/images.rs"]
 mod images;
+#[path = "main_entry/wat_library.rs"]
+mod wat_library;
 use cerune_lang::{
     RunError,
     bytecode::{InstructionKind, InstructionOrigin},

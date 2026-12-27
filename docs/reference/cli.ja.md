@@ -146,6 +146,7 @@ cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-llvm <file> [--with-trace] --target <triple> [--annotate-origins] [-o <output.ll>]
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
+cerune emit-wat-library <file> --export <name> [--export <name> ...] [--include-sources] -o <new-directory>
 cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]
 cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
 cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
@@ -528,6 +529,7 @@ cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
 cerune emit-wat <file> [--with-trace] [-o <output.wat>]
+cerune emit-wat-library <file> --export <name> [--export <name> ...] [--include-sources] -o <new-directory>
 cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
 cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
 cerune emit-bytecode <file> [-o <output.cebc>]
@@ -541,11 +543,12 @@ cerune emit-bytecode <file> [-o <output.cebc>]
 | `emit-llvm` | LLVM IR | 明示的なWindows x64 / Linux x86-64 | `.ll` |
 | `emit-qbe` | QBE IR | 明示的なWindows x64 / Linux x86-64 | `.ssa` |
 | `emit-wat` | WebAssembly Text | WebAssembly | `.wat` |
+| `emit-wat-library` | [関数公開用 WAT・JS・型宣言・出自](../design/wat-library.ja.md) | WebAssembly | 新規ディレクトリ |
 | `emit-asm` | ネイティブアセンブリ | x86-64、Windows / Linux、各OSの呼出規約 | `.s` |
 | `emit-obj` | 自前のネイティブオブジェクト | 明示的なWindows x64 / Linux x86-64 | `.obj` / `.o` |
 | `emit-bytecode` | Cerune bytecode | Cerune VM | `.cebc` |
 
-テキストを出力する`emit-*`コマンドは、`-o`を指定しない場合、観測結果を標準出力へ書き出します。`-o`を指定した場合は、利用者が出力先のパスを決定します。バイナリの`emit-obj`では`-o`が必須です。
+テキストを出力する`emit-*`コマンドは、`-o`を指定しない場合、観測結果を標準出力へ書き出します。`-o`を指定した場合は、利用者が出力先のパスを決定します。`emit-obj` ではオブジェクトファイルを、`emit-wat-library` では新規ディレクトリを `-o` で指定します。
 
 `emit-asm --target x86_64-unknown-linux-gnu`でLinux、`--target x86_64-pc-windows-msvc`でWindows向けのアセンブリを生成します。省略時は互換性のためWindows固定で、ホストOSから推測しません。`--annotate-origins`で式と命令の対応を注釈とラベルとして残せます。[機械語までの観測](../design/native-code.ja.md)も参照してください。
 
@@ -598,6 +601,8 @@ Linux x86-64 向けでは、診断文のバイト列を `.rodata` に、関数�
 生成物のコメントにターゲットとQBEの`-t`を残します。QBEとリンカの起動は利用側の操作です。ライブラリでは`compile_to_qbe_with_target(source, Some(codegen::qbe::Target::X86_64UnknownLinuxGnu))`、または`X86_64PcWindowsMsvc`を使います。[WindowsのABIと検証](../design/qbe-windows.ja.md)も参照してください。
 
 ### WATと直接アセンブリの文字列
+
+`emit-wat-library` は入口の `pub fn` を `--export` ごとに選びます。`-o` の親は既存のディレクトリを使います。既定の4点に加え、`--include-sources` では IR、バイトコード、通常の WAT、依存先を含むソース本文とパスも保存します。
 
 `emit-wat`はWebAssembly固定です。`emit-asm`は明示的にWindows/Linuxを選べ、省略時は従来のWindows固定です。
 

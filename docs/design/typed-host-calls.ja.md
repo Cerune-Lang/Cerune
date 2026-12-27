@@ -2,7 +2,7 @@
 
 [English](typed-host-calls.en.md)
 
-[#161](https://github.com/Cerune-Lang/Cerune/issues/161)の比較設計です。**最初の製品実装は生成WATの関数公開を推奨します。** 比較実験を経て、[WATライブラリのRust API](wat-library.ja.md)を実装しました。公開宣言の保持・明示選択・全体検査・wrapper生成まで利用可能です。[検査付きJS/TS生成](wat-js-bindings.ja.md)・HTML例も実装済みです。専用CLIは未実装です。通常の実行入口は引き続きIR Executorです。
+[#161](https://github.com/Cerune-Lang/Cerune/issues/161)の比較設計です。**最初の製品実装は生成WATの関数公開を推奨します。** 比較実験を経て、[WATライブラリのRust API](wat-library.ja.md)を実装しました。公開宣言の保持・明示選択・全体検査・wrapper生成まで利用可能です。[検査付きJS/TS生成](wat-js-bindings.ja.md)・HTML例も実装済みです。[コマンド例](wat-library.ja.md)では `emit-wat-library` で公開名を指定します。通常の実行入口は引き続きIR Executorです。
 
 ## 比較開始時の実装（e0d7270）
 
