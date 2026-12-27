@@ -46,6 +46,8 @@ Goblin reads ELF/PE ([ELF API](https://docs.rs/goblin/0.10.7/goblin/elf/struct.E
 
 The list does not check installed libraries. Transitive dependencies, dynamic loading and target-environment search results are not resolved. GNU version requirements and PE header versions are not certified minimum OS versions. Records contain `deployment_verified: false` and `transitive_dependencies_resolved: false`. Deployment and execution checks are separate work for the distributor.
 
+The [Linux startup experiment](../../experiments/containers/README.en.md) runs an Ubuntu-linked executable on Debian and Alpine. It also links the same Object locally and compares the requested loader, libraries and output.
+
 ## Input checks and failures
 
 Check build schema, successful status, target, selected options, prescribed inventory, link results/exit codes/target and runtime policy. Reject unknown artifact names, missing/extra files, symlinks/reparse points, malformed JSON and invalid executable formats. Manifest paths are not arbitrary copy instructions.

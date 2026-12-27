@@ -6,6 +6,7 @@ Models, transformations, and external-tool verification live separately from the
 
 | Experiment | Purpose |
 | --- | --- |
+| [containers](containers/README.en.md) | Compare kit startup, FFI, emitted files and locally linked programs on Ubuntu, Debian and Alpine |
 | [lean](lean/README.en.md) | Finite-fixture HIR/MIR/SSA correspondence with Lean models, program properties, and execution comparisons |
 | [host_calls](host_calls/README.en.md) | Compare values, failures, type adaptation and size when calling the same functions through VM embedding and generated WAT |
 | [call_depth](call_depth/README.en.md) | Compare explicit depth limits across executors and generated routes; save representations and measure physical stack separately from logical depth |

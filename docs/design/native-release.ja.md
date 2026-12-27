@@ -46,6 +46,8 @@ ELF/PEの読取りはGoblinを使用します（[ELF API](https://docs.rs/goblin
 
 要求一覧はライブラリのインストール確認ではありません。推移的な依存先、動的ロード、対象環境での探索結果は解決しません。GNU版要求やPE headerの版を、そのまま「動作保証する最低OS」とはしません。`deployment_verified: false`と`transitive_dependencies_resolved: false`を保存します。対象環境への配置・実行確認は配布者が別途行います。
 
+[Linux での起動比較](../../experiments/containers/README.md)では、Ubuntu でリンクした実行ファイルを Debian・Alpine に持ち込みます。同じ Object を各環境でリンクし直し、ELF が要求するローダーとライブラリ、実行時の出力を比べます。
+
 ## 入力確認と失敗
 
 build manifestの形式・成功状態・target・選択オプションと規定ファイル一覧、リンク結果・終了コード・target、runtime方針を照合します。未知の成果物名、欠落・余分なファイル、symlink/reparse point、JSON不正、実行形式不正を拒否します。自由なパスをmanifestから読み出してコピーしません。
