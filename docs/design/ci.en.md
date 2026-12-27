@@ -1,6 +1,6 @@
 # Test ownership and CI timing
 
-[日本語](ci.ja.md) · [Contributing](../../translations/CONTRIBUTING.en.md) · [CI workflow](../../.github/workflows/ci.yml)
+[日本語](ci.ja.md) · [What to compare in a test](verification.en.md) · [Contributing](../../translations/CONTRIBUTING.en.md) · [CI workflow](../../.github/workflows/ci.yml)
 
 ## Test an application with a published compiler
 

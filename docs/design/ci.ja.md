@@ -1,6 +1,6 @@
 # テストの担当と CI の所要時間
 
-[English](ci.en.md) · [開発手順](../../CONTRIBUTING.md) · [CI の定義](../../.github/workflows/ci.yml)
+[English](ci.en.md) · [テストで何を比べるか](verification.ja.md) · [開発手順](../../CONTRIBUTING.md) · [CI の定義](../../.github/workflows/ci.yml)
 
 ## 公開版でアプリを試す
 

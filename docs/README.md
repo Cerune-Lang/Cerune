@@ -10,7 +10,7 @@
 | コマンドを選ぶ | [CLI](reference/cli.ja.md) |
 | アプリを作ってテストする | [カウンタの作成、読取り許可、テスト](design/project-core.ja.md) |
 | 絵を描く、ボタンを動かす | [GUI の実行手順](../examples/gui/README.md)・[作品ギャラリー](../examples/gallery/README.md) |
-| 開発に参加する | [CI の担当と所要時間](design/ci.ja.md)・[開発への参加](../CONTRIBUTING.md) |
+| 開発に参加する | [期待値の決め方と経路比較](design/verification.ja.md)・[CI の担当と所要時間](design/ci.ja.md)・[開発への参加](../CONTRIBUTING.md) |
 | 実験の目的と結果を読む | [実験テーマ集](idea/idea-catalog.ja.md)・[検証実験と結果](../experiments/README.md) |
 
 ## ビルド・配布

@@ -10,7 +10,7 @@ Choose a guide for the task at hand.
 | Choose a command | [CLI](reference/cli.en.md) |
 | Create and test an application | [Counter example, read permissions and tests](design/project-core.en.md) |
 | Draw and handle input | [GUI walkthrough](../examples/gui/README.en.md) · [Gallery](../examples/gallery/README.en.md) |
-| Contribute a change | [CI jobs and timing](design/ci.en.md) · [Contributing](../translations/CONTRIBUTING.en.md) |
+| Contribute a change | [Expected results and route comparisons](design/verification.en.md) · [CI jobs and timing](design/ci.en.md) · [Contributing](../translations/CONTRIBUTING.en.md) |
 | Explore experiments | [Proposals](idea/idea-catalog.en.md) · [Experiments and results](../experiments/README.en.md) |
 
 ## Build and distribution
