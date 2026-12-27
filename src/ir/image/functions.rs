@@ -142,7 +142,7 @@ impl Signature {
 impl SavedFunction {
     pub(super) fn encode(layout: NodeLayout, f: &FunctionDefinition) -> Result<Self, &'static str> {
         if f.external.is_some() {
-            return Err("expected a source function");
+            return Err(r#"images do not support extern "C" declarations"#);
         }
         let result = match &f.return_type {
             ReturnType::Value(ty) => Some(ValueType::from_ir(ty)?),

@@ -75,11 +75,12 @@ pub(super) fn build(
     ir.string_heap_limit = string_limit;
     ir.array_heap_limit = array_limit;
     let bytes = match route.as_str() {
-        "ir" => image::save_ir_with_sources(&ir, &sources, depth),
-        "vm" => image::save_vm_with_sources(&ir, &sources, depth),
+        "ir" => image::save_ir_with_sources(&ir, &sources, depth)
+            .map_err(|e| build_error(&route, e, &sources)),
+        "vm" => image::save_vm_with_sources_detailed(&ir, &sources, depth)
+            .map_err(|e| vm_build_error(e, &ir, &sources)),
         _ => return Err(BUILD.into()),
-    }
-    .map_err(|e| build_error(&route, e, &sources))?;
+    }?;
     let mut f: Box<dyn Write> = match output {
         Some(path) => {
             Box::new(File::create_new(path).map_err(|e| format!("cannot create image: {e}"))?)
@@ -89,6 +90,31 @@ pub(super) fn build(
     f.write_all(&bytes)
         .and_then(|_| f.flush())
         .map_err(|e| format!("incomplete image: {e}"))
+}
+
+fn vm_build_error(
+    error: image::VmSaveError,
+    ir: &cerune_lang::ir::Program,
+    sources: &SourceMap,
+) -> String {
+    let image::VmSaveError::BodySize {
+        function,
+        slots,
+        slot_limit,
+        instructions,
+        instruction_limit,
+    } = error
+    else {
+        return build_error("vm", error.message(), sources);
+    };
+    let body = match function {
+        Some(id) => format!("function {:?}", ir.function_definitions[id].name),
+        None => "entry".to_owned(),
+    };
+    format!(
+        "cannot build vm image: {}; {body} has {slots} slots (limit {slot_limit}) and {instructions} instructions (limit {instruction_limit})",
+        error.message()
+    )
 }
 
 // Report the first oversized file and the totals from the same source map

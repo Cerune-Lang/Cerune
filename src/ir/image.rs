@@ -19,7 +19,9 @@ mod owners;
 mod process;
 mod records;
 mod sources;
-pub use machine::{load_vm, save_vm, save_vm_with_sources};
+pub use machine::{
+    VmSaveError, load_vm, save_vm, save_vm_with_sources, save_vm_with_sources_detailed,
+};
 use operators::Operator;
 #[cfg(test)]
 mod tests;

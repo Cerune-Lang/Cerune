@@ -114,6 +114,66 @@ fn inspect_matches_project_check_after_moving_the_images() {
 }
 
 #[test]
+fn saving_an_external_declaration_explains_why_no_image_was_written() {
+    let w = project();
+    w.put(
+        "src/main.ceru",
+        include_str!("../../examples/ffi/hypot.ceru"),
+    );
+    for route in ["ir", "vm"] {
+        let out = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+        assert!(!out.status.success() && out.stdout.is_empty());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains(r#"images do not support extern "C" declarations"#),
+            "{error}"
+        );
+        assert!(!w.0.join(route).exists());
+    }
+}
+
+#[test]
+fn vm_size_errors_identify_the_body_without_exposing_the_source() {
+    let w = project();
+    let locals = (0..257)
+        .map(|i| format!("private_marker{i}:={i};"))
+        .collect::<String>();
+    w.put(
+        "src/main.ceru",
+        &format!("fn summarize() -> void {{ {locals} }} fn main() -> void {{ summarize(); }}"),
+    );
+    let app = build(&w, "vm", &["--allow-read", ".", "--include-sources"]);
+    w.put(
+        "entry.ceru",
+        &format!("{}print(\"private_marker\");", "print(1);".repeat(1024)),
+    );
+    let direct = w.cli(
+        "build",
+        Path::new("vm"),
+        &["entry.ceru", "--include-sources", "-o", "vm"],
+    );
+    for (output, body, excess) in [
+        (app, r#"function "summarize""#, "257 slots (limit 256)"),
+        (direct, "entry", "2051 instructions (limit 2050)"),
+    ] {
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && output.stdout.is_empty(),
+            "{err}"
+        );
+        assert!(
+            err.contains(&format!("invalid VM body size; {body} has ")),
+            "{err}"
+        );
+        assert!(
+            err.contains(excess) && !err.contains("private_marker"),
+            "{err}"
+        );
+    }
+    assert!(!w.0.join("vm").exists());
+}
+
+#[test]
 fn image_source_limits_report_the_file_and_project_bytes_without_the_text() {
     let file = image::MAX_PROJECT_FILE_BYTES;
     let pad = |s: &str, length: usize| format!("{s}{}", " ".repeat(length - s.len()));
