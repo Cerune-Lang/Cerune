@@ -6,6 +6,7 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+const CLOCK: &str = "time.monotonic_ns";
 const ARGUMENT_COUNT: &str = "arguments.count";
 const ARGUMENT_GET: &str = "arguments.get";
 const READ_LINE: &str = "stdin.read-line";
@@ -27,6 +28,7 @@ impl Loaded<Program> {
             self.program(),
             &mut |expr| {
                 expressions.insert(match &expr.kind {
+                    ExprKind::MonotonicNs => CLOCK,
                     ExprKind::ArgumentCount => ARGUMENT_COUNT,
                     ExprKind::ArgumentGet { .. } => ARGUMENT_GET,
                     ExprKind::ReadLine { .. } => READ_LINE,
@@ -57,13 +59,14 @@ impl Loaded<BytecodeProgram> {
     /// List I/O operations in the VM entry point and all stored function bodies.
     pub fn operations(&self) -> BTreeSet<&'static str> {
         let program = self.program();
-        // Saved VM constants contain only checked integer expressions.
+        // Constant initializers cannot perform I/O or read a clock.
         program
             .instructions
             .iter()
             .chain(program.functions.iter().flat_map(|f| &f.instructions))
             .filter_map(|step| {
                 Some(match &step.kind {
+                    InstructionKind::MonotonicNs => CLOCK,
                     InstructionKind::ArgumentCount => ARGUMENT_COUNT,
                     InstructionKind::ArgumentGet => ARGUMENT_GET,
                     InstructionKind::ReadLine => READ_LINE,

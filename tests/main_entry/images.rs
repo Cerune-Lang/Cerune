@@ -167,6 +167,7 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             "7\n",
         ),
         (r#"import "std:bytes" as b; print(1);"#, true, "1\n"),
+        (r#"import "std:time" as t; print(1);"#, true, "1\n"),
         (
             include_str!("../../experiments/images/borrowed_slice.ceru"),
             true,
@@ -1356,7 +1357,10 @@ fn standalone_images_keep_file_diagnostics_and_resolve_only_bundled_imports() {
     for (src, reason) in [
         ("print(missing);", "at in.ceru:1:7 (file=0)"),
         ("print(;", "at in.ceru:1:7 (file=0)"),
-        (r#"import "std:time" as t; print(1);"#, "monotonic clock"),
+        (
+            r#"import "std:net::tcp" as tcp; print(1);"#,
+            "images do not support TCP",
+        ),
         (
             "pub fn x() -> i64 { return 1; }",
             "public declarations require",
@@ -1420,6 +1424,8 @@ fn bad_images_and_unsupported_inputs_reject_before_any_output() {
                 target,
                 "imports.ceru",
                 "--include-sources",
+                "--clock-samples-ns",
+                "0",
                 "-o",
                 "test",
             ],

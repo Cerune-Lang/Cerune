@@ -37,7 +37,7 @@ Run commands accept `--process-config <JSON file>` to explicitly register Window
 
 ## Replay clock readings
 
-`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` returns 0 and then 19 ns. This also works with `run-ir`, `run-mir` (including SSA), `run-vm` and the [WAT host](../../experiments/wat_host/README.en.md). The default is a live clock.
+`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` returns 0 and then 19 ns. This also works with `run-ir`, `run-mir` (including SSA), `run-vm` and the [WAT host](../../experiments/wat_host/README.en.md). Development builds also accept the same sequence with `run-image`. The default is a live clock.
 
 Use `program --cerune-runtime-v1 --clock-samples-ns 0,19 --` for a compiled program. Arguments after `--` reach the program. For LLVM, QBE, ASM and Object programs that read the clock, link the C11 file from `cerune emit-clock-runtime`. Pass `--with-trace` to this command too when instrumenting a program. The file then supplies both the clock and tracing. [Build and run](../../experiments/timing/README.en.md)
 
@@ -131,7 +131,7 @@ cerune project build native <name> --manifest <path> [--profile <name>] [--sourc
 cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune build (ir|vm) --source-stdin --include-sources --stdout [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune inspect-image (ir|vm) (<file>|--image-stdin) [--json]
-cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--trace <new-file>] [--diagnostic-format runtime-v1] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]
+cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--clock-samples-ns <0,...>] [--trace <new-file>] [--diagnostic-format runtime-v1] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
 ```
@@ -207,6 +207,7 @@ The development compiler uses the first matching row when a program needs any of
 
 | Feature | IR | VM |
 | --- | --- | --- |
+| [Clock reads in a saved application](../design/owned-routes.en.md#replay-clock-readings-in-a-saved-application) | 57 | 50 |
 | [Constant expressions using strings, booleans, floats, records or enum values](../design/owned-routes.en.md#check-the-original-settings-after-editing-a-copy) | 56 | 49 |
 | An `i64` constant selected by an enum `match` ([supported expressions](../design/owned-routes.en.md#trace-a-length-back-to-its-constant)) | 54 | 48 |
 | Conversions involving floats, including those in `std:num::float` | 53 | 47 |
@@ -214,13 +215,13 @@ The development compiler uses the first matching row when a program needs any of
 | Bundled modules totaling over 32 KiB | 51 | 45 |
 | Only the IR 35 JSON exceeds 1 MiB and fits in 2 MiB, as in the [packet reader](../design/owned-routes.en.md#decode-a-selected-range-of-bytes) | 55 | 30 (1 MiB limit) |
 
-When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–54, 56 and VM 41–49 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
+When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–54, 56–57 and VM 41–50 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
 To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved-application) with the development compiler, choose a trusted image file. Select the app with `--manifest` and `--target`. Pass the digest of the permissions file you reviewed in `project plan` with `--permissions-sha256` and choose the working directory with `--file-root`. If you omit all four options, the first file operation stops with `unconfigured`.
 
-To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both. Development formats IR 48 and VM 42, as well as IR 51–54, 56 and VM 45–49, accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). Use `--trace` to record ticket IDs and state changes.
+To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both. Development formats IR 48 and VM 42, as well as IR 51–54, 56–57 and VM 45–50, accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). Use `--trace` to record ticket IDs and state changes.
 
 ## Run source from standard input
 

@@ -293,6 +293,16 @@ impl Decoder<'_> {
             .map(|s| self.statement(s, signature.result))
             .collect::<Result<Vec<_>, _>>()?;
         self.in_function = false;
+        // The executor attributes a clock event to the caller of the bundled function.
+        if matches!(self.source.kind(), crate::source::SourceKind::Standard { identifier, .. } if identifier == "std:time")
+        {
+            let valid = matches!(body.as_slice(), [s] if matches!(&s.kind,
+                StatementKind::Return { value: Some(e) } if matches!(e.kind, ExprKind::MonotonicNs)
+                    && span.start() <= e.span.start() && e.span.end() <= span.end()));
+            if !valid || signature.helper.is_some() || !parameters.is_empty() {
+                return Err("invalid clock function");
+            }
+        }
         if self.format_version >= 5
             && signature.result.is_some()
             && !super::branches::returns(&body)

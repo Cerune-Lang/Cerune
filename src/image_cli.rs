@@ -17,7 +17,7 @@ use std::{
 
 const BUILD: &str = "usage: cerune build (ir|vm) (<file> --include-sources -o <new-file> | --source-stdin --include-sources --stdout) [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
 pub(super) const PROJECT_BUILD: &str = "usage: cerune project build (ir|vm) <name> --manifest <path> [--source-sha256 <digest>] [--dependency-lock-sha256 <digest>] --allow-read <project-directory> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]";
-const RUN: &str = "usage: cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--diagnostic-format runtime-v1] [--trace <new-file>] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]";
+const RUN: &str = "usage: cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--clock-samples-ns <0,...>] [--diagnostic-format runtime-v1] [--trace <new-file>] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]";
 
 pub(super) fn build(
     args: Vec<String>,
@@ -350,6 +350,7 @@ pub(super) fn run(
     if allow_stdin && file == "--image-stdin" {
         return Err("--image-stdin and --allow-stdin would use the same input".into());
     }
+    let (rest, clock) = super::parse_clock(rest)?;
     let (grant, machine) = ProjectGrant::parse(&rest)?;
     if grant.is_some() && file == "--image-stdin" {
         return Err(RUN.into());
@@ -375,11 +376,12 @@ pub(super) fn run(
         })?,
         None => (runtime::files::Files::unconfigured(), None),
     };
-    let resources = runtime::RunResources::new(
+    let mut resources = runtime::RunResources::new(
         &mut files,
         arguments,
         processes.as_mut().map(|(p, n)| (p, *n)),
     );
+    resources.clock = clock;
     let (mut result, events) = match &code {
         Code::Ir(i) => {
             let (outcome, events) = ir_executor::run_with_resources(

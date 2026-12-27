@@ -486,6 +486,21 @@ fn body(
             return Err("instruction does not match VM format");
         }
         match i.op {
+            Op::MonotonicNs => {
+                // The VM attributes the read to the caller of this wrapper.
+                let Some((_, span)) = &i.origin else {
+                    return Err("missing VM clock origin");
+                };
+                if span.standard_call(&image.imports, "std:time") != Some("__cerune_monotonic_ns") {
+                    return Err("invalid VM clock origin");
+                }
+                if !procedure.is_some_and(|f| f.helper.is_none() && f.declaration.contains(span))
+                    || !b.slots.is_empty()
+                    || !matches!(steps.as_slice(), [_, ret] if matches!(ret.op, Op::Return(true)))
+                {
+                    return Err("invalid VM clock wrapper");
+                }
+            }
             Op::Flush if procedure.is_some_and(|f| f.helper.is_some()) => {
                 return Err("unexpected flush in generated VM helper");
             }
@@ -777,6 +792,7 @@ fn body(
                     owners.project(ty.managed(layouts))?;
                 }
             }
+            Op::MonotonicNs => state.push(Scalar::Integer(crate::types::IntegerType::U64)),
             Op::ArgumentCount => state.push(Scalar::I64),
             Op::FileRead(kind) => {
                 state.pop(Scalar::I64)?;

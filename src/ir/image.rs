@@ -200,8 +200,11 @@ const IR_DENSE_UTF8: u16 = 55;
 // Typed constants keep their initializer and the complete computed value.
 const IR_DATA_CONSTANTS: u16 = 56;
 const VM_DATA_CONSTANTS: u16 = 49;
-const MAX_IR_FORMAT: u16 = IR_DATA_CONSTANTS;
-const MAX_VM_FORMAT: u16 = VM_DATA_CONSTANTS;
+// These formats store the clock read, never the samples of a particular run.
+const IR_CLOCK: u16 = 57;
+const VM_CLOCK: u16 = 50;
+const MAX_IR_FORMAT: u16 = IR_CLOCK;
+const MAX_VM_FORMAT: u16 = VM_CLOCK;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -787,6 +790,7 @@ enum Value {
     AndThen(Box<[Node<Value>; 2]>),
     OrElse(Box<[Node<Value>; 2]>),
     String(String),
+    MonotonicNs,
     ArgumentCount,
     ArgumentGet(Box<Node<Value>>),
     FileRead {
@@ -1086,7 +1090,7 @@ fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static 
             encode_value(start)?,
             encode_value(end)?,
         ])),
-        ExprKind::MonotonicNs => return Err("images do not support the monotonic clock"),
+        ExprKind::MonotonicNs => Value::MonotonicNs,
         ExprKind::ArgumentCount => Value::ArgumentCount,
         ExprKind::ArgumentGet { index } => Value::ArgumentGet(Box::new(encode_value(index)?)),
         ExprKind::FileReadText { name, max_bytes } => Value::FileRead {
@@ -1706,6 +1710,17 @@ impl<'a> Decoder<'a> {
             Value::String(text) => {
                 self.require_type(Scalar::String)?;
                 (Type::String, ExprKind::String(text))
+            }
+            Value::MonotonicNs => {
+                if self.format_version < IR_CLOCK
+                    || !self.in_function
+                    || self.source.id() != span.source_id()
+                    || sources::standard_origin(self.sources, span, "std:time")
+                        != Some("__cerune_monotonic_ns")
+                {
+                    return Err("invalid clock origin");
+                }
+                (Type::Integer(IntegerType::U64), ExprKind::MonotonicNs)
             }
             Value::ArgumentCount => {
                 if self.format_version < IR_ARGUMENTS
@@ -2620,7 +2635,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     check_image_size(bytes, |version| {
         matches!(
             version,
-            IR_LARGE_PROJECT..=IR_CONSTANT_MATCHES | IR_DATA_CONSTANTS
+            IR_LARGE_PROJECT..=IR_CONSTANT_MATCHES | IR_DATA_CONSTANTS..=IR_CLOCK
         )
     })?;
     let mut image: Image = serde_json::from_slice(bytes).map_err(|_| "invalid image")?;
