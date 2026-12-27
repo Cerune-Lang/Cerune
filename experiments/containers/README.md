@@ -55,6 +55,27 @@ python -B experiments/containers/compare.py run target/kit.tar.gz target/linked.
 
 [バイト列の例](../../examples/ffi/bytes.ceru)は 4 バイトの成功に続き、2 バイト処理後に C 側が -7 を返します。部分結果と解放結果 0 まで検査します。検査に失敗するとコマンドはエラーで終了し、最後まで確認できた実行だけを JSON に保存します。
 
+## 同じ機械語を 3 環境で実行する
+
+[Sashimi](https://github.com/Cerune-Lang/Sashimi/blob/7aaa7109445df4e8ffdd855e4a4d6f863f1b2a1e/cerune/object_pair.ceru) と [Symnexa](https://github.com/Cerune-Lang/Symnexa/blob/6476125efcd8ba8506657af3359af0057414e809/examples/pc32/pair.ceru) をリンク先のコミットで Cerune と同じ親ディレクトリに置き、上の `prepare` で GCC と binutils を用意します。`--object-pair` はこの 2 件だけで試せます。ほかの作例も照合するときは `--projects ..` を加えます。
+
+```sh
+python -B experiments/containers/compare.py run target/kit.tar.gz target/pair.json --toolchains target/compilers.json --object-pair ..
+```
+
+Ubuntu と Debian の HIR・MIR・SSA・VM で、Sashimi が `main` と、37 を返す関数を 2 個の ELF Object に書きます。Symnexa は両方の順番で配置し、`main` から関数へのジャンプを書き込みます。表の位置は機械語の先頭から数えたバイト数です。
+
+| 入力順 | `main` | 飛び先 | ジャンプの次の位置からの距離 | 全長 |
+| --- | ---: | ---: | ---: | ---: |
+| `first.o` → `second.o` | 0 | 16 | +11 | 42 B |
+| `second.o` → `first.o` | 32 | 0 | −37 | 37 B |
+
+逆順で誤って 0 から実行すると、関数が直接 37 を返し、ジャンプの誤りを見逃します。そこで [比較処理](object_pair.py) は入力 2 個の SHA-256、Symnexa が表示した入口と距離、機械語の全バイトを確かめます。`execution.object_pair` にその結果を記録します。
+
+次に Ubuntu・Debian・Alpine で、GCC が 2 個を直接リンクした場合と、Symnexa の機械語に Linux の起動処理を付けた場合を比べます。後者は `objcopy` で機械語を `.text` に収め、再抽出して全バイトを照合し、`nm` で `main` の位置を確認します。この例は相対ジャンプだけで動くため、配置先を移しても距離が保たれます。LiseOS 用の高位アドレスは入口の照合に使います。
+
+3 環境 × 2 通りの入力順 × 2 通りのリンクで、12 回とも終了値は 37、標準出力と標準エラーは空でした。`linked.object_pair` に各実行ファイルの SHA-256 と終了値が残ります。Alpine には Ubuntu・Debian で一致した Object と機械語を渡します。
+
 ## 周辺プロジェクトで再現する
 
 `run` の末尾に `--projects ..` を追加すると、同じ親ディレクトリにある次の公開プロジェクトから [指定したファイル](projects.py) を読みます。Ubuntu と Debian で各 72 件が通りました。登録テストの総数も検査するため、追試には表のコミットを使います。

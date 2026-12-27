@@ -23,6 +23,7 @@ mod ssa_cli;
 mod tcp_cli;
 mod tool_process;
 mod trace_cli;
+mod wat_library_cli;
 use ssa_cli::{SsaMode, parse_ssa_option};
 
 use cerune_lang::{diagnostic::Diagnostic, modules::Compilation};
@@ -356,6 +357,7 @@ fn run() -> Result<(), String> {
         }
 
         // WAT コード生成
+        "emit-wat-library" => wat_library_cli::run(args.as_slice()),
         "emit-wat" => {
             let input = required_path(args.next(), "missing input file")?;
 
@@ -1117,6 +1119,8 @@ fn print_help() {
            cerune emit-trace-runtime [-o <runtime.c>]\n\
            cerune emit-llvm <file> [--with-trace] --target <triple> [--annotate-origins] [-o <output.ll>]\n\
            cerune emit-wat <file> [--with-trace] [-o <output.wat>]\n\
+           cerune emit-wat-library <file> --export <name> [--export <name> ...] [--include-sources] -o <new-directory>\n\
+             --include-sources adds source text and paths (including imports), IR, bytecode and plain WAT.\n\
            cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]\n\
            cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]\n\
            cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]\n\
@@ -1133,7 +1137,7 @@ fn print_help() {
            cerune --version\n\n\
          run / run-ir / run-mir / run-vm: replace <file> with --source-stdin to read a UTF-8 program (1 MiB) with no external connections.\n\
          run / run-ir: direct Cerune IR execution; run-mir: HIR -> MIR execution; run-vm: Bytecode -> VM.\n\
-         run / run-ir / run-mir / run-vm / observe / build ir / build vm / emit-* (except emit-sources): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\
+         run / run-ir / run-mir / run-vm / observe / build ir / build vm / emit-* (except emit-sources and emit-wat-library): --string-heap-limit <bytes> / --array-heap-limit <bytes>\n\
          --ssa: explicit scalar SSA construction for emit-mir / run-mir / emit-lir / emit-asm / emit-obj / observe; no optimization.\n\
          --pass ssa-sccp-v1: propagate constants, resolve branches and drop unused scalar values with --ssa.\n\
          --pass ssa-licm-v1: move loop-invariant integer and boolean temporaries with --ssa.\n\

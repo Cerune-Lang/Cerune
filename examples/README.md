@@ -117,6 +117,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 
 [10進文字列の読取り](float_parsing/values.ceru)では、f32 のちょうど中間にある2つの値を丸め、負のゼロ・範囲超過・書式不正の結果も表示します。
 
+[区切りの間の数値](float_parsing/ranges.ceru)は、開発版の `parse_f64_in` と `parse_f32_in` で `星|1.5|-0.5|0.25` の各数値を元の行から直接読みます。
+
 [measurement_statistics.ceru](measurement_statistics.ceru)と[normalized_histogram.ceru](normalized_histogram.ceru)では整数と浮動小数点を行き来します。`convert<T>`は値を保てる場合だけ成功します。`trunc<T>`は小数部分をゼロ方向へ切り捨てます。通常の浮動小数点演算で生じる丸めとは別の規則です。
 
 | 変換の例 | 確認すること |

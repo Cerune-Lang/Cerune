@@ -58,7 +58,16 @@ impl Case {
 
     fn check(&self, output: &str) {
         let mut lines = output.lines();
-        for (text, valid) in std::iter::once(("1\0", false)).chain(
+        let fixed = [
+            ("1\0", false),
+            ("-.5e+2", true),
+            ("16777217", true),
+            ("-0", true),
+            ("1e309", true),
+            ("1e", false),
+            ("1e+", false),
+        ];
+        for (text, valid) in fixed.into_iter().chain(
             self.inputs
                 .iter()
                 .map(|(text, valid)| (text.as_str(), *valid)),
@@ -105,7 +114,17 @@ pub(super) fn case() -> Case {
             print(num::parse_f32(text));
             print(num::parse_f64(text));
         }
+        fn field(text: string, start: i64, end: i64) -> void {
+            print(num::parse_f32_in(text, start, end));
+            print(num::parse_f64_in(text, start, end));
+        }
         show("1\0");
+        field("値|-.5e+2!", 4, 10);
+        field("x167772179", 1, 9);
+        field("x-0.5", 1, 3);
+        field("x1e309!", 1, 6);
+        field("x1e+2", 1, 3);
+        field("x1e+2", 1, 4);
         for (mut i: i64 = 0; i < env::arg_count(); i = i + 1) {
             match env::arg(i) {
                 env::Argument::Value { text: text } => { show(text); },
@@ -267,5 +286,49 @@ fn float_parsing_evaluates_owned_input_once_and_shares_public_type_identity() {
             execute(route, &program, &snapshot(&[])).unwrap(),
             "false\ntrue\nread\ntrue\nread\ntrue\n"
         );
+    }
+}
+
+#[test]
+fn decimal_fields_require_no_dynamic_array_or_extra_string() {
+    let mut program = hir(include_str!("../../examples/float_parsing/ranges.ceru"));
+    program.array_heap_limit = 0;
+    program.string_heap_limit = 0;
+    for route in 0..4 {
+        assert_eq!(
+            execute(route, &program, &snapshot(&[])).unwrap(),
+            "Value{value: 1.5}\nValue{value: -0.5}\nValue{value: 0.25}\n",
+        );
+    }
+}
+
+#[test]
+fn decimal_fields_stay_between_the_requested_byte_offsets() {
+    let mut program = hir(r#"import "std:num::float" as num;
+        fn invalid(text: string, start: i64, end: i64) -> void {
+            print(num::parse_f32_in(text, start, end) == num::ParseF32::InvalidFormat {}
+                && num::parse_f64_in(text, start, end) == num::ParseF64::InvalidFormat {});
+        }
+        invalid("1", 0, 0);
+        invalid("1", 1, 1);
+        invalid("1", 1, 0);
+        invalid("1", -1, 1);
+        invalid("1", 0, 9223372036854775807);
+        invalid("値1", 2, 4);
+        invalid("1値", 0, 2);
+        invalid("x-1", 1, 2);
+        invalid("x.1", 1, 2);
+        invalid("x1\02", 1, 4);
+        invalid("x1e309!", 1, 7);
+        print(num::parse_f64_in("x1.5", 1, 3));
+        print(num::parse_f64_in("x1e9", 1, 2));
+        print(num::parse_f64_in("値.125星", 3, 7));
+        print(num::parse_f32_in("x3.5e38", 1, 7));"#);
+    program.array_heap_limit = 0;
+    program.string_heap_limit = 0;
+    let expected = "true\n".repeat(11)
+        + "Value{value: 1}\nValue{value: 1}\nValue{value: 0.125}\nOutOfRange{}\n";
+    for route in 0..4 {
+        assert_eq!(execute(route, &program, &snapshot(&[])).unwrap(), expected);
     }
 }

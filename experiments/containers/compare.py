@@ -10,6 +10,7 @@ from pathlib import Path
 
 import checks
 import engine
+import object_pair
 import projects
 from checks import expect
 from engine import sha
@@ -104,7 +105,7 @@ def linked(name, image, emitted, kit, probe, ubuntu):
     return record, ubuntu
 
 
-def compare(archive, root, builders, version):
+def compare(archive, root, builders, version, pair_root=None):
     kit = engine.compiler(archive)
     expect(checks.interpreter(kit), checks.GNU, "kit interpreter")
     inputs = fixtures()
@@ -120,6 +121,11 @@ def compare(archive, root, builders, version):
               "experiment": hashes({k: source("experiments/containers/" + k) for k in (
                   "compare.py", "engine.py", "checks.py", "projects.py",
                   "probe.sh", "routes.sh", "link.sh", "execute.sh")})}
+    pair_files = None
+    if pair_root:
+        pair_inputs = object_pair.collect(pair_root)
+        report["inputs"].update(hashes(pair_inputs))
+        report["experiment"]["object_pair.py"] = sha(source("experiments/containers/object_pair.py"))
     emitted = None
     for name, base in engine.BASES.items():
         image_id = engine.inspect(base, base)
@@ -137,6 +143,13 @@ def compare(archive, root, builders, version):
                   "hypot": checks.ffi(out, "hypot", inputs["hypot.ceru"])}
         if root:
             result["projects"], result["luve_exports_sha256"], result["paletta_array_heap"] = projects.verify(out)
+        if pair_root:
+            out_pair = engine.run(base, {"cerune": kit, **pair_inputs}, object_pair.GENERATE, name + " object pair")
+            files, result["object_pair"] = object_pair.verify(out_pair)
+            if pair_files is None:
+                pair_files = files
+            else:
+                expect(files, pair_files, "Ubuntu vs Debian object pair")
         env["execution"] = result
         generated = checks.artifacts(out)
         env["emitted"] = hashes(generated)
@@ -155,6 +168,9 @@ def compare(archive, root, builders, version):
             record, ubuntu = linked(name, image, emitted, kit, probe, ubuntu)
             if name == "debian":
                 expect(record["ffi"], records["ubuntu"]["linked"]["ffi"], "linked FFI")
+            if pair_files:
+                record["object_pair"] = object_pair.link_and_run(name, image, pair_files)
+                print(f"{name}: object pair returned 37 in both orders via cc and Symnexa")
             records[name]["linked"] = record
             print(f"{name}: C, ASM, Object matched. Ubuntu ELF exit {record['ubuntu_executable']['exit']}")
     return report
@@ -179,7 +195,10 @@ def main():
     run.add_argument("output", type=Path)
     run.add_argument("--projects", type=Path, help="parent of reviewed sibling checkouts")
     run.add_argument("--toolchains", type=Path, help="local IDs from prepare")
+    run.add_argument("--object-pair", type=Path, help="parent of Sashimi and Symnexa checkouts (requires --toolchains)")
     args = parser.parse_args()
+    if args.action == "run" and args.object_pair and not args.toolchains:
+        parser.error("--object-pair requires --toolchains")
     if args.action == "images":
         print(*engine.BASES.values(), sep="\n")
         return
@@ -190,7 +209,7 @@ def main():
         result = engine.prepare()
     else:
         builders = toolchains(args.toolchains) if args.toolchains else None
-        result = compare(args.archive, args.projects, builders, version)
+        result = compare(args.archive, args.projects, builders, version, args.object_pair)
     with args.output.open("x", encoding="utf-8", newline="\n") as stream:
         stream.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
 

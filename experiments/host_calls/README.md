@@ -68,7 +68,7 @@ WindowsとLinux/WSLのNodeで比較済みです。CIの「Typed host call compar
 
 ## 製品のWATライブラリAPIを使う
 
-[library.rs](library.rs)は[製品のRust API](../../docs/design/wat-library.ja.md)を呼びます。上記の固定wrapper実験とは別の生成例です。専用のCerune CLIコマンドではありません。
+[library.rs](library.rs) は [Rust API](../../docs/design/wat-library.ja.md) から公開する関数を選ぶ例です。[ブラウザーの手順](browser/README.md)では、同じファイルを `cerune emit-wat-library` と `--include-sources` で生成します。
 
 ```sh
 cargo run --quiet --example wat_library -- examples/host_calls/library.ceru target/wat-library step sum_to checked

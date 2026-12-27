@@ -2,7 +2,26 @@
 
 [日本語](wat-library.ja.md)
 
-This is the initial Rust API based on the [comparison design](typed-host-calls.en.md) for [#161](https://github.com/Cerune-Lang/Cerune/issues/161). Export selection, validation and WAT generation are implemented. [Generated checked JS/TS](wat-js-bindings.en.md) and an [HTML example](../../experiments/host_calls/browser/README.en.md) are also available. A dedicated CLI remains unimplemented.
+This is the initial Rust API based on the [comparison design](typed-host-calls.en.md) for [#161](https://github.com/Cerune-Lang/Cerune/issues/161). Export selection, validation and WAT generation are implemented. [Generated checked JS/TS](wat-js-bindings.en.md) and an [HTML example](../../experiments/host_calls/browser/README.en.md) are also available.
+
+## Call the functions from a browser
+
+Create the parent `target` in the Cerune repository and choose a fresh output directory, `target/web`. [This example](../../examples/host_calls/library.ceru) exports three functions.
+
+```sh
+cerune emit-wat-library examples/host_calls/library.ceru --export step --export sum_to --export checked -o target/web
+wat2wasm target/web/library.wat -o target/web/library.wasm
+```
+
+Cerune handles the first line. The second uses [WABT](https://github.com/WebAssembly/wabt) to convert the text to Wasm. The [browser example](../../experiments/host_calls/browser/README.en.md) loads Wasm through the generated `library.mjs`.
+
+| Files | What to check |
+| --- | --- |
+| `library.wat` | Selected functions and conversion instructions |
+| `exports.json` | Export names, parameter and result types, source locations |
+| `library.mjs`, `library.d.mts` | JavaScript calls and TypeScript signatures |
+
+To examine the steps, choose a fresh directory and add `--include-sources`. This also writes `source.ceir`, `source.cebc`, `plain.wat` and `sources.json`. **The latter contains source text and paths, including imports.** Review those files before publishing.
 
 ## API and generation
 

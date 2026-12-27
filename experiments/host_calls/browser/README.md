@@ -6,11 +6,11 @@
 
 ## 起動
 
-Rust 1.98.0とNode 20.20.2を使い、リポジトリ直下で各コマンドの成功を確認して進めます。ツールと生成物はtarget以下に置きます。
+Rust 1.98.0 と Node 20.20.2 を使い、リポジトリ直下で実行します。`target/wat-library` には新しいディレクトリ名を指定してください。ここではサンプルのソースも表示するため `--include-sources` を付けます。
 
 ```sh
 npm install --prefix target/host-call-tools --no-audit --no-fund wabt@1.0.39 typescript@5.9.3 playwright@1.64.1
-cargo run --locked --example wat_library -- examples/host_calls/library.ceru target/wat-library step sum_to checked
+cargo run --locked --bin cerune -- emit-wat-library examples/host_calls/library.ceru --export step --export sum_to --export checked --include-sources -o target/wat-library
 node target/host-call-tools/node_modules/wabt/bin/wat2wasm target/wat-library/library.wat -o target/wat-library/library.wasm
 node experiments/host_calls/browser/serve.cjs target/wat-library
 ```

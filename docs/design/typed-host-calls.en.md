@@ -2,7 +2,7 @@
 
 [日本語](typed-host-calls.ja.md)
 
-This is the comparison design for [#161](https://github.com/Cerune-Lang/Cerune/issues/161). **Generated WAT function exports are recommended for the first production implementation.** Following the comparison, the [WAT library Rust API](wat-library.en.md) now retains declarations, selects exports, validates libraries and emits wrappers. [Generated checked JS/TS](wat-js-bindings.en.md) and an HTML example are also implemented. A dedicated CLI remains unimplemented. IR Executor remains the normal execution entry.
+This is the comparison design for [#161](https://github.com/Cerune-Lang/Cerune/issues/161). **Generated WAT function exports are recommended for the first production implementation.** Following the comparison, the [WAT library Rust API](wat-library.en.md) now retains declarations, selects exports, validates libraries and emits wrappers. [Generated checked JS/TS](wat-js-bindings.en.md) and an HTML example are also implemented. [The CLI example](wat-library.en.md) selects exports with `emit-wat-library`. IR Executor remains the normal execution entry.
 
 ## Implementation at the comparison baseline (e0d7270)
 

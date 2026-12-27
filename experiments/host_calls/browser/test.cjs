@@ -17,6 +17,14 @@ const {serve} = require('./serve.cjs');
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(origin + '/' + pageName);
       await page.waitForSelector('#status[data-state=ready]');
+      const artifacts = page.locator('a[href^="/artifacts/"]');
+      assert.equal(await artifacts.count(), 8);
+      for (const link of await artifacts.all()) {
+        const url = new URL(await link.getAttribute('href'), origin);
+        assert.equal(url.origin, origin);
+        const response = await page.request.head(url.href);
+        assert.equal(response.status(), 200, url.pathname);
+      }
       assert.equal(await page.locator('#position').textContent(), '10');
       await page.locator('#step').click();
       assert.equal(await page.locator('#result').textContent(), '11');

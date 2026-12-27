@@ -13,6 +13,29 @@ Import `"std:num::float" as num` and call `num::parse_f32(text)` or `num::parse_
 | `"1e309"` | f64 | `OutOfRange {}` |
 | `"1.2.3"` | f32 | `InvalidFormat {}` |
 
+## Read a number between separators
+
+In development builds, `parse_f32_in(text, start, end)` and `parse_f64_in(text, start, end)` read the original string from byte `start` up to, but excluding, byte `end`. Both offsets are zero-based `i64` values. In `"星|1.5|-0.5|0.25"`, the first number starts at offset 4 because `星` takes three UTF-8 bytes and `|` takes one.
+
+```cerune
+import "std:num::float" as num;
+
+line: = "星|1.5|-0.5|0.25";
+print(num::parse_f64_in(line, 4, 7));
+print(num::parse_f64_in(line, 8, 12));
+print(num::parse_f32_in(line, 13, byte_len(line)));
+```
+
+[This example](../../examples/float_parsing/ranges.ceru) returns `1.5`, `-0.5` and `0.25` in successive `Value` results. Try it with zero additional capacity for dynamic arrays and strings.
+
+```sh
+cerune run examples/float_parsing/ranges.ceru --array-heap-limit 0 --string-heap-limit 0
+```
+
+Use `0 <= start < end <= byte_len(text)`. Empty, reversed or out-of-bounds ranges and offsets inside a UTF-8 character produce `InvalidFormat`. Selecting the first two bytes of `"1e+2"` reads just `"1e"`. The exponent needs a digit within the selected range, so this also gives `InvalidFormat`.
+
+The same technique works for a row of model weights once you know the separator positions. Extracting a 256-byte field from a longer line with `std:string::slice` uses [2,048 bytes for a temporary array](strings.en.md) of 256 `u8` elements and 256 bytes for the substring. The range functions read digits directly from the line and use the same rounding calculation as the whole-string functions.
+
 ## Input and rounding
 
 The ASCII grammar is `[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?`. It accepts `+.5`, `1.` and `1e-3`. Whitespace, line endings, NUL, non-ASCII digits, `NaN`, `inf` and digit separators produce a format error. An invalid suffix returns `InvalidFormat` even after very large digits.

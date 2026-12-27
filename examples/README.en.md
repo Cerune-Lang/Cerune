@@ -117,6 +117,8 @@ Ordinary integer overflow stops execution. [wrapping.ceru](wrapping.ceru) detect
 
 [Read decimal strings](float_parsing/values.ceru) compares two f32 halfway cases and prints negative zero, overflow and invalid input.
 
+[Read numeric fields](float_parsing/ranges.ceru) uses `parse_f64_in` and `parse_f32_in` in a development build to read each number directly from `星|1.5|-0.5|0.25`.
+
 [measurement_statistics.ceru](measurement_statistics.ceru) and [normalized_histogram.ceru](normalized_histogram.ceru) convert between integers and floats. `convert<T>` succeeds only when it preserves the value. `trunc<T>` discards the fractional part toward zero. These are separate from ordinary floating-point arithmetic rounding.
 
 | Conversion example | What to observe |

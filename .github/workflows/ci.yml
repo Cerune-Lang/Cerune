@@ -35,6 +35,8 @@ jobs:
           node scripts/check-ci-linux-coverage.cjs
           node scripts/check-ci-macos-coverage.cjs
           node --test scripts/release-inventory.test.cjs scripts/ci-timing.test.cjs scripts/check-docs.test.cjs scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.cjs scripts/fetch-qbe.test.cjs
+      - name: Check Linux comparison logic without Docker
+        run: python3 -B experiments/containers/test_compare.py
       - name: Call-depth probe contract and shallow smoke test
         run: |
           node --test experiments/call_depth/probe.test.cjs experiments/call_depth/probe_c.test.cjs
@@ -830,7 +832,7 @@ jobs:
           node target/host-call-tools/node_modules/wabt/bin/wat2wasm target/host-calls/exports.wat -o target/host-calls/exports.wasm
           node experiments/host_calls/compare.cjs target/host-calls target/host-calls-vm/wasm32-unknown-unknown/release/cerune_host_call_probe.wasm
           node target/host-call-tools/node_modules/typescript/bin/tsc --strict --noEmit --target ES2022 --module NodeNext experiments/host_calls/types.test.mts
-          cargo run --locked --example wat_library -- examples/host_calls/library.ceru target/host-calls/library step sum_to checked
+          cargo run --locked --bin cerune -- emit-wat-library examples/host_calls/library.ceru --export step --export sum_to --export checked --include-sources -o target/host-calls/library
           node target/host-call-tools/node_modules/wabt/bin/wat2wasm target/host-calls/library/library.wat -o target/host-calls/library/library.wasm
       - name: Check generated types and browser example
         run: |

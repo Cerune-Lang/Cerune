@@ -68,7 +68,7 @@ The [design](../../docs/design/typed-host-calls.en.md) records measurements and 
 
 ## Using the production WAT library API
 
-[library.rs](library.rs) uses the [production Rust API](../../docs/design/wat-library.en.md), separately from the fixed-wrapper experiment above. This is not a dedicated Cerune CLI command.
+[library.rs](library.rs) selects exports through the [Rust API](../../docs/design/wat-library.en.md). The [browser example](browser/README.en.md) generates the same files with `cerune emit-wat-library` and `--include-sources`.
 
 ```sh
 cargo run --quiet --example wat_library -- examples/host_calls/library.ceru target/wat-library step sum_to checked
