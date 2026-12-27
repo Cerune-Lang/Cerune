@@ -184,6 +184,10 @@ Search for `aggregate-equality` in `emit-ir` to follow each `==` or `!=` from it
 
 The [nested enum tests](../../src/ir/image/tests/enum_arrays.rs) copy the rows only when the plan loads successfully. The inactive array must have length zero. For a field such as `empty().rows`, the loader also checks that the program retains the array before releasing its parent.
 
+The development compiler can save the [nested arrays example](../../examples/dynamic_arrays/nested.ceru), which reads an array's length before replacing the array in a loop. Both loaders reject a read through an expired borrow on the next iteration or after the loop.
+
+The [inference example](../../examples/formatting/infer.ceru) borrows part of a fixed array and then prints a string literal. The literal remains valid throughout execution. The [loader tests](../../src/ir/image/tests/owned.rs) also add a string allocated by `concat` and check that removing its release causes loading to fail.
+
 [Paletta's list of exported functions](https://github.com/Cerune-Lang/Paletta/blob/6f7c8c565c9620c456c897316b583e01acd69889/lib/exports.ceru) stores each function's parameter types in a `[string]` field. When loading this program, the development compiler checks both IR and VM images.
 
 - On a read error the unused list has length zero. The temporary row used to build the empty list must also contain zero parameters.

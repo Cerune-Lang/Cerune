@@ -48,7 +48,7 @@ pub(super) fn program(
     {
         return Err("data or source table does not match VM format");
     }
-    let required = image.operation_version();
+    let (required, static_iteration) = image.operation_requirements();
     if image.vm_format_version < VM_NESTED && image.has_nested() {
         return Err("nested arrays require VM format 15");
     }
@@ -94,6 +94,14 @@ pub(super) fn program(
     if owned {
         records::check_ownership(&image.records, &sizes)?;
     }
+    let static_iteration = static_iteration
+        && !records::has_array_fields(&image.records)
+        && !image.operand_types().any(|ty| ty.contains_dynamic(&sizes));
+    let storage = match (owned, static_iteration) {
+        (false, _) => Storage::Plain,
+        (true, true) => Storage::StaticIteration,
+        (true, false) => Storage::Managed,
+    };
     let rows: HashSet<_> = image
         .functions
         .iter()
@@ -151,10 +159,18 @@ pub(super) fn program(
         if f.helper == Some(Helper::SliceView) {
             check_slice(f, image)?;
         }
-        body(&f.body, Some(id), image, owned, &sizes, &mut nodes, &rows)?;
+        body(&f.body, Some(id), image, storage, &sizes, &mut nodes, &rows)?;
     }
     super::super::functions::check_helper_calls(&calls)?;
-    body(&image.entry, None, image, owned, &sizes, &mut nodes, &rows)?;
+    body(
+        &image.entry,
+        None,
+        image,
+        storage,
+        &sizes,
+        &mut nodes,
+        &rows,
+    )?;
     if required >= 13 {
         dynamic::check_captures(image)?;
     }
@@ -388,11 +404,18 @@ impl State {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Storage {
+    Plain,
+    StaticIteration,
+    Managed,
+}
+
 fn body(
     b: &Body,
     function_id: Option<usize>,
     image: &VmImage,
-    owned: bool,
+    storage: Storage,
     layouts: &[records::Layout],
     nodes: &mut HashSet<usize>,
     rows: &HashSet<usize>,
@@ -442,7 +465,7 @@ fn body(
     }
     let mut stores = HashSet::new();
     let mut branches = std::collections::HashMap::new();
-    let interior = strings::index_interiors(b, owned, image, procedure)?;
+    let interior = strings::index_interiors(b, storage == Storage::Managed, image, procedure)?;
     for (pc, i) in steps.iter().enumerate() {
         if i.layout.named() != image.instruction_fields.named() {
             return Err("instruction does not match VM format");
@@ -554,6 +577,11 @@ fn body(
         {
             return Err("invalid VM condition origin");
         }
+        if let Op::Borrow(slot) = i.op
+            && b.slots.get(slot).is_some_and(|s| s.mutable)
+        {
+            return Err("mutable VM read binding");
+        }
         if let Op::Store(slot) | Op::Borrow(slot) = i.op
             && (slot < params || !stores.insert(slot))
         {
@@ -571,11 +599,15 @@ fn body(
         strings: if let Some(kind) = procedure.and_then(|p| p.helper).filter(|h| h.manager()) {
             manager::check(b, kind, functions, layouts, &image.records)?;
             None
-        } else if owned {
-            dynamic::check(b, functions, &mut copies)?;
-            Some(strings::initial(b, procedure, functions, layouts)?)
         } else {
-            None
+            if storage != Storage::Plain {
+                dynamic::check(b, functions, &mut copies)?;
+            }
+            if storage == Storage::Managed {
+                Some(strings::initial(b, procedure, functions, layouts)?)
+            } else {
+                None
+            }
         },
         stack: Vec::new(),
         temporary_values: HashMap::new(),

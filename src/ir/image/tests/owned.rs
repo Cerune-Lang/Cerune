@@ -104,3 +104,73 @@ fn releasing_indexed_text_cannot_cancel_or_redirect_the_byte_check() {
         ],
     );
 }
+
+#[test]
+fn a_replacement_in_a_loop_expires_reads_only_on_paths_that_reach_them() {
+    for edge in ["", "continue;", "break;"] {
+        let (ir, vm) = images(&format!(
+            r#"
+            mut s := concat("a","b");
+            print(s);
+            while false {{ print(s); s = concat("c","d"); {edge} }}
+            print(s);
+        "#
+        ));
+        // Replace a fresh read by the temporary from the first print.
+        let old = ir["entry"]["top_level"][1]["op"]["bind"]["declaration"].clone();
+        let after = "/entry/top_level/5/op/print_string/op/read";
+        let inside = "/entry/top_level/3/op/while/body/1/op/print_string/op/read";
+        reject_edits(&ir, &[(after, old.clone())]);
+        reject_edits(&vm, &[("/entry/instructions/19/op", json!({"load":1}))]);
+        if edge != "break;" {
+            reject_edits(&ir, &[(inside, old)]);
+            reject_edits(&vm, &[("/entry/instructions/10/op", json!({"load":1}))]);
+        } else {
+            // No second iteration can reach this read.
+            let mut before_break = ir;
+            *before_break.pointer_mut(inside).unwrap() = old;
+            load_ir(&serde_json::to_vec(&before_break).unwrap()[..]).unwrap();
+        }
+    }
+}
+
+#[test]
+fn fixed_iteration_needs_no_retain_for_static_strings() {
+    for range in ["", "[0..1]"] {
+        let (ir, vm) = images(&format!(
+            r#"
+            words := ["a", "b"];
+            for (word: in borrow words{range}) {{ print(word); }}
+            mut label := "A";
+            label = "B";
+            print(label);
+        "#
+        ));
+        let borrow = "/entry/top_level/1/op/bind";
+        assert_eq!(ir.pointer(borrow).unwrap()["borrowed"], true);
+        reject_edits(&ir, &[("/entry/top_level/1/op/bind/mutable", json!(true))]);
+        reject_edits(&vm, &[("/entry/slots/1/mutable", json!(true))]);
+    }
+}
+
+#[test]
+fn fixed_iteration_preserves_ownership_checks_for_dynamic_strings() {
+    let (ir, vm) = images(
+        r#"
+        s := concat("a","b");
+        values := [1,2];
+        for (v: in borrow values[0..1]) { print(v); }
+        print(s);
+    "#,
+    );
+    let mut body = ir["entry"]["top_level"].clone();
+    let last = body.as_array_mut().unwrap().pop().unwrap();
+    assert!(last["op"].get("release").is_some());
+    reject_edits(&ir, &[("/entry/top_level", body)]);
+    let mut steps = vm["entry"]["instructions"].clone();
+    let list = steps.as_array_mut().unwrap();
+    let end = list.len() - 1;
+    assert_eq!(list[end - 1]["op"], "release");
+    list.drain(end - 2..end);
+    reject_edits(&vm, &[("/entry/instructions", steps)]);
+}

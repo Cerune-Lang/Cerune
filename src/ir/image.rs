@@ -552,11 +552,40 @@ fn project_ir_version(program: &Program, ids: (usize, usize)) -> u16 {
     }
 }
 
+// A fixed-array iteration emits a borrow and sometimes a range check.
+// They need newer encodings even when all strings have static storage.
+#[derive(Default)]
+struct Iteration {
+    fixed_borrow: bool,
+    range_check: bool,
+}
+
+impl Iteration {
+    fn required(&self, other: u16, borrow: u16, range: u16) -> (u16, bool) {
+        let version = if self.range_check {
+            other.max(range)
+        } else if self.fixed_borrow {
+            other.max(borrow)
+        } else {
+            other
+        };
+        (version, self.fixed_borrow && other < borrow)
+    }
+}
+
 fn operation_version(program: &Program) -> (u16, bool) {
+    let (version, nested, _) = operation_requirements(program);
+    (version, nested)
+}
+
+fn operation_requirements(program: &Program) -> (u16, bool, bool) {
+    let mut iteration = Iteration::default();
     let mut version = 6;
     let mut statement_version = 6;
     let mut nested = false;
+    let mut dynamic = false;
     let mut for_type = |ty: &Type| {
+        dynamic |= ty.contains_dynamic_array();
         ValueType::from_ir(ty).map_or(6, |ty| {
             nested |= ty.nested();
             ty.ir_version()
@@ -636,6 +665,21 @@ fn operation_version(program: &Program) -> (u16, bool) {
             ) {
                 statement_version = statement_version.max(10);
             }
+            match &s.kind {
+                StatementKind::Binding {
+                    borrowed: true,
+                    ty: Type::Array { .. },
+                    ..
+                } => {
+                    iteration.fixed_borrow = true;
+                    return;
+                }
+                StatementKind::ArrayRangeCheck { .. } => {
+                    iteration.range_check = true;
+                    return;
+                }
+                _ => {}
+            }
             if matches!(
                 s.kind,
                 StatementKind::StringManage { .. }
@@ -647,8 +691,7 @@ fn operation_version(program: &Program) -> (u16, bool) {
             }
             if matches!(
                 s.kind,
-                StatementKind::ArrayRangeCheck { .. }
-                    | StatementKind::ArrayInitialize { .. }
+                StatementKind::ArrayInitialize { .. }
                     | StatementKind::ArrayRetain { .. }
                     | StatementKind::ArrayFree { .. }
             ) {
@@ -659,7 +702,8 @@ fn operation_version(program: &Program) -> (u16, bool) {
             }
         },
     );
-    (version.max(statement_version), nested)
+    let (version, static_iteration) = iteration.required(version.max(statement_version), 13, 16);
+    (version, nested, static_iteration && !dynamic)
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -2236,6 +2280,9 @@ impl<'a> Decoder<'a> {
                 mutable,
                 value,
             }) => {
+                if borrowed && mutable {
+                    return Err("mutable read binding");
+                }
                 if ordered != (self.format_version >= IR_ORDERED_BINDINGS) {
                     return Err("binding fields do not match IR format");
                 }
@@ -2647,7 +2694,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         statements,
     };
     let data = records::program_arrays(&program, Some(&sizes), data)?;
-    let (required, nested) = operation_version(&program);
+    let (required, nested, static_iteration) = operation_requirements(&program);
     let format = data
         .formats(&image.records, || split_index || required >= 13)
         .map(|(ir, _)| ir);
@@ -2725,8 +2772,13 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
             return Err("string ownership requires format 13");
         }
         records::check_ownership(&image.records, &sizes)?;
+        let static_iteration = static_iteration
+            && !split_index
+            && pending_copies.is_empty()
+            && !records::has_array_fields(&image.records);
         owners::verify(
             &program,
+            static_iteration,
             &sizes,
             &image.records,
             (image.format_version >= IR_UTF8).then_some(&sources),

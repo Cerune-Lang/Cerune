@@ -122,9 +122,6 @@ pub(super) fn step(
         Op::String(_) => state.literal(),
         Op::Load(s) | Op::Borrow(s) | Op::Store(s) | Op::Assign(s) => {
             let slot = b.slots.get(s).ok_or("invalid VM slot")?;
-            if matches!(op, Op::Borrow(_)) && slot.mutable {
-                return Err("mutable VM read binding");
-            }
             if slot.ty.managed(layouts) {
                 if matches!(op, Op::Load(_)) {
                     state.read(s)?;

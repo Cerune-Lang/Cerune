@@ -349,6 +349,16 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
         (late_stop.as_str(), false, prior_output.as_str()),
         (wide_stop.as_str(), false, wide_output.as_str()),
         (
+            include_str!("../../examples/dynamic_arrays/nested.ceru"),
+            true,
+            include_str!("../fixtures/dynamic-arrays/nested.stdout"),
+        ),
+        (
+            include_str!("../../examples/formatting/infer.ceru"),
+            true,
+            "6\n[9, 4]\n[2, 4]\n0\n3\n1\n5\n4\n18446744073709551615\n1.5\n日本語\nfalse\n",
+        ),
+        (
             include_str!("../../examples/dynamic_arrays/borrowed_range.ceru"),
             true,
             "0\n20\n1\n30\n90\n",

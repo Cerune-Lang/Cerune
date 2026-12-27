@@ -429,24 +429,31 @@ impl VmImage {
     }
 
     fn operation_version(&self) -> u16 {
-        self.functions
-            .iter()
-            .fold(self.entry.required_version(), |v, f| {
-                v.max(match f.helper {
-                    Some(
-                        Helper::Display
-                        | Helper::Equality
-                        | Helper::MatchBinding
-                        | Helper::MatchSelect,
-                    ) => 7,
-                    Some(Helper::SliceView) => super::VM_SLICES,
-                    Some(h) if h.manager() => 10,
-                    Some(_) => 8,
-                    None => 1,
-                })
-                .max(f.result.map_or(1, ValueType::vm_version))
-                .max(f.body.required_version())
-            })
+        self.operation_requirements().0
+    }
+
+    fn operation_requirements(&self) -> (u16, bool) {
+        let mut iteration = super::Iteration::default();
+        let version =
+            self.functions
+                .iter()
+                .fold(self.entry.required_version(&mut iteration), |v, f| {
+                    v.max(match f.helper {
+                        Some(
+                            Helper::Display
+                            | Helper::Equality
+                            | Helper::MatchBinding
+                            | Helper::MatchSelect,
+                        ) => 7,
+                        Some(Helper::SliceView) => super::VM_SLICES,
+                        Some(h) if h.manager() => 10,
+                        Some(_) => 8,
+                        None => 1,
+                    })
+                    .max(f.result.map_or(1, ValueType::vm_version))
+                    .max(f.body.required_version(&mut iteration))
+                });
+        iteration.required(version, 8, 11)
     }
 }
 
@@ -984,7 +991,7 @@ impl Step {
 }
 
 impl Body {
-    fn required_version(&self) -> u16 {
+    fn required_version(&self, iteration: &mut super::Iteration) -> u16 {
         let slots = self.slots.iter().map(|s| {
             if s.borrowed {
                 super::VM_SLICES
@@ -1002,8 +1009,20 @@ impl Body {
             Op::IndexCheck | Op::BorrowFixed { .. } => super::VM_SLICES,
             Op::RetainArray => super::VM_ARRAY_FIELDS,
             Op::Reserve(_) | Op::Capacity(_) | Op::OpenSlot => 13,
-            Op::RangeCheck
-            | Op::Allocate(_)
+            Op::RangeCheck => {
+                iteration.range_check = true;
+                1
+            }
+            Op::Borrow(slot)
+                if self
+                    .slots
+                    .get(slot)
+                    .is_some_and(|s| matches!(s.ty, ValueType::Array(_))) =>
+            {
+                iteration.fixed_borrow = true;
+                1
+            }
+            Op::Allocate(_)
             | Op::Initialize
             | Op::DynamicIndex(_)
             | Op::DynamicLength(_)
