@@ -305,7 +305,7 @@ cerune run-image vm lines.vm.json --diagnostic-format runtime-v1
 
 The image stores instructions, sources and limits. The caller supplies the input at each run. In Rust, pass the loaded program and an [`Input`](standard-io.en.md) to `ir_executor::run_with_resources` or `run_bytecode_with_resources`.
 
-The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` requires at least IR 37 or VM 32. Counting bundled modules and generated helpers, IR 36–42 and VM 31–36 allow 1,024 functions. IR 43–46, 49 and VM 37–40, 43 allow 2,048. IR 47–48, 50–54, 56–57 and VM 41–42, 44–50 allow 4,096. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
+The builder keeps unused functions. Importing `std:io` requires at least IR 36 or VM 31. Adding `std:env` or `std:num` requires at least IR 37 or VM 32. Counting bundled modules and generated helpers, IR 36–42 and VM 31–36 allow 1,024 functions. IR 43–46, 49, 58 and VM 37–40, 43, 51 allow 2,048. IR 47–48, 50–54, 56–57 and VM 41–42, 44–50 allow 4,096. [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
 
 ### Send a reply before waiting for input
 
@@ -796,6 +796,7 @@ The three output lines are `255`, `true` and `18446744073709551615`. The file st
 | JSON encoded as IR 35 exceeds 1 MiB and fits in 2 MiB (development compiler) | 55 | 30 (1 MiB limit) |
 | Constant expressions using booleans, strings, floats, records, enum values or fixed arrays of these types (development compiler) | 56 | 49 |
 | Elapsed time from `std:time` (development compiler) | 57 | 50 |
+| [JSON encoded as IR 43 or VM 37 exceeds 2 MiB and fits in 8 MiB](#when-ir-43-or-vm-37-exceeds-2-mib) (development compiler) | 58 | 51 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -868,8 +869,8 @@ In a record the array can come first or follow consecutive field reads from the 
 
 | Files counted | UTF-8 limit | What the reader checks |
 | --- | ---: | --- |
-| Entry, relative imports and packages | 32 KiB in IR 42–45 and VM 36–39, 64 KiB in IR 46, 49 or 50 and VM 40, 43 or 44, 192 KiB in IR 47–48 or 51–54, 56–57 and VM 41–42 or 45–50 | File IDs, relative names and the start and end offsets of expressions |
-| Bundled standard modules | 32 KiB each. Combined limit of 32 KiB for IR 42–50 and VM 36–44, 64 KiB for IR 51–54, 56–57 and VM 45–50 | Identifier, version and text against the compiler’s own copy |
+| Entry, relative imports and packages | 32 KiB in IR 42–45, 58 and VM 36–39, 51, 64 KiB in IR 46, 49 or 50 and VM 40, 43 or 44, 192 KiB in IR 47–48 or 51–54, 56–57 and VM 41–42 or 45–50 | File IDs, relative names and the start and end offsets of expressions |
+| Bundled standard modules | 32 KiB each. Combined limit of 32 KiB for IR 42–50, 58 and VM 36–44, 51, 64 KiB for IR 51–54, 56–57 and VM 45–50 | Identifier, version and text against the compiler’s own copy |
 
 Importing a module under several aliases adds its text only once. IR 42 declares `id,file,start,end,op;read=id,name,ty` in `node_fields`. The reader checks the ID, name and type of each variable read, such as `{"read":[0,"sea","i64"]}`, against its declaration. VM 36 uses the VM 35 instruction order.
 
@@ -918,7 +919,20 @@ The [UTF-8 test](../../src/ir/image/tests/utf8.rs) prints an enum with a string 
 
 Each route checks the IDs it stores. The VM checks NodeIds in constants and instruction origins. It uses slots local to each function, so a high IR BindingId alone keeps the earlier VM format. VM 37 keeps the VM 35 instruction order.
 
-When the JSON for IR 36–39 exceeds 2 MiB, the builder tries ordered nodes first and then IR 43 if needed. Saving bytecode includes an IR round trip, so each image must fit its own format limit.
+When the JSON for IR 36–39 exceeds 2 MiB, the builder tries ordered nodes first and then IR 43 if needed.
+
+### When IR 43 or VM 37 exceeds 2 MiB
+
+The development compiler switches from IR 43 to IR 58 only when the IR 43 JSON exceeds 2 MiB. The same rule applies to VM 37 and VM 51. A file of exactly 2 MiB keeps its original format.
+
+`build vm` saves and reloads the IR first. Once the IR passes validation, the compiler chooses the VM format by measuring the VM JSON. In these examples with LF line endings, both files exceeded 2 MiB for Paletta. Only the IR crossed that threshold for Symnexa.
+
+| Application | IR format | IR bytes | VM format | VM bytes |
+| --- | ---: | ---: | ---: | ---: |
+| [Paletta `configure`](https://github.com/Cerune-Lang/Paletta/tree/87c9b57603bb1375181454158d67ec067d693c7e) | 58 | 2,431,588 | 51 | 2,158,033 |
+| [Symnexa `origins`](https://github.com/Cerune-Lang/Symnexa/tree/1418332b40be7f65f8454fdf4bb66baa6eca8d6b) | 58 | 2,181,587 | 37 | 1,954,040 |
+
+When loading IR 58 or VM 51, the reader measures the file and then counts the bytes after writing the decoded values as compact JSON using the compiler’s encoding. Both sizes must exceed 2 MiB and fit in 8 MiB, even after removing indentation and redundant escapes. The reader checks instructions, source locations, source sizes, function counts and IDs using the rules of IR 43 and VM 37 respectively.
 
 ### Save a multi-file application
 
@@ -926,7 +940,7 @@ The development compiler counts the UTF-8 bytes of the entry and its dependencie
 
 | Two or more user files | IR / VM | JSON limit |
 | --- | --- | ---: |
-| Up to 32 KiB total | [Depends on features used](#when-bundled-modules-take-the-total-over-32-kib) | Up to 2 MiB by format |
+| Up to 32 KiB total | [Depends on features used](#when-bundled-modules-take-the-total-over-32-kib) | 8 MiB for IR 58 and VM 51, up to 2 MiB for the other formats |
 | Over 32 KiB through 64 KiB total, up to 32 KiB each | 46 / 40 | 2 MiB |
 | Same source limits as above, with more than 2 MiB of JSON | 49 / 43 | 8 MiB |
 | Same source limits, with more functions or larger IDs than IR 46 or VM 40 can hold | 50 / 44 | 8 MiB |
@@ -971,14 +985,14 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 34 | 29 | 0–4,095 | 0–1,023 |
 | 35, 55 | 30 | 0–16,383 | 0–4,095 |
 | 36–42 | 31–36 | 0–32,767 | 0–8,191 |
-| 43–46, 49 | 37–40, 43 | 0–65,535 | 0–16,383 |
+| 43–46, 49, 58 | 37–40, 43, 51 | 0–65,535 | 0–16,383 |
 | 47–48, 50–54, 56–57 | 41–42, 44–50 | 0–131,071 | 0–32,767 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
 The [binding tests](../../src/ir/image/tests/origins.rs) spread 65 parameters across 17 functions taking at most four parameters each. This program uses IR 24 and VM 1. A single function with 65 slots requires VM 19. Where branches join, a read is valid only if every incoming path initialized that slot.
 
-JSON limits are 8 MiB for IR 47–54, 56–57 and VM 41–50, 2 MiB for IR 36–46, IR 55 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
+JSON limits are 8 MiB for IR 47–54, 56–58 and VM 41–51, 2 MiB for IR 36–46, IR 55 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
 
 The [sample window](../../examples/sample_window.ceru) has 57 functions including bundled modules and generated helpers. Its node IDs exceed 1,023, so it uses IR 34 and VM 29. The [capacity tests](../../src/ir/image/tests/large.rs) cover the increase from 64 to 128 functions and up to 512 KiB of JSON. Each VM body, including the entry, still fits within 2,050 instructions and 256 slots.
 
@@ -1076,7 +1090,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–57 and VM formats 1–50 | Check copies through multiple fixed dimensions and review which sources to distribute |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–58 and VM formats 1–51 | Check copies through multiple fixed dimensions and review which sources to distribute |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

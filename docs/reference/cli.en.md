@@ -215,7 +215,9 @@ The development compiler uses the first matching row when a program needs any of
 | Bundled modules totaling over 32 KiB | 51 | 45 |
 | Only the IR 35 JSON exceeds 1 MiB and fits in 2 MiB, as in the [packet reader](../design/owned-routes.en.md#decode-a-selected-range-of-bytes) | 55 | 30 (1 MiB limit) |
 
-When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–54, 56–57 and VM 41–50 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
+The compiler measures the IR and VM JSON independently. Above 2 MiB, IR 43 becomes IR 58 and VM 37 becomes VM 51. In the [Symnexa example](../design/owned-routes.en.md#when-ir-43-or-vm-37-exceeds-2-mib), only the IR exceeds 2 MiB, so the compiler writes IR 58 and VM 37.
+
+When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–54, 56–58 and VM 41–51 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
