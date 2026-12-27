@@ -13,6 +13,29 @@
 | `"1e309"` | f64 | `OutOfRange {}` |
 | `"1.2.3"` | f32 | `InvalidFormat {}` |
 
+## 区切りの間にある数値を読む
+
+開発版の `parse_f32_in(text, start, end)` と `parse_f64_in(text, start, end)` は、元の文字列の `start` バイト目から `end` の直前までを読みます。どちらの位置も 0 から数える `i64` です。たとえば `"星|1.5|-0.5|0.25"` では、`星` が UTF-8 で 3 バイト、`|` が 1 バイトなので、最初の数値は位置 4 から始まります。
+
+```cerune
+import "std:num::float" as num;
+
+line: = "星|1.5|-0.5|0.25";
+print(num::parse_f64_in(line, 4, 7));
+print(num::parse_f64_in(line, 8, 12));
+print(num::parse_f32_in(line, 13, byte_len(line)));
+```
+
+[この例](../../examples/float_parsing/ranges.ceru)は `1.5`、`-0.5`、`0.25` を順に `Value` で返します。次のコマンドで、動的配列と文字列の追加容量をともに 0 にして試せます。
+
+```sh
+cerune run examples/float_parsing/ranges.ceru --array-heap-limit 0 --string-heap-limit 0
+```
+
+`0 <= start < end <= byte_len(text)` を満たす範囲を指定します。空、逆順、範囲外、UTF-8 の文字の途中で切れた入力は `InvalidFormat` です。`"1e+2"` の先頭 2 バイトだけを選ぶと、対象は `"1e"` です。範囲内に指数の数字が必要なので `InvalidFormat` になります。
+
+ファイルから複数の重みを読む場合も、区切りの位置が分かれば同じ方法を使えます。`std:string::slice` で行の一部を 256 バイト切り出す場合、[配列の使用量](strings.ja.md)は作業用の `u8` が 256 個で 2,048 バイト、文字列は 256 バイト増えます。範囲を指定すると元の行から直接数字を読み、全体を読む関数と同じ計算で丸めます。
+
 ## 入力と丸め方
 
 ASCII の書式は `[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?` です。`+.5`、`1.`、`1e-3` を読めます。空白、改行、NUL、全角数字、`NaN`、`inf`、桁区切りは書式エラーです。末尾に不正な文字があれば、途中の桁がどれだけ大きくても `InvalidFormat` を返します。

@@ -176,9 +176,12 @@ fn add_exponent(offset: i64, magnitude: u64) -> i64 {
     return i64(rest);
 }
 
-fn decimal(text: string, precision: i64, min_normal: i64, max_normal: i64) -> Rounded {
-    length: = byte_len(text);
-    mut at: i64 = 0;
+// Scan the original bytes in [start, end). A split UTF-8 scalar leaves a
+// non-ASCII byte in the field, which the decimal grammar rejects.
+fn decimal(text: string, start: i64, end: i64,
+           precision: i64, min_normal: i64, max_normal: i64) -> Rounded {
+    if start < 0 || end <= start || end > byte_len(text) { return Rounded::InvalidFormat {}; }
+    mut at: = start;
     first: = __cerune_string_byte_at(text, at);
     negative: = first == 45;
     if negative || first == 43 { at = at + 1; }
@@ -190,7 +193,7 @@ fn decimal(text: string, precision: i64, min_normal: i64, max_normal: i64) -> Ro
     mut point: bool = false;
     mut kept: i64 = 0;
     mut tail: bool = false;
-    while at < length {
+    while at < end {
         byte: = __cerune_string_byte_at(text, at);
         if byte == 69 || byte == 101 { break; }
         if byte == 46 && !point {
@@ -215,12 +218,13 @@ fn decimal(text: string, precision: i64, min_normal: i64, max_normal: i64) -> Ro
 
     mut power: u64 = 0u64;
     mut exponent_negative: bool = false;
-    if at < length {
+    if at < end {
         at = at + 1;
+        if at == end { return Rounded::InvalidFormat {}; }
         sign: = __cerune_string_byte_at(text, at);
         if sign == 43 || sign == 45 { at = at + 1; }
-        if at == length { return Rounded::InvalidFormat {}; }
-        while at < length {
+        if at == end { return Rounded::InvalidFormat {}; }
+        while at < end {
             byte: = __cerune_string_byte_at(text, at);
             if byte < 48 || byte > 57 { return Rounded::InvalidFormat {}; }
             digit: = u64(byte - 48);
@@ -249,18 +253,35 @@ fn decimal(text: string, precision: i64, min_normal: i64, max_normal: i64) -> Ro
     return round_ratio(numerator, denominator, tail, negative, precision, min_normal, max_normal);
 }
 
-pub fn parse_f32(text: string) -> ParseF32 {
-    match decimal(text, 24, -126, 127) {
+fn as_f32(result: Rounded) -> ParseF32 {
+    match result {
         Rounded::Value { value: n } => { return ParseF32::Value { value: convert<f32>(n) }; },
         Rounded::InvalidFormat {} => { return ParseF32::InvalidFormat {}; },
         Rounded::OutOfRange {} => { return ParseF32::OutOfRange {}; },
     }
 }
 
-pub fn parse_f64(text: string) -> ParseF64 {
-    match decimal(text, 53, -1022, 1023) {
+fn as_f64(result: Rounded) -> ParseF64 {
+    match result {
         Rounded::Value { value: n } => { return ParseF64::Value { value: n }; },
         Rounded::InvalidFormat {} => { return ParseF64::InvalidFormat {}; },
         Rounded::OutOfRange {} => { return ParseF64::OutOfRange {}; },
     }
+}
+
+// Both entry points call decimal directly to keep the same call depth.
+pub fn parse_f32(text: string) -> ParseF32 {
+    return as_f32(decimal(text, 0, byte_len(text), 24, -126, 127));
+}
+
+pub fn parse_f64(text: string) -> ParseF64 {
+    return as_f64(decimal(text, 0, byte_len(text), 53, -1022, 1023));
+}
+
+pub fn parse_f32_in(text: string, start: i64, end: i64) -> ParseF32 {
+    return as_f32(decimal(text, start, end, 24, -126, 127));
+}
+
+pub fn parse_f64_in(text: string, start: i64, end: i64) -> ParseF64 {
+    return as_f64(decimal(text, start, end, 53, -1022, 1023));
 }
