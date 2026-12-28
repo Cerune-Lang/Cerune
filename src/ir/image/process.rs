@@ -37,10 +37,11 @@ pub(super) struct Types {
     pub outcome: usize,
 }
 
-pub(super) const TASK_MODULE: &str = "std:process::task";
+const TASK_MODULE: &str = "std:process::task";
+const SESSION_MODULE: &str = "std:process::session";
 
 pub(super) fn has_task_wrapper(sources: &SourceMap) -> bool {
-    module_id(sources, TASK_MODULE).is_some()
+    module_id(sources, TASK_MODULE).is_some() || module_id(sources, SESSION_MODULE).is_some()
 }
 
 // Only an instruction crosses the save/load boundary. Job slots, grants and
@@ -53,6 +54,9 @@ pub(super) enum Task {
     Wait,
     Cancel,
     Take,
+    SessionStart,
+    WaitLine,
+    CloseStdin,
 }
 
 impl TryFrom<Operation> for Task {
@@ -65,9 +69,9 @@ impl TryFrom<Operation> for Task {
             Operation::ProcessWait => Self::Wait,
             Operation::ProcessCancel => Self::Cancel,
             Operation::ProcessTake => Self::Take,
-            Operation::ProcessSessionStart
-            | Operation::ProcessWaitLine
-            | Operation::ProcessCloseStdin => return Err("images do not support process sessions"),
+            Operation::ProcessSessionStart => Self::SessionStart,
+            Operation::ProcessWaitLine => Self::WaitLine,
+            Operation::ProcessCloseStdin => Self::CloseStdin,
             _ => return Err("images do not support TCP tasks"),
         })
     }
@@ -81,6 +85,21 @@ impl Task {
             Self::Wait => Operation::ProcessWait,
             Self::Cancel => Operation::ProcessCancel,
             Self::Take => Operation::ProcessTake,
+            Self::SessionStart => Operation::ProcessSessionStart,
+            Self::WaitLine => Operation::ProcessWaitLine,
+            Self::CloseStdin => Operation::ProcessCloseStdin,
+        }
+    }
+
+    pub(super) fn is_session(self) -> bool {
+        matches!(self, Self::SessionStart | Self::WaitLine | Self::CloseStdin)
+    }
+
+    pub(super) fn module(self) -> &'static str {
+        if self.is_session() {
+            SESSION_MODULE
+        } else {
+            TASK_MODULE
         }
     }
 
@@ -91,8 +110,69 @@ impl Task {
             Self::Wait => "__cerune_process_task_wait",
             Self::Cancel => "__cerune_process_task_cancel",
             Self::Take => "__cerune_process_task_take",
+            Self::SessionStart => "__cerune_process_session_start",
+            Self::WaitLine => "__cerune_process_session_wait_line",
+            Self::CloseStdin => "__cerune_process_session_close_stdin",
         }
     }
+}
+
+// The three public wrappers forward their parameters to generated helpers.
+// The helpers alone cannot detect two swapped u64 arguments in start().
+pub(super) fn session_wrappers(sources: &SourceMap) -> Result<[(String, Task); 3], &'static str> {
+    let module = module_id(sources, SESSION_MODULE).ok_or("missing process session module")?;
+    Ok([
+        ("start", Task::SessionStart),
+        ("wait_line", Task::WaitLine),
+        ("close_stdin", Task::CloseStdin),
+    ]
+    .map(|(name, task)| (crate::modules::qualified_name(module, name), task)))
+}
+
+pub(super) fn check_session_calls(
+    program: &super::Program,
+    sources: &SourceMap,
+) -> Result<(), &'static str> {
+    use crate::ir::{ExprKind as E, StatementKind as S};
+    let functions = &program.function_definitions;
+    for (name, task) in session_wrappers(sources)? {
+        let f = functions
+            .iter()
+            .find(|f| f.name == name && f.lowering.is_none())
+            .ok_or("missing process session wrapper")?;
+        let Some(S::Binding { value, .. }) = f.body.first().map(|s| &s.kind) else {
+            return Err("invalid process session wrapper");
+        };
+        let E::Call {
+            function_id,
+            arguments,
+            ..
+        } = &value.kind
+        else {
+            return Err("missing process session call");
+        };
+        let n = task.operation().arity();
+        let helper = functions
+            .get(function_id.0)
+            .ok_or("missing process session helper")?;
+        let call = helper.body.get(n).map(|s| &s.kind);
+        if arguments.len() != n
+            || f.parameters.len() != n
+            || !arguments
+                .iter()
+                .zip(&f.parameters)
+                .all(|(arg, param)| matches!(arg.kind, E::Variable { id, .. } if id == param.id))
+            || helper.span != value.span
+            || f.span.source_id() != helper.span.source_id()
+            || f.span.start() > value.span.start()
+            || value.span.end() > f.span.end()
+            || !matches!(call, Some(S::Binding { value, .. })
+                if matches!(value.kind, E::Task { operation, .. } if operation == task.operation()))
+        {
+            return Err("invalid process session call");
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -100,6 +180,7 @@ pub(super) struct TaskTypes {
     process: Types,
     ticket: usize,
     state: usize,
+    notification: Option<usize>,
 }
 
 impl TaskTypes {
@@ -134,25 +215,42 @@ impl TaskTypes {
         {
             return Err("invalid task record layout");
         }
+        let notification = if let Some(id) = module_id(sources, SESSION_MODULE) {
+            let record = definition(definitions, id, "Notification")?;
+            if record.variants.is_some()
+                || !matches!(record.fields.as_slice(), [status, bytes]
+                    if status.name == "state" && status.ty == Type::Named(state.id)
+                    && bytes.name == "bytes" && bytes.ty == super::byte_array()?.ir())
+            {
+                return Err("invalid session notification layout");
+            }
+            Some(record.id.0)
+        } else {
+            None
+        };
         Ok(Self {
+            notification,
             process,
             ticket: ticket.id.0,
             state: state.id.0,
         })
     }
 
-    pub(super) fn signature(self, task: Task) -> (ValueType, usize) {
+    // The first argument and return type carry all nominal type IDs.
+    // The two additional session.start limits are always u64.
+    pub(super) fn signature(self, task: Task) -> Result<(ValueType, usize), &'static str> {
         let id = Scalar::Integer(IntegerType::U64).into();
-        match task {
-            Task::Start => (
+        Ok(match task {
+            Task::Start | Task::SessionStart => (
                 ValueType::Record {
                     record: self.process.request,
                 },
                 self.ticket,
             ),
             Task::Take => (id, self.process.outcome),
-            Task::Status | Task::Wait | Task::Cancel => (id, self.state),
-        }
+            Task::WaitLine => (id, self.notification.ok_or("missing session notification")?),
+            Task::Status | Task::Wait | Task::Cancel | Task::CloseStdin => (id, self.state),
+        })
     }
 }
 

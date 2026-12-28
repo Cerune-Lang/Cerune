@@ -230,6 +230,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_PROCESS_SESSIONS.. => super::IR_PROCESS_SESSIONS,
         super::VM_CLOCK.. => super::IR_CLOCK,
         super::VM_DATA_CONSTANTS => super::IR_DATA_CONSTANTS,
         super::VM_CONSTANT_MATCHES => super::IR_CONSTANT_MATCHES,
@@ -330,6 +331,7 @@ impl VmImage {
         }
         let required = self.operation_version();
         data = data.max(match required {
+            super::VM_PROCESS_SESSIONS => records::Data::ProcessSessions,
             super::VM_PROCESS_TASKS => records::Data::ProcessTasks,
             super::VM_PROCESS => records::Data::Process,
             super::VM_FILES.. => records::Data::Files,
@@ -1019,6 +1021,9 @@ impl Body {
             Op::ArgumentCount | Op::ArgumentGet => super::VM_ARGUMENTS,
             Op::FileRead(_) | Op::FileWriteNew(_) => super::VM_FILES,
             Op::ProcessRun { .. } => super::VM_PROCESS,
+            Op::ProcessTask { operation, .. } if operation.is_session() => {
+                super::VM_PROCESS_SESSIONS
+            }
             Op::ProcessTask { .. } => super::VM_PROCESS_TASKS,
             Op::ReadLine => super::VM_STDIN,
             Op::DecodeUtf8 => super::VM_UTF8,
@@ -1336,6 +1341,45 @@ pub fn load_vm(reader: impl Read) -> Result<Loaded<BytecodeProgram>, &'static st
     decode_bounded(reader, decode_vm)
 }
 
+fn check_session_calls(
+    functions: &[Procedure],
+    sources: &crate::source::SourceMap,
+) -> Result<(), &'static str> {
+    for (name, task) in super::process::session_wrappers(sources)? {
+        let f = functions
+            .iter()
+            .find(|f| f.name == name && f.helper.is_none())
+            .ok_or("missing VM process session wrapper")?;
+        let steps = &f.body.instructions;
+        let n = task.operation().arity();
+        let Some(Step {
+            op: Op::Call {
+                function,
+                arguments,
+            },
+            origin: Some((_, span)),
+            ..
+        }) = steps.get(n)
+        else {
+            return Err("missing VM process session call");
+        };
+        let helper = functions
+            .get(*function)
+            .ok_or("missing VM process session helper")?;
+        let call = helper.body.instructions.get(3 * n).map(|s| &s.op);
+        if *arguments != n
+            || f.parameter_count != n
+            || !f.declaration.contains(span)
+            || !(0..n).all(|i| matches!(steps[i].op, Op::Load(slot) if slot == i))
+            || helper.declaration != *span
+            || !matches!(call, Some(Op::ProcessTask { operation, .. }) if operation.operation() == task.operation())
+        {
+            return Err("invalid VM process session call");
+        }
+    }
+    Ok(())
+}
+
 fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     super::check_image_size(bytes, |version| {
         (super::VM_LARGE_PROJECT..=super::MAX_VM_FORMAT).contains(&version)
@@ -1414,6 +1458,9 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         return Err("VM format exceeds the required capacity");
     }
     let definitions = records::restore(&image.records, &sources)?;
+    if image.vm_format_version >= super::VM_PROCESS_SESSIONS {
+        check_session_calls(&image.functions, &sources)?;
+    }
     if image.vm_format_version == super::VM_PROCESS_TASKS
         || (image.vm_format_version >= super::VM_WIDE_BUNDLE
             && super::process::has_task_wrapper(&sources))
@@ -1422,7 +1469,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         for f in &image.functions {
             for step in &f.body.instructions {
                 if let Op::ProcessTask { operation, outcome } = step.op {
-                    let (argument, result) = types.signature(operation);
+                    let (argument, result) = types.signature(operation)?;
                     if f.body.slots.first().map(|s| s.ty) != Some(argument) || outcome != result {
                         return Err("invalid VM process task types");
                     }

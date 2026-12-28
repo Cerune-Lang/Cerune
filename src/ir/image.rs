@@ -207,8 +207,11 @@ const VM_CLOCK: u16 = 50;
 // change only the byte allowance of IR 43 and VM 37, respectively.
 const IR_DENSE_BINDINGS: u16 = 58;
 const VM_DENSE_IDS: u16 = 51;
-const MAX_IR_FORMAT: u16 = IR_DENSE_BINDINGS;
-const MAX_VM_FORMAT: u16 = VM_DENSE_IDS;
+// Interactive process instructions refer to a session created on each run.
+const IR_PROCESS_SESSIONS: u16 = 59;
+const VM_PROCESS_SESSIONS: u16 = 52;
+const MAX_IR_FORMAT: u16 = IR_PROCESS_SESSIONS;
+const MAX_VM_FORMAT: u16 = VM_PROCESS_SESSIONS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -803,6 +806,7 @@ enum Value {
     },
     ProcessRun(Box<Node<Value>>),
     ProcessTask(process::Task, Box<Node<Value>>),
+    ProcessSessionStart(Box<[Node<Value>; 3]>),
     ReadLine(Box<Node<Value>>),
     DecodeUtf8(Box<[Node<Value>; 3]>),
     Concat(Box<[Node<Value>; 2]>),
@@ -1113,10 +1117,19 @@ fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static 
             arguments,
         } => {
             let task = process::Task::try_from(*operation)?;
-            let [input] = arguments.as_slice() else {
-                return Err("invalid process task arguments");
-            };
-            Value::ProcessTask(task, Box::new(encode_value(input)?))
+            match (task, arguments.as_slice()) {
+                (process::Task::SessionStart, [request, limit, timeout]) => {
+                    Value::ProcessSessionStart(Box::new([
+                        encode_value(request)?,
+                        encode_value(limit)?,
+                        encode_value(timeout)?,
+                    ]))
+                }
+                (_, [input]) if operation.arity() == 1 => {
+                    Value::ProcessTask(task, Box::new(encode_value(input)?))
+                }
+                _ => return Err("invalid process task arguments"),
+            }
         }
         ExprKind::Tcp { .. } => return Err("images do not support TCP"),
         ExprKind::ProcessRun { request } => Value::ProcessRun(Box::new(encode_value(request)?)),
@@ -1508,6 +1521,37 @@ impl<'a> Decoder<'a> {
         Ok((id, *mutable))
     }
 
+    fn process_task<const N: usize>(
+        &mut self,
+        span: Span,
+        task: process::Task,
+        first: Node<Value>,
+        limits: [Node<Value>; N],
+    ) -> Result<(Type, ExprKind), &'static str> {
+        let types = self.tasks.ok_or("missing process task types")?;
+        let operation = task.operation();
+        if operation.arity() != 1 + N
+            || (task.is_session() && self.format_version < IR_PROCESS_SESSIONS)
+        {
+            return Err("invalid process task arguments or version");
+        }
+        if sources::standard_origin(self.sources, span, task.module()) != Some(task.intrinsic()) {
+            return Err("invalid process task origin");
+        }
+        let (argument, result) = types.signature(task)?;
+        let mut arguments = vec![self.typed_value(first, argument)?];
+        for limit in limits {
+            arguments.push(self.typed_value(limit, Scalar::Integer(IntegerType::U64))?);
+        }
+        Ok((
+            Type::Named(super::TypeId(result)),
+            ExprKind::Task {
+                operation,
+                arguments,
+            },
+        ))
+    }
+
     fn typed_value(
         &mut self,
         node: Node<Value>,
@@ -1767,24 +1811,10 @@ impl<'a> Decoder<'a> {
                     },
                 )
             }
-            Value::ProcessTask(task, input) => {
-                let types = self
-                    .tasks
-                    .ok_or("process task requires IR format 48 or later")?;
-                if sources::standard_origin(self.sources, span, process::TASK_MODULE)
-                    != Some(task.intrinsic())
-                {
-                    return Err("invalid process task origin");
-                }
-                let (argument, result) = types.signature(task);
-                let input = self.typed_value(*input, argument)?;
-                (
-                    Type::Named(super::TypeId(result)),
-                    ExprKind::Task {
-                        operation: task.operation(),
-                        arguments: vec![input],
-                    },
-                )
+            Value::ProcessTask(task, input) => self.process_task(span, task, *input, [])?,
+            Value::ProcessSessionStart(inputs) => {
+                let [request, limit, timeout] = *inputs;
+                self.process_task(span, process::Task::SessionStart, request, [limit, timeout])?
             }
             Value::ProcessRun(request) => {
                 let types = self.process.ok_or(
@@ -2811,6 +2841,9 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         f.generic_origin = origins.remove(&f.name);
     }
     functions::check_helpers(&program, image.format_version)?;
+    if image.format_version >= IR_PROCESS_SESSIONS {
+        process::check_session_calls(&program, &sources)?;
+    }
     constants::check_initializers(
         &program.constant_definitions,
         &image.records,

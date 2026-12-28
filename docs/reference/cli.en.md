@@ -207,6 +207,7 @@ The development compiler uses the first matching row when a program needs any of
 
 | Feature | IR | VM |
 | --- | --- | --- |
+| [Read a child’s first line with `std:process::session`](../design/owned-routes.en.md#check-child-startup-in-a-saved-application) | 59 | 52 |
 | [Clock reads in a saved application](../design/owned-routes.en.md#replay-clock-readings-in-a-saved-application) | 57 | 50 |
 | [Constant expressions using strings, booleans, floats, records or enum values](../design/owned-routes.en.md#check-the-original-settings-after-editing-a-copy) | 56 | 49 |
 | An `i64` constant selected by an enum `match` ([supported expressions](../design/owned-routes.en.md#trace-a-length-back-to-its-constant)) | 54 | 48 |
@@ -217,13 +218,15 @@ The development compiler uses the first matching row when a program needs any of
 
 The compiler measures the IR and VM JSON independently. Above 2 MiB, IR 43 becomes IR 58 and VM 37 becomes VM 51. In the [Symnexa example](../design/owned-routes.en.md#when-ir-43-or-vm-37-exceeds-2-mib), only the IR exceeds 2 MiB, so the compiler writes IR 58 and VM 37.
 
-When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–54, 56–58 and VM 41–51 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
+When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 47–54, 56–59 and VM 41–52 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
 To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved-application) with the development compiler, choose a trusted image file. Select the app with `--manifest` and `--target`. Pass the digest of the permissions file you reviewed in `project plan` with `--permissions-sha256` and choose the working directory with `--file-root`. If you omit all four options, the first file operation stops with `unconfigured`.
 
-To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both. Development formats IR 48 and VM 42, as well as IR 51–54, 56–57 and VM 45–50, accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). Use `--trace` to record ticket IDs and state changes.
+To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
+
+Development formats IR 48, 51–54, 56–57, 59 and VM 42, 45–50, 52 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
 
 ## Run source from standard input
 

@@ -203,7 +203,7 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |
 | [Parallel computation](docs/design/compute.en.md) | Compute [color averages and heat transfer](examples/compute/cells.ceru) on CPU and GPU. Trace expressions to WGSL and compare results and failure positions. |
 | [Graphics and GUI](examples/gui/README.en.md) | 2D and 3D graphics and input. The native GUI [compares CPU and GPU pixels](docs/design/gpu-rendering.en.md) and [renders RGB frames offline](docs/distribution/v0.9.2-notes.en.md). |
-| [Asynchronous work](docs/design/async-io.en.md) | Start, cancel and collect child processes and TCP transfers on HIR, MIR, SSA and VM. |
+| [Asynchronous work](docs/design/async-io.en.md) | Start, cancel and collect child processes and TCP transfers on HIR, MIR, SSA and VM. Development builds can [save apps that read a child’s first line](docs/design/owned-routes.en.md#check-child-startup-in-a-saved-application). |
 
 **Arithmetic rules:** No implicit numeric conversions. Integer overflow, invalid integer division, out-of-bounds access, failed exact conversions, and out-of-range rounded results stop execution. Explicit saturation clamps to the type's endpoints. Floating-point arithmetic rounds.
 

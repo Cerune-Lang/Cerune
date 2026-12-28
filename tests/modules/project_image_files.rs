@@ -227,6 +227,106 @@ fn process_cli_saved_tasks_check_the_target_and_consume_each_result_once() {
     }
 }
 
+fn session_trace(w: &Workspace, name: &str) -> Vec<serde_json::Value> {
+    let log = fs::read_to_string(w.0.join(name)).unwrap();
+    for payload in ["DEMO", "probe-id", "test-err"] {
+        assert!(!log.contains(payload));
+        let bytes = serde_json::to_string(payload.as_bytes()).unwrap();
+        assert!(!log.contains(bytes.trim_matches(['[', ']'])));
+    }
+    log.lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|row| row["event"] == "task")
+        .map(|mut row| {
+            // The child can finish between requesting EOF and checking its state.
+            if row["operation"] == "session.close_stdin" {
+                assert!(row["state"] == "Pending" || row["state"] == "Ready");
+                row.as_object_mut().unwrap().remove("state");
+            }
+            row
+        })
+        .collect()
+}
+
+#[test]
+#[cfg_attr(
+    target_os = "linux",
+    ignore = "requires CERUNE_TEST_PROCESS_SUPERVISOR"
+)]
+fn process_cli_saved_sessions_deliver_one_line_then_collect_after_eof() {
+    let w = project();
+    w.put(
+        "src/copy.ceru",
+        include_str!("../process_cli/saved_session.ceru"),
+    );
+    for route in ["ir", "vm"] {
+        build_image(&w, route);
+        let bare = w.cli("run-image", Path::new(route), &[route]);
+        assert!(bare.status.success() && bare.stderr.is_empty(), "{bare:?}");
+        assert_eq!(bare.stdout, b"Unconfigured{}\nUnconfigured{}\n");
+    }
+    let config = crate::process_cli::registered_child(&w);
+    w.put("process.json", &config.to_string());
+
+    // The first child writes "done" only after EOF. The second exits mid-line.
+    let accepted = format!(
+        "Ready{{}}\n{:?}\nUnknown{{}}\ntrue\nReady{{}}\nNone{{}}\nCode{{value: 7}}\n\
+         {:?}\n{:?}\n5\nUnknown{{}}\n\
+         Unavailable{{}}\n[]\nReady{{}}\nNone{{}}\nCode{{value: 0}}\n{:?}\n[]\n5\nUnknown{{}}\n",
+        b"probe-id\r\n", b"probe-id\r\nnext\ndone\n", b"test-err", b"part"
+    );
+    let denied = "Unavailable{}\n[]\nReady{}\nReason{code: Unregistered{}, phase: Start{}}\n\
+                  Absent{}\n[]\n[]\n0\nUnknown{}\n"
+        .repeat(2);
+    for (target, expected) in [("tool", accepted), ("other", denied)] {
+        w.put(
+            "Cerune.permissions.toml",
+            &format!("schema=1\n[run.copy]\nprocess-targets=['{target}']\n"),
+        );
+        let digest = pin(&w);
+        let log = format!("{target}.trace");
+        let direct = run(
+            &w,
+            Some(&digest),
+            &["--process-config", "process.json", "--trace", &log],
+        );
+        assert!(
+            direct.status.success() && direct.stderr.is_empty(),
+            "{direct:?}"
+        );
+        assert_eq!(direct.stdout, expected.as_bytes());
+        let events = session_trace(&w, &log);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| e["operation"] == "process.take")
+                .count(),
+            2
+        );
+        if target == "tool" {
+            assert_eq!(events[0]["operation"], "session.start");
+            assert_eq!(events[1]["operation"], "session.wait_line");
+            assert_eq!(events[1]["received"], 10);
+            assert_eq!(events[3]["operation"], "session.close_stdin");
+            for key in ["node", "file", "start", "end", "ticket", "timeout_ms"] {
+                assert_eq!(events[1][key], events[0][key]);
+                assert_eq!(events[3][key], events[0][key]);
+            }
+        }
+        for route in ["ir", "vm"] {
+            let log = format!("{target}.{route}.trace");
+            let saved = run_image(
+                &w,
+                route,
+                &digest,
+                &["--process-config", "process.json", "--trace", &log],
+            );
+            assert_eq!(saved, direct, "{route} {target}");
+            assert_eq!(session_trace(&w, &log), events, "{route} {target}");
+        }
+    }
+}
+
 #[test]
 fn images_match_project_files_and_stop_locations_without_source_access() {
     let text = "桜\0\r\n".as_bytes();

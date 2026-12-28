@@ -246,9 +246,12 @@ fn argument_helper(f: &FunctionDefinition, index: &Expr, result: BindingId) -> b
         && matches!(&ret.kind, S::Return { value: Some(v) } if variable(v) == Some(wrapped.0))
 }
 
-// File calls borrow each parameter in declaration order. Checking types
-// alone would let two strings exchange the filename and contents.
-fn file_arguments(f: &FunctionDefinition, args: &[&Expr]) -> bool {
+// File names and contents can both be strings. Both session limits are u64.
+// Check the producer of every argument, even when their types match.
+fn ordered_arguments<'a>(
+    f: &FunctionDefinition,
+    args: impl ExactSizeIterator<Item = &'a Expr>,
+) -> bool {
     f.parameters.len() == args.len()
         && f.body.len() >= args.len()
         && f.parameters
@@ -261,27 +264,13 @@ fn file_arguments(f: &FunctionDefinition, args: &[&Expr]) -> bool {
             })
 }
 
-fn unary_input(kind: &E) -> Option<&Expr> {
+fn inputs(kind: &E) -> Option<&[Expr]> {
     match kind {
-        E::ReadLine { max_bytes } => Some(max_bytes),
-        E::ProcessRun { request } => Some(request),
-        E::Task { arguments, .. } => match arguments.as_slice() {
-            [input] => Some(input),
-            _ => None,
-        },
+        E::ReadLine { max_bytes } => Some(std::slice::from_ref(max_bytes)),
+        E::ProcessRun { request } => Some(std::slice::from_ref(request)),
+        E::Task { arguments, .. } => Some(arguments),
         _ => None,
     }
-}
-
-// Input and process helpers pass their sole argument through one immutable read.
-fn unary_helper(f: &FunctionDefinition, input: &Expr, result: BindingId) -> bool {
-    let ([p], [read, _, ret]) = (f.parameters.as_slice(), f.body.as_slice()) else {
-        return false;
-    };
-    f.lowering == Some(LoweringKind::OwnershipExpression)
-        && matches!(&read.kind, S::Binding { id, mutable: false, borrowed: true, value, .. }
-            if variable(value) == Some(p.id.0) && variable(input) == Some(id.0))
-        && matches!(&ret.kind, S::Return { value: Some(v) } if variable(v) == Some(result.0))
 }
 
 // Ownership lowering names each input before decoding. Both offsets have
@@ -693,7 +682,7 @@ impl Frame<'_> {
                         if *borrowed || *mutable || !self.function.is_some_and(|f| {
                             f.lowering == Some(LoweringKind::OwnershipExpression)
                                 && f.span == value.span
-                                && file_arguments(f, &[name, max_bytes])
+                                && ordered_arguments(f, [name.as_ref(), max_bytes.as_ref()].into_iter())
                                 && matches!(f.body.as_slice(), [_, _, read, ret] if read.id == s.id
                                     && matches!(&ret.kind, S::Return { value: Some(v) } if variable(v) == Some(id.0)))
                         }) {
@@ -702,18 +691,24 @@ impl Frame<'_> {
                         self.expr(state, name)?;
                         state.inspect()?;
                         state.construct(0)?;
-                    } else if let Some(input) = unary_input(&value.kind) {
+                    } else if let Some(args) = inputs(&value.kind) {
                         if *borrowed
                             || *mutable
                             || !self.function.is_some_and(|f| {
-                                f.span == value.span && unary_helper(f, input, *id)
+                                f.lowering == Some(LoweringKind::OwnershipExpression)
+                                    && f.span == value.span
+                                    && ordered_arguments(f, args.iter())
+                                    && matches!(&f.body[args.len()..], [call, ret] if call.id == s.id
+                                        && matches!(&ret.kind, S::Return { value: Some(v) } if variable(v) == Some(id.0)))
                             })
                         {
                             return Err("invalid input or process helper");
                         }
-                        if self.managed(&input.ty) {
-                            self.expr(state, input)?;
-                            state.inspect()?;
+                        for input in args {
+                            if self.managed(&input.ty) {
+                                self.expr(state, input)?;
+                                state.inspect()?;
+                            }
                         }
                         if self.managed(&value.ty) {
                             state.construct(0)?;
@@ -831,7 +826,7 @@ impl Frame<'_> {
                         f.lowering.is_none()
                             && f.span.source_id() == s.span.source_id()
                             && f.span.start() <= s.span.start() && s.span.end() <= f.span.end()
-                            && file_arguments(f, &[name, data, max_bytes])
+                            && ordered_arguments(f, [name, data, max_bytes].into_iter())
                             && matches!(f.body.as_slice(), [_, _, _, write, release_data, release_name]
                                 if write.id == s.id
                                 && self.manages(release_data, false, Some(f.parameters[1].id.0))
