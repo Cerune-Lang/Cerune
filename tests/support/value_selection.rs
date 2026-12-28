@@ -3,7 +3,7 @@ use cerune_lang::{
     runtime::trace::Event, ssa_executor,
 };
 
-fn compare(source: &str, expected: &str) {
+pub(super) fn compare(source: &str, expected: &str) {
     let hir = compile_to_ir(source).unwrap();
     assert_eq!(ir_executor::run(&hir).unwrap(), expected);
     let m = mir::lower(&hir).unwrap();

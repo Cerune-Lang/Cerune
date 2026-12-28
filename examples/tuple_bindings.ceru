@@ -1,0 +1,10 @@
+fn split_digit(n: i64) -> (i64, u8) {
+    q: = n / 10;
+    return (q, u8(48 + (n - q * 10)));
+}
+
+(q, digit): = split_digit(123);
+(hundreds, tens): = split_digit(q);
+(_, first): = split_digit(hundreds);
+print((q, digit));
+print([first, tens, digit]);

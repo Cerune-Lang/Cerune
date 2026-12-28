@@ -67,6 +67,38 @@ fn decode(result: Output) -> Vec<Value> {
 }
 
 #[test]
+fn tuple_pattern_diagnostic_marks_the_nested_pattern_until_the_next_edit() {
+    let uri = "untitled:tuple";
+    let old = "fn pair()->(i64,(i64,bool)){return (1,(2,true));}\r\nprint(\"青🌙\");let(a,(b,c,d)):=pair();";
+    let text = old.replace("(b,c,d)", "(b,_)");
+    let out = session(vec![
+        json!({"id":0,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"method":"initialized","params":{}}),
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"languageId":"cerune","text":old}}}),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":text}]}}),
+        json!({"id":1,"method":"textDocument/formatting","params":{"textDocument":{"uri":uri}}}),
+        json!({"id":2,"method":"shutdown"}),
+        json!({"method":"exit"}),
+    ]);
+    let d = &out[1]["params"]["diagnostics"][0];
+    assert_eq!(d["message"], "tuple has 2 elements, pattern has 3");
+    // Count UTF-16 units after the moon and highlight only (b,c,d).
+    assert_eq!(
+        d["range"],
+        json!({"start":{"line":1,"character":19},"end":{"line":1,"character":26}})
+    );
+    assert_eq!(
+        out[2]["params"],
+        json!({"uri":uri,"version":2,"diagnostics":[]})
+    );
+    let formatted = out[3]["result"][0]["newText"].as_str().unwrap();
+    assert!(
+        formatted.ends_with("let (a, (b, _)): = pair();\n"),
+        "{formatted}"
+    );
+}
+
+#[test]
 fn revisions_diagnostics_and_edits_use_the_current_utf16_positions() {
     let uri = "untitled:日本語";
     let old = "import \"std:math\" as m;\r\nprint(\"青🌙\");print(missing);";

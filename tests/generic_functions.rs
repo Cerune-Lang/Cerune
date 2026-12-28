@@ -13,6 +13,8 @@ mod generic_cases;
 mod inference;
 #[path = "support/propagate.rs"]
 mod propagate;
+#[path = "support/tuple_bindings.rs"]
+mod tuple_bindings;
 #[path = "support/value_selection.rs"]
 mod value_selection;
 
