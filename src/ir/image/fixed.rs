@@ -3,7 +3,7 @@
 use super::*;
 use crate::ir::AssignmentProjection;
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub(super) enum ValueType {
     Scalar(Scalar),
@@ -12,7 +12,7 @@ pub(super) enum ValueType {
     Dynamic { dynamic: Element },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "FixedWire")]
 pub(super) struct Fixed {
     pub element: Element,

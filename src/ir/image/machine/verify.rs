@@ -35,7 +35,7 @@ pub(super) fn program(image: &VmImage) -> Result<(Vec<records::Layout>, Option<u
     let sizes = records::validate(&image.records, record_format || wide_records)?;
     let data_version = image.data_version(Some(&sizes))?;
     let data = match data_version {
-        Some(super::super::VM_VALUE_SELECTION) => data_version,
+        Some(super::super::VM_VALUE_SELECTION..) => data_version,
         // Verify the need for this capacity after restoring constant origins.
         _ if image.vm_format_version == super::super::VM_EXPANDED_IDS => {
             Some(super::super::VM_EXPANDED_IDS)
@@ -491,6 +491,7 @@ fn body(
     for s in &b.slots {
         validate_name(&s.name)?;
         s.ty.check_record(&image.records)?;
+        records::check_unpack(&image.records, &s.name, s.ty, s.mutable)?;
     }
     if procedure.is_none_or(|f| f.helper != Some(Helper::SliceView))
         && steps.iter().any(|step| matches!(step.op, Op::IndexCheck))

@@ -78,6 +78,10 @@ pub(super) fn temporary(name: &str) -> bool {
 }
 
 impl Record {
+    fn is_tuple(&self) -> bool {
+        crate::ast::is_tuple_type(&self.name)
+    }
+
     // A payload field is named $Variant$field. The tag has no second '$'.
     pub(super) fn payload_variant(&self, field: usize) -> Option<&str> {
         self.fields
@@ -103,6 +107,24 @@ impl Record {
 
 pub(super) fn get(records: &[Record], id: usize) -> Result<&Record, &'static str> {
     records.get(id).ok_or("unknown record id")
+}
+
+// A destructuring declaration evaluates its right-hand side into a single
+// immutable tuple. The following bindings project fields from this value.
+pub(super) fn check_unpack(
+    records: &[Record],
+    name: &str,
+    ty: ValueType,
+    mutable: bool,
+) -> Result<(), &'static str> {
+    if let Some(index) = name.strip_prefix("$unpack_")
+        && (mutable
+            || !index.parse::<usize>().is_ok_and(|i| i.to_string() == index)
+            || !matches!(ty, ValueType::Record { record } if get(records, record)?.is_tuple()))
+    {
+        return Err("invalid tuple unpack binding");
+    }
+    Ok(())
 }
 
 impl ValueType {
@@ -206,16 +228,34 @@ pub(super) fn validate(
         return Ok(Vec::new());
     }
     let mut names = HashSet::new();
+    let mut tuples = HashSet::new();
     for def in records {
         validate_name(&def.name)?;
+        if def.name.starts_with("$tuple_")
+            && (def.name != format!("$tuple_{}", tuples.len())
+                || def.variants.is_some()
+                || def.fields.is_empty()
+                || !tuples.insert(def.field_types().collect::<Vec<_>>()))
+        {
+            return Err("invalid or duplicate tuple type");
+        }
         if !names.insert(&def.name) {
             return Err("duplicate type name");
         }
         def.check_variants()?;
         let mut fields = HashSet::new();
         let mut previous: Option<&SourceRange> = None;
-        for f in &def.fields {
+        for (index, f) in def.fields.iter().enumerate() {
             validate_name(&f.name)?;
+            if def.is_tuple()
+                && (f.name != format!("_{index}")
+                    || f.default.is_some()
+                    || f.span.is_empty()
+                    || f.span.start <= def.span.start
+                    || f.span.end >= def.span.end)
+            {
+                return Err("invalid tuple element declaration");
+            }
             f.ty.check_record(records)?;
             if let Some(default) = &f.default
                 && (def.variants.is_some() || default.is_empty() || !f.span.contains(default))
@@ -397,6 +437,9 @@ impl Data {
         records: &[Record],
         owned: impl FnOnce() -> bool,
     ) -> Option<(u16, u16)> {
+        if records.iter().any(Record::is_tuple) {
+            return Some((IR_TUPLES, VM_TUPLES));
+        }
         if self < Self::BundledAllowance && has_enum_arrays(records) {
             return Some((IR_ENUM_ARRAYS, VM_ENUM_ARRAYS));
         }
@@ -593,6 +636,14 @@ pub(super) fn restore(
     let mut definitions = Vec::new();
     for (id, def) in records.iter().enumerate() {
         let source = def.span.source(sources)?;
+        let span = def.span.decode(source)?;
+        if def.is_tuple()
+            && !sources
+                .slice(span)
+                .is_some_and(|s| s.starts_with('(') && s.ends_with(')'))
+        {
+            return Err("invalid tuple source range");
+        }
         let mut fields = Vec::new();
         for (i, f) in def.fields.iter().enumerate() {
             if let Some(default) = &f.default {
@@ -612,7 +663,7 @@ pub(super) fn restore(
             fields,
             generic_origin: None,
             variants: def.variants.clone(),
-            span: def.span.decode(source)?,
+            span,
         });
     }
     Ok(definitions)

@@ -220,8 +220,11 @@ const VM_ORDERED_SLOTS: u16 = 54;
 // Preserve a source if expression as an observable branch for both readers.
 const IR_VALUE_SELECTION: u16 = 62;
 const VM_VALUE_SELECTION: u16 = 55;
-const MAX_IR_FORMAT: u16 = IR_VALUE_SELECTION;
-const MAX_VM_FORMAT: u16 = VM_VALUE_SELECTION;
+// Tuple records use positional initializers and their own display fragments.
+const IR_TUPLES: u16 = 63;
+const VM_TUPLES: u16 = 56;
+const MAX_IR_FORMAT: u16 = IR_TUPLES;
+const MAX_VM_FORMAT: u16 = VM_TUPLES;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -347,7 +350,7 @@ enum Operation {
 
 // Use the language's type names in both file formats. The old strings
 // "bool", "i64" and "f64" retain their original encoding.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "&'static str")]
 enum Scalar {
     Integer(IntegerType),
@@ -1354,7 +1357,7 @@ fn encode(
     )?;
     let ids = largest_ids(program);
     let format = data.formats(&records, || operation_version(program).0 >= 13);
-    let format = if data != records::Data::ValueSelection
+    let format = if format.is_none_or(|(ir, _)| ir < IR_VALUE_SELECTION)
         && exceeds_ir_ids(program, ids, prior_ir_capacity(format.map(|(ir, _)| ir)))
     {
         Some((IR_EXPANDED_IDS, VM_EXPANDED_IDS))
@@ -1542,6 +1545,7 @@ impl<'a> Decoder<'a> {
     fn register(&mut self, binding: Binding, mutable: bool) -> Result<BindingId, &'static str> {
         validate_name(&binding.name)?;
         self.require_type(binding.ty)?;
+        records::check_unpack(self.records, &binding.name, binding.ty, mutable)?;
         let id = BindingId(binding.id as usize);
         if id.0 >= ir_binding_limit(self.format_version) {
             return Err("binding id exceeds image format limit");
@@ -2878,8 +2882,8 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     let format = data
         .formats(&image.records, || split_index || required >= 13)
         .map(|(ir, _)| ir);
-    let required_format = if data == records::Data::ValueSelection {
-        // IR 62 already includes the expanded IDs. Replacing it would lose the branch kind.
+    let required_format = if format >= Some(IR_VALUE_SELECTION) {
+        // Formats since IR 62 already include the expanded IDs.
         format
     } else if image.format_version == IR_EXPANDED_IDS {
         if !exceeds_ir_ids(&program, largest_ids(&program), prior_ir_capacity(format)) {

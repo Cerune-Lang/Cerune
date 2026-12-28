@@ -281,6 +281,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_TUPLES => super::IR_TUPLES,
         super::VM_VALUE_SELECTION => super::IR_VALUE_SELECTION,
         super::VM_EXPANDED_IDS.. => super::IR_EXPANDED_IDS,
         super::VM_PROCESS_SESSIONS.. => super::IR_PROCESS_SESSIONS,
@@ -1348,7 +1349,7 @@ fn save_vm_from(
         )?,
     };
     let data = image.data_version(None)?;
-    image.vm_format_version = if data != Some(super::VM_VALUE_SELECTION)
+    image.vm_format_version = if data < Some(super::VM_VALUE_SELECTION)
         && image
             .constant_threshold(prior_vm_capacity(data))
             .is_none_or(|limit| constants_reach(&program.constant_definitions, limit))

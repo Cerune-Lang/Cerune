@@ -39,6 +39,7 @@ mod slices;
 mod sources;
 mod static_data;
 mod strings;
+mod tuples;
 mod utf8;
 mod variants;
 

@@ -22,6 +22,18 @@ impl Record {
                 self.write_fields(&mut parts, &format!("${name}$"));
                 parts.push(Part::EndArm);
             }
+        } else if self.is_tuple() {
+            parts.push(Part::Text("(".into()));
+            for (i, field) in self.fields.iter().enumerate() {
+                if i != 0 {
+                    parts.push(Part::Text(", ".into()));
+                }
+                parts.push(Part::Field(i, field.ty));
+            }
+            if self.fields.len() == 1 {
+                parts.push(Part::Text(",".into()));
+            }
+            parts.push(Part::Text(")".into()));
         } else {
             self.write_fields(&mut parts, "");
         }

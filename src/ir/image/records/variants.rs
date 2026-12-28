@@ -220,6 +220,9 @@ impl Record {
         inputs: &[Input],
         copies_arrays: bool,
     ) -> Result<Fact, &'static str> {
+        if self.is_tuple() && (base || inputs.iter().enumerate().any(|(i, field)| field.id != i)) {
+            return Err("tuple fields must be initialized in order");
+        }
         let mut seen = HashSet::new();
         // A copy inherits omitted fields. A fresh value evaluates explicit
         // fields first, then the remaining defaults in declaration order.
