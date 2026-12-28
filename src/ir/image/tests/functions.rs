@@ -15,10 +15,12 @@ fn helper_calls_allow_shared_targets_and_reject_cycles_and_unknown_ids() {
             Err("recursive or unknown helper call")
         );
     }
-    let mut chain: Vec<_> = (1..4096).map(|id| vec![id]).collect();
+    let mut chain: Vec<_> = (1..function_limit(MAX_IR_FORMAT))
+        .map(|id| vec![id])
+        .collect();
     chain.push(vec![]);
     assert_eq!(check_helper_calls(&chain), Ok(()));
-    chain[4095].push(1);
+    chain.last_mut().unwrap().push(1);
     assert_eq!(
         check_helper_calls(&chain),
         Err("recursive or unknown helper call")

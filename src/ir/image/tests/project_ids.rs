@@ -19,6 +19,12 @@ fn multi_file_ids_follow_the_declarations_and_origins_stored_on_each_route() {
         (16_383, 65_536, 1000, 50, 44),
         (16_383, 1000, 65_536, 50, 44),
         (32_767, 131_071, 131_070, 50, 44),
+        (32_768, 1000, 1001, 60, 40),
+        (65_535, 131_071, 131_070, 60, 44),
+        (16_383, 131_072, 1000, 60, 53),
+        (16_383, 1000, 131_072, 60, 53),
+        (16_383, 262_143, 1000, 60, 53),
+        (16_383, 1000, 262_143, 60, 53),
     ] {
         let mut p = original.clone();
         let StatementKind::Binding { id, .. } = &mut p.statements[0].kind else {
@@ -37,13 +43,16 @@ fn multi_file_ids_follow_the_declarations_and_origins_stored_on_each_route() {
         assert_eq!(loaded.format_version(), vm_version);
         assert_eq!(loaded.constants(), p.constant_definitions);
         assert_eq!(crate::run_bytecode(loaded.program()).unwrap(), "2\n");
-        for (bytes, key, version, small, wide) in [
-            (ir, "/format_version", ir_version, 46, 50),
-            (vm, "/vm_format_version", vm_version, 40, 44),
+        for (bytes, key, version, versions) in [
+            (ir, "/format_version", ir_version, [46, 50, 60]),
+            (vm, "/vm_format_version", vm_version, [40, 44, 53]),
         ] {
             let image: Json = serde_json::from_slice(&bytes).unwrap();
-            let other = if version == small { wide } else { small };
-            reject_edits(&image, &[(key, json!(other))]);
+            for other in versions {
+                if other != version {
+                    reject_edits(&image, &[(key, json!(other))]);
+                }
+            }
             if constant == 65_536 {
                 // A lowered constant is now within the old limit. The source size
                 // and the larger ID capacity must both justify the header.
@@ -56,6 +65,26 @@ fn multi_file_ids_follow_the_declarations_and_origins_stored_on_each_route() {
                         ("/imports/0/text", json!(" ".repeat(MAX_SOURCE_BYTES + 1))),
                     ],
                 );
+            }
+            if constant == 131_072 || constant == 262_143 {
+                // Only the initializer requires the extra IDs. Lowering its ID
+                // must also lower the format, even when the VM inlines its value.
+                let node = "/constants/0/expression/0";
+                assert_eq!(image.pointer(node), Some(&json!(constant)));
+                reject_edits(&image, &[(node, json!(131_071)), (node, json!(262_144))]);
+            }
+            if statement == 262_143 {
+                let node = if version == 60 {
+                    "/entry/top_level/0/0"
+                } else {
+                    "/entry/instructions/1/0/0"
+                };
+                assert_eq!(image.pointer(node), Some(&json!(statement)));
+                reject_edits(&image, &[(node, json!(131_071)), (node, json!(262_144))]);
+            }
+            if binding == 65_535 && version == 60 {
+                let id = "/entry/top_level/0/4/bind/0";
+                reject_edits(&image, &[(id, json!(32_767)), (id, json!(65_536))]);
             }
             if binding == 32_767 && version == IR_PROJECT_IDS {
                 reject_edits(&image, &[("/entry/top_level/0/4/bind/0", json!(32_768))]);
@@ -75,24 +104,37 @@ fn generated_helpers_count_even_when_multi_file_sources_fit_in_64_kib() {
         .find(|f| f.name == "empty")
         .unwrap()
         .clone();
-    for (count, ir_version, vm_version) in [(2048, 46, 40), (2049, 50, 44), (4096, 50, 44)] {
+    for (count, ir_version, vm_version) in [
+        (2048, 46, 40),
+        (2049, 50, 44),
+        (4096, 50, 44),
+        (4097, 60, 53),
+        (8192, 60, 53),
+    ] {
         while p.function_definitions.len() < count {
             f.id.0 = p.function_definitions.len();
             f.name = format!("empty{}", f.id.0);
             p.function_definitions.push(f.clone());
         }
-        let ir = save_ir_with_sources(&p, &sources, depth).unwrap();
-        let vm = save_vm_with_sources(&p, &sources, depth).unwrap();
-        let loaded = load_ir(&ir[..]).unwrap();
-        assert_eq!(loaded.format_version(), ir_version);
-        assert_eq!(loaded.program(), &p);
-        let loaded = load_vm(&vm[..]).unwrap();
-        assert_eq!(loaded.format_version(), vm_version);
-        assert_eq!(loaded.program().functions.len(), count);
-        assert_eq!(crate::run_bytecode(loaded.program()).unwrap(), "true\n");
-        if count == 4096 {
-            for (bytes, machine) in [(ir, false), (vm, true)] {
+        // Keep only one route's image in memory while checking the largest cases.
+        for machine in [false, true] {
+            let bytes = if machine {
+                let vm = save_vm_with_sources(&p, &sources, depth).unwrap();
+                let loaded = load_vm(&vm[..]).unwrap();
+                assert_eq!(loaded.format_version(), vm_version);
+                assert_eq!(loaded.program().functions.len(), count);
+                assert_eq!(crate::run_bytecode(loaded.program()).unwrap(), "true\n");
+                vm
+            } else {
+                let ir = save_ir_with_sources(&p, &sources, depth).unwrap();
+                let loaded = load_ir(&ir[..]).unwrap();
+                assert_eq!(loaded.format_version(), ir_version);
+                assert_eq!(loaded.program(), &p);
+                ir
+            };
+            if count == 4096 || count == 8192 {
                 let mut image: Json = serde_json::from_slice(&bytes).unwrap();
+                drop(bytes);
                 let functions = image["functions"].as_array_mut().unwrap();
                 let mut extra = functions.last().unwrap().clone();
                 if machine {
@@ -103,6 +145,7 @@ fn generated_helpers_count_even_when_multi_file_sources_fit_in_64_kib() {
                 }
                 functions.push(extra);
                 let changed = serde_json::to_vec(&image).unwrap();
+                drop(image);
                 if machine {
                     assert_eq!(load_vm(&changed[..]).err(), Some("too many functions"));
                 } else {
@@ -111,4 +154,31 @@ fn generated_helpers_count_even_when_multi_file_sources_fit_in_64_kib() {
             }
         }
     }
+    f.id.0 = p.function_definitions.len();
+    f.name = format!("empty{}", f.id.0);
+    p.function_definitions.push(f);
+    for result in [
+        save_ir_with_sources(&p, &sources, depth),
+        save_vm_with_sources(&p, &sources, depth),
+    ] {
+        assert_eq!(result.err(), Some("too many functions"));
+    }
+}
+
+#[test]
+fn typed_constant_reference_can_require_more_ids_than_its_value() {
+    let (mut p, sources) = project("const A:bool=true; print(A);");
+    let StatementKind::Print { value } = &mut p.statements[0].kind else {
+        panic!();
+    };
+    // The VM records the read separately from the instructions that copy A.
+    value.id = NodeId(131_072);
+    let bytes = save_vm_with_sources(&p, &sources, NonZeroU32::MIN).unwrap();
+    let vm = load_vm(&bytes[..]).unwrap();
+    assert_eq!(vm.format_version(), VM_EXPANDED_IDS);
+    assert_eq!(crate::run_bytecode(vm.program()).unwrap(), "true\n");
+    let image: Json = serde_json::from_slice(&bytes).unwrap();
+    let id = "/entry/constant_uses/0/2";
+    assert_eq!(image.pointer(id), Some(&json!(131_072)));
+    reject_edits(&image, &[(id, json!(131_071)), (id, json!(262_144))]);
 }
