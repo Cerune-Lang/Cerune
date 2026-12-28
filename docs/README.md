@@ -80,6 +80,7 @@
 - [構造体の更新式](design/product-updates.ja.md)
 - [直和型と分岐](design/sum-types.ja.md)
 - [入力の誤りを呼出し元で扱う](design/error-handling.ja.md)
+- [途中で関数を抜けるときの解放順](design/scope-exit.ja.md)
 - [複合値とmatch式](design/aggregate-values.ja.md)
 - [モジュール・名前空間・公開範囲](design/modules.ja.md)
 - [複数ソースと出自](design/source-files.ja.md)

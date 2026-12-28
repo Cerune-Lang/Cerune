@@ -229,6 +229,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [conditional.ceru](conditional.ceru) | `if` / `else`とscope |
 | [else_if.ceru](else_if.ceru) | `else if`の連鎖、上から順の条件判定、最後の`else`省略 |
 | [value_selection.ceru](value_selection.ceru) | 開発版の `if` 式で商と余りを選ぶ。容量が正のときだけ `divide` を呼ぶ |
+| [scope_exit.ceru](scope_exit.ceru) | 開発版で2件の予約を試す。2件目で `?` が失敗を返すとき、`defer` で1件目を解放する順序を見る |
 | [loop_control.ceru](loop_control.ceru) | `while`、`break`、`continue` |
 | [for_sum.ceru](for_sum.ceru) | `for`と開始文の再代入 |
 | [generic_functions.ceru](generic_functions.ceru) | 型・長さを指定して集計・コピーを共用。文字列・u64・構造体・直和型 |

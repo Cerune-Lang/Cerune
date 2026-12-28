@@ -80,6 +80,7 @@ Select a version to read its release notes.
 - [Product updates](design/product-updates.en.md)
 - [Sum types and match](design/sum-types.en.md)
 - [Let the caller handle rejected input](design/error-handling.en.md)
+- [Release resources on early returns](design/scope-exit.en.md)
 - [Aggregate values and match expressions](design/aggregate-values.en.md)
 - [Modules, namespaces, and visibility](design/modules.en.md)
 - [Source files and origins](design/source-files.en.md)

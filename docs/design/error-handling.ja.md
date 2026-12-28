@@ -1,6 +1,6 @@
 # 入力の誤りを呼出し元で扱う
 
-[English](error-handling.en.md) · [実行例](../../examples/modules/port.ceru) · [直和型](sum-types.ja.md) · [実行時停止の記録](runtime-diagnostics.ja.md)
+[English](error-handling.en.md) · [実行例](../../examples/modules/port.ceru) · [直和型](sum-types.ja.md) · [実行時停止の記録](runtime-diagnostics.ja.md) · [途中で関数を抜けるときの解放順](scope-exit.ja.md)
 
 設定ファイルにポート番号が5行あります。2行目に文字が混ざり、3・4行目は範囲外です。入力を順に調べ、正しい行を使いたいとします。
 

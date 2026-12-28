@@ -64,6 +64,7 @@ statement   := binding
              | "print" "(" expression ")" ";"
              | "flush" "(" ")" ";"
              | function_call ";"
+             | "defer" function_call ";"
              | "return" expression? ";"
              | match_statement
              | if_statement
@@ -949,6 +950,36 @@ print(value);           // the i64 value
 ```
 
 Cerune IR assigns deterministic IDs to bindings so references remain unambiguous when names are reused. Structured `if`, `while`, `for`, `break`, and `continue` statements remain visible in Cerune IR. A `for` keeps its initializer, condition, body, and update as distinct parts. During lowering into Bytecode and backend IRs, structured loops become condition, body, update when applicable, and exit paths. `break` and `continue` become jumps to the correct path of their target loop.
+
+### Calling a function on block exit (development compiler)
+
+When execution reaches `defer show(n);`, Cerune evaluates each argument once, from left to right, and saves its value. On block exit, Cerune runs each registered call once, most recent first.
+
+```cerune
+fn show(n: i64) -> void {
+    print(n);
+}
+
+fn count() -> i64 {
+    mut n: i64 = 1;
+    defer show(n);
+    n = 2;
+    defer show(n);
+    return n + 1;
+}
+
+print(count());
+```
+
+The first call saves `1` and the second saves `2`. The `return` statement first evaluates `n + 1` to obtain the return value `3`. Then `show(2)` and `show(1)` run. Finally, the caller prints `3`.
+
+- When a block ends or a function returns via `return` or `?`, calls run for the blocks being exited, innermost first. Top-level calls registered with `defer` run at the end of the program.
+- Each loop iteration registers its own calls. `break` and `continue` run only the calls for the blocks they exit. In a `for` loop, `continue` runs them before the update.
+- A runtime stop ends execution immediately. This also applies to a stop inside a deferred call.
+
+Use a `void` function with by-value arguments. To keep a borrowed slice, make a copy with `array_copy`. The spelling `defer(x);` still calls a function named `defer` immediately.
+
+Follow the API's rules for who owns a resource and how to cancel an asynchronous operation. See [execution order and resource release](../design/scope-exit.en.md).
 
 ## Types
 

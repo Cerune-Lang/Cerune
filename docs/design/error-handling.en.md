@@ -1,6 +1,6 @@
 # Let the caller handle rejected input
 
-[日本語](error-handling.ja.md) · [Runnable example](../../examples/modules/port.ceru) · [Sum types](sum-types.en.md) · [Runtime diagnostics](runtime-diagnostics.en.md)
+[日本語](error-handling.ja.md) · [Runnable example](../../examples/modules/port.ceru) · [Sum types](sum-types.en.md) · [Runtime diagnostics](runtime-diagnostics.en.md) · [Release resources on early returns](scope-exit.en.md)
 
 Suppose a configuration file contains five port numbers. The second line contains a letter and the next two numbers are out of range. The reader can report each problem and still use the final port.
 
