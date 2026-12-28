@@ -10,7 +10,9 @@ This guide describes the CLI in this source tree. Run `cerune --version` to iden
 
 ## Save observations together
 
-`observe` saves full sources, HIR, MIR, annotated ASM and a manifest in one compilation. Specify the target with `--target` and a new directory with `-o`. Both heap budgets are available. The compiler stops before program execution, external tools or linking. The bundle excludes objects and other backend outputs.
+`observe` saves full sources, HIR, MIR, annotated assembly and `manifest.json` in one compilation. Specify the target with `--target` and a new directory with `-o`. Both heap limits are available. The compiler stops before program execution, external tools or linking.
+
+Add `--object` to save LIR, the machine listing, the origin records, the object map and `program.o` with origin symbols. Look up `object_assembly` in `manifest.json` to find the assembly corresponding to your choice of `--ssa`, `--pass` and `--reuse-registers`.
 
 In a Cerune checkout, save local runs under the Git-ignored `target/` directory. Create `target/` first, then choose a fresh name such as `-o target/observe-demo` for each run. See [saved files and sharing checks](../design/observation-bundle.en.md).
 
@@ -151,7 +153,7 @@ cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]
 cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
 cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
 cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
-cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>
+cerune observe <file> [--ssa [--pass <name>]] [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
 cerune emit-mir <file> [--ssa] [-o <output.txt>]
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```

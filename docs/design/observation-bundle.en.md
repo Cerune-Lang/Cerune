@@ -4,23 +4,28 @@
 
 ## Purpose and scope
 
-The first implementation of [#60](https://github.com/Cerune-Lang/Cerune/issues/60) saves HIR, non-SSA MIR, and annotated Native ASM from one frontend invocation. The manifest is an index, not a new IR.
+[`cerune observe`](https://github.com/Cerune-Lang/Cerune/issues/60) saves the source text, HIR, baseline MIR and annotated assembly from one compilation. Look up file names and the selected transformations in `manifest.json`.
 
-Use `cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>`. An explicit Windows/Linux x86-64 target is required. Existing heap-budget options apply.
+```text
+cerune observe <file> [--ssa [--pass <name>]] [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
+```
+
+Choose `x86_64-unknown-linux-gnu` or `x86_64-pc-windows-msvc` with `--target`. You can also set the string and array heap limits and the call depth limit.
 
 ### Before sharing a recording
 
 In a Cerune checkout, save local runs under the Git-ignored `target/` directory. Create `target/` first, then choose a fresh name such as `-o target/observe-demo` for each run. The [Native script](../../scripts/observe-native.cjs) accepts `--output-dir target/observe-native`.
 
 - `sources.json` and Native’s `source.ceru` include full source text. Rerun a small public example to prepare a recording for sharing.
+- Check `program.o` and the machine listing for symbol names and string literals before sharing them.
 - Review `manifest.json` and logs for absolute paths, tool arguments, environment details and any stdout or stderr captured on failure.
 - When updating [regression fixtures](../../tests/fixtures/observation/), stage the intended files and review `git diff --cached` before publishing.
 
-### Saved files
+### Default files
 
 | File | Contents |
 | --- | --- |
-| `manifest.json` | `cerune-observation-v1`, Cerune version, target, both heap budgets, optimization passes (empty in v1), no-execution status, relative artifact paths |
+| `manifest.json` | `cerune-observation-v1`, Cerune version, target, both heap limits, call depth limit, optimization passes (empty in v1), no-execution status, relative artifact paths |
 | `sources.json` | File names, exact text, and SourceIds in the existing `emit-sources` format |
 | `program.ceir` | Completed HIR |
 | `program.mir.txt` | MIR lowered and validated once from the same HIR |
@@ -40,7 +45,7 @@ In a Cerune checkout, save local runs under the Git-ignored `target/` directory.
 
 Value IDs are scoped by function; instruction indexes by block. Record then/else separately even with the same target, identifying incoming values, destination arguments, and original locals. Original instruction IDs and origins refer back to the original MIR snapshot. The mapping is neither a semantic-preservation proof nor a loading format.
 
-SSA manifests use `cerune-observation-v3`, extending v2's SSA observation with SSA→MIR/Native. The default retains existing v1 output.
+Using `--ssa` alone selects `cerune-observation-v3`. In addition to the SSA records from v2, it tracks lowering back to MIR and Native generation.
 
 | v3 additions | Contents |
 | --- | --- |
@@ -48,27 +53,21 @@ SSA manifests use `cerune-observation-v3`, extending v2's SSA observation with S
 | `artifact_inputs` | Each artifact's input: baseline `assembly` comes from `mir`; added `ssa_assembly` comes from `ssa_lowered_mir` |
 | Additional `artifacts` keys | `ssa`, `ssa_mapping`, `ssa_lowered_mir`, `ssa_lowering_mapping`, and `ssa_assembly`, referencing the files above |
 
-`optimization_passes` stays empty and `executed` stays false. Observe baseline Native and SSA-derived Native separately. Objects are not bundled; use `emit-obj --ssa` to emit them individually.
+With `--ssa` alone, `optimization_passes` stays empty and `executed` stays `false`. Compare the assembly generated from the original MIR with the assembly generated from SSA-derived MIR.
 
-## One compilation
+## Generation and storage
 
-Read entry/imports once and run the common frontend once. Pass the resulting HIR and MIR snapshots to generation rather than collecting repeated CLI invocations. Do not reinterpret types, names, or ownership rules, or optimize implicitly.
+The compiler reads the entry and imports once and passes the same HIR and MIR to the selected transformations. For reproducible results, use the same compiler version, input path spelling, source text, target, limits and transformations.
 
-The same version, input names/text, target, and heap budgets produce identical contents. Do not record timestamps, output-directory names, or environment variables. Bundles include input names and text. Different input path spellings need not produce identical bytes.
+Choose a fresh name under an existing parent directory. An existing file, directory or symlink at the destination causes an error. The compiler writes `manifest.json` last. On a write error it cleans up the files created by this invocation. If termination or a cleanup error leaves a partial directory, retry with a fresh name.
 
-## Saving and failures
+`observe` records compilation without launching external tools, linking or running the program. Use [`build native`](native-build.en.md) to produce an executable. See [#104](https://github.com/Cerune-Lang/Cerune/issues/104) for comparing I/O during execution.
 
-The parent directory must exist. The output must be a new directory; never overwrite existing files, directories, or symlinks. Generate all artifacts in memory before writing, then write the manifest last.
-
-Report write failures as failures. A directory without a manifest is not a complete bundle. Ordinary write failures clean up only files created by this operation. Forced termination or cleanup failures can leave an incomplete directory; this is not a transaction or crash-durability guarantee.
-
-## Execution and distribution
-
-Do not run the program, launch external tools, or link. No repeated external effects or record/replay from [#104](https://github.com/Cerune-Lang/Cerune/issues/104) are introduced. This is not a completed `build`/`release` artifact and adds no IR/MIR loader.
+## LIR and optimization records
 
 Explicit `--lir` selects v4 and adds `program.lir.txt`. `--ssa --lir` also adds `program.ssa.lir.txt`, producing 12 files (6 without SSA). Each LIR and its ASM come from the same Module. The manifest records MIR→LIR→ASM with `mir-lir-v1` and `artifact_inputs`. Default v1 and SSA-only v3 remain unchanged. See [format and validation scope](lir-observation.en.md).
 
-Use `--ssa --pass ssa-const-fold-v1` to select v5 and [compare the SSA snapshots and evidence](ssa-constant-folding.en.md). This adds seven files covering SSA, reconstructed MIR, both mappings, assembly and the replacement record. Add `--lir` for the optimized LIR. Use `emit-obj` for objects, individual emitters for other targets and run commands for execution results.
+Use `--ssa --pass ssa-const-fold-v1` to select v5 and [compare the SSA snapshots and evidence](ssa-constant-folding.en.md). This adds seven files covering SSA, reconstructed MIR, both mappings, assembly and the replacement record. Add `--lir` for the optimized LIR.
 
 Use `--ssa --pass ssa-copy-elim-v1` for [Integer and boolean copy elimination](ssa-copy-elimination.en.md) (v6). Look up the old value number in the function’s `value_map` in `program.copies.json`, then find that value in `program.coalesced.ssa.txt`.
 
@@ -77,6 +76,25 @@ Use `--ssa --pass ssa-sccp-v1` for [Conditional constant propagation and branch 
 Use `--ssa --pass ssa-licm-v1` for [Loop-invariant code motion](ssa-licm.en.md) (v8). Each entry in `moves` in `program.licm.json` identifies an instruction and its old and new block.
 
 With `--reuse-registers`, v9 retains the selected LIR and original assembly and adds `reused_assembly` and `register_record` for [register reuse](native-encoder.en.md).
+
+## Trace object bytes back to instructions and source
+
+`--object` includes the files saved by `--lir` and adds four more. The manifest uses `cerune-observation-v10`. Look up these keys in `artifacts` to find the files.
+
+| Key | File | What to inspect |
+| --- | --- | --- |
+| `machine` | `program.machine.txt` | Selected instructions, labels and constants in generation order |
+| `object` | `program.o` | Object with origin symbols, ELF on Linux and COFF on Windows |
+| `object_map` | `program.object-map.txt` | Section offsets for instructions and symbols, and references |
+| `origins` | `program.origins.json` | Origin IDs mapped to source spans, MIR and LIR |
+
+```sh
+cerune observe examples/ir_stages/lir_layout.ceru --ssa --object --target x86_64-unknown-linux-gnu -o target/observe-object
+```
+
+This example keeps the baseline assembly and encodes the SSA-derived instructions in the object. The manifest records `ssa_lir` under `artifact_inputs.machine` and `ssa_assembly` under `object_assembly` for the assembly generated from the same instructions. The `object`, `object_map` and `origins` entries in `artifact_inputs` all point to `machine`. Follow the [object map and origins](native-build.en.md) to find the original expression.
+
+`--ssa --pass <name>` selects the transformed LIR. With `--reuse-registers`, `object_assembly` points to `reused_assembly`. The bundle retains earlier records for comparison and writes one `program.o` from the final selection. Its bytes match `emit-obj --annotate-origins` with the same input, target, limits and transformations.
 
 ## Validation
 

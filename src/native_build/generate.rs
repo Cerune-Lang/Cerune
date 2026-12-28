@@ -44,15 +44,7 @@ impl Files {
         for (name, bytes) in self.stages {
             create(name)?.write_all(&bytes)?;
         }
-        buffered(create("program.machine.txt")?, |out| {
-            write_machine(out, self.program.program())
-        })?;
-        buffered(create("program.object-map.txt")?, |out| {
-            write_object_map(out, &self.artifact)
-        })?;
-        buffered(create("program.origins.json")?, |out| {
-            write_origins(out, self.program.origins())
-        })?;
+        write_listings(&self.program, &self.artifact, &mut create)?;
         create("runtime.json")?.write_all(&self.runtime)?;
         create("source-index.json")?.write_all(self.index.as_bytes())?;
         if let Some(sources) = self.sources {
@@ -64,6 +56,22 @@ impl Files {
         }
         Ok(names)
     }
+}
+
+pub(crate) fn write_listings(
+    program: &native::NativeProgram,
+    artifact: &Artifact,
+    mut create: impl FnMut(&'static str) -> io::Result<File>,
+) -> io::Result<()> {
+    buffered(create("program.machine.txt")?, |out| {
+        write_machine(out, program.program())
+    })?;
+    buffered(create("program.object-map.txt")?, |out| {
+        write_object_map(out, artifact)
+    })?;
+    buffered(create("program.origins.json")?, |out| {
+        write_origins(out, program.origins())
+    })
 }
 
 fn buffered<W: Write>(

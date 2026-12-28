@@ -2,6 +2,7 @@
 mod archive;
 pub(super) mod file_connection;
 mod generate;
+pub(crate) use generate::write_listings;
 pub(super) mod link;
 pub(super) mod process_runtime;
 pub(super) mod runtimes;

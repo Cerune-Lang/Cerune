@@ -10,7 +10,9 @@
 
 ## 観測結果の一括保存
 
-`observe` は1回のコンパイルでソース全文・HIR・MIR・注釈付き ASM・manifest を保存します。対象は `--target` で指定し、両方のヒープ上限を設定できます。プログラムの実行や外部ツールの起動、リンクを伴わず、Object や他の生成先の成果物は含みません。
+`observe` は 1 回のコンパイルでソース全文、HIR、MIR、注釈付きアセンブリ、`manifest.json` を保存します。`--target` で生成先を、`-o` で新しいディレクトリを指定します。外部ツールの起動、リンク、プログラムの実行を伴わず、両方のヒープ上限を設定できます。
+
+`--object` を付けると、LIR、機械語一覧、出所の対応表、オブジェクト内の位置表、出所付きの `program.o` が加わります。`--ssa`、`--pass`、`--reuse-registers` で選んだ生成手順に対応するアセンブリは、`manifest.json` の `object_assembly` から確認できます。
 
 Cerune のリポジトリで試すときは、Git の対象外になっている `target/` に保存します。親の `target/` を先に用意し、`-o target/observe-demo` のように毎回新しい名前を選びます。 [保存内容と共有前の確認](../design/observation-bundle.ja.md)を参照してください。
 
@@ -151,7 +153,7 @@ cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]
 cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
 cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
 cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
-cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>
+cerune observe <file> [--ssa [--pass <name>]] [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
 cerune emit-mir <file> [--ssa] [-o <output.txt>]
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```

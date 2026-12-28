@@ -14,6 +14,7 @@ Native の生成で使う x86-64 LIR を、テキストで表示・保存でき�
 | `emit-lir <file> --ssa --target <triple>` | HIR→元MIR→SSA→copy付きMIR→LIRの観測テキスト |
 | `observe <file> --lir --target <triple> -o <new-directory>` | 既存のbundleに基準LIRを追加。schemaはv4 |
 | `observe <file> --ssa --lir --target <triple> -o <new-directory>` | 基準LIRとSSA経由LIRを両方追加。schemaはv4 |
+| `observe <file> --object --target <triple> -o <new-directory>` | LIR と命令、オブジェクト、位置表、出所を[一緒に保存](observation-bundle.ja.md)（v10） |
 | `x86_64::lir::validate(&module)` | 命令の並び、参照先、出典を検査 |
 | `x86_64::lir::emit(&module)` | 検証後に観測テキストを生成 |
 | `emit_asm_from_lir`／`emit_object_from_lir` | 検証後、同じModuleからASM／自前Objectを生成 |

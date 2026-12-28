@@ -14,6 +14,7 @@ Text output and code generation consume the same `Module`. Save both the baselin
 | `emit-lir <file> --ssa --target <triple>` | HIR→original MIR→SSA→MIR with copies→LIR observation text |
 | `observe <file> --lir --target <triple> -o <new-directory>` | Adds baseline LIR to the existing bundle, using schema v4 |
 | `observe <file> --ssa --lir --target <triple> -o <new-directory>` | Adds both baseline and SSA-derived LIR, using schema v4 |
+| `observe <file> --object --target <triple> -o <new-directory>` | [Saves LIR with instructions, object, object map and origins](observation-bundle.en.md) (v10) |
 | `x86_64::lir::validate(&module)` | Validates an internal snapshot |
 | `x86_64::lir::emit(&module)` | Validates and emits observation text |
 | `emit_asm_from_lir` / `emit_object_from_lir` | Validates and generates ASM / self-encoded objects from that Module |
