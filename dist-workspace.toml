@@ -7,6 +7,9 @@ members = ["cargo:."]
 cargo-dist-version = "0.32.0"
 # CI backends to support
 ci = "github"
+# Release selects PR hosts and runs a weekly rehearsal. Its plan job checks
+# the upstream workflow template for changes before building any artifacts.
+allow-dirty = ["ci"]
 # Build the actual compiler archives on PRs and test them before hosting.
 pr-run-mode = "upload"
 github-release = "announce"

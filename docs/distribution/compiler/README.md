@@ -76,7 +76,7 @@ flowchart LR
     I --> H
 ```
 
-`dist-workspace.toml` の `pr-run-mode = "upload"` によって、PRでもアーカイブ作成まで実行します。`global-artifacts-jobs` に指定した起動試験は、ビルドジョブがアップロードしたファイルを受け取ります。タグ実行時は、起動試験の成功を確認してから `host` が公開を進めます。
+[配布計画](../../../scripts/release-matrix.cjs)で4対象のアーカイブ、チェックサムと実行機を確認します。[CI の選択条件](../../design/ci.ja.md)で Mac を省略した PR では、Linux 2対象と Windows でビルドと展開試験を行い、共通インストーラもこの3対象に合わせます。週次・手動試験とリリースタグでは Apple Silicon を含めます。正式版はタグと同じコミットの通常 CI、全対象の試験、公開ファイル一覧の照合に成功すると公開できます。
 
 | 実行のきっかけ | 成果物の保存先 |
 | --- | --- |
@@ -187,7 +187,11 @@ Linux x64では `export CERUNE_SMOKE_CLANG="$(command -v clang)"` でClangの絶
 
 最後の引数には新しく作成するディレクトリ名を指定します。Linux/macOSでは、表から実行環境に合うtargetを選び、出力先も変更してください。保存先を変更した場合は、`dist build --output-format=json` が出力する `upload_files` でアーカイブの場所を確認し、そのディレクトリを渡します。
 
-Releaseワークフローを変更するときは、cargo-distの設定を編集して `dist generate` を実行します。`dist generate --check` が成功することも確認します。子プロセス用runtimeの配布候補は[専用の説明](../process-runtime/README.md)に従って作成してください。
+### 配布手順を変更するとき
+
+[release.yml](../../../.github/workflows/release.yml) は cargo-dist 0.32.0 の生成結果に PR の対象選択と週次検査を加えたものです。`dist-workspace.toml` の `allow-dirty = ["ci"]` で編集内容を保ちます。Release の `plan` ジョブは一時ディレクトリでこの指定を外して元のワークフローを再生成し、SHA-256 を照合します。
+
+cargo-dist や対象を更新するときは、一時コピーで同じ指定を外し、`dist generate --mode ci` を実行します。以前の生成結果との差分を確認し、必要な変更を取り込んでから `plan` の照合値を更新します。`node --test scripts/release-matrix.test.cjs scripts/compiler-archive-smoke.test.cjs` をリポジトリのルートで実行し、統合後は Actions から Release を手動実行して全対象を確認できます。子プロセス用ランタイムには[専用の手順](../process-runtime/README.md)があります。
 
 ## v0.9.0 の Windows 用 GUI
 

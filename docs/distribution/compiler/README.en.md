@@ -76,7 +76,7 @@ flowchart LR
     I --> H
 ```
 
-`pr-run-mode = "upload"` in `dist-workspace.toml` enables archive builds on pull requests. The smoke workflow registered through `global-artifacts-jobs` consumes files uploaded by those build jobs. On tag runs, `host` proceeds with publication after the smoke tests succeed.
+[The selection step](../../../scripts/release-matrix.cjs) checks the archives, checksums and runner mappings for all four targets. When [the CI check](../../design/ci.en.md) skips the Mac on a PR, the build, extraction tests and global installers all use the two Linux targets and Windows. Weekly runs, manual runs and release tags include Apple Silicon. Stable releases require regular CI on the tagged commit, all distribution tests and a successful file inventory.
 
 | Trigger | Artifact destination |
 | --- | --- |
@@ -187,7 +187,11 @@ On x64 Linux, set the absolute Clang path with `export CERUNE_SMOKE_CLANG="$(com
 
 The final argument names a new directory to create. On Linux/macOS, choose the matching target from the table and change the output path. If output placement changes, inspect `upload_files` from `dist build --output-format=json` and pass the directory containing the archives.
 
-To change the Release workflow, edit cargo-dist configuration and run `dist generate`. Also require `dist generate --check` to pass. Follow the [runtime bundle instructions](../process-runtime/README.en.md) to build subprocess runtime candidates.
+### Updating the workflow
+
+[release.yml](../../../.github/workflows/release.yml) extends the cargo-dist 0.32.0 template with PR target selection and weekly tests. The `allow-dirty = ["ci"]` setting in `dist-workspace.toml` preserves the edits. The Release `plan` job removes this setting in a temporary copy, regenerates the upstream workflow and checks its SHA-256.
+
+When updating cargo-dist or targets, remove the same setting in a temporary copy and run `dist generate --mode ci`. Compare with the previous template, incorporate the relevant changes and then update the digest in `plan`. Run `node --test scripts/release-matrix.test.cjs scripts/compiler-archive-smoke.test.cjs` from the repository root. After merging, start Release manually in Actions to verify all targets. See the [runtime bundle instructions](../process-runtime/README.en.md) for subprocess runtime candidates.
 
 ## Windows graphics in v0.9.0
 

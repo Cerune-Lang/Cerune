@@ -28,7 +28,17 @@ function summarize(run) {
     assert.equal(run.path, '.github/workflows/ci.yml', 'expected the CI workflow');
     assert.equal(run.run_attempt, 1, 'select a first attempt');
     assert.equal(run.conclusion, 'success', 'expected a successful run');
-    const jobs = run.jobs.map(job => {
+    const names = new Set(run.jobs.map(job => job.name));
+    assert(names.size && names.size === run.jobs.length, 'empty or duplicate jobs');
+    const skipped = run.jobs.filter(job => job.conclusion === 'skipped').map(job => job.name);
+    if (skipped.length) {
+        assert.deepEqual(skipped, ['macOS / Apple Silicon'], 'unexpected skipped jobs');
+        assert.equal(run.event, 'pull_request', 'only PRs can skip macOS');
+        // ci-gate checks the decision against the actual result. Both jobs
+        // must have succeeded, like every other job we include below.
+        assert(names.has('macos-impact') && names.has('ci-gate'), 'unverified macOS skip');
+    }
+    const jobs = run.jobs.filter(job => job.conclusion !== 'skipped').map(job => {
         assert.equal(job.conclusion, 'success', job.name);
         return {
             name: job.name,
@@ -36,7 +46,6 @@ function summarize(run) {
             elapsed: seconds(job.started_at, job.completed_at),
         };
     }).sort((a, b) => a.name.localeCompare(b.name));
-    assert(jobs.length && new Set(jobs.map(j => j.name)).size === jobs.length, 'empty or duplicate jobs');
     const waits = jobs.map(j => j.wait).sort((a, b) => a - b);
     const middle = Math.floor(jobs.length / 2);
     return {
@@ -45,13 +54,14 @@ function summarize(run) {
         jobSeconds: jobs.reduce((sum, j) => sum + j.elapsed, 0),
         medianWait: (waits[middle] + waits[Math.floor((jobs.length - 1) / 2)]) / 2,
         longest: jobs.reduce((a, b) => a.elapsed >= b.elapsed ? a : b),
-        jobs,
+        jobs, skipped,
     };
 }
 
 function compare(before, after) {
     const a = summarize(before), b = summarize(after);
     assert.equal(a.event, b.event, 'select the same trigger');
+    assert.deepEqual(a.skipped, b.skipped, 'job inventory changed');
     assert.deepEqual(a.jobs.map(j => j.name), b.jobs.map(j => j.name), 'job inventory changed');
     return {before: a, after: b, wallSecondsSaved: a.wall - b.wall, jobSecondsSaved: a.jobSeconds - b.jobSeconds};
 }
