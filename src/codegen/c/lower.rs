@@ -36,6 +36,7 @@ pub(super) fn lower_with_call_limit(
             .map(|function| Function {
                 declaration: function.span,
                 source_function: function.lowering.is_none(),
+                trace_conditions: crate::ir::traces_source_conditions(function.lowering),
                 temporaries: Vec::new(),
                 id: function.id.0,
                 name: function.name.clone(),

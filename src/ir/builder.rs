@@ -1020,7 +1020,9 @@ impl<'a> Builder<'a> {
                 condition,
                 then_value,
                 else_value,
+                syntax,
             } => ExprKind::Conditional {
+                syntax: *syntax,
                 condition: Box::new(self.build_expr(
                     condition,
                     Some(semantic::Type::Bool),

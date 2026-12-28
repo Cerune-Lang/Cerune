@@ -281,6 +281,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_VALUE_SELECTION => super::IR_VALUE_SELECTION,
         super::VM_EXPANDED_IDS.. => super::IR_EXPANDED_IDS,
         super::VM_PROCESS_SESSIONS.. => super::IR_PROCESS_SESSIONS,
         super::VM_CLOCK.. => super::IR_CLOCK,
@@ -413,7 +414,9 @@ impl VmImage {
             data.include(ty, layouts)?;
         }
         for f in &self.functions {
-            if f.helper == Some(Helper::Equality) {
+            if f.helper == Some(Helper::IfValue) {
+                data = data.max(records::Data::ValueSelection);
+            } else if f.helper == Some(Helper::Equality) {
                 data = data.max(records::Data::Equality);
             }
             if f.helper == Some(Helper::Display)
@@ -527,7 +530,8 @@ impl VmImage {
                             Helper::Display
                             | Helper::Equality
                             | Helper::MatchBinding
-                            | Helper::MatchSelect,
+                            | Helper::MatchSelect
+                            | Helper::IfValue,
                         ) => 7,
                         Some(Helper::SliceView) => super::VM_SLICES,
                         Some(h) if h.manager() => 10,
@@ -1344,9 +1348,10 @@ fn save_vm_from(
         )?,
     };
     let data = image.data_version(None)?;
-    image.vm_format_version = if image
-        .constant_threshold(prior_vm_capacity(data))
-        .is_none_or(|limit| constants_reach(&program.constant_definitions, limit))
+    image.vm_format_version = if data != Some(super::VM_VALUE_SELECTION)
+        && image
+            .constant_threshold(prior_vm_capacity(data))
+            .is_none_or(|limit| constants_reach(&program.constant_definitions, limit))
     {
         image.constants = constants::encode(super::NodeLayout::OrderedBindings, program)?;
         super::VM_EXPANDED_IDS
@@ -1571,7 +1576,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     }
     let definitions = records::restore(&image.records, &sources)?;
     if data_version == Some(super::VM_PROCESS_SESSIONS)
-        || (image.vm_format_version == super::VM_EXPANDED_IDS
+        || (image.vm_format_version >= super::VM_EXPANDED_IDS
             && super::process::has_session_wrapper(&sources))
     {
         check_session_calls(&image.functions, &sources)?;

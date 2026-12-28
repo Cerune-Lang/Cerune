@@ -163,6 +163,7 @@ pub fn emit(program: &Program) -> String {
                 super::LoweringKind::StopCapture => "stop-capture",
                 super::LoweringKind::FunctionDispatch => "function-dispatch",
                 super::LoweringKind::MatchSelect => "match-selection",
+                super::LoweringKind::IfValue => "if-value",
                 super::LoweringKind::OwnershipExpression => "ownership-expression",
                 super::LoweringKind::OwnershipRetain => "ownership-retain",
                 super::LoweringKind::OwnershipRelease => "ownership-release",
@@ -581,8 +582,12 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             condition,
             then_value,
             else_value,
+            syntax,
         } => {
-            output.push_str("match-select ");
+            output.push_str(match syntax {
+                crate::source::SelectionSyntax::If => "if-value ",
+                crate::source::SelectionSyntax::Match => "match-select ",
+            });
             emit_expr(condition, program, output);
             output.push_str(" then ");
             emit_expr(then_value, program, output);

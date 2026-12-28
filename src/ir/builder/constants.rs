@@ -31,6 +31,7 @@ impl Builder<'_> {
                         condition,
                         then_value,
                         else_value,
+                        ..
                     } => {
                         pending.push(else_value);
                         pending.push(then_value);

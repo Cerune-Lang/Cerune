@@ -685,8 +685,7 @@ fn emit_instruction(
             };
             let site = match instruction {
                 Instruction::If { condition, .. }
-                    if output.tracing()
-                        && current.is_none_or(|f| module.source_functions[f.id]) =>
+                    if output.tracing() && current.is_none_or(|f| f.trace_conditions) =>
                 {
                     *condition
                 }

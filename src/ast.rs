@@ -452,6 +452,7 @@ pub enum ExprKind {
         body: Box<Expr>,
     },
     Conditional {
+        syntax: crate::source::SelectionSyntax,
         condition: Box<Expr>,
         then_value: Box<Expr>,
         else_value: Box<Expr>,

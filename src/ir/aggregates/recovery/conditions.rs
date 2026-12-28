@@ -20,6 +20,9 @@ impl Lowerer {
         let span = value.span;
         match &mut value.kind {
             E::Variable { .. } | E::Constant { .. } | E::Boolean(_) | E::String(_) => {}
+            E::Conditional { .. } if value.ty == Type::Bool => {
+                *value = self.protected_choice(value.clone(), capture, preceding)?;
+            }
             E::Call { .. } if value.ty == Type::Bool => {
                 *value = self.protected_call(value.clone(), capture, preceding)?;
             }
@@ -87,6 +90,49 @@ impl Lowerer {
             }
         }
         Ok(())
+    }
+
+    // A failed check returns from the protected expression. Keep each check and
+    // call inside the arm that requests it, including nested choices in operands.
+    pub(super) fn protected_choice(
+        &mut self,
+        mut value: Expr,
+        capture: &Capture<'_>,
+        preceding: &mut Vec<Statement>,
+    ) -> Result<Expr, Diagnostic> {
+        let ExprKind::Conditional {
+            mut condition,
+            then_value,
+            else_value,
+            ..
+        } = value.kind
+        else {
+            unreachable!()
+        };
+        self.lower_statement_value(&mut condition, capture, preceding)?;
+        let zero = self.expr(value.ty.clone(), scalar_zero(&value.ty), value.span);
+        let result = self.mutable_slot("$choice", zero, preceding);
+        let mut arm = |mut operand: Expr| -> Result<_, Diagnostic> {
+            let mut body = Vec::new();
+            self.lower_statement_value(&mut operand, capture, &mut body)?;
+            body.push(self.set_slot(&result, operand));
+            Ok(body)
+        };
+        let then_body = arm(*then_value)?;
+        let else_body = arm(*else_value)?;
+        preceding.push(self.stmt(
+            StatementKind::If {
+                condition: *condition,
+                then_body,
+                else_body,
+            },
+            value.span,
+        ));
+        value.kind = ExprKind::Variable {
+            id: result.id,
+            name: result.name,
+        };
+        Ok(value)
     }
 
     pub(super) fn lower_loop_test(

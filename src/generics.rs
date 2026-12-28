@@ -97,6 +97,16 @@ fn check_protected_expression(expr: &Expr) -> Result<(), Diagnostic> {
             check_protected_expression(base)?;
             check_protected_expression(index)
         }
+        ExprKind::Conditional {
+            condition,
+            then_value,
+            else_value,
+            ..
+        } => {
+            check_protected_expression(condition)?;
+            check_protected_expression(then_value)?;
+            check_protected_expression(else_value)
+        }
         ExprKind::Unary { value, .. } => check_protected_expression(value),
         ExprKind::Binary { left, right, .. } | ExprKind::Logical { left, right, .. } => {
             check_protected_expression(left)?;
@@ -842,6 +852,16 @@ impl Expander<'_> {
                 for operand in slice.operands_mut() {
                     self.expr(operand)?;
                 }
+            }
+            ExprKind::Conditional {
+                condition,
+                then_value,
+                else_value,
+                ..
+            } => {
+                self.expr(condition)?;
+                self.expr(then_value)?;
+                self.expr(else_value)?;
             }
             ExprKind::Match { value, arms } => {
                 let mut statement = Stmt {

@@ -137,6 +137,7 @@ impl FunctionDefinition {
                 | LoweringKind::MatchBinding
                 | LoweringKind::StopCapture
                 | LoweringKind::MatchSelect
+                | LoweringKind::IfValue
                 | LoweringKind::OwnershipExpression
                 | LoweringKind::SliceView
                 | LoweringKind::OwnershipRetain,
@@ -154,10 +155,17 @@ pub enum LoweringKind {
     AggregateDisplay,
     MatchBinding,
     MatchSelect,
+    IfValue,
     OwnershipExpression,
     OwnershipRetain,
     OwnershipRelease,
     OwnershipReplace,
+}
+
+/// Source conditions are observable even when a helper returns the chosen value.
+/// Other helpers branch on implementation details such as enum tags and ownership.
+pub(crate) fn traces_source_conditions(lowering: Option<LoweringKind>) -> bool {
+    matches!(lowering, None | Some(LoweringKind::IfValue))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -421,6 +429,7 @@ pub enum ExprKind {
         body: Box<Expr>,
     },
     Conditional {
+        syntax: crate::source::SelectionSyntax,
         condition: Box<Expr>,
         then_value: Box<Expr>,
         else_value: Box<Expr>,

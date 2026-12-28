@@ -419,6 +419,16 @@ impl Lowerer {
                     self.expr(operand)?;
                 }
             }
+            ExprKind::Conditional {
+                condition,
+                then_value,
+                else_value,
+                ..
+            } => {
+                self.expr(condition)?;
+                self.expr(then_value)?;
+                self.expr(else_value)?;
+            }
             ExprKind::Match { value, arms } => {
                 let mut lowered_arms = arms.clone();
                 for arm in &mut lowered_arms {
@@ -708,6 +718,7 @@ fn match_expression(body: &[Stmt]) -> Expr {
         } => Expr {
             span: first.span,
             kind: ExprKind::Conditional {
+                syntax: crate::source::SelectionSyntax::Match,
                 condition: Box::new(condition.clone()),
                 then_value: Box::new(match_expression(then_body)),
                 else_value: Box::new(match_expression(else_body)),

@@ -284,6 +284,7 @@ fn lower_function(
         declaration: function.span,
         frame_size: context.next_address,
         id: function.id.0,
+        trace_conditions: crate::ir::traces_source_conditions(function.lowering),
         name: function.name.clone(),
         parameters,
         return_type: match &function.return_type {

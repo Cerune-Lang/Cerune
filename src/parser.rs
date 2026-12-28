@@ -1,5 +1,6 @@
 mod bindings;
 mod limits;
+mod selection;
 pub use limits::{MAX_EXPRESSION_DEPTH, MAX_SYNTAX_NESTING};
 
 use crate::ast::{
@@ -1803,6 +1804,9 @@ impl Parser {
     }
 
     fn parse_primary(&mut self) -> ParseResult<Expr> {
+        if matches!(self.peek().kind, TokenKind::If) {
+            return self.parse_if_expression();
+        }
         if matches!(self.peek().kind, TokenKind::Match) {
             let (start, value, arms, end) = self.parse_match_parts(true)?;
             return Ok(Expr {

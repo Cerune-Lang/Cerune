@@ -223,6 +223,7 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
             condition,
             then_value,
             else_value,
+            ..
         } => {
             visit_expr(condition, f);
             visit_expr(then_value, f);
@@ -791,11 +792,16 @@ impl Lowerer {
         };
         let (parameters, captures) = self.capture_parameters(&mut expr, bound);
         let id = FunctionId(self.base + self.functions.len());
-        let name = format!(
-            "$match_{}{}",
-            if bound.is_some() { "bind" } else { "select" },
-            id.0
-        );
+        let (prefix, lowering) = match &expr.kind {
+            ExprKind::Let { .. } => ("$match_bind", LoweringKind::MatchBinding),
+            ExprKind::Conditional {
+                syntax: crate::source::SelectionSyntax::If,
+                ..
+            } => ("$if_value", LoweringKind::IfValue),
+            ExprKind::Conditional { .. } => ("$match_select", LoweringKind::MatchSelect),
+            _ => unreachable!(),
+        };
+        let name = format!("{prefix}{}", id.0);
         let body = match expr.kind {
             ExprKind::Let {
                 binding,
@@ -820,6 +826,7 @@ impl Lowerer {
                 condition,
                 then_value,
                 else_value,
+                ..
             } => {
                 let yes = self.ret(*then_value, span);
                 let no = self.ret(*else_value, span);
@@ -838,11 +845,7 @@ impl Lowerer {
         let arguments = self.capture_arguments(captures);
         self.functions.push(FunctionDefinition {
             external: None,
-            lowering: Some(if bound.is_some() {
-                LoweringKind::MatchBinding
-            } else {
-                LoweringKind::MatchSelect
-            }),
+            lowering: Some(lowering),
             generic_origin: None,
             id,
             name: name.clone(),

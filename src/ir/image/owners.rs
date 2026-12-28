@@ -12,6 +12,7 @@ pub(super) enum Helper {
     Expression,
     MatchBinding,
     MatchSelect,
+    IfValue,
     SliceView,
     Display,
     Equality,
@@ -29,6 +30,7 @@ impl Helper {
                 | Self::Expression
                 | Self::MatchBinding
                 | Self::MatchSelect
+                | Self::IfValue
                 | Self::SliceView
         )
     }
@@ -43,6 +45,7 @@ impl Helper {
             Some(LoweringKind::AggregateDisplay) => Some(Self::Display),
             Some(LoweringKind::MatchBinding) => Some(Self::MatchBinding),
             Some(LoweringKind::MatchSelect) => Some(Self::MatchSelect),
+            Some(LoweringKind::IfValue) => Some(Self::IfValue),
             Some(LoweringKind::OwnershipExpression) => Some(Self::Expression),
             Some(LoweringKind::OwnershipReplace) => Some(Self::Replace),
             Some(LoweringKind::OwnershipRetain) => Some(Self::Retain),
@@ -63,6 +66,7 @@ impl Helper {
             Self::Display => LoweringKind::AggregateDisplay,
             Self::MatchBinding => LoweringKind::MatchBinding,
             Self::MatchSelect => LoweringKind::MatchSelect,
+            Self::IfValue => LoweringKind::IfValue,
             Self::Expression => LoweringKind::OwnershipExpression,
             Self::Replace => LoweringKind::OwnershipReplace,
             Self::Retain => LoweringKind::OwnershipRetain,
@@ -87,12 +91,13 @@ impl Helper {
                 Ok(())
             };
         };
-        if matches!(kind, Self::MatchBinding | Self::MatchSelect) {
-            let prefix = if kind == Self::MatchBinding {
-                "$match_bind"
-            } else {
-                "$match_select"
-            };
+        let branch = match kind {
+            Self::MatchBinding => Some("$match_bind"),
+            Self::MatchSelect => Some("$match_select"),
+            Self::IfValue => Some("$if_value"),
+            _ => None,
+        };
+        if let Some(prefix) = branch {
             if result.is_none() || name != format!("{prefix}{id}") {
                 return Err("invalid match signature");
             }

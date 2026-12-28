@@ -536,6 +536,16 @@ impl Resolver<'_> {
                     self.expr(operand)?;
                 }
             }
+            ExprKind::Conditional {
+                condition,
+                then_value,
+                else_value,
+                ..
+            } => {
+                self.expr(condition)?;
+                self.expr(then_value)?;
+                self.expr(else_value)?;
+            }
             ExprKind::Match { value, arms } => {
                 let mut statement = Stmt {
                     kind: StmtKind::Match {

@@ -860,7 +860,7 @@ fn emit_instruction(
             else_label,
         } => {
             if let (Some(rows), Some(site)) = (rows, if_condition)
-                && current.is_none_or(|f| module.source_functions[f.id])
+                && current.is_none_or(|f| f.trace_conditions)
             {
                 super::trace::branch(rows, *site, &operand(condition, slots), output);
             }

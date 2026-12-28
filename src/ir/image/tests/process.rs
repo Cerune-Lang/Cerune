@@ -94,6 +94,17 @@ fn session_wrappers_check_limit_order_and_operation_origins() {
     assert_eq!(load_ir(&ir[..]).unwrap().format_version(), IR_EXPANDED_IDS);
     assert_eq!(load_vm(&vm[..]).unwrap().format_version(), VM_EXPANDED_IDS);
     check_session_edits(&ir, &vm);
+
+    let (ir, vm) = save(&source.replace("print(7)", "print(if true { 7 } else { 0 })"));
+    assert_eq!(
+        load_ir(&ir[..]).unwrap().format_version(),
+        IR_VALUE_SELECTION
+    );
+    assert_eq!(
+        load_vm(&vm[..]).unwrap().format_version(),
+        VM_VALUE_SELECTION
+    );
+    check_session_edits(&ir, &vm);
 }
 
 fn check_session_edits(ir: &[u8], vm: &[u8]) {

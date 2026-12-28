@@ -137,6 +137,7 @@ fn lower_function(function: &cerune_ir::FunctionDefinition, strings: &mut Vec<St
     Function {
         declaration: function.span,
         id: function.id.0,
+        trace_conditions: crate::ir::traces_source_conditions(function.lowering),
         name: function.name.clone(),
         parameters,
         return_type,

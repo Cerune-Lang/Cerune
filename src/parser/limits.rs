@@ -88,6 +88,7 @@ pub(super) fn expression(root: &Expr, blocks: usize) -> Result<(), Diagnostic> {
                 condition,
                 then_value,
                 else_value,
+                ..
             } => {
                 push(condition);
                 push(then_value);

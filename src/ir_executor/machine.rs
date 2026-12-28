@@ -545,7 +545,7 @@ impl<'a, 't> Machine<'a, 't> {
                         .active
                         .last()
                         .and_then(|frame| frame.function)
-                        .is_none_or(|f| f.lowering.is_none())
+                        .is_none_or(|f| crate::ir::traces_source_conditions(f.lowering))
                 {
                     trace.record(Event::Branch {
                         taken: yes,

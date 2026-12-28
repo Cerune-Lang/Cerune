@@ -745,7 +745,7 @@ fn emit_statement(
         } => {
             output.push_str(&prefix);
             output.push_str("if ");
-            if module.trace && function.is_none_or(|f| f.source_function) {
+            if module.trace && function.is_none_or(|f| f.trace_conditions) {
                 output.push_str("(cerune_trace_branch(");
                 emit_expr(condition, module, output);
                 write!(

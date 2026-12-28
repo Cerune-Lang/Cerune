@@ -82,6 +82,15 @@ impl Expander<'_> {
                 };
                 ty.kind.clone()
             }
+            E::Conditional {
+                then_value,
+                else_value,
+                ..
+            } => {
+                self.evidence(then_value)
+                    .or_else(|| self.evidence(else_value))?
+                    .kind
+            }
             E::Logical { .. }
             | E::Boolean(_)
             | E::Unary {

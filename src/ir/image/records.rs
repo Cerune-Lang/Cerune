@@ -305,6 +305,7 @@ pub(super) enum Data {
     TypedConstants,
     Clock,
     ProcessSessions,
+    ValueSelection,
 }
 
 impl Data {
@@ -423,6 +424,7 @@ impl Data {
             Self::WideArrays => Some((IR_WIDE_ARRAYS, VM_WIDE_ARRAYS)),
             Self::Clock => Some((IR_CLOCK, VM_CLOCK)),
             Self::ProcessSessions => Some((IR_PROCESS_SESSIONS, VM_PROCESS_SESSIONS)),
+            Self::ValueSelection => Some((IR_VALUE_SELECTION, VM_VALUE_SELECTION)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
             Self::ConstantMatches => Some((IR_CONSTANT_MATCHES, VM_CONSTANT_MATCHES)),
             Self::NumericConversions => Some((IR_NUMERIC_CONVERSIONS, VM_NUMERIC_CONVERSIONS)),
@@ -480,7 +482,9 @@ pub(super) fn program_arrays(
     use crate::ir::LoweringKind;
     let mut required = Data::Basic;
     for f in &program.function_definitions {
-        if f.lowering == Some(LoweringKind::AggregateEquality) {
+        if f.lowering == Some(LoweringKind::IfValue) {
+            required = required.max(Data::ValueSelection);
+        } else if f.lowering == Some(LoweringKind::AggregateEquality) {
             required = required.max(Data::Equality);
         } else if f.lowering == Some(LoweringKind::SliceView)
             || f.parameters.iter().any(|p| p.borrow.is_some())

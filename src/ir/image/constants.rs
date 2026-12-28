@@ -345,6 +345,9 @@ pub(super) fn restore(
             let expr = if let Value::Call(call) = &node.op
                 && version >= IR_CONSTANT_MATCHES
             {
+                if call.name.starts_with("$if_value") {
+                    return Err("conditional expression in a constant initializer is unsupported");
+                }
                 if call.name.starts_with("$equal") {
                     return Err("aggregate comparison in a constant initializer is unsupported");
                 }

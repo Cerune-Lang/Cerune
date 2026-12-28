@@ -110,6 +110,7 @@ fn expr(e: &Expr) -> Result<(), Diagnostic> {
             condition,
             then_value,
             else_value,
+            ..
         } => {
             expr(condition)?;
             expr(then_value)?;

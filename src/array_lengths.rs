@@ -284,6 +284,7 @@ impl Resolver<'_> {
                 condition,
                 then_value,
                 else_value,
+                ..
             } => {
                 self.constant_expr(condition, budget, depth + 1)?;
                 self.constant_expr(then_value, budget, depth + 1)?;
@@ -537,6 +538,16 @@ impl Resolver<'_> {
                 for operand in slice.operands_mut() {
                     self.expr(operand)?;
                 }
+            }
+            ExprKind::Conditional {
+                condition,
+                then_value,
+                else_value,
+                ..
+            } => {
+                self.expr(condition)?;
+                self.expr(then_value)?;
+                self.expr(else_value)?;
             }
             ExprKind::Match { value, arms } => {
                 let mut statement = Stmt {

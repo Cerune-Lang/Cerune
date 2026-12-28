@@ -1352,10 +1352,19 @@ fn type_of_expr_expected(
             condition,
             then_value,
             else_value,
+            syntax,
         } => {
-            if type_of_expr_expected(condition, bindings, Some(Type::Bool), model)? != Type::Bool {
+            let test = type_of_expr_expected(condition, bindings, Some(Type::Bool), model)?;
+            if test != Type::Bool {
                 return Err(Diagnostic::new(
-                    "match guard must have type bool",
+                    match syntax {
+                        crate::source::SelectionSyntax::Match => {
+                            "match guard must have type bool".into()
+                        }
+                        crate::source::SelectionSyntax::If => {
+                            format!("if condition must be bool, found {}", model.type_name(test))
+                        }
+                    },
                     condition.span,
                 ));
             }
@@ -1368,7 +1377,16 @@ fn type_of_expr_expected(
             )?;
             if ty != other {
                 return Err(Diagnostic::new(
-                    "match expression arms must have the same type",
+                    match syntax {
+                        crate::source::SelectionSyntax::Match => {
+                            "match expression arms must have the same type".into()
+                        }
+                        crate::source::SelectionSyntax::If => format!(
+                            "both branches must have the same type, expected {}, found {}",
+                            model.type_name(ty),
+                            model.type_name(other)
+                        ),
+                    },
                     else_value.span,
                 ));
             }

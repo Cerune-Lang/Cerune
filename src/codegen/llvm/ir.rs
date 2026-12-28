@@ -32,6 +32,7 @@ pub struct Module {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
+    pub trace_conditions: bool,
     pub declaration: crate::source::Span,
     pub id: usize,
     pub name: String,

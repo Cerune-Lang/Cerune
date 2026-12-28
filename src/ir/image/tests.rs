@@ -34,6 +34,7 @@ mod owned;
 mod process;
 mod project_ids;
 mod records;
+mod selection;
 mod slices;
 mod sources;
 mod static_data;

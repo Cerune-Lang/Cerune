@@ -128,6 +128,7 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut impl FnMut(&Expr)) {
             condition,
             then_value,
             else_value,
+            ..
         } => {
             visit_expr(condition, f);
             visit_expr(then_value, f);

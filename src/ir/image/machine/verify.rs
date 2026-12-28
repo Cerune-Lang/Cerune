@@ -35,6 +35,7 @@ pub(super) fn program(image: &VmImage) -> Result<(Vec<records::Layout>, Option<u
     let sizes = records::validate(&image.records, record_format || wide_records)?;
     let data_version = image.data_version(Some(&sizes))?;
     let data = match data_version {
+        Some(super::super::VM_VALUE_SELECTION) => data_version,
         // Verify the need for this capacity after restoring constant origins.
         _ if image.vm_format_version == super::super::VM_EXPANDED_IDS => {
             Some(super::super::VM_EXPANDED_IDS)
@@ -159,13 +160,18 @@ pub(super) fn program(image: &VmImage) -> Result<(Vec<records::Layout>, Option<u
                 })
                 .collect();
         }
-        if matches!(f.helper, Some(Helper::MatchBinding | Helper::MatchSelect)) {
+        if matches!(
+            f.helper,
+            Some(Helper::MatchBinding | Helper::MatchSelect | Helper::IfValue)
+        ) {
             if image.vm_format_version < super::super::VM_VARIANTS {
                 return Err("match helper requires VM format 17".into());
             }
             check_match(f, image)?;
         } else if f.helper != Some(Helper::Equality) && f.name.starts_with("$equal") {
             return Err("unmarked equality helper".into());
+        } else if f.helper.is_none() && f.name.starts_with("$if_value") {
+            return Err("unmarked if expression helper".into());
         } else if f.helper.is_none() && f.name.starts_with("$match_") {
             return Err("unmarked match helper".into());
         }
@@ -294,7 +300,14 @@ fn check_match(f: &super::Procedure, image: &VmImage) -> Result<(), &'static str
                 temps += 1
             }
             Op::Return(true) => returns += 1,
-            Op::JumpIfFalse(_) if s.if_condition.is_some() => branches += 1,
+            Op::JumpIfFalse(_) if s.if_condition.is_some() => {
+                if image.vm_format_version >= super::super::VM_VALUE_SELECTION {
+                    let (_, site) = s.origin.as_ref().ok_or("missing selection site")?;
+                    f.declaration
+                        .check_selection(site, f.helper == Some(Helper::IfValue))?;
+                }
+                branches += 1;
+            }
             Op::Print(_)
             | Op::Write { .. }
             | Op::Store(_)

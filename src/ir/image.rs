@@ -217,8 +217,11 @@ const VM_EXPANDED_IDS: u16 = 53;
 // Keep the expanded ID ranges and share repeated field names across rows.
 const IR_ORDERED_PARAMETERS: u16 = 61;
 const VM_ORDERED_SLOTS: u16 = 54;
-const MAX_IR_FORMAT: u16 = IR_ORDERED_PARAMETERS;
-const MAX_VM_FORMAT: u16 = VM_ORDERED_SLOTS;
+// Preserve a source if expression as an observable branch for both readers.
+const IR_VALUE_SELECTION: u16 = 62;
+const VM_VALUE_SELECTION: u16 = 55;
+const MAX_IR_FORMAT: u16 = IR_VALUE_SELECTION;
+const MAX_VM_FORMAT: u16 = VM_VALUE_SELECTION;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -653,7 +656,8 @@ fn operation_requirements(program: &Program) -> (u16, bool, bool) {
                 super::LoweringKind::AggregateDisplay
                 | super::LoweringKind::AggregateEquality
                 | super::LoweringKind::MatchBinding
-                | super::LoweringKind::MatchSelect,
+                | super::LoweringKind::MatchSelect
+                | super::LoweringKind::IfValue,
             ) => 12,
             Some(_) => 13,
             None => 6,
@@ -1349,7 +1353,9 @@ fn encode(
     )?;
     let ids = largest_ids(program);
     let format = data.formats(&records, || operation_version(program).0 >= 13);
-    let format = if exceeds_ir_ids(program, ids, prior_ir_capacity(format.map(|(ir, _)| ir))) {
+    let format = if data != records::Data::ValueSelection
+        && exceeds_ir_ids(program, ids, prior_ir_capacity(format.map(|(ir, _)| ir)))
+    {
         Some((IR_EXPANDED_IDS, VM_EXPANDED_IDS))
     } else {
         format
@@ -2870,7 +2876,10 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     let format = data
         .formats(&image.records, || split_index || required >= 13)
         .map(|(ir, _)| ir);
-    let required_format = if image.format_version == IR_EXPANDED_IDS {
+    let required_format = if data == records::Data::ValueSelection {
+        // IR 62 already includes the expanded IDs. Replacing it would lose the branch kind.
+        format
+    } else if image.format_version == IR_EXPANDED_IDS {
         if !exceeds_ir_ids(&program, largest_ids(&program), prior_ir_capacity(format)) {
             return Err("IR format exceeds the required capacity");
         }
@@ -2915,7 +2924,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     }
     functions::check_helpers(&program, image.format_version)?;
     if format == Some(IR_PROCESS_SESSIONS)
-        || (image.format_version == IR_EXPANDED_IDS && process::has_session_wrapper(&sources))
+        || (image.format_version >= IR_EXPANDED_IDS && process::has_session_wrapper(&sources))
     {
         process::check_session_calls(&program, &sources)?;
     }
