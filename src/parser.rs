@@ -371,12 +371,11 @@ impl Parser {
         while !matches!(self.peek().kind, TokenKind::RightBrace) {
             let (name, name_span) = self.expect_identifier()?;
             self.expect_simple(TokenKind::Colon)?;
-            let (binding, binding_span) = self.expect_identifier()?;
+            let binding = self.tuple_pattern_item()?;
             fields.push(crate::ast::PatternField {
                 name,
                 name_span,
                 binding,
-                binding_span,
             });
             if !matches!(self.peek().kind, TokenKind::Comma) {
                 break;
@@ -445,7 +444,7 @@ impl Parser {
                 (Vec::new(), Some(Box::new(value)), end)
             } else {
                 let (body, end) =
-                    self.parse_block_with(arm.fields.iter().map(|f| f.binding.as_str()))?;
+                    self.parse_block_with(arm.bindings().into_iter().map(|(name, _)| name))?;
                 (body, None, end)
             };
             arm.guard = guard;

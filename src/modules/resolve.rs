@@ -370,18 +370,6 @@ impl Resolver<'_> {
         Ok(())
     }
 
-    fn tuple_pattern(&self, pattern: &crate::ast::TuplePattern) -> Result<(), Diagnostic> {
-        use crate::ast::TuplePatternItem;
-        for item in &pattern.items {
-            match item {
-                TuplePatternItem::Name(name, span) if name != "_" => self.binding(name, *span)?,
-                TuplePatternItem::Name(..) => {}
-                TuplePatternItem::Tuple(inner) => self.tuple_pattern(inner)?,
-            }
-        }
-        Ok(())
-    }
-
     fn statements(&self, body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
         for statement in body.iter_mut() {
             self.statement(statement)?;
@@ -403,10 +391,8 @@ impl Resolver<'_> {
             "{}::{variant}",
             self.name(name, arm.variant_span, Kind::Type, false)?
         );
-        for field in &arm.fields {
-            if field.binding != "_" {
-                self.binding(&field.binding, field.binding_span)?;
-            }
+        for (name, span) in arm.bindings() {
+            self.binding(name, span)?;
         }
         if let Some(guard) = &mut arm.guard {
             self.expr(guard)?;
@@ -463,7 +449,9 @@ impl Resolver<'_> {
                 {
                     return Err(crate::modules::invalid_propagation(*at));
                 }
-                self.tuple_pattern(pattern)?;
+                for (name, span) in pattern.bindings() {
+                    self.binding(name, span)?;
+                }
                 if let TypeSpec::Explicit(ty) = type_spec {
                     self.ty(ty, false)?;
                 }

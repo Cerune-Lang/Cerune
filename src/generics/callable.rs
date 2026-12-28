@@ -289,8 +289,7 @@ impl Signature {
                     fields.push(PatternField {
                         name: capture.name.clone(),
                         name_span: capture.name_span,
-                        binding: capture.name.clone(),
-                        binding_span: capture.name_span,
+                        binding: TuplePatternItem::Name(capture.name.clone(), capture.name_span),
                     });
                     arguments.push(Expr {
                         kind: ExprKind::Variable(capture.name.clone()),

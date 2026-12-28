@@ -444,7 +444,20 @@ In the [division example](../../examples/value_selection.ceru), `Division` gives
 3. The compiler stores the right-hand side once in a temporary such as `$unpack_0`. Even if all positions are discarded, output and failures remain observable. Nested patterns read the required fields and bind them at the positions of the corresponding names. The user can reassign the extracted names when the declaration includes `mut`.
 4. HIR and later stages reuse product construction, field reads, comparison, copying and cleanup. Printing lists the values in order, as in `(12, 51)`. [Saved IR and VM programs](owned-routes.en.md) also check the mapping between types and elements at load time.
 
-A tuple pattern with matching types and arity always succeeds. For a [sum type](sum-types.en.md), first handle all alternatives with `match` or supply the mismatch action in binding-else. Updates to existing variables use one assignment at a time. This lets readers trace the order of writes when targets repeat or a later array index is out of range.
+A tuple pattern with matching types and arity always succeeds. In the [sum type](sum-types.en.md) pattern `Some { value: (key, _) }`, the compiler reads `value._0` from the captured subject when the tag is `Some`. The read points to the source location of `key`. The variant and guard determine which arm runs. The compiler checks tuple arity and types before execution.
+
+Updates to existing variables use one assignment at a time. This lets readers trace the order of writes when targets repeat or a later array index is out of range.
+
+The [array limit test](../../tests/dynamic_arrays.rs) stores a dynamic `[i64]` array in the first position of `([5, 6], 7)` and prints only the second value. Each array takes 16 bytes.
+
+| Pattern | Arrays live at the same time | Array capacity required |
+| --- | --- | ---: |
+| `pair: (_, n)` | Original enum and captured match subject | 32 B |
+| `pair: p` followed by `(_, n): = p;` | Both of those plus `p` and the saved right-hand side | 64 B |
+
+Both print `7` given sufficient capacity. One byte below each limit, the first form stops while copying the match subject and the second while saving the right-hand side. These figures measure capacity charged to the runtime's array limit.
+
+In the development Rust API, match `PatternField.binding` against `TuplePatternItem::Name(name, span)` or `TuplePatternItem::Tuple(pattern)`. Use `field.binding.span()` in place of the previous `binding_span` field.
 
 See the [syntax and examples](../reference/language.en.md) and [tests of types, evaluation order and stop locations](../../tests/support/tuple_bindings.rs).
 

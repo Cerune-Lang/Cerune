@@ -776,11 +776,7 @@ impl Expander<'_> {
     ) -> Result<(), Diagnostic> {
         self.variant(&mut arm.variant, &mut arm.type_arguments, arm.variant_span)?;
         self.evidence.scopes.push(HashMap::new());
-        for field in &arm.fields {
-            self.binding(&field.binding, field.binding_span)?;
-            let field_ty = self.field_type(&arm.variant, &field.name)?;
-            self.evidence.bind(&field.binding, field_ty);
-        }
+        self.bind_arm_fields(arm)?;
         if let Some(guard) = &mut arm.guard {
             self.expr(guard)?;
         }

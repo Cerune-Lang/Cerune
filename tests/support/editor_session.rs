@@ -68,8 +68,15 @@ fn decode(result: Output) -> Vec<Value> {
 
 #[test]
 fn tuple_pattern_diagnostic_marks_the_nested_pattern_until_the_next_edit() {
-    let uri = "untitled:tuple";
     let old = "fn pair()->(i64,(i64,bool)){return (1,(2,true));}\r\nprint(\"青🌙\");let(a,(b,c,d)):=pair();";
+    assert!(check_tuple_edit(old).ends_with("let (a, (b, _)): = pair();\n"));
+    assert!(check_tuple_edit(
+        "enum E { A { value: (i64,(i64,bool)) } }\r\nprint(\"青🌙\");match (E::A{value:(1,(2,true))}) { E::A{value:(a,(b,c,d))}=>{print(b);}, }",
+    ).contains("value: (a, (b, _))"));
+}
+
+fn check_tuple_edit(old: &str) -> String {
+    let uri = "untitled:tuple";
     let text = old.replace("(b,c,d)", "(b,_)");
     let out = session(vec![
         json!({"id":0,"method":"initialize","params":{"capabilities":{}}}),
@@ -83,19 +90,18 @@ fn tuple_pattern_diagnostic_marks_the_nested_pattern_until_the_next_edit() {
     let d = &out[1]["params"]["diagnostics"][0];
     assert_eq!(d["message"], "tuple has 2 elements, pattern has 3");
     // Count UTF-16 units after the moon and highlight only (b,c,d).
+    let line = old.lines().nth(1).unwrap();
+    let start = line.split_once("(b,c,d)").unwrap().0.encode_utf16().count();
     assert_eq!(
         d["range"],
-        json!({"start":{"line":1,"character":19},"end":{"line":1,"character":26}})
+        json!({"start":{"line":1,"character":start},"end":{"line":1,"character":start+7}})
     );
     assert_eq!(
         out[2]["params"],
         json!({"uri":uri,"version":2,"diagnostics":[]})
     );
     let formatted = out[3]["result"][0]["newText"].as_str().unwrap();
-    assert!(
-        formatted.ends_with("let (a, (b, _)): = pair();\n"),
-        "{formatted}"
-    );
+    formatted.to_owned()
 }
 
 #[test]

@@ -262,7 +262,7 @@ impl Resolver<'_> {
                     }
                     let previous = self.local_names.len();
                     self.local_names
-                        .extend(arm.fields.iter().map(|f| f.binding.clone()));
+                        .extend(arm.bindings().into_iter().map(|(name, _)| name.to_owned()));
                     if let Some(guard) = &mut arm.guard {
                         self.constant_expr(guard, budget, depth + 1)?;
                     }

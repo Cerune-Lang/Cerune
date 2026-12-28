@@ -184,6 +184,50 @@ impl Lowerer {
         }
         Ok(())
     }
+    // Read leaves directly from the captured subject. Discarded fields never
+    // need their own temporary or a copy of the enclosing tuple.
+    fn bind_payload<'a>(
+        &self,
+        pattern: &'a TuplePatternItem,
+        ty: &TypeRef,
+        value: Expr,
+        names: &mut HashSet<&'a str>,
+        body: &mut Vec<Stmt>,
+    ) -> Result<(), Diagnostic> {
+        match pattern {
+            TuplePatternItem::Name(name, span) if name != "_" => {
+                if !names.insert(name) {
+                    return Err(Diagnostic::new(
+                        format!("duplicate pattern binding {name}"),
+                        *span,
+                    ));
+                }
+                body.push(match_binding(name.clone(), ty.clone(), value));
+            }
+            TuplePatternItem::Name(..) => {}
+            TuplePatternItem::Tuple(tuple) => {
+                let fields = match &ty.kind {
+                    TypeRefKind::Named(name) if is_tuple_type(name) => self.types.get(name),
+                    _ => None,
+                }
+                .filter(|t| t.fields.len() == tuple.items.len())
+                .ok_or_else(|| {
+                    Diagnostic::new("tuple pattern does not match payload", tuple.span)
+                })?;
+                for (i, (part, field)) in tuple.items.iter().zip(&fields.fields).enumerate() {
+                    self.bind_payload(
+                        part,
+                        &field.type_ref,
+                        value.tuple_element(i, part.span()),
+                        names,
+                        body,
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn lower_match(
         &mut self,
         value: &mut Expr,
@@ -239,19 +283,13 @@ impl Lowerer {
                         field.name_span,
                     ));
                 }
-                if field.binding != "_" {
-                    if !bindings.insert(&field.binding) {
-                        return Err(Diagnostic::new(
-                            format!("duplicate pattern binding {}", field.binding),
-                            field.binding_span,
-                        ));
-                    }
-                    body.push(match_binding(
-                        field.binding.clone(),
-                        declared.type_ref.clone(),
-                        payload_access(&capture, &variant.name, &field.name, field.binding_span),
-                    ));
-                }
+                self.bind_payload(
+                    &field.binding,
+                    &declared.type_ref,
+                    payload_access(&capture, &variant.name, &field.name, field.binding.span()),
+                    &mut bindings,
+                    &mut body,
+                )?;
             }
             if let Some(field) = variant.fields.iter().find(|f| !fields.contains(&f.name)) {
                 return Err(Diagnostic::new(

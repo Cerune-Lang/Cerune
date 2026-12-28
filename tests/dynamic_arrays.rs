@@ -58,6 +58,23 @@ fn compare(source: &str, limit: u64) -> Result<String, ir_executor::ExecutionErr
     direct
 }
 #[test]
+fn tuple_payload_discards_skip_two_array_copies() {
+    let direct = r#"enum Choice { Hit { pair: ([i64], i64) } }
+        source: Choice = Choice::Hit { pair: (array_copy([5, 6]), 7) };
+        print(1);
+        match source { Choice::Hit { pair: (_, n) } => { print(n); }, }"#;
+    let named = direct
+        .replace("(_, n)", "pair")
+        .replace("print(n);", "(_, n): = pair; print(n);");
+    // Each array holds two i64s. Both forms keep the source and the subject.
+    // The two-step form also stores the whole payload and its unpacking temporary.
+    for (src, required) in [(direct, 32), (named.as_str(), 64)] {
+        assert_eq!(compare(src, required).unwrap(), "1\n7\n");
+        failure(src, required - 1, "allocation-limit-exceeded", "1\n");
+    }
+}
+
+#[test]
 fn deferred_call_and_return_transfer_the_saved_array_once() {
     let src = r#"fn show(v:[i64])->void { print(v); }
         fn get(early:bool)->[i64] {

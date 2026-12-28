@@ -88,7 +88,7 @@ impl Parser {
         })
     }
 
-    fn tuple_pattern_item(&mut self) -> ParseResult<TuplePatternItem> {
+    pub(super) fn tuple_pattern_item(&mut self) -> ParseResult<TuplePatternItem> {
         if self.peek().kind == TokenKind::LeftParen {
             return self.tuple_pattern().map(TuplePatternItem::Tuple);
         }

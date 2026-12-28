@@ -297,10 +297,7 @@ impl Expander<'_> {
             return Ok(None);
         };
         self.evidence.scopes.push(HashMap::new());
-        for field in &arm.fields {
-            let ty = self.field_type(&arm.variant, &field.name)?;
-            self.evidence.bind(&field.binding, ty);
-        }
+        self.bind_arm_fields(arm)?;
         let ty = self.value_type(result);
         self.evidence.scopes.pop();
         ty
@@ -510,16 +507,42 @@ impl Expander<'_> {
         Ok(out)
     }
 
-    fn unpack_items(
+    pub(super) fn bind_arm_fields(&mut self, arm: &MatchArm) -> Result<(), Diagnostic> {
+        for field in &arm.fields {
+            let ty = self.field_type(&arm.variant, &field.name)?;
+            self.bind_arm_pattern(&field.binding, ty)?;
+        }
+        Ok(())
+    }
+
+    fn bind_arm_pattern(
         &mut self,
-        pattern: &TuplePattern,
-        ty: &TypeRef,
-        base: &Expr,
-        mutable: bool,
-        out: &mut Vec<Stmt>,
+        item: &TuplePatternItem,
+        ty: Option<TypeRef>,
     ) -> Result<(), Diagnostic> {
-        let items = self
-            .elements(ty)
+        match item {
+            TuplePatternItem::Name(name, span) if name != "_" => {
+                self.binding(name, *span)?;
+                self.evidence.bind(name, ty);
+            }
+            TuplePatternItem::Name(..) => {}
+            TuplePatternItem::Tuple(pattern) => {
+                let elements = self.pattern_elements(pattern, ty.as_ref())?;
+                for (part, element) in pattern.items.iter().zip(elements) {
+                    self.bind_arm_pattern(part, Some(element))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn pattern_elements(
+        &self,
+        pattern: &TuplePattern,
+        ty: Option<&TypeRef>,
+    ) -> Result<Vec<TypeRef>, Diagnostic> {
+        let items = ty
+            .and_then(|ty| self.elements(ty))
             .ok_or_else(|| Diagnostic::new("a tuple pattern requires a tuple value", pattern.span))?
             .to_vec();
         if pattern.items.len() != items.len() {
@@ -532,36 +555,24 @@ impl Expander<'_> {
                 pattern.span,
             ));
         }
+        Ok(items)
+    }
+
+    fn unpack_items(
+        &mut self,
+        pattern: &TuplePattern,
+        ty: &TypeRef,
+        base: &Expr,
+        mutable: bool,
+        out: &mut Vec<Stmt>,
+    ) -> Result<(), Diagnostic> {
+        let items = self.pattern_elements(pattern, Some(ty))?;
         for (i, (part, ty)) in pattern.items.iter().zip(items).enumerate() {
-            let span = match part {
-                TuplePatternItem::Name(n, _) if n == "_" => continue,
-                TuplePatternItem::Name(_, span) => *span,
-                TuplePatternItem::Tuple(p) => p.span,
-            };
-            // All projections that extract a leaf originate at that leaf's name.
-            let mut path = base.clone();
-            let mut part_expr = &mut path;
-            loop {
-                part_expr.span = span;
-                let ExprKind::FieldAccess {
-                    base,
-                    field_name_span,
-                    ..
-                } = &mut part_expr.kind
-                else {
-                    break;
-                };
-                *field_name_span = span;
-                part_expr = base;
+            if matches!(part, TuplePatternItem::Name(name, _) if name == "_") {
+                continue;
             }
-            let access = Expr {
-                span,
-                kind: ExprKind::FieldAccess {
-                    base: Box::new(path),
-                    field_name: format!("_{i}"),
-                    field_name_span: span,
-                },
-            };
+            let span = part.span();
+            let access = base.tuple_element(i, span);
             match part {
                 TuplePatternItem::Name(name, _) => {
                     self.binding(name, span)?;

@@ -339,3 +339,81 @@ fn forward_results_match_the_same_types_after_the_definition() {
         "{err:?}"
     );
 }
+
+#[test]
+fn nested_payloads_bind_only_the_chosen_arm_and_keep_leaf_types() {
+    let source = r#"enum Entry<T> { Hit { row: T }, Missing }
+        fn load() -> Entry<(u8, (bool, i64))> {
+            print("load");
+            return Entry::<(u8, (bool, i64))>::Hit { row: (3u8, (true, 7)) };
+        }
+        fn choose(ok: bool) -> bool { print(ok); return !ok; }
+        fn read(row: Entry<(u8, (bool, i64))>) -> i64 {
+            Entry::<(u8, (bool, i64))>::Hit { row: (_, (_, n)) } = row else { return 0; };
+            return n;
+        }
+        (byte, n): = match load() {
+            Entry::<(u8, (bool, i64))>::Hit { row: (_, (ok, _)) } if choose(ok) => (0u8, 0),
+            Entry::<(u8, (bool, i64))>::Hit { row: (x, (_, v)) } => (x, v),
+            Entry::<(u8, (bool, i64))>::Missing {} => (1u8, 0),
+        };
+        print(byte + 1u8);
+        print(n);
+        print(read(load()));
+        print(read(Entry::<(u8, (bool, i64))>::Missing {}));"#;
+    let expected = "load\ntrue\n4\n7\nload\n7\n0\n";
+    compare(source, expected);
+    for style in [
+        format::LetStyle::Preserve,
+        format::LetStyle::Show,
+        format::LetStyle::Hide,
+    ] {
+        let pretty = format::format(source, style).unwrap();
+        assert_eq!(format::format(&pretty, style).unwrap(), pretty);
+        assert_eq!(run_vm(&pretty).unwrap(), expected);
+    }
+}
+
+#[test]
+fn nested_payload_copies_survive_replacing_the_original() {
+    compare(
+        r#"enum E { A { pair: (([i64],), bool) }, B }
+        mut input: E = E::A { pair: ((array_copy([8, 9]),), true) };
+        match input {
+            E::A { pair: ((xs,), _) } => {
+                input = E::B {};
+                print(xs);
+            },
+            E::B {} => { print(0); },
+        }"#,
+        "[8, 9]\n",
+    );
+}
+
+#[test]
+fn payloads_check_discarded_elements_and_repeated_names() {
+    let source = "enum E { A { x: (i64, bool), y: i64 } }
+        e: E = E::A { x: (1, true), y: 0 };
+        match e { E::A { x: (a, _), y: b } => { print(a); } }";
+    for (before, after, reason) in [
+        ("(a, _)", "(_,)", "tuple has 2 elements, pattern has 1"),
+        (
+            "(a, _)",
+            "(a, (_, _))",
+            "tuple pattern requires a tuple value",
+        ),
+        ("y: b", "y: a", "duplicate pattern binding a"),
+        ("(a, _)", "(a, a)", "duplicate pattern binding a"),
+    ] {
+        let bad = source.replace(before, after);
+        let err = compile_to_ir(&bad).unwrap_err();
+        assert!(err.message().contains(reason), "{bad}: {err:?}");
+    }
+    for bad in [
+        source.replace("(a, _)", "(a)"),
+        format!("{source} print(a);"),
+        source.replace("print(a);", "a: = 2; print(a);"),
+    ] {
+        assert!(compile_to_ir(&bad).is_err(), "{bad}");
+    }
+}
