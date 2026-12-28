@@ -220,6 +220,8 @@ The compiler measures the IR and VM JSON independently. Above 2 MiB, IR 43 becom
 
 When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds the limit, it uses IR 50 or VM 44 respectively. If the functions and IDs fit but the JSON exceeds 2 MiB, it uses IR 49 or VM 43. IR 60 applies at 4,097 functions, a NodeId of 131,072 or a BindingId of 32,768. VM 53 uses the same function and NodeId thresholds, counting IDs on instructions and constants. IR 47–54, 56–60 and VM 41–53 allow up to 8 MiB of JSON. Use a development compiler that reads the selected format for replay.
 
+Generated helpers can trigger IR 60 and VM 53 even for small sources. For example, a program using operations supported by IR 43 and VM 37 switches at 2,049 functions. See [function and ID limits](../design/owned-routes.en.md).
+
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
 To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved-application) with the development compiler, choose a trusted image file. Select the app with `--manifest` and `--target`. Pass the digest of the permissions file you reviewed in `project plan` with `--permissions-sha256` and choose the working directory with `--file-root`. If you omit all four options, the first file operation stops with `unconfigured`.

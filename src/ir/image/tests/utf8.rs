@@ -43,6 +43,10 @@ fn utf8_capacity_follows_the_ids_saved_on_each_route() {
         (4096, 16383, 1000, 43, 30),
         (4095, 16384, 1000, 43, 37),
         (4095, 1000, 16384, 43, 37),
+        (16383, 65535, 1000, 43, 37),
+        (16384, 65535, 1000, 60, 37),
+        (4095, 65536, 1000, 60, 53),
+        (4095, 1000, 65536, 60, 53),
     ] {
         let mut p = original.clone();
         let StatementKind::Binding { id, .. } = &mut p.statements[0].kind else {
@@ -60,7 +64,7 @@ fn utf8_capacity_follows_the_ids_saved_on_each_route() {
         let vm: Json = serde_json::from_slice(&vm).unwrap();
         assert_eq!(ir["format_version"], ir_version);
         assert_eq!(vm["vm_format_version"], vm_version);
-        if constant == 16384 {
+        if constant == 16384 || constant == 65536 {
             // Lowering the only high ID removes the reason for the extended format.
             let lower_id = |mut image: Json| {
                 *image.pointer_mut("/constants/0/expression/0").unwrap() = json!(1001);
@@ -68,7 +72,11 @@ fn utf8_capacity_follows_the_ids_saved_on_each_route() {
             };
             assert_eq!(
                 load_ir(&lower_id(ir)[..]).err(),
-                Some("data or source table does not match IR format")
+                Some(if constant == 65536 {
+                    "IR format exceeds the required capacity"
+                } else {
+                    "data or source table does not match IR format"
+                })
             );
             assert_eq!(
                 load_vm(&lower_id(vm)[..]).err(),

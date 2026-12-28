@@ -166,6 +166,32 @@ fn generated_helpers_count_even_when_multi_file_sources_fit_in_64_kib() {
 }
 
 #[test]
+fn short_source_with_many_ownership_helpers_uses_the_next_available_capacity() {
+    let mut code = String::from("import \"std:io\" as io;");
+    for n in 0..21 {
+        code.push_str(&format!(
+            "fn sub{n}()->void{{t:=concat(\"p\",\"q\");mut x:=1;"
+        ));
+        code.push_str(&"x=1;".repeat(100));
+        code.push('}');
+    }
+    code.push_str("sub0();print(1);");
+    let app = crate::modules::from_source(&code).unwrap();
+    let program = app.to_ir().unwrap();
+    assert!((2049..=4096).contains(&program.function_definitions.len()));
+    let depth = NonZeroU32::new(4).unwrap();
+    let ir = save_ir_with_sources(&program, &app.sources, depth).unwrap();
+    let loaded = load_ir(&ir[..]).unwrap();
+    assert_eq!(loaded.format_version(), IR_EXPANDED_IDS);
+    assert_eq!(loaded.program(), &program);
+    assert_eq!(ir_executor::run(loaded.program()).unwrap(), "1\n");
+    let vm = save_vm_with_sources(&program, &app.sources, depth).unwrap();
+    let loaded = load_vm(&vm[..]).unwrap();
+    assert_eq!(loaded.format_version(), VM_EXPANDED_IDS);
+    assert_eq!(crate::run_bytecode(loaded.program()).unwrap(), "1\n");
+}
+
+#[test]
 fn typed_constant_reference_can_require_more_ids_than_its_value() {
     let (mut p, sources) = project("const A:bool=true; print(A);");
     let StatementKind::Print { value } = &mut p.statements[0].kind else {

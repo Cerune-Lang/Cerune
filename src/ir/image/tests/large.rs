@@ -20,6 +20,16 @@ fn all_functions_count_towards_the_image_limit() {
         reject_edits(&ir, &[("/format_version", json!(IR_WIDE))]);
         reject_edits(&vm, &[("/vm_format_version", json!(VM_WIDE))]);
         if n == 128 {
+            // Append to the original named encoding to exercise the old reader.
+            let mut ir = ir;
+            let mut extra = ir["functions"][0].clone();
+            extra["signature"]["id"] = json!(128);
+            extra["signature"]["name"] = json!("task129");
+            ir["functions"].as_array_mut().unwrap().push(extra);
+            assert_eq!(
+                load_ir(&serde_json::to_vec(&ir).unwrap()[..]).err(),
+                Some("invalid function id")
+            );
             let mut extra = vm["functions"][0].clone();
             extra["name"] = json!("task129");
             vm["functions"].as_array_mut().unwrap().push(extra);
@@ -29,12 +39,11 @@ fn all_functions_count_towards_the_image_limit() {
             );
         }
     }
-    let code = functions(129);
-    let (ir, _) = compiled(&code);
-    assert_eq!(
-        load(&serde_json::to_vec(&ir).unwrap()[..]).err(),
-        Some("invalid function id")
-    );
+    let (ir, vm) = images(&functions(129));
+    assert_eq!(ir["format_version"], IR_EXPANDED_IDS);
+    assert_eq!(vm["vm_format_version"], VM_EXPANDED_IDS);
+    reject_edits(&ir, &[("/format_version", json!(IR_LARGE))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(VM_LARGE))]);
 }
 
 #[test]

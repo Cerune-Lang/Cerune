@@ -1005,6 +1005,16 @@ In a comparison build, repeating the name and type at every read brought the IR 
 
 The writer checks the function count and IDs stored in each image. The VM checks NodeIds on instructions, constant initializers and the expressions that read those constants. For example, if only the BindingId reaches 32,768, the compiler selects IR 60 and keeps the previous VM format.
 
+The types, operations and source sizes determine which earlier formats the program could use. Both the writer and the loader use the limits below. Exceeding any maximum for that program selects IR 60. VM 53 uses only the function count and NodeIds.
+
+| Earlier formats (examples) | Functions | Highest NodeId | Highest BindingId (IR) |
+| --- | ---: | ---: | ---: |
+| IR 34 / VM 29 | 128 | 4,095 | 1,023 |
+| IR 43 / VM 37 | 2,048 | 65,535 | 16,383 |
+| IR 50 / VM 44 | 4,096 | 131,071 | 32,767 |
+
+In the [short source test](../../src/ir/image/tests/project_ids.rs), 21 functions each create a string and update an integer 100 times. With the generated helpers and the imported module, the compiler counts 2,168 functions. That exceeds the 2,048 supported by IR 43 and VM 37, so the compiler selects IR 60 and VM 53.
+
 IR 60 and VM 53 each hold up to 8,192 functions. The writer reports `too many functions` at 8,193 or more. The JSON limit stays at 8 MiB. Source size limits and per-function limits on instructions and slots also stay the same. Programs that fit earlier formats keep the same bytes and loader limits.
 
 ### Which format stores 65 print statements?

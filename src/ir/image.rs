@@ -571,6 +571,16 @@ fn exceeds_ir_ids(program: &Program, (node, binding): (usize, usize), version: u
         || binding >= ir_binding_limit(version)
 }
 
+// Earlier formats could widen IDs only within their own family. A short
+// source can generate more helpers than its largest earlier format holds.
+fn prior_ir_capacity(data: Option<u16>) -> u16 {
+    match data {
+        Some(IR_MULTI_FILE..) => IR_LARGE_PROJECT,
+        Some(IR_UTF8..) => IR_ORDERED_BINDINGS,
+        _ => IR_LARGE,
+    }
+}
+
 fn project_ir_version(program: &Program, ids: (usize, usize)) -> u16 {
     if exceeds_ir_ids(program, ids, IR_MULTI_FILE) {
         IR_PROJECT_IDS
@@ -1324,10 +1334,11 @@ fn encode(
         records::Data::new(&constants, source.text(), &inputs.imports),
     )?;
     let ids = largest_ids(program);
-    let format = if exceeds_ir_ids(program, ids, IR_LARGE_PROJECT) {
+    let format = data.formats(&records, || operation_version(program).0 >= 13);
+    let format = if exceeds_ir_ids(program, ids, prior_ir_capacity(format.map(|(ir, _)| ir))) {
         Some((IR_EXPANDED_IDS, VM_EXPANDED_IDS))
     } else {
-        data.formats(&records, || operation_version(program).0 >= 13)
+        format
     };
     // Keep every source and helper ID. A large ID can require ordered
     // declarations even when the named encoding fits the byte limit.
@@ -2818,7 +2829,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         .formats(&image.records, || split_index || required >= 13)
         .map(|(ir, _)| ir);
     let required_format = if image.format_version == IR_EXPANDED_IDS {
-        if !exceeds_ir_ids(&program, largest_ids(&program), IR_LARGE_PROJECT) {
+        if !exceeds_ir_ids(&program, largest_ids(&program), prior_ir_capacity(format)) {
             return Err("IR format exceeds the required capacity");
         }
         Some(IR_EXPANDED_IDS)
