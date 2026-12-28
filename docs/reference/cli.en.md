@@ -14,6 +14,8 @@ This guide describes the CLI in this source tree. Run `cerune --version` to iden
 
 Add `--object` to save LIR, the machine listing, the origin records, the object map and `program.o` with origin symbols. Look up `object_assembly` in `manifest.json` to find the assembly corresponding to your choice of `--ssa`, `--pass` and `--reuse-registers`.
 
+Add `--emit` once per output name. Choose from `bytecode`, `c`, `llvm`, `qbe`, `wat` and `asm`. For example, `--emit bytecode --emit llvm` saves bytecode with an instruction-to-source map and both plain and annotated LLVM IR. Missing, duplicate or unknown names are errors.
+
 In a Cerune checkout, save local runs under the Git-ignored `target/` directory. Create `target/` first, then choose a fresh name such as `-o target/observe-demo` for each run. See [saved files and sharing checks](../design/observation-bundle.en.md).
 
 ## Call depth
@@ -25,7 +27,7 @@ Normal execution, generated routes, and Native build accept `--call-depth-limit 
 | run / run-ir / run-mir (including SSA) / run-vm | Pass the same limit alongside I/O and program arguments. runtime-v1 diagnostic mode emits complete call-v1 records for depth failures |
 | emit-c / emit-llvm / emit-qbe / emit-wat | Retain the limit and checks in generated artifacts. LLVM/QBE require an explicit target even for scalar-only programs |
 | emit-lir / emit-asm / emit-obj / build native | Generate from the same limited LIR. LIR records the value; ASM/Object retain checks and the diagnostic limit. Build manifests record call_depth_limit |
-| observe | Save baseline/SSA LIR and ASM using the same setting and record it in the manifest, without execution or changing settings through observation |
+| observe | Record the limit in the manifest and apply it to Native and any selected C, LLVM, QBE and WAT outputs. Bytecode takes its limit at execution time |
 | release native | Preserve the build setting unchanged. Older builds without a recorded limit remain unchanged; the release field is null (unknown) |
 | check / fmt / emit-sources / emit-ir / emit-mir / emit-bytecode | Reject this execution setting; source, common IR, and bytecode representations do not embed it |
 
@@ -153,7 +155,7 @@ cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]
 cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
 cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
 cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
-cerune observe <file> [--ssa [--pass <name>]] [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
+cerune observe <file> [--ssa [--pass <name>]] [--emit <name>]... [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
 cerune emit-mir <file> [--ssa] [-o <output.txt>]
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```

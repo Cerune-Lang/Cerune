@@ -7,7 +7,7 @@
 [`cerune observe`](https://github.com/Cerune-Lang/Cerune/issues/60) saves the source text, HIR, baseline MIR and annotated assembly from one compilation. Look up file names and the selected transformations in `manifest.json`.
 
 ```text
-cerune observe <file> [--ssa [--pass <name>]] [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
+cerune observe <file> [--ssa [--pass <name>]] [--emit <name>]... [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
 ```
 
 Choose `x86_64-unknown-linux-gnu` or `x86_64-pc-windows-msvc` with `--target`. You can also set the string and array heap limits and the call depth limit.
@@ -79,7 +79,7 @@ With `--reuse-registers`, v9 retains the selected LIR and original assembly and 
 
 ## Trace object bytes back to instructions and source
 
-`--object` includes the files saved by `--lir` and adds four more. The manifest uses `cerune-observation-v10`. Look up these keys in `artifacts` to find the files.
+`--object` includes the files saved by `--lir` and adds four more. Without `--emit`, the manifest uses `cerune-observation-v10`. Look up these keys in `artifacts` to find the files.
 
 | Key | File | What to inspect |
 | --- | --- | --- |
@@ -96,6 +96,41 @@ This example keeps the baseline assembly and encodes the SSA-derived instruction
 
 `--ssa --pass <name>` selects the transformed LIR. With `--reuse-registers`, `object_assembly` points to `reused_assembly`. The bundle retains earlier records for comparison and writes one `program.o` from the final selection. Its bytes match `emit-obj --annotate-origins` with the same input, target, limits and transformations.
 
+## Compare outputs from one compilation
+
+This example shows how a branch appears in bytecode, LLVM IR and assembly.
+
+```sh
+cerune observe examples/ir_stages/control_flow.ceru --ssa --emit bytecode --emit llvm --emit asm --target x86_64-unknown-linux-gnu -o target/observe-flow
+```
+
+Selecting any `--emit` output uses `cerune-observation-v11` in `manifest.json`. Omitting it preserves the existing format and files. The `emissions` array lists each selected name once in the order below. Look up a key in `artifacts` for the file and in `artifact_inputs` for its input.
+
+| `--emit` | Key | File | Input |
+| --- | --- | --- | --- |
+| `bytecode` | `bytecode` | `program.cebc` | `hir` |
+| `bytecode` | `bytecode_map` | `program.bytecode-map.json` | `bytecode` |
+| `c` | `c` | `program.c` | `hir` |
+| `llvm` | `llvm` | `program.ll` | `hir` |
+| `llvm` | `llvm_origins` | `program.origins.ll` | `hir` |
+| `qbe` | `qbe` | `program.qbe.ssa` | `hir` |
+| `wat` | `wat` | `program.wat` | `hir` |
+| `asm` | `plain_assembly` | `program.s` | Same input as the final selected annotated assembly |
+
+`program.cebc` contains the text listing from `emit-bytecode`. `program.s` matches plain `emit-asm` with the selected `--ssa`, `--pass` and `--reuse-registers` options. Outputs generated directly from HIR use the original HIR. LLVM IR includes both the default `emit-llvm` output and the version generated with `--annotate-origins`.
+
+`--target` applies to Native, C, LLVM and QBE. WAT and bytecode are target-independent. Every bundle includes Native generation, so the target is required and executor-only asynchronous tasks or FFI calls cause an error. If any selected output fails, Cerune reports the reason on stderr and cancels the entire save.
+
+To compare with individual `emit-*` commands, omit `--with-trace` and match the heap and call depth limits. Omit `--call-depth-limit` for `emit-bytecode`. The v11 manifest also records the default program argument limits of 4096 arguments (`argument_count_limit`) and 1048576 UTF-8 bytes in total (`argument_byte_limit`).
+
+When comparing two machines, check the source IDs and contents in `sources.json` first. For a relative import, `files[].name` can include the absolute path on the machine that loaded the file. Check the paths and the source text before sharing the folder.
+
+### Trace a bytecode branch to its condition
+
+The `schema` in `program.bytecode-map.json` is `cerune-bytecode-map-v1`. The `instructions` array covers every instruction, including compiler-generated ones, in function order followed by the top level. The `function` field holds the zero-based function number or `null` at the top level. The `pc` starts at zero for each function and again at the top level.
+
+In this example, look for instructions where `function` is `null`. On a jump for an `if`, `if_condition` gives the condition’s node ID. It is `null` elsewhere. The instruction’s own origin is `source.node`. Match `source.file` to a SourceId in `sources.json` and read the UTF-8 bytes from `source.start` up to but excluding `source.end`. Instructions without a source position have `source` set to `null`.
+
 ## Validation
 
-Use the [IR-stage examples](../../examples/ir_stages/README.en.md) to compare each file byte-for-byte with individual emits using identical options. Check both targets, multiple files, string bytes, heap budgets, determinism, input errors, and output collisions. Observing a program that would trap must not execute it.
+Use the [IR-stage examples](../../examples/ir_stages/README.en.md) to compare outputs byte-for-byte with their individual commands. Check instruction numbers and source positions in the bytecode map. Check both targets, multiple files, string bytes, heap budgets, determinism, input errors, and output collisions. Observing a program that would trap must not execute it.

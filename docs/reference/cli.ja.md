@@ -14,6 +14,8 @@
 
 `--object` を付けると、LIR、機械語一覧、出所の対応表、オブジェクト内の位置表、出所付きの `program.o` が加わります。`--ssa`、`--pass`、`--reuse-registers` で選んだ生成手順に対応するアセンブリは、`manifest.json` の `object_assembly` から確認できます。
 
+`--emit` で `bytecode`、`c`、`llvm`、`qbe`、`wat`、`asm` を追加できます。たとえば `--emit bytecode --emit llvm` で、命令とソース位置の対応表を含むバイトコードと、注釈あり・なしの LLVM IR を一緒に保存できます。名前の省略、重複、一覧にない名前はエラーです。
+
 Cerune のリポジトリで試すときは、Git の対象外になっている `target/` に保存します。親の `target/` を先に用意し、`-o target/observe-demo` のように毎回新しい名前を選びます。 [保存内容と共有前の確認](../design/observation-bundle.ja.md)を参照してください。
 
 ## 呼出し深さ
@@ -25,7 +27,7 @@ Cerune のリポジトリで試すときは、Git の対象外になっている
 | run / run-ir / run-mir（SSAを含む）/ run-vm | 同じ上限を入出力・プログラム引数と一緒に実行器へ渡す。runtime-v1指定時の深さ超過はcall-v1の全履歴を出力 |
 | emit-c / emit-llvm / emit-qbe / emit-wat | 同じ上限の検査と値を生成物に残す。LLVM・QBEはスカラーのみでも明示targetが必須 |
 | emit-lir / emit-asm / emit-obj / build native | 同じ上限付きLIRから生成。LIRに値、ASM・Objectに検査と診断用の上限値を保持。buildのmanifestにもcall_depth_limitを保存 |
-| observe | 同じ設定でbaseline／SSA由来のLIR・ASMを保存。manifestへ値を記録し、観測による実行や設定変更は行わない |
+| observe | 設定値を manifest に記録し、Native と追加の C・LLVM・QBE・WAT に適用。バイトコードの深さは実行時に指定 |
 | release native | buildに記録された設定を変更せず保持。以前のbuildで記録がない場合は追加せず、release側の値はnull（不明）とする |
 | check / fmt / emit-sources / emit-ir / emit-mir / emit-bytecode | この実行設定の指定を受け付けない。ソース・共通IR・bytecodeの表現自体には設定を埋め込まない |
 
@@ -153,7 +155,7 @@ cerune emit-qbe <file> [--with-trace] --target <triple> [-o <output.ssa>]
 cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
 cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
 cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
-cerune observe <file> [--ssa [--pass <name>]] [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
+cerune observe <file> [--ssa [--pass <name>]] [--emit <name>]... [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
 cerune emit-mir <file> [--ssa] [-o <output.txt>]
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
