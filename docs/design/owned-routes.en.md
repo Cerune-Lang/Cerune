@@ -1057,7 +1057,9 @@ The [channel example](../../experiments/images/channel.ceru) saves `(header >> 4
 
 For example, the image stores the type name and value of `255u8`. The loader checks the range 0 through 255. The executor checks addition for overflow at that width. An IR image preserves the numeric text of an `f32` literal. A VM image stores the 32 bits after rounding.
 
-The [VM verifier](../../src/ir/image/machine/verify.rs) starts at instruction zero and follows both successors of each conditional. At a join it checks the number and types of operands, then keeps only slots initialized on every incoming path. When a loop removes a slot from that set, the verifier revisits its successors. Invalid jumps, type errors and uninitialized reads fail before the first `print`.
+The [VM verifier](../../src/ir/image/machine/verify.rs) starts at instruction zero and follows both branches of each conditional, including [paths skipped by short-circuit evaluation](../../src/ir/image/tests/logical.rs). It records the incoming operand types and initialized slots for each instruction so it can compare them when another path or loop reaches the same instruction. At a join it checks the number and types of operands, then keeps only slots initialized on every incoming path. When a loop removes a slot from that set, the verifier revisits its successors. Invalid jumps, type errors and uninitialized reads fail before the first `print`.
+
+The verifier steps through one instruction on a working copy of its record. It checks the result against any existing record at each successor. To create a new record, it copies the working state only if more successors remain. For the last successor, it trims spare stack capacity and transfers the working state directly.
 
 The [IR reader](../../src/ir/image.rs) also accepts earlier experimental formats 1 through 5. Format 6 adds `f64`, `while`, `void` functions and source ID 0. Both routes use semantics version 1. The following programs illustrate earlier formats.
 

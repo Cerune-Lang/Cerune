@@ -374,6 +374,29 @@ impl State {
         }
         Ok(())
     }
+    // The last successor can take the working state. Keep only the live
+    // stack entries: spare capacity would otherwise accumulate at every PC.
+    fn finish_edge(
+        mut self,
+        to: usize,
+        states: &mut [Option<State>],
+        queue: &mut VecDeque<usize>,
+    ) -> Result<(), &'static str> {
+        let Some(dest @ None) = states.get_mut(to) else {
+            return self.edge(to, states, queue);
+        };
+        self.stack.shrink_to_fit();
+        self.checked.shrink_to_fit();
+        if let Some(owners) = &mut self.strings {
+            owners.trim_stack();
+        }
+        *dest = Some(self);
+        queue.push_back(to);
+        Ok(())
+    }
+
+    // At a fork we still need the working state for the next successor.
+    // A previously visited destination only needs a merge, even at a fork.
     fn edge(
         &self,
         to: usize,
@@ -650,7 +673,7 @@ fn body(
         initialized: Initialized::from_slots(0..params),
     };
     let loops = loops::inspect(steps, &logical, functions, equality, &copies.row_writes)?;
-    initial.edge(0, &mut states, &mut queue)?;
+    initial.finish_edge(0, &mut states, &mut queue)?;
     while let Some(pc) = queue.pop_front() {
         let mut state = states[pc].clone().expect("enqueued state");
         // An RHS cannot consume operands belonging to the enclosing call or expression.
@@ -1178,7 +1201,7 @@ fn body(
                 if matches!(op, Op::Break(_) | Op::Continue(_)) && !state.stack.is_empty() {
                     return Err("nonempty stack at loop transfer");
                 }
-                state.edge(to, &mut states, &mut queue)?;
+                state.finish_edge(to, &mut states, &mut queue)?;
                 continue;
             }
             Op::JumpIfFalse(to) | Op::For(to) | Op::AndThen(to) | Op::OrElse(to) => {
@@ -1200,7 +1223,7 @@ fn body(
         {
             owners.literal();
         }
-        state.edge(pc + 1, &mut states, &mut queue)?;
+        state.finish_edge(pc + 1, &mut states, &mut queue)?;
     }
     if states.iter().any(Option::is_none) {
         return Err("unreachable VM instruction");
@@ -1234,6 +1257,43 @@ mod tests {
                 assert_eq!(both.intersection(other), other);
             }
         }
+    }
+
+    #[test]
+    fn final_edge_preserves_the_stack_and_checks_the_destination() {
+        let mut states = vec![None; 2];
+        let mut queue = VecDeque::new();
+        let mut state = State {
+            stack: Vec::with_capacity(64),
+            checked: vec![7],
+            strings: Some(Owners::default()),
+            ..State::default()
+        };
+        state.push(Scalar::String);
+        state.strings.as_mut().unwrap().literal();
+        state.edge(0, &mut states, &mut queue).unwrap();
+        state.push(Scalar::Bool);
+        state.finish_edge(1, &mut states, &mut queue).unwrap();
+        assert_eq!(queue.drain(..).collect::<Vec<_>>(), [0, 1]);
+
+        let mut next = states[1].clone().unwrap();
+        assert_eq!(next.checked, [7]);
+        next.pop(Scalar::Bool).unwrap();
+        next.clone()
+            .finish_edge(0, &mut states, &mut queue)
+            .unwrap();
+        next.checked[0] = 8;
+        assert_eq!(
+            next.clone().finish_edge(0, &mut states, &mut queue),
+            Err("inconsistent stack at VM join")
+        );
+        next.pop(Scalar::String).unwrap();
+        next.strings.as_mut().unwrap().inspect().unwrap();
+        assert_eq!(
+            next.finish_edge(2, &mut states, &mut queue),
+            Err("invalid VM successor")
+        );
+        assert!(queue.is_empty());
     }
 
     #[test]
@@ -1271,7 +1331,10 @@ mod tests {
         incoming.edge(0, &mut states, &mut queue).unwrap();
         assert_eq!(queue.pop_front(), Some(0));
         incoming.initialized = Initialized::from_slots([1, 2, 64, 128, 191, 255]);
-        incoming.edge(0, &mut states, &mut queue).unwrap();
+        incoming
+            .clone()
+            .finish_edge(0, &mut states, &mut queue)
+            .unwrap();
         assert_eq!(
             states[0].as_ref().unwrap().initialized,
             Initialized::from_slots([1, 64, 128, 255])
