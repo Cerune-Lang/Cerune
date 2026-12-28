@@ -1,0 +1,70 @@
+import "std:env" as env;
+import "std:net::tcp" as tcp;
+import "std:net::tcp::task" as jobs;
+import "std:option" as opt;
+import "std:string::split" as split;
+import "std:task" as task;
+
+fn label(header: string) -> opt::Option<string> {
+    opt::Option::<(string, string)>::Some { value: (key, value) } = split::once(header, "=") else {
+        return opt::Option::<string>::None {};
+    };
+    if key != "label" || value == "" { return opt::Option::<string>::None {}; }
+    return opt::Option::<string>::Some { value: value };
+}
+
+fn collect(id: u64) -> void {
+    // A completed receive keeps its result, even if we request cancellation.
+    requested: = jobs::cancel(id);
+    if (requested == task::State::Unavailable {}) || (requested == task::State::Unknown {}) {
+        print(requested);
+        return;
+    }
+    if (jobs::wait(id) == task::State::Unavailable {}) { print("unavailable"); return; }
+    match jobs::poll(id) {
+        task::Poll::<tcp::Outcome>::Ready { value: reply } => {
+            print(reply.status);
+            print(reply.transferred);
+        },
+        task::Poll::<tcp::Outcome>::Cancelled { value: partial } => {
+            print("cancelled");
+            print(partial.transferred);
+        },
+        task::Poll::<tcp::Outcome>::Pending {} => { print("pending"); },
+        task::Poll::<tcp::Outcome>::Cancelling {} => { print("cancelling"); },
+        task::Poll::<tcp::Outcome>::Unknown {} => { print("unknown"); },
+        task::Poll::<tcp::Outcome>::Unavailable {} => { print("unavailable"); },
+    }
+}
+
+fn close_echo() -> void {
+    print(tcp::disconnect("echo").status);
+}
+
+fn preview(header: string) -> opt::Option<task::State> {
+    opened: = tcp::connect("echo");
+    if (opened.status != tcp::Status::Ok {}) {
+        print(opened.status);
+        return opt::Option::<task::State>::None {};
+    }
+    defer close_echo();
+    ticket: = jobs::receive_exact("echo", 2u64);
+    if ticket.id == 0u64 {
+        print(ticket.state);
+        return opt::Option::<task::State>::None {};
+    }
+    defer collect(ticket.id);
+
+    // Read the display setting while the peer prepares the greeting.
+    name: string = label(header)?;
+    print(name);
+    return opt::Option::<task::State>::Some { value: jobs::wait(ticket.id) };
+}
+
+fn main() -> void {
+    header: = match env::arg(0) {
+        env::Argument::Value { text: supplied } => supplied,
+        env::Argument::Missing {} => "",
+    };
+    print(preview(header));
+}

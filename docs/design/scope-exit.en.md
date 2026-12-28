@@ -23,6 +23,15 @@ Run `cerune run examples/scope_exit.ceru` to try three cases. The example's `rel
 
 In the [TCP example](../../examples/network/echo.ceru), `defer close_echo();` follows a successful connection. If the peer ends its output before sending the greeting byte, the program finishes the read, prints a message, then disconnects. The helper prints the disconnect status. [Tests](../../tests/tcp_client.rs) use a fresh loopback connection per run and check the count and order of operations and the output with tracing enabled.
 
+### Collect a receive result before disconnecting
+
+The [display label example](../../examples/network/scoped_receive.ceru) registers `defer close_echo();` after connecting and `defer collect(ticket.id);` after starting the receive. The later registration runs first.
+
+- If the label is missing, `label(header)?` returns `None` from the function. The `collect` helper requests cancellation, calls `wait` for the receive to finish, then calls `poll` to collect the result, including the number of bytes already received.
+- With a label, evaluating the return value calls `wait` first. The later cancellation request leaves the completed result in `Ready`. The second `wait` in `collect` still leaves that result available for a single `poll`.
+
+[Loopback tests](../../tests/tcp_client/tasks.rs) check both paths with tracing on and off for identical output, one connection and one disconnect. The `--trace-tcp` record shows one `tcp.take` for the same ticket before the disconnect.
+
 ## Why register a call?
 
 Cerune programs can copy a connection name or a slot number. Closing the resource for every copy would risk closing the same resource twice.
