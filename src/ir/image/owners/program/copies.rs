@@ -49,14 +49,13 @@ impl Copies {
                 S::For { body: items, .. } => {
                     if let Some(S::Assignment { target, value }) = items.last().map(|s| &s.kind)
                         && !target.projections.is_empty()
-                        && pending.remove(&value.id)
+                        && pending.contains(&value.id)
                     {
                         let (seed, prior) = body[..i]
                             .split_last()
                             .ok_or("missing fixed row copy source")?;
-                        fixed_rows(prior, seed, s)?;
-                        self.seeds.insert(seed.id);
-                        self.row_writes.insert(value.id);
+                        fixed_source(prior, seed)?;
+                        fixed_rows(seed, s, pending, self)?;
                     }
                     self.block(items, records, layouts, pending)?;
                 }
@@ -180,20 +179,9 @@ impl Copies {
     }
 }
 
-// The outer loop copies each row once, in order. The inner allocation and
-// its complete fill loop are checked independently by dynamic::sequences.
-fn fixed_rows(prior: &[Statement], seed: &Statement, cycle: &Statement) -> Check {
-    let S::Binding {
-        id: dst,
-        name,
-        mutable: true,
-        borrowed: false,
-        ty: Type::Array { length, element },
-        value,
-        ..
-    } = &seed.kind
-    else {
-        return Err("missing fixed row copy destination");
+fn fixed_source(prior: &[Statement], seed: &Statement) -> Check {
+    let S::Binding { value, .. } = &seed.kind else {
+        return Err("missing fixed row copy source");
     };
     let source = match &value.kind {
         E::FieldAccess { base, .. } => variable(base),
@@ -204,12 +192,34 @@ fn fixed_rows(prior: &[Statement], seed: &Statement, cycle: &Statement) -> Check
         .iter()
         .rev()
         .find(|s| !matches!(value.kind, E::FieldAccess { .. }) || !same_record_field(s, source));
-    if !records::temporary(name)
-        || !matches!(borrowed.map(|s| &s.kind),
-            Some(S::Binding { id, borrowed: true, mutable: false, .. }) if Some(id.0) == source)
-        || !matches!(element.as_ref(), Type::DynamicArray { .. })
-        || seed.span != cycle.span
+    if !matches!(borrowed.map(|s| &s.kind),
+        Some(S::Binding { id, borrowed: true, mutable: false, .. }) if Some(id.0) == source)
     {
+        return Err("invalid fixed row copy source");
+    }
+    Ok(())
+}
+
+// Only the outer seed comes from a borrow. Each inner seed must be the
+// current row of its parent and finish copying before the parent advances.
+fn fixed_rows(
+    seed: &Statement,
+    cycle: &Statement,
+    pending: &mut HashSet<NodeId>,
+    plan: &mut Copies,
+) -> Check {
+    let S::Binding {
+        id: dst,
+        name,
+        mutable: true,
+        borrowed: false,
+        ty: Type::Array { length, element },
+        ..
+    } = &seed.kind
+    else {
+        return Err("missing fixed row copy destination");
+    };
+    if !records::temporary(name) || seed.span != cycle.span {
         return Err("invalid fixed row copy source");
     }
     let S::For {
@@ -237,23 +247,41 @@ fn fixed_rows(prior: &[Statement], seed: &Statement, cycle: &Statement) -> Check
     {
         return Err("fixed row copy must cover the full length");
     }
-    let [read, range, count, alloc, fill, write] = body.as_slice() else {
-        return Err("incomplete fixed row copy");
+    let (item, result, write) = match (element.as_ref(), body.as_slice()) {
+        (Type::DynamicArray { .. }, [read, range, count, alloc, fill, write]) => {
+            let (row, item) = binding(read, true)?;
+            (item, row_copy(row, range, count, alloc, fill)?, write)
+        }
+        (Type::Array { .. }, [read, inner, write]) => {
+            let S::Binding { id, value, ty, .. } = &read.kind else {
+                return Err("missing nested fixed row");
+            };
+            if ty != element.as_ref() || read.span != cycle.span {
+                return Err("invalid nested fixed row");
+            }
+            fixed_rows(read, inner, pending, plan)?;
+            (value, *id, write)
+        }
+        _ => return Err("incomplete fixed row copy"),
     };
-    let (row, item) = binding(read, true)?;
     if !matches!(&item.kind, E::Index { base, index }
         if variable(base) == Some(dst.0) && variable(index) == Some(cursor.0))
     {
         return Err("wrong fixed row read");
     }
-    let result = row_copy(row, range, count, alloc, fill)?;
-    if !matches!(&write.kind, S::Assignment { target, value }
-            if target.id == *dst && variable(value) == Some(result.0)
-                && matches!(target.projections.as_slice(), [AssignmentProjection::Index { index, .. }]
-                    if variable(index) == Some(cursor.0) && index.span == cycle.span))
+    let S::Assignment { target, value } = &write.kind else {
+        return Err("missing fixed row destination");
+    };
+    if target.id != *dst
+        || variable(value) != Some(result.0)
+        || !matches!(target.projections.as_slice(), [AssignmentProjection::Index { index, .. }]
+            if variable(index) == Some(cursor.0) && index.span == cycle.span)
+        || !pending.remove(&value.id)
     {
         return Err("wrong fixed row destination");
     }
+    plan.seeds.insert(seed.id);
+    plan.row_writes.insert(value.id);
     Ok(())
 }
 

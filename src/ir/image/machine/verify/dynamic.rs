@@ -301,7 +301,7 @@ fn fixed_rows(
     ends: &[Option<usize>],
     copies: &mut Copies,
 ) -> Result<(), &'static str> {
-    let [Op::Store(dst), tail @ ..] = &ops[seed..] else {
+    let Op::Store(dst) = ops[seed] else {
         return Ok(());
     };
     let Some(slot) = b.slots.get(*dst) else {
@@ -312,11 +312,33 @@ fn fixed_rows(
     };
     if !slot.mutable
         || !records::temporary(&slot.name)
-        || !matches!(ValueType::from(array.element), ValueType::Dynamic { .. })
+        || !array.element.dynamic_row()
+        || copies.seeds.contains_key(&seed)
     {
         return Ok(());
     }
     let start = fixed_source(b, &ops[..seed], slot.ty)?;
+    let mut allowed = Vec::new();
+    let exit = fixed_loop(b, ops, seed, ends, copies, &mut allowed)?;
+    reject_incoming(ops, start..exit, &allowed)
+}
+
+// Each nested loop drops one fixed dimension. Only its parent can enter
+// it, and its first instruction after the loop must write back that row.
+fn fixed_loop(
+    b: &Body,
+    ops: &[&Op],
+    seed: usize,
+    ends: &[Option<usize>],
+    copies: &mut Copies,
+    allowed: &mut Vec<usize>,
+) -> Result<usize, &'static str> {
+    let [Op::Store(dst), tail @ ..] = &ops[seed..] else {
+        return Err("missing VM fixed row destination");
+    };
+    let ValueType::Array(array) = b.slots[*dst].ty else {
+        return Err("invalid VM fixed row type");
+    };
     let [
         Op::I64(0),
         Op::Store(cursor),
@@ -364,14 +386,33 @@ fn fixed_rows(
     {
         return Err("invalid VM fixed row loop");
     }
-    let mut allowed = vec![seed + 6, *exit - 1];
-    if row_copy(copy, end, ends, copies, &mut allowed)? != *value {
-        return Err("wrong VM row replacement");
+    allowed.extend([seed + 6, *exit - 1]);
+    let element = ValueType::from(array.element);
+    match element {
+        ValueType::Dynamic { .. } => {
+            if row_copy(copy, end, ends, copies, allowed)? != *value {
+                return Err("wrong VM row replacement");
+            }
+        }
+        ValueType::Array(_) => {
+            let [Op::Store(child), ..] = copy else {
+                return Err("missing nested VM fixed row");
+            };
+            if child != value
+                || span(row_start) != span(seed)
+                || b.slots
+                    .get(*child)
+                    .is_none_or(|s| !s.mutable || !records::temporary(&s.name) || s.ty != element)
+                || fixed_loop(b, ops, row_start, ends, copies, allowed)? != end
+            {
+                return Err("invalid nested VM fixed row");
+            }
+        }
+        _ => return Err("wrong VM row type"),
     }
-    reject_incoming(ops, start..*exit, &allowed)?;
     copies.seeds.insert(seed, *exit);
     copies.row_writes.insert(end + 3);
-    Ok(())
+    Ok(*exit)
 }
 
 // The compiler borrows one product and copies its fields in declaration

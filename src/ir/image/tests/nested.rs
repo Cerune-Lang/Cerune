@@ -139,21 +139,39 @@ fn copying_fixed_rows_preserves_each_allocation_and_failure_site() {
     use crate::runtime::array_heap::{ArrayCounts, count_array_ops};
 
     let depth = NonZeroU32::new(128).unwrap();
+    let rows = (
+        "mut row:[[i64];2]=[array_copy([2]),array_copy([3])];",
+        "[[2], [3]]",
+        "[[9], [3]]",
+    );
+    let nested = (
+        "mut row:[[[i64];2];2]=[[array_copy([2]),array_copy([3])],[array_copy([4]),array_copy([5])]];",
+        "[[[2], [3]], [[4], [5]]]",
+        "[[[2], [9]], [[4], [5]]]",
+    );
     // Each nonempty row needs eight bytes. Replacing a row allocates the
     // new one before releasing the old one, while editing an item does not.
-    for (write, limit, stop) in [
-        ("row[0][0]=9;", 31, Some((3, 7, "row"))),
-        ("row[0][0]=9;", 32, None),
+    for ((init, before, after), write, limit, stop) in [
+        (rows, "row[0][0]=9;", 31, Some((3, 7, "row"))),
+        (rows, "row[0][0]=9;", 32, None),
         (
+            rows,
             "row[0]=array_copy([9]);",
             39,
             Some((4, 8, "array_copy([9])")),
         ),
-        ("row[0]=array_copy([9]);", 40, None),
+        (rows, "row[0]=array_copy([9]);", 40, None),
+        (nested, "row[0][1][0]=9;", 63, Some((3, 7, "row"))),
+        (nested, "row[0][1][0]=9;", 64, None),
+        (
+            nested,
+            "row[0][1]=array_copy([9]);",
+            71,
+            Some((4, 11, "array_copy([9])")),
+        ),
+        (nested, "row[0][1]=array_copy([9]);", 72, None),
     ] {
-        let code = format!(
-            "mut row:[[i64];2]=[array_copy([2]),array_copy([3])];\nprint(row);\ncopy:=row;\n{write}\nprint(copy);print(row);"
-        );
+        let code = format!("{init}\nprint(row);\ncopy:=row;\n{write}\nprint(copy);print(row);");
         let map = SourceMap::with_anonymous("rows.ceru", code);
         let file = map.get(crate::source::SourceId::ANONYMOUS).unwrap();
         let mut original = crate::compile_source_to_ir(file).unwrap();
@@ -171,7 +189,7 @@ fn copying_fixed_rows_preserves_each_allocation_and_failure_site() {
         if let Some((line, column, expression)) = stop {
             let error = result.unwrap_err();
             let vm_error = machine.unwrap_err();
-            assert_eq!(error.output(), "[[2], [3]]\n");
+            assert_eq!(error.output(), format!("{before}\n"));
             assert_eq!(vm_error.vm_error().output(), error.output());
             let failure = error.runtime_failure().unwrap();
             assert_eq!(vm_error.runtime_failure(), Some(failure));
@@ -180,7 +198,7 @@ fn copying_fixed_rows_preserves_each_allocation_and_failure_site() {
             assert_eq!((pos.line(), pos.column()), (line, column));
             assert_eq!(map.slice(failure.span), Some(expression));
         } else {
-            let expected = "[[2], [3]]\n[[2], [3]]\n[[9], [3]]\n";
+            let expected = format!("{before}\n{before}\n{after}\n");
             assert_eq!(result.unwrap(), expected);
             assert_eq!(machine.unwrap(), expected);
             let allocations = (limit / 8) as usize;
@@ -261,6 +279,55 @@ fn fixed_row_copies_must_finish_each_row_before_advancing() {
             (&format!("{steps}/63/op/i64"), json!(2)),
             (&format!("{steps}/33/op/for"), json!(62)),
             (&format!("{steps}/66/op/jump"), json!(30)),
+        ],
+    );
+}
+
+#[test]
+fn nested_fixed_row_copies_match_the_parent_cursor_and_finish_before_writeback() {
+    let (ir, vm) = images("row:[[[i64];1];1]=[[array_copy([2])]]; copy:=row;");
+    let copy = &ir["entry"]["top_level"][1]["op"]["bind"]["value"]["op"]["call"]["id"];
+    let body = format!("/functions/{copy}/body");
+    let outer = format!("{body}/2/op/for");
+    let inner = format!("{outer}/body/1/op/for");
+    let cursor = ir
+        .pointer(&format!("{outer}/initializer/op/bind/declaration"))
+        .unwrap();
+    let borrowed = ir
+        .pointer(&format!("{inner}/body/0/op/bind/declaration"))
+        .unwrap();
+    reject_edits(
+        &ir,
+        &[
+            (&format!("{outer}/condition/op/less_i64/1/op/i64"), json!(0)),
+            (&format!("{inner}/condition/op/less_i64/1/op/i64"), json!(0)),
+            (&format!("{outer}/body/0/op/bind/mutable"), json!(false)),
+            (
+                &format!("{inner}/body/5/op/set_element/index/op/read"),
+                cursor.clone(),
+            ),
+            (
+                &format!("{inner}/body/5/op/set_element/value/op/read"),
+                borrowed.clone(),
+            ),
+        ],
+    );
+
+    let steps = format!("{body}/instructions");
+    // Slots 3 and 5 are distinct counters even when both dimensions are one.
+    // The inner loop ends at 77, where the outer loop writes back slot 4.
+    reject_edits(
+        &vm,
+        &[
+            (&format!("{steps}/7/op/i64"), json!(0)),
+            (&format!("{steps}/10/op/load"), json!(1)),
+            (&format!("{steps}/17/op/i64"), json!(0)),
+            (&format!("{steps}/19/op/for"), json!(78)),
+            (&format!("{steps}/21/op/load"), json!(3)),
+            (&format!("{steps}/68/op/load"), json!(3)),
+            (&format!("{steps}/70/op/load"), json!(6)),
+            (&format!("{steps}/76/op/jump"), json!(6)),
+            (&format!("{steps}/77/op/load"), json!(5)),
         ],
     );
 }
