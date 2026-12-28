@@ -5,10 +5,17 @@ use super::{Argument, Expander, type_key};
 use crate::{ast::*, diagnostic::Diagnostic, source::Span};
 use std::collections::HashMap;
 
+// Only declared or otherwise decisive types participate in generic inference.
+// A default for an unsuffixed local can still type a later tuple element.
+pub(super) enum LocalType {
+    Known(TypeRef),
+    Default(TypeRef),
+}
+
 #[derive(Default)]
 pub(super) struct Evidence {
     // None masks an outer declaration when the inner type is not yet known.
-    pub scopes: Vec<HashMap<String, Option<TypeRef>>>,
+    pub scopes: Vec<HashMap<String, Option<LocalType>>>,
     pub applications: HashMap<String, (String, Vec<TypeRef>)>,
     pub constants: HashMap<String, TypeRef>,
     results: HashMap<String, TypeRef>,
@@ -16,7 +23,18 @@ pub(super) struct Evidence {
 impl Evidence {
     pub fn bind(&mut self, name: &str, ty: Option<TypeRef>) {
         if let Some(scope) = self.scopes.last_mut() {
-            scope.insert(name.to_owned(), ty);
+            scope.insert(name.to_owned(), ty.map(LocalType::Known));
+        }
+    }
+    pub fn bind_default(&mut self, name: &str, ty: Option<TypeRef>) {
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.insert(name.to_owned(), ty.map(LocalType::Default));
+        }
+    }
+    pub fn local_type(&self, name: &str) -> Option<TypeRef> {
+        match self.scopes.iter().rev().find_map(|s| s.get(name))? {
+            Some(LocalType::Known(t) | LocalType::Default(t)) => Some(t.clone()),
+            None => None,
         }
     }
     pub fn result(
@@ -47,6 +65,10 @@ impl Expander<'_> {
             Some((name, args)) => (name.as_str(), args.as_slice()),
             None => (owner, &[][..]),
         };
+        if name == TUPLE {
+            let index: usize = field.strip_prefix('_')?.parse().ok()?;
+            return Some(args.get(index)?.kind.clone());
+        }
         let decl = self.declared_types.get(name)?;
         let mut ty = decl
             .fields
@@ -77,7 +99,8 @@ impl Expander<'_> {
             E::Variable(name) => {
                 let local = self.evidence.scopes.iter().rev().find_map(|s| s.get(name));
                 let ty = match local {
-                    Some(local) => local.as_ref()?,
+                    Some(Some(LocalType::Known(ty))) => ty,
+                    Some(_) => return None,
                     None => self.evidence.constants.get(name)?,
                 };
                 ty.kind.clone()

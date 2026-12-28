@@ -44,6 +44,7 @@ fn check_names<'a, 'b: 'a>(
             StmtKind::Binding { name, .. } | StmtKind::Propagate { name, .. } => {
                 add(name, stmt.span)?
             }
+            StmtKind::TupleBinding { pattern, .. } => add_tuple_names(pattern, &mut add)?,
             StmtKind::BindingElse { arm, .. } => {
                 for f in &arm.fields {
                     if f.binding != "_" {
@@ -52,6 +53,21 @@ fn check_names<'a, 'b: 'a>(
                 }
             }
             _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn add_tuple_names<'a>(
+    pattern: &'a crate::ast::TuplePattern,
+    add: &mut impl FnMut(&'a str, Span) -> ParseResult<()>,
+) -> ParseResult<()> {
+    use crate::ast::TuplePatternItem;
+    for item in &pattern.items {
+        match item {
+            TuplePatternItem::Name(name, span) if name != "_" => add(name, *span)?,
+            TuplePatternItem::Name(..) => {}
+            TuplePatternItem::Tuple(inner) => add_tuple_names(inner, add)?,
         }
     }
     Ok(())

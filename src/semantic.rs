@@ -170,7 +170,10 @@ impl SemanticModel {
                 let arguments = applied
                     .arguments
                     .iter()
-                    .map(|ty| self.resolve_type_ref(ty).map(|ty| self.type_name(ty)))
+                    .map(|ty| {
+                        self.resolve_type_ref(ty)
+                            .map(|ty| self.specialization_key(&ty))
+                    })
                     .collect::<SemanticResult<Vec<_>>>()?;
                 let id = self
                     .type_instances
@@ -244,6 +247,19 @@ impl SemanticModel {
         Ok(ty)
     }
 
+    // Specializations use interned product names, even when diagnostics
+    // display the element types of a tuple.
+    fn specialization_key(&self, ty: &Type) -> String {
+        match ty {
+            Type::Named(id) => self.type_definition(*id).name.clone(),
+            Type::DynamicArray { element } => format!("[{}]", self.specialization_key(element)),
+            Type::Array { element, length } => {
+                format!("[{}; {length}]", self.specialization_key(element))
+            }
+            _ => self.type_name(ty.clone()),
+        }
+    }
+
     pub fn type_name(&self, ty: Type) -> String {
         match ty {
             Type::Bool => "bool".into(),
@@ -251,7 +267,20 @@ impl SemanticModel {
             Type::Integer(integer) => integer.name().into(),
             Type::F32 => "f32".into(),
             Type::F64 => "f64".into(),
-            Type::Named(id) => self.type_definition(id).name.clone(),
+            Type::Named(id) => {
+                let definition = self.type_definition(id);
+                if crate::ast::is_tuple_type(&definition.name) {
+                    let fields = definition
+                        .fields
+                        .iter()
+                        .map(|f| self.type_name(f.ty.clone()))
+                        .collect::<Vec<_>>();
+                    let comma = if fields.len() == 1 { "," } else { "" };
+                    format!("({}{comma})", fields.join(", "))
+                } else {
+                    definition.name.clone()
+                }
+            }
             Type::DynamicArray { element } => format!("[{}]", self.type_name(*element)),
             Type::Array { element, length } => {
                 format!("[{}; {length}]", self.type_name(*element))
@@ -287,6 +316,18 @@ pub fn analyze(program: &Program) -> SemanticResult<SemanticModel> {
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
     let mut model = analyze_lowered(&program).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
+    for definition in &model.type_definitions {
+        if ast::is_tuple_type(&definition.name) {
+            let arguments = definition
+                .fields
+                .iter()
+                .map(|field| model.specialization_key(&field.ty))
+                .collect();
+            model
+                .type_instances
+                .insert((ast::TUPLE.to_owned(), arguments), definition.id);
+        }
+    }
     for (name, origin) in lowered.type_origins {
         model
             .type_instances
@@ -888,6 +929,9 @@ fn check_statements(
         match &statement.kind {
             StmtKind::Propagate { operator, .. } => {
                 return Err(crate::modules::invalid_propagation(*operator));
+            }
+            StmtKind::TupleBinding { .. } => {
+                unreachable!("tuple bindings expand before type checking")
             }
             StmtKind::Block(body) => {
                 scopes.push(HashMap::new());

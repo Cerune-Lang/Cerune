@@ -1,6 +1,7 @@
 mod bindings;
 mod limits;
 mod selection;
+mod tuples;
 pub use limits::{MAX_EXPRESSION_DEPTH, MAX_SYNTAX_NESTING};
 
 use crate::ast::{
@@ -52,7 +53,7 @@ pub fn parse(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
 /// Source spelling of a binding; not part of its execution semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BindingSyntax {
-    /// Starts at the optional let, mut, binding name or variant path.
+    /// Starts at the optional let, mut, binding name, tuple pattern or variant path.
     pub start: Span,
     pub let_span: Option<Span>,
 }
@@ -840,7 +841,7 @@ impl Parser {
         }
         match &self.peek().kind {
             TokenKind::Match => self.parse_match(),
-            TokenKind::Mut => self.parse_binding(),
+            TokenKind::Mut | TokenKind::LeftParen => self.parse_binding(),
             TokenKind::Identifier(_) => match &self.peek_next().kind {
                 TokenKind::Colon => self.parse_binding(),
                 TokenKind::ColonColon => {
@@ -887,10 +888,11 @@ impl Parser {
 
     fn has_let_prefix(&self) -> bool {
         matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "let")
-            && matches!(
-                self.peek_next().kind,
-                TokenKind::Identifier(_) | TokenKind::Mut
-            )
+            && match self.peek_next().kind {
+                TokenKind::Identifier(_) | TokenKind::Mut => true,
+                TokenKind::LeftParen => self.let_before_tuple(),
+                _ => false,
+            }
     }
 
     fn binding_start(&mut self) -> usize {
@@ -911,6 +913,9 @@ impl Parser {
             self.advance();
         }
 
+        if self.peek().kind == TokenKind::LeftParen {
+            return self.parse_tuple_binding(start, mutable);
+        }
         let token = self.advance().clone();
 
         let name = match token.kind {
@@ -1084,6 +1089,9 @@ impl Parser {
     }
 
     fn parse_type_inner(&mut self) -> ParseResult<TypeRef> {
+        if self.peek().kind == TokenKind::LeftParen {
+            return self.parse_tuple_type();
+        }
         if matches!(self.peek().kind, TokenKind::Fn) {
             let start = self.advance().span.start();
             self.expect_simple(TokenKind::LeftParen)?;
@@ -1907,6 +1915,9 @@ impl Parser {
 
             TokenKind::LeftParen => {
                 let expr = self.parse_expression()?;
+                if self.peek().kind == TokenKind::Comma {
+                    return self.parse_tuple_value(span.start(), expr);
+                }
                 let closing_span = self.expect_simple(TokenKind::RightParen)?;
                 let span = self.span(span.start(), closing_span.end());
 

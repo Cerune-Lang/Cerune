@@ -1,0 +1,505 @@
+//! Tuples share the representation and ownership rules of product types.
+//! During expansion the ordered element types identify each anonymous product.
+use super::*;
+
+#[derive(Default)]
+pub(super) struct Tuples {
+    keys: HashMap<Vec<String>, usize>,
+    pub(super) definitions: Vec<TypeDefinition>,
+    next_binding: usize,
+}
+
+impl Tuples {
+    pub(super) fn has(&self, name: &str) -> bool {
+        name.strip_prefix("$tuple_")
+            .and_then(|id| id.parse::<usize>().ok())
+            .is_some_and(|id| id < self.definitions.len())
+    }
+}
+
+fn named(name: &str, span: Span) -> TypeRef {
+    TypeRef {
+        kind: TypeRefKind::Named(name.to_owned()),
+        span,
+    }
+}
+
+fn variable(name: &str, span: Span) -> Expr {
+    Expr {
+        kind: ExprKind::Variable(name.to_owned()),
+        span,
+    }
+}
+
+pub(super) fn contains_tuple(ty: &TypeRef) -> bool {
+    match &ty.kind {
+        TypeRefKind::Named(n) => is_tuple_type(n),
+        TypeRefKind::Applied(a) => a.name == TUPLE || a.arguments.iter().any(contains_tuple),
+        TypeRefKind::Array { element, .. }
+        | TypeRefKind::ArrayConstant { element, .. }
+        | TypeRefKind::DynamicArray { element } => contains_tuple(element),
+        TypeRefKind::Function { .. } => false,
+    }
+}
+
+pub(super) fn element_type(ty: TypeRef) -> Option<TypeRef> {
+    match ty.kind {
+        TypeRefKind::Array { element, .. }
+        | TypeRefKind::ArrayConstant { element, .. }
+        | TypeRefKind::DynamicArray { element } => Some(*element),
+        _ => None,
+    }
+}
+
+pub(super) fn needs_context(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Construct { type_name, .. } => type_name == TUPLE,
+        ExprKind::Conditional {
+            then_value,
+            else_value,
+            ..
+        } => needs_context(then_value) || needs_context(else_value),
+        ExprKind::Array(items) => items.iter().any(needs_context),
+        ExprKind::Match { arms, .. } => arms
+            .iter()
+            .any(|arm| arm.result.as_ref().is_some_and(|e| needs_context(e))),
+        _ => false,
+    }
+}
+
+impl Expander<'_> {
+    pub(super) fn tuple_type(
+        &mut self,
+        items: &mut [TypeRef],
+        span: Span,
+    ) -> Result<String, Diagnostic> {
+        if items.is_empty() {
+            return Err(Diagnostic::new("a tuple needs at least one element", span));
+        }
+        for t in items.iter_mut() {
+            self.ty(t)?;
+            self.array_length_uses
+                .extend(crate::array_lengths::resolve_type(self.source, t)?);
+            self.validate_type(t)?;
+        }
+        let key = items.iter().map(type_key).collect::<Vec<_>>();
+        if let Some(id) = self.tuples.keys.get(&key) {
+            return Ok(self.tuples.definitions[*id].name.clone());
+        }
+        let id = self.tuples.definitions.len();
+        let name = format!("$tuple_{id}");
+        let fields = items
+            .iter()
+            .enumerate()
+            .map(|(i, t)| FieldDefinition {
+                name: format!("_{i}"),
+                name_span: t.span,
+                span: t.span,
+                type_ref: t.clone(),
+                default: None,
+            })
+            .collect();
+        self.tuples.keys.insert(key, id);
+        self.evidence
+            .applications
+            .insert(name.clone(), (TUPLE.to_owned(), items.to_vec()));
+        self.tuples.definitions.push(TypeDefinition {
+            name: name.clone(),
+            name_span: span,
+            span,
+            fields,
+            variants: None,
+            generic_parameters: vec![],
+        });
+        Ok(name)
+    }
+
+    fn elements(&self, ty: &TypeRef) -> Option<&[TypeRef]> {
+        let TypeRefKind::Named(name) = &ty.kind else {
+            return None;
+        };
+        let (base, items) = self.evidence.applications.get(name)?;
+        (base == TUPLE).then_some(items)
+    }
+
+    pub(super) fn tuple_literal(
+        &mut self,
+        fields: &mut [FieldValue],
+        expected: Option<&TypeRef>,
+        span: Span,
+    ) -> Result<String, Diagnostic> {
+        let hints = expected.and_then(|t| self.elements(t)).map(<[_]>::to_vec);
+        if let Some(target) = &hints
+            && fields.len() != target.len()
+        {
+            return Err(Diagnostic::new(
+                format!(
+                    "tuple expects {} elements, found {}",
+                    target.len(),
+                    fields.len()
+                ),
+                span,
+            ));
+        }
+        let mut items = Vec::with_capacity(fields.len());
+        for (i, field) in fields.iter_mut().enumerate() {
+            let hint = hints.as_ref().map(|ts| &ts[i]);
+            self.expr_expected(&mut field.value, hint)?;
+            let mut ty = match hint {
+                Some(ty) => ty.clone(),
+                None => self.value_type(&field.value)?.ok_or_else(|| {
+                    Diagnostic::new(
+                        format!(
+                            "cannot infer tuple element {}; specify the tuple type",
+                            i + 1
+                        ),
+                        field.value.span,
+                    )
+                })?,
+            };
+            ty.span = field.value.span;
+            items.push(ty);
+        }
+        self.tuple_type(&mut items, span)
+    }
+
+    // Like semantic::integer_hint, follow arithmetic before applying numeric defaults.
+    fn operand_hint(&self, expr: &Expr) -> Option<TypeRef> {
+        match &expr.kind {
+            ExprKind::Binary { left, right, .. } => {
+                self.operand_hint(left).or_else(|| self.operand_hint(right))
+            }
+            ExprKind::Unary { value, .. } => self.operand_hint(value),
+            ExprKind::Variable(n) => self.evidence.local_type(n).or_else(|| self.evidence(expr)),
+            _ => self.evidence(expr),
+        }
+    }
+
+    // A local declaration can infer an ordinary integer/float type even when
+    // a literal alone would not be decisive evidence for a generic argument.
+    pub(super) fn value_type(&mut self, expr: &Expr) -> Result<Option<TypeRef>, Diagnostic> {
+        if let Some(ty) = self.evidence(expr) {
+            return Ok(Some(ty));
+        }
+        let span = expr.span;
+        use ExprKind as E;
+        let ty = match &expr.kind {
+            E::Integer(_) => Some(named("i64", span)),
+            E::Float { .. } => Some(named("f64", span)),
+            E::Unary { value, .. } => self.value_type(value)?,
+            E::Variable(n) => self.evidence.local_type(n),
+            E::Binary { left, .. } => match self.operand_hint(expr) {
+                Some(t) => Some(t),
+                None => self.value_type(left)?,
+            },
+            E::Index { base, .. } => self.value_type(base)?.and_then(element_type),
+            E::GenericCall(call) if call.name == "array_repeat" => {
+                match call.generic_arguments.as_slice() {
+                    [GenericArgument::Type(t)] => Some(TypeRef {
+                        span,
+                        kind: TypeRefKind::DynamicArray {
+                            element: Box::new(t.clone()),
+                        },
+                    }),
+                    _ => None,
+                }
+            }
+            E::Match { arms, .. } => {
+                if let Some(result) = arms.iter().find_map(|arm| arm.result.as_ref()) {
+                    self.value_type(result)?
+                } else {
+                    None
+                }
+            }
+            E::Conditional { then_value, .. } => self.value_type(then_value)?,
+            E::Array(items) if !items.is_empty() => self.value_type(&items[0])?.map(|ty| TypeRef {
+                kind: TypeRefKind::Array {
+                    element: Box::new(ty),
+                    length: items.len(),
+                },
+                span,
+            }),
+            E::Call { name, .. }
+                if !self.functions.contains_key(name.as_str())
+                    && matches!(name.as_str(), "array_len" | "array_capacity" | "byte_len") =>
+            {
+                Some(named("i64", span))
+            }
+            E::Call { name, .. }
+                if name == "concat" && !self.functions.contains_key(name.as_str()) =>
+            {
+                Some(named("string", span))
+            }
+            E::Call {
+                name, arguments, ..
+            } if !self.functions.contains_key(name.as_str())
+                && matches!(
+                    name.as_str(),
+                    "array_copy" | "array_copy_range" | "array_append" | "array_reserve"
+                ) =>
+            {
+                let Some(first) = arguments.first() else {
+                    return Ok(None);
+                };
+                self.value_type(first)?.and_then(|ty| match ty.kind {
+                    TypeRefKind::Array { element, .. }
+                    | TypeRefKind::ArrayConstant { element, .. }
+                    | TypeRefKind::DynamicArray { element } => Some(TypeRef {
+                        kind: TypeRefKind::DynamicArray { element },
+                        span,
+                    }),
+                    _ => None,
+                })
+            }
+            E::Call { name, .. } => {
+                if let Some(f) = self.functions.get(name.as_str())
+                    && f.generic_parameters.is_empty()
+                    && let ReturnTypeRef::Value(mut ty) = f.return_type.clone()
+                    && (contains_tuple(&ty) || matches!(ty.kind, TypeRefKind::Named(_)))
+                {
+                    self.ty(&mut ty)?;
+                    Some(ty)
+                } else {
+                    None
+                }
+            }
+            E::FieldAccess {
+                base, field_name, ..
+            } => {
+                if let Some(TypeRef {
+                    kind: TypeRefKind::Named(name),
+                    ..
+                }) = self.value_type(base)?
+                {
+                    self.field_type(&name, field_name)?
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        Ok(ty)
+    }
+
+    pub(super) fn parameter_hint(
+        &mut self,
+        name: &str,
+        index: usize,
+        arg: &Expr,
+        explicit: &[GenericArgument],
+    ) -> Result<Option<TypeRef>, Diagnostic> {
+        if !needs_context(arg) {
+            return Ok(None);
+        }
+        let Some(f) = self.functions.get(name) else {
+            return Ok(None);
+        };
+        let Some(p) = f.parameters.get(index) else {
+            return Ok(None);
+        };
+        let mut ty = p.type_ref.clone();
+        if !f.generic_parameters.is_empty() {
+            if explicit.len() != f.generic_parameters.len() {
+                return Ok(None);
+            }
+            let mut substitutions = HashMap::new();
+            for (p, a) in f.generic_parameters.iter().zip(explicit) {
+                let arg = match a {
+                    GenericArgument::Type(t) if p.length => {
+                        Argument::Length(self.length_argument(t)?)
+                    }
+                    GenericArgument::Type(t) => {
+                        let mut ty = t.clone();
+                        self.ty(&mut ty)?;
+                        Argument::Type(ty)
+                    }
+                    GenericArgument::Length { value, .. } => Argument::Length(*value),
+                };
+                substitutions.insert(p.name.clone(), arg);
+            }
+            let previous = std::mem::replace(&mut self.substitutions, substitutions);
+            let result = self.ty(&mut ty);
+            self.substitutions = previous;
+            result?;
+        } else {
+            self.ty(&mut ty)?;
+        }
+        Ok(Some(ty))
+    }
+
+    pub(super) fn field_hint(
+        &mut self,
+        name: &str,
+        field: &str,
+        value: &Expr,
+    ) -> Result<Option<TypeRef>, Diagnostic> {
+        if needs_context(value) {
+            self.field_type(name, field)
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub(super) fn field_type(
+        &mut self,
+        name: &str,
+        field: &str,
+    ) -> Result<Option<TypeRef>, Diagnostic> {
+        let (owner, variant) = name
+            .rsplit_once("::")
+            .map_or((name, None), |(o, v)| (o, Some(v)));
+        let (template, args) = self
+            .evidence
+            .applications
+            .get(owner)
+            .map_or((owner, &[][..]), |(n, a)| (n.as_str(), a.as_slice()));
+        let Some(d) = self.declared_types.get(template) else {
+            return Ok(None);
+        };
+        let fields = match variant {
+            Some(v) => d
+                .variants
+                .iter()
+                .flatten()
+                .find(|x| x.name == v)
+                .map(|x| &x.fields),
+            None => Some(&d.fields),
+        };
+        let Some(field) = fields.and_then(|fields| fields.iter().find(|f| f.name == field)) else {
+            return Ok(None);
+        };
+        let mut ty = field.type_ref.clone();
+        // Never instantiate an unrelated generic type just to obtain a hint.
+        if !contains_tuple(&ty) && !matches!(ty.kind, TypeRefKind::Named(_)) {
+            return Ok(None);
+        }
+        let substitutions = d
+            .generic_parameters
+            .iter()
+            .zip(args)
+            .map(|(p, t)| (p.name.clone(), Argument::Type(t.clone())))
+            .collect();
+        let previous = std::mem::replace(&mut self.substitutions, substitutions);
+        let result = self.ty(&mut ty);
+        self.substitutions = previous;
+        result?;
+        Ok(Some(ty))
+    }
+
+    pub(super) fn unpack(&mut self, s: Stmt) -> Result<Vec<Stmt>, Diagnostic> {
+        let StmtKind::TupleBinding {
+            mutable,
+            pattern,
+            mut type_spec,
+            mut value,
+        } = s.kind
+        else {
+            unreachable!()
+        };
+        self.spec(&mut type_spec)?;
+        let explicit = match &type_spec {
+            TypeSpec::Explicit(t) => Some(t),
+            TypeSpec::Infer => None,
+        };
+        self.expr_expected(&mut value, explicit)?;
+        let ty = match explicit {
+            Some(t) => t.clone(),
+            None => self.value_type(&value)?.ok_or_else(|| {
+                Diagnostic::new(
+                    "cannot infer the tuple type; add a type after the colon",
+                    value.span,
+                )
+            })?,
+        };
+        // Store the result once. Binding even when every leaf is discarded
+        // preserves all effects, faults and ownership of the evaluated value.
+        let name = format!("$unpack_{}", self.tuples.next_binding);
+        self.tuples.next_binding += 1;
+        let access = variable(&name, pattern.span);
+        let mut out = vec![Stmt {
+            span: s.span,
+            kind: StmtKind::Binding {
+                mutable: false,
+                name,
+                type_spec,
+                value,
+            },
+        }];
+        self.unpack_items(&pattern, &ty, &access, mutable, &mut out)?;
+        Ok(out)
+    }
+
+    fn unpack_items(
+        &mut self,
+        pattern: &TuplePattern,
+        ty: &TypeRef,
+        base: &Expr,
+        mutable: bool,
+        out: &mut Vec<Stmt>,
+    ) -> Result<(), Diagnostic> {
+        let items = self
+            .elements(ty)
+            .ok_or_else(|| Diagnostic::new("a tuple pattern requires a tuple value", pattern.span))?
+            .to_vec();
+        if pattern.items.len() != items.len() {
+            return Err(Diagnostic::new(
+                format!(
+                    "tuple has {} elements, pattern has {}",
+                    items.len(),
+                    pattern.items.len()
+                ),
+                pattern.span,
+            ));
+        }
+        for (i, (part, ty)) in pattern.items.iter().zip(items).enumerate() {
+            let span = match part {
+                TuplePatternItem::Name(n, _) if n == "_" => continue,
+                TuplePatternItem::Name(_, span) => *span,
+                TuplePatternItem::Tuple(p) => p.span,
+            };
+            // All projections that extract a leaf originate at that leaf's name.
+            let mut path = base.clone();
+            let mut part_expr = &mut path;
+            loop {
+                part_expr.span = span;
+                let ExprKind::FieldAccess {
+                    base,
+                    field_name_span,
+                    ..
+                } = &mut part_expr.kind
+                else {
+                    break;
+                };
+                *field_name_span = span;
+                part_expr = base;
+            }
+            let access = Expr {
+                span,
+                kind: ExprKind::FieldAccess {
+                    base: Box::new(path),
+                    field_name: format!("_{i}"),
+                    field_name_span: span,
+                },
+            };
+            match part {
+                TuplePatternItem::Name(name, _) => {
+                    self.binding(name, span)?;
+                    self.evidence.bind(name, Some(ty));
+                    out.push(Stmt {
+                        span,
+                        kind: StmtKind::Binding {
+                            mutable,
+                            name: name.clone(),
+                            type_spec: TypeSpec::Infer,
+                            value: access,
+                        },
+                    });
+                }
+                TuplePatternItem::Tuple(inner) => {
+                    self.unpack_items(inner, &ty, &access, mutable, out)?
+                }
+            }
+        }
+        Ok(())
+    }
+}

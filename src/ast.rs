@@ -66,6 +66,15 @@ pub enum TypeRefKind {
     },
 }
 
+/// The parser uses the same internal name for tuple types and values.
+pub(crate) const TUPLE: &str = "$tuple";
+
+pub(crate) fn is_tuple_type(name: &str) -> bool {
+    name.strip_prefix("$tuple_")
+        .and_then(|id| id.parse::<usize>().ok())
+        .is_some()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppliedType {
     pub name: String,
@@ -276,7 +285,25 @@ pub enum IterationMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TuplePattern {
+    pub span: Span,
+    pub items: Vec<TuplePatternItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TuplePatternItem {
+    Name(String, Span),
+    Tuple(TuplePattern),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StmtKind {
+    TupleBinding {
+        mutable: bool,
+        pattern: Box<TuplePattern>,
+        type_spec: TypeSpec,
+        value: Expr,
+    },
     /// A variant pattern binds its fields for the remaining statements in arm.body.
     /// The optional prefix is recorded in SourceSyntax.
     BindingElse {

@@ -319,7 +319,9 @@ impl Resolver<'_> {
                 }
             }
             TypeRefKind::Applied(applied) => {
-                applied.name = self.name(&applied.name, ty.span, Kind::Type, public)?;
+                if applied.name != crate::ast::TUPLE {
+                    applied.name = self.name(&applied.name, ty.span, Kind::Type, public)?;
+                }
                 for ty in &mut applied.arguments {
                     self.ty(ty, public)?;
                 }
@@ -364,6 +366,18 @@ impl Resolver<'_> {
                 format!("binding `{name}` conflicts with an import alias"),
                 span,
             ));
+        }
+        Ok(())
+    }
+
+    fn tuple_pattern(&self, pattern: &crate::ast::TuplePattern) -> Result<(), Diagnostic> {
+        use crate::ast::TuplePatternItem;
+        for item in &pattern.items {
+            match item {
+                TuplePatternItem::Name(name, span) if name != "_" => self.binding(name, *span)?,
+                TuplePatternItem::Name(..) => {}
+                TuplePatternItem::Tuple(inner) => self.tuple_pattern(inner)?,
+            }
         }
         Ok(())
     }
@@ -436,6 +450,18 @@ impl Resolver<'_> {
                 self.expr(value)?;
                 self.match_arm(arm)?;
                 self.statements(otherwise)?;
+            }
+            StmtKind::TupleBinding {
+                pattern,
+                type_spec,
+                value,
+                ..
+            } => {
+                self.tuple_pattern(pattern)?;
+                if let TypeSpec::Explicit(ty) = type_spec {
+                    self.ty(ty, false)?;
+                }
+                self.expr(value)?;
             }
             StmtKind::Binding {
                 name,
@@ -673,7 +699,9 @@ impl Resolver<'_> {
                 for ty in type_arguments {
                     self.ty(ty, false)?;
                 }
-                *type_name = self.constructor_name(type_name, *type_name_span)?;
+                if type_name != crate::ast::TUPLE {
+                    *type_name = self.constructor_name(type_name, *type_name_span)?;
+                }
                 if let Some(base) = base {
                     self.expr(base)?;
                 }

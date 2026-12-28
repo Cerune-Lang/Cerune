@@ -498,18 +498,24 @@ impl Lowerer {
         input: &Parameter,
         span: Span,
     ) -> Vec<Statement> {
-        let mut body = vec![self.fragment("{", span)];
+        let tuple = crate::ast::is_tuple_type(&self.types[type_id.0].name);
+        let mut body = vec![self.fragment(if tuple { "(" } else { "{" }, span)];
         for (i, field) in fields.iter().enumerate() {
             if i > 0 {
                 body.push(self.fragment(", ", span));
             }
-            let name = field.name.rsplit('$').next().unwrap();
-            body.push(self.fragment(&format!("{name}: "), span));
+            if !tuple {
+                let name = field.name.rsplit('$').next().unwrap();
+                body.push(self.fragment(&format!("{name}: "), span));
+            }
             let base = self.var(input, span);
             let value = self.field(base, type_id, field, span);
             body.push(self.write(value, span, false));
         }
-        body.push(self.fragment("}", span));
+        if tuple && fields.len() == 1 {
+            body.push(self.fragment(",", span));
+        }
+        body.push(self.fragment(if tuple { ")" } else { "}" }, span));
         body
     }
 }

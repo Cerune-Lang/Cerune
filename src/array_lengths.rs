@@ -450,6 +450,9 @@ impl Resolver<'_> {
             StmtKind::Propagate { operator, .. } => {
                 return Err(crate::modules::invalid_propagation(*operator));
             }
+            StmtKind::TupleBinding { .. } => {
+                unreachable!("tuple bindings expand before type checking")
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding {
                 type_spec, value, ..

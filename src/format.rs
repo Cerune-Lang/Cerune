@@ -65,11 +65,8 @@ fn angle_tokens(tokens: Vec<Token>, angles: &[crate::source::Span]) -> Vec<Token
 fn format_tokens(source: &str, tokens: Vec<Token>, style: LetStyle) -> Result<String, Diagnostic> {
     let (_, syntax) = parser::parse_module_with_syntax(tokens.clone())?;
     let tokens = angle_tokens(tokens, &syntax.type_angles);
-    let removed = if style == LetStyle::Hide {
-        prefixes(&syntax.bindings)
-    } else {
-        BTreeSet::new()
-    };
+    let written = prefixes(&syntax.bindings);
+    let removed = |start| style == LetStyle::Hide && written.contains(&start);
     let added: BTreeSet<_> = syntax
         .bindings
         .iter()
@@ -86,7 +83,7 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: LetStyle) -> Result<St
         if token.kind == K::Eof {
             break;
         }
-        if removed.contains(&token.span.start()) {
+        if removed(token.span.start()) {
             continue;
         }
         if added.contains(&token.span.start()) {
@@ -97,10 +94,11 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: LetStyle) -> Result<St
                 false,
                 false,
             );
+            writer.after_prefix = true;
         }
         let next = tokens[index + 1..]
             .iter()
-            .find(|t| !removed.contains(&t.span.start()))
+            .find(|t| !removed(t.span.start()))
             .map(|t| &t.kind);
         writer.token(
             &token.kind,
@@ -109,6 +107,7 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: LetStyle) -> Result<St
             inline.contains(&token.span.start()),
             angles.contains(&token.span.start()),
         );
+        writer.after_prefix = written.contains(&token.span.start());
     }
     let output = writer.finish();
     let internal_error = |e: Diagnostic| {
@@ -139,6 +138,7 @@ struct Writer {
     tight_after: bool,
     previous_angle: bool,
     after_block_comment: bool,
+    after_prefix: bool,
 }
 impl Writer {
     fn at_start(&self) -> bool {
@@ -217,7 +217,8 @@ impl Writer {
                 kind,
                 K::Comma | K::Semicolon | K::RightParen | K::RightBracket | K::Colon | K::Dot
             );
-        self.put(text, space || after_comment);
+        // A declaration reads `let (a, b): ...`; a function call reads `let(a, b);`.
+        self.put(text, space || after_comment || self.after_prefix);
         self.after_block_comment = false;
         self.tight_after = (angle && *kind == K::Less)
             || matches!(kind, K::Bang | K::Tilde)

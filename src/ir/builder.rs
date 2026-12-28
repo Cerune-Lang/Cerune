@@ -349,7 +349,8 @@ impl<'a> Builder<'a> {
         let bindings = &self.scopes;
 
         let kind = match &statement.kind {
-            ast::StmtKind::Block(_)
+            ast::StmtKind::TupleBinding { .. }
+            | ast::StmtKind::Block(_)
             | ast::StmtKind::Propagate { .. }
             | ast::StmtKind::BindingElse { .. }
             | ast::StmtKind::Match { .. }

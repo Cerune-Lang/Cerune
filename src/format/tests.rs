@@ -508,3 +508,19 @@ fn formatter_preserves_inference_spelling_comments_and_positions() {
         ";"
     );
 }
+
+#[test]
+fn tuple_bindings_keep_their_prefix_distinct_from_a_call_named_let() {
+    let source = "fn let(a:i64,b:i64)->void{}let(1,2);let(x,(y,_)):(i64,(bool,u8))=(3,(true,4u8));(z,):=(x,);mut(a,b):infer=(y,z);";
+    for style in STYLES {
+        let text = format(source, style).unwrap();
+        assert_eq!(format(&text, style).unwrap(), text);
+        assert!(text.contains("fn let(a: i64, b: i64) -> void {}"));
+        assert!(text.contains("\nlet(1, 2);\n"));
+        let shown = if style == LetStyle::Hide { "" } else { "let " };
+        let added = if style == LetStyle::Show { "let " } else { "" };
+        assert!(text.contains(&format!(
+            "\n{shown}(x, (y, _)): (i64, (bool, u8)) = (3, (true, 4u8));\n{added}(z,): = (x,);\n{added}mut (a, b): infer = (y, z);\n"
+        )), "{text}");
+    }
+}

@@ -46,10 +46,6 @@ impl Callables {
         self.signatures.contains_key(name)
     }
 
-    pub(super) fn active(&self) -> bool {
-        !self.signatures.is_empty()
-    }
-
     pub(super) fn signature<'a>(
         &mut self,
         parameters: impl Iterator<Item = &'a TypeRef>,
