@@ -51,3 +51,33 @@ let object = library.native_program().assemble().unwrap().object;
 `ssa` は SSA を経由する変換、`reuse_loads` はロード結果の再利用、`annotate_origins` は ASM の出自注釈を有効にします。初期値はすべて `false` です。設定値は公開一覧に残り、[命令の出自](native-encoder.ja.md)は `native_program().origins()` から調べられます。
 
 [#682](https://github.com/Cerune-Lang/Cerune/issues/682) の検証には [公開範囲と出自の試験](../../tests/support/native_library.rs)と [C からの実行試験](../../tests/support/native_exports.rs)を使います。後者では ASM と Object をそれぞれ共有リンクし、浮動小数点のビット列、レジスタに収まらない引数、失敗時の診断と VM の一致、失敗後の再呼出しを検査します。
+
+## SSA の最適化を一つ試す
+
+`emit_library_with_pass` には `options.ssa = true` と試したいパスを一つ指定します。コンパイラはまず最適化前の SSA を MIR に戻し、選んだ呼出し規約で関数を公開できるか検査します。次にパスを適用し、変換後も同じ条件で検査します。たとえば `if false { print(x); }` を含む関数では、SCCP で分岐が消える前に `print` の位置で公開を拒否します。
+
+次の例では `before` と `after` を見比べると、`2 + 3` が定数 `5` に置き換わり、引数 `x` との加算が残ることを確認できます。
+
+```rust
+use cerune_lang::{
+    codegen::x86_64::{Target, library::{Abi, Options, emit_library_with_pass}},
+    mir::ssa, modules,
+};
+
+let source = "pub fn offset(x: i64) -> i64 { return x + (2 + 3); }";
+let compilation = modules::from_source(source).unwrap();
+let mut options = Options::new(Target::X86_64UnknownLinuxGnu, Abi::Checked);
+options.ssa = true;
+let result = emit_library_with_pass(&compilation, &["offset"], options, ssa::Pass::ConstFold).unwrap();
+let before = ssa::text::emit(&result.before).unwrap();
+let pass = result.after.pass();
+let after = ssa::text::emit_optimized(result.after.program(), pass).unwrap();
+let manifest = result.library.export_manifest();
+let record = result.after.record();
+```
+
+戻り値 `OptimizedLibrary` の `library` から、最初の例と同じ手順でヘッダーやオブジェクトを取り出せます。`pass.name()` は `ssa-const-fold-v1` です。公開一覧は従来の `cerune-native-library-v1` 形式を保つため、どの命令が変わったかを追うには、呼出し側で `manifest` と一緒に `record` の JSON を保存します。
+
+`before`、`after` と変換記録には、公開対象に選んだ関数以外の計算や定数も含まれることがあります。共有するファイルを選ぶときは、関数名、定数とソース位置を確認してください。
+
+Whitebase などで比較するときは、同じ引数と設定で `emit_library` を使った版も用意します。両方で生成と検査にかかった時間を記録し、共有ライブラリを読み込んだ後に関数の呼出しだけを計ります。

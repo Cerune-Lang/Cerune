@@ -2,9 +2,13 @@ use cerune_lang::{
     codegen::x86_64::{
         Target,
         ir::Origin,
-        library::{Abi, Options, emit_library},
+        library::{Abi, Options, emit_library, emit_library_with_pass},
     },
     diagnostic::Diagnostic,
+    mir::{
+        self,
+        ssa::{self, Pass},
+    },
     modules,
 };
 use sashimi_assembler::program::{EntryKind, Linkage, Section};
@@ -171,5 +175,65 @@ fn rejects_initialization_effects_calls_and_unsupported_value_types() {
         for abi in [Abi::Direct, Abi::Checked] {
             assert!(reject(src, &["f"], abi).primary_span().is_some(), "{src}");
         }
+    }
+}
+
+#[test]
+fn optimized_exports_keep_the_interface_and_record_the_selected_pass() {
+    let src = modules::from_source("pub fn f(x: i64) -> i64 { return x + (2 + 3); }").unwrap();
+    let mut options = Options::new(LINUX, Abi::Checked);
+    assert!(emit_library_with_pass(&src, &["f"], options, Pass::ConstFold).is_err());
+    options.ssa = true;
+    let before = ssa::construct(&mir::lower(&src.to_ir().unwrap()).unwrap()).unwrap();
+    for reuse in [false, true] {
+        options.reuse_loads = reuse;
+        let plain = emit_library(&src, &["f"], options).unwrap();
+        let manifest = plain.export_manifest();
+        let record: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        assert_eq!(record.as_object().unwrap().len(), 7);
+        assert_eq!(record["schema"], "cerune-native-library-v1");
+        assert_eq!(record["ssa"], true);
+        assert_eq!(record["reuse_loads"], reuse);
+        for pass in Pass::ALL {
+            let result = emit_library_with_pass(&src, &["f"], options, pass).unwrap();
+            let expected = pass.apply(&before).unwrap();
+            assert_eq!(result.before, before);
+            assert_eq!(result.after.pass(), pass);
+            assert_eq!(result.after.program(), expected.program());
+            assert_eq!(result.after.record(), expected.record());
+            assert_eq!(result.library.export_manifest(), manifest);
+            assert_eq!(result.library.c_header(), plain.c_header());
+            let native = result.library.native_program();
+            assert_eq!(native.reused_loads().is_some(), reuse);
+            let object = native.assemble().unwrap().object;
+            if let ssa::Optimized::Folded(folded) = &result.after {
+                assert_eq!(folded.count(), 1);
+                assert!(
+                    folded
+                        .facts
+                        .iter()
+                        .flat_map(|b| &b.definitions)
+                        .any(|d| d.literal == ssa::fold::Constant::Integer(5))
+                );
+                assert!(object != plain.native_program().assemble().unwrap().object);
+            }
+        }
+    }
+}
+
+#[test]
+fn removing_a_dead_branch_cannot_make_a_rejected_export_eligible() {
+    for (abi, body) in [(Abi::Direct, "return x + 1;"), (Abi::Checked, "print(x);")] {
+        let source = format!("pub fn f(x: i64) -> i64 {{ if false {{ {body} }} return x; }}");
+        let src = modules::from_source(&source).unwrap();
+        let mut options = Options::new(LINUX, abi);
+        options.ssa = true;
+        let before = ssa::construct(&mir::lower(&src.to_ir().unwrap()).unwrap()).unwrap();
+        let after = Pass::Sccp.apply(&before).unwrap();
+        assert!(after.program().functions[0].blocks.len() < before.functions[0].blocks.len());
+        let diagnostic = emit_library(&src, &["f"], options).unwrap_err();
+        assert!(diagnostic.primary_span().is_some());
+        let rejected = emit_library_with_pass(&src, &["f"], options, Pass::Sccp);
+        assert_eq!(rejected.err(), Some(diagnostic));
     }
 }

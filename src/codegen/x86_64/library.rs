@@ -98,6 +98,79 @@ pub fn emit_library(
     selected: &[&str],
     options: Options,
 ) -> Result<Library, Diagnostic> {
+    let (program, exports) = select_exports(compilation, selected, options)?;
+    let mir = mir::lower(&program).map_err(|e| e.diagnostic())?;
+    let native = if options.ssa {
+        let ssa = mir::ssa::construct(&mir).map_err(|e| e.diagnostic())?;
+        build_ssa(&ssa, &exports, options)?
+    } else {
+        build(&super::lower_mir(&mir, options.target)?, &exports, options)?
+    };
+    Ok(Library {
+        program,
+        exports,
+        native,
+        options,
+    })
+}
+
+/// The two SSA programs include all functions in the compilation. Only the
+/// selected exports appear in the native code and the public ABI manifest.
+pub struct OptimizedLibrary {
+    pub library: Library,
+    pub before: mir::ssa::Program,
+    pub after: mir::ssa::Optimized,
+}
+
+/// Apply one explicitly selected pass. Use `after.record()` for the transformation
+/// history and `library.export_manifest()` for the calling convention.
+pub fn emit_library_with_pass(
+    compilation: &Compilation,
+    selected: &[&str],
+    options: Options,
+    pass: mir::ssa::Pass,
+) -> Result<OptimizedLibrary, Diagnostic> {
+    if !options.ssa {
+        return Err(Diagnostic::without_span(
+            "Native library optimization requires ssa=true",
+        ));
+    }
+    let (program, exports) = select_exports(compilation, selected, options)?;
+    let mir = mir::lower(&program).map_err(|e| e.diagnostic())?;
+    let before = mir::ssa::construct(&mir).map_err(|e| e.diagnostic())?;
+    // Export checks include failures discovered during instruction selection.
+    // Check before the pass can erase an effect or a potentially failing operation.
+    build_ssa(&before, &exports, options)?;
+    let after = pass.apply(&before).map_err(|e| e.diagnostic())?;
+    let native = build_ssa(after.program(), &exports, options)?;
+    let library = Library {
+        program,
+        exports,
+        native,
+        options,
+    };
+    Ok(OptimizedLibrary {
+        library,
+        before,
+        after,
+    })
+}
+
+fn build_ssa(
+    ssa: &mir::ssa::Program,
+    exports: &[Export],
+    options: Options,
+) -> Result<NativeProgram, Diagnostic> {
+    let lowered = mir::ssa::lower(ssa).map_err(|e| e.diagnostic())?;
+    let module = super::lower_mir(&lowered.program, options.target)?;
+    build(&module, exports, options)
+}
+
+fn select_exports(
+    compilation: &Compilation,
+    selected: &[&str],
+    options: Options,
+) -> Result<(ir::Program, Vec<Export>), Diagnostic> {
     if !options.target.is_linux() {
         return Err(Diagnostic::without_span(
             "Native library exports require x86_64-unknown-linux-gnu",
@@ -181,19 +254,7 @@ pub fn emit_library(
         });
     }
     super::check_executor_calls(&program)?;
-    let mut mir = mir::lower(&program).map_err(|e| e.diagnostic())?;
-    if options.ssa {
-        let ssa = mir::ssa::construct(&mir).map_err(|e| e.diagnostic())?;
-        mir = mir::ssa::lower(&ssa).map_err(|e| e.diagnostic())?.program;
-    }
-    let module = super::lower_mir(&mir, options.target)?;
-    let native = build(&module, &exports, options)?;
-    Ok(Library {
-        program,
-        exports,
-        native,
-        options,
-    })
+    Ok((program, exports))
 }
 
 fn build(

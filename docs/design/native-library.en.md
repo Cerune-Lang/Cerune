@@ -51,3 +51,33 @@ Arguments follow the [System V AMD64 rules](https://gitlab.com/x86-psABIs/x86-64
 `ssa` enables the SSA round trip, `reuse_loads` enables load reuse and `annotate_origins` adds origin annotations to ASM. All default to `false`. The manifest records the settings. Inspect [instruction origins](native-encoder.en.md) through `native_program().origins()`.
 
 The tests for [#682](https://github.com/Cerune-Lang/Cerune/issues/682) cover [selection and origins](../../tests/support/native_library.rs) and [calls from C](../../tests/support/native_exports.rs). The latter link the ASM and Object independently, check floating-point bits and stack arguments, compare diagnostics with the VM and call again after failure.
+
+## Try one SSA optimization
+
+Set `options.ssa = true` and choose one pass for `emit_library_with_pass`. The compiler first lowers the unoptimized SSA to MIR and checks whether it can export the functions under the selected calling convention. It applies the pass and repeats the checks on the transformed code.
+
+Compare `before` and `after` in this example. Constant folding replaces `2 + 3` with `5` and leaves the addition to `x` in place.
+
+```rust
+use cerune_lang::{
+    codegen::x86_64::{Target, library::{Abi, Options, emit_library_with_pass}},
+    mir::ssa, modules,
+};
+
+let source = "pub fn offset(x: i64) -> i64 { return x + (2 + 3); }";
+let compilation = modules::from_source(source).unwrap();
+let mut options = Options::new(Target::X86_64UnknownLinuxGnu, Abi::Checked);
+options.ssa = true;
+let result = emit_library_with_pass(&compilation, &["offset"], options, ssa::Pass::ConstFold).unwrap();
+let before = ssa::text::emit(&result.before).unwrap();
+let pass = result.after.pass();
+let after = ssa::text::emit_optimized(result.after.program(), pass).unwrap();
+let manifest = result.library.export_manifest();
+let record = result.after.record();
+```
+
+The returned `OptimizedLibrary` provides `library` for retrieving the header and object as in the first example. Here `pass.name()` returns `ssa-const-fold-v1`. The export manifest keeps the existing `cerune-native-library-v1` format. To track which instructions changed, save the JSON in `record` alongside `manifest` in the calling application.
+
+For example, a function containing `if false { print(x); }` fails the export check at `print` before SCCP can remove that branch. The `before` and `after` programs and the transformation record can contain computations or constants from functions outside the export list. Check names, constants and source locations before sharing these files.
+
+For a comparison in Whitebase or another benchmark, build a second version with `emit_library` using the same inputs and options. For each version, record generation and validation time, then load the shared library and time only the function calls.
