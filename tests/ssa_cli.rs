@@ -131,7 +131,8 @@ fn unsupported_routes_duplicates_and_extra_values_are_rejected() {
     let help = String::from_utf8(out.stdout).unwrap();
     assert!(help.contains("run-mir <file> [--ssa]"));
     assert!(help.contains("emit-mir <file> [--ssa]"));
-    assert!(help.contains("observe <file> [--ssa]"));
+    assert!(help.contains("observe <file> [--ssa [--pass <name>]]"));
+    assert!(help.contains("[--lir] [--object] --target <triple>"));
     assert!(!help.contains("\\n"));
 }
 
