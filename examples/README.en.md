@@ -227,6 +227,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [short_circuit.ceru](short_circuit.ceru) | combining conditions with `&&`/`\|\|` to skip unnecessary division, indexing, and function calls |
 | [conditional.ceru](conditional.ceru) | `if` / `else` and scope |
 | [else_if.ceru](else_if.ceru) | `else if` chains, ordered condition checks, and optional final `else` |
+| [value_selection.ceru](value_selection.ceru) | In development builds, use `if` to choose a quotient and remainder. Call `divide` only when capacity is positive |
 | [loop_control.ceru](loop_control.ceru) | `while`, `break`, and `continue` |
 | [for_sum.ceru](for_sum.ceru) | `for` and assignment as its start statement |
 | [generic_functions.ceru](generic_functions.ceru) | Reuse aggregation/copying with explicit types and lengths: strings, u64, products, sums |

@@ -74,6 +74,9 @@ statement   := binding
 
 if_statement := "if" expression block ("else" (block | if_statement))?
 
+if_expression := "if" expression value_arm "else" (value_arm | if_expression)
+value_arm     := "{" expression "}"
+
 while_statement := "while" expression block
 
 for_statement :=
@@ -137,7 +140,8 @@ unary       := ("-" | "!" | "~") unary
 
 postfix     := primary (("." IDENT) | ("[" expression "]"))*
 
-primary     := match_expression
+primary     := if_expression
+             | match_expression
              | "fn" path
              | "true"
              | ("i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64" | "f32" | "f64") "(" expression ","? ")"
@@ -809,7 +813,7 @@ Cerune IRでは、最初の初期化と再代入を別の文として保持し�
 
 ## 条件分岐、繰り返し、ブロックスコープ
 
-`if`は`bool`の条件に従って文を実行します。`else`は省略できます。`else if`を連続して書くこともでき、最初に条件が真になった分岐だけを実行します。内部的には`else`内の入れ子の`if`として扱います。 長い連鎖は入れ子の`if`として構文ネスト上限にも数えられ、超過した場合はコンパイルエラーになります。
+**実行する文を選ぶとき**は `if` 文を使います。条件は `bool` で、最後の `else` は省略できます。`else if` を続けると、上から順に条件を評価し、最初に真になった分岐の文を実行します。`else if` は `else` の中に `if` を書いた場合と同じく、入れ子の深さに数えます。
 
 ```cerune
 if value < 10 {
@@ -829,7 +833,22 @@ if value < 0 {
 }
 ```
 
-条件が`bool`でなければ型検査エラーになります。`if`は現在、値を作る式ではありません。
+**値を選ぶとき**は、開発版の `if` 式を使えます。各 `{ }` に式を一つ書き、最後に `else` を置きます。セミコロンは宣言の末尾に付けます。
+
+```cerune
+amount: = 17;
+capacity: = 0;
+boxes: = if capacity > 0 { amount / capacity } else { 0 };
+print(boxes);
+```
+
+条件を一度評価し、選んだ側の式だけを実行します。ここでは `0` を表示します。`else if` を続ける場合も、最初に真になったところで条件の評価を終えます。`if a { 1 } else if b { 2 } else { 3 } + 10` は、選んだ値に `10` を足します。
+
+型検査では、すべての条件に `bool` を求め、選択肢の型がすべて一致することを確認します。代入先や引数などから期待する型が分かる場合は、その型で各式を調べます。型を推論するときは、最初の選択肢の型を後続の式にも使います。例えば `if a { 1u8 } else { 2 }` の結果は `u8` です。`2i64` を書くと型の違いをその位置で報告します。
+
+`if` 式は選んだ値をその場で使います。宣言の末尾に付ける [`?`](../design/error-handling.ja.md) は、`Result` の `Err` や `Option` の `None` を呼出し元に返します。
+
+[商と余りを返す例](../../examples/value_selection.ceru)で `cerune emit-ir examples/value_selection.ceru` を実行すると、`lower if-value` に元の `if` 式のファイル番号とバイト範囲が表示されます。[実行記録](../design/observability.ja.md)の `Branch` は実際に調べた条件の位置と真偽を示します。選んだ式で停止すると、原因になった演算の位置と、停止までの出力を確認できます。
 
 `while`は条件が`true`である間、本文を繰り返します。条件は本文を実行する前に毎回評価されるため、最初から`false`なら本文は一度も実行されません。
 

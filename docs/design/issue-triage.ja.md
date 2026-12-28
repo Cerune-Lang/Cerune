@@ -21,7 +21,7 @@
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 公開済み | [項目 4 の実機確認](language-roadmap.ja.md)が残る。IME の候補選択、複数画面、Retina、WSLg の結果を記録する。 |
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | OS とのコピーと貼付け | [現在の入力処理](gui.ja.md)では、Native は同じウィンドウ内でコピーできる。#255 は貼付けの要求と失敗時の選択範囲、#256 は表示先ごとの権限と取消を調べる。 |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | WAT の i32/f64 公開を起点に、追加型・CLI・Tarot の再現例を個別に検証する。 |
-| [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 提案。演算と構文 | [加減乗算の wrapping](../../examples/wrapping.ceru) に対応。飽和演算と繰上がりを返す関数は検討中。開発版では[宣言や配列反復での `infer` 省略](infer-omission.ja.md)と `else if` を使える。条件式と波括弧について、書き方、整形結果、診断が指す位置を検討する。 |
+| [#88](https://github.com/Cerune-Lang/Cerune/issues/88) [#105](https://github.com/Cerune-Lang/Cerune/issues/105) [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | 演算と構文 | [加減乗算の wrapping](../../examples/wrapping.ceru) に対応。開発版では [`infer` の省略](infer-omission.ja.md)、`else if`、[値を選ぶ `if` 式](../../examples/value_selection.ceru)を使える。飽和演算、繰上がりを返す関数、波括弧の書き方は検討中。 |
 | [#646](https://github.com/Cerune-Lang/Cerune/issues/646) | 完了。プロジェクトの記法 | [カウンタの例](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) で `let` の必須・禁止・任意を指定し、診断位置と整形結果を確認できる。 |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | 上流確認。QBE | [Windows の引数制約](qbe-windows.ja.md)を最小例で再検証する。上流版と対象コミットを記録して判断する。 |
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | 研究。セルフホスト | [Ribuné](compiler-roadmap.ja.md) で自身の関数をコンパイルする。Ouroboros では生成した世代、比較に選んだ経路、起動回数と時間を記録する。 |
@@ -36,8 +36,8 @@
 | --- | --- | --- |
 | [#669](https://github.com/Cerune-Lang/Cerune/issues/669) OS の関数 | 開発版の [Windows 例](../../examples/ffi/pid_windows.ceru)は `extern "C" from "kernel32"` で宣言した `GetCurrentProcessId` を[登録表](c-ffi.ja.md)の `kernel32::GetCurrentProcessId` と照合する。[Linux・macOS 例](../../examples/ffi/pid_posix.ceru)は `posix::getpid` を使う。両例を HIR・MIR・SSA・VM で実行できる。 | OS ハンドルの寿命、C のレコードのメモリ配置、対象 CPU ごとの呼出し規約を調べ、Native からの呼出しを検討する。 |
 | [#671](https://github.com/Cerune-Lang/Cerune/issues/671) コレクションと探索 | [`std:collections`](../../examples/sample_window.ceru) で要素を読み、値を順に探し、昇順の整数列を二分探索できる。 | キューや辞書、整列を例に、比較順、同じキーの扱い、コピー回数、必要なメモリを調べる。 |
-| [#672](https://github.com/Cerune-Lang/Cerune/issues/672) 資源の解放 | [C が確保した出力領域](c-ffi-bytes.ja.md)をコピーした後、登録済みの解放関数を呼べる。 | スコープ終了時の解放方法を比較する。早期の `return`、`?`、取消、解放失敗でも順序と回数を確かめる。 |
-| [#673](https://github.com/Cerune-Lang/Cerune/issues/673) 複数の値の受け渡し | [数値の読取り例](../../examples/files/count_report.ceru)では `binding-else` と `match` で列挙値のフィールドを取り出す。 | 商と余りをタプルで返す例で、分解束縛、入れ子のパターン、評価順を検討する。 |
+| [#672](https://github.com/Cerune-Lang/Cerune/issues/672) 資源の解放 | Cerune は [C が確保した領域](c-ffi-bytes.ja.md)をコピーして登録済みの関数で解放する。[配列の試験](../../tests/dynamic_arrays.rs)では、2個目の `?` で関数を抜けた後に、次の呼出しで確保できる容量を調べる。 | 早期の `return`、取消、解放失敗でも、解放の順序と回数を比較する。 |
+| [#673](https://github.com/Cerune-Lang/Cerune/issues/673) 複数の値の受け渡し | [商と余りの例](../../examples/value_selection.ceru)は `Division` の名前付きフィールドで2個の値を返す。[数値の読取り](../../examples/files/count_report.ceru)には binding-else と `match` を使う。 | 同じ計算をタプルで書く場合の分解束縛、入れ子のパターン、評価順を検討する。 |
 | [#675](https://github.com/Cerune-Lang/Cerune/issues/675) 文字列と書式 | 開発版の [`join`](../../examples/string_join.ceru) で文字列をつなぎ、[`find_in` と `range_equals`](../../examples/string_range.ceru) で部分文字列を作らずに検索・比較できる。[1,000 件のコピー量と時間](strings.ja.md)を比較した。[Paletta の公開関数の照合](../../experiments/containers/README.md)は JSON 内の位置を使い、2 関数の例で配列上限が 5,280 B から 2,032 B に下がった。 | 長い数値を読み取る際のコピーと、数値の書式や書記素単位の操作を検討する。 |
 | [#676](https://github.com/Cerune-Lang/Cerune/issues/676) 並行処理と同期 | [子プロセスと TCP](async-io.ja.md) で、受付番号を使って結果を確認し、待機や取消を指定できる。 | 一般の関数を並行に実行するときの値の受渡し、同期、親の終了時に子を回収する方法を検討する。 |
 | [#677](https://github.com/Cerune-Lang/Cerune/issues/677) ファイルとストリーム | [指定ディレクトリ](file-io.ja.md)でテキストやバイト列の読取り、新規ファイルへの保存ができる。 | 一覧取得、上書き、削除に必要な権限と、部分読取り・書込みの結果を OS ごとに調べる。 |
@@ -62,6 +62,7 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 | 47 / 41 | [Ribuné の3,625関数](owned-routes.ja.md#複数ファイルのアプリを保存する)を保存し、Windows・Linux 向けのアセンブリと、不正な入力での診断を再現する |
 | 48 / 42 | [Repolarium の画面](owned-routes.ja.md#git-の読取り中に画面を操作する)で Git の読取り中に選択を変更し、中断して再読込みする |
 | 49 / 43 | [資料を指定して検索できる Luve](https://github.com/Cerune-Lang/Luve/pull/10) を保存する。IR 46・VM 40 の JSON が 2 MiB を超える経路で[最大 8 MiB](owned-routes.ja.md#複数ファイルのアプリを保存する)まで扱える |
+| 62 / 55 | [商と余りを選ぶ例](../../examples/value_selection.ceru)で条件の位置、真偽と選んだ側の出力をたどる |
 
 開発版では `inspect-image` で[同梱ソース、保存時の上限、入出力の命令](owned-routes.ja.md#保存した命令とソースを実行前に調べる)を実行前に確認できます。
 

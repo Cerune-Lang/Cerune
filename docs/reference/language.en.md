@@ -74,6 +74,9 @@ statement   := binding
 
 if_statement := "if" expression block ("else" (block | if_statement))?
 
+if_expression := "if" expression value_arm "else" (value_arm | if_expression)
+value_arm     := "{" expression "}"
+
 while_statement := "while" expression block
 
 for_statement :=
@@ -137,7 +140,8 @@ unary       := ("-" | "!" | "~") unary
 
 postfix     := primary (("." IDENT) | ("[" expression "]"))*
 
-primary     := match_expression
+primary     := if_expression
+             | match_expression
              | "fn" path
              | "true"
              | ("i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64" | "f32" | "f64") "(" expression ","? ")"
@@ -809,7 +813,7 @@ Cerune IR preserves initialization and reassignment as different statements. Byt
 
 ## Conditionals, loops, and block scope
 
-`if` executes statements according to a `bool` condition. The `else` block is optional. An `else if` chain evaluates conditions in order and executes only the first matching branch. It is represented internally as nested `if` statements in the `else` branch. Because this is a nested AST, long chains count toward the syntax nesting limit and are rejected with a diagnostic if it is exceeded.
+**To choose which statements to run**, use an `if` statement. The condition must be `bool`. The final `else` is optional. An `else if` chain checks conditions in order and executes the first matching branch. Each `else if` counts toward the nesting limit just like an `if` inside an `else` block.
 
 ```cerune
 if value < 10 {
@@ -829,7 +833,22 @@ if value < 0 {
 }
 ```
 
-A condition that is not `bool` is a type-checking error. An `if` is currently a statement and does not produce a value.
+**To choose a value**, use an `if` expression in development builds. Write one expression inside each pair of braces and include a final `else`. Place the semicolon at the end of the declaration.
+
+```cerune
+amount: = 17;
+capacity: = 0;
+boxes: = if capacity > 0 { amount / capacity } else { 0 };
+print(boxes);
+```
+
+Cerune evaluates the condition once and runs only the selected expression. This example prints `0`. An `else if` chain stops testing conditions at the first true one. In `if a { 1 } else if b { 2 } else { 3 } + 10`, the addition applies to the selected value.
+
+The compiler checks every condition for `bool` and every branch for the same result type. When an assignment, parameter or other context supplies an expected type, Cerune checks each branch against that type. Otherwise the first branch supplies the expected type for the rest. For example, `if a { 1u8 } else { 2 }` yields a `u8`. Writing `2i64` instead produces a type error at that literal.
+
+An `if` expression supplies a value where it appears. A trailing [`?`](../design/error-handling.en.md) in a declaration returns an `Err` from a `Result` or a `None` from an `Option` to the caller.
+
+Run `cerune emit-ir examples/value_selection.ceru` on the [quotient and remainder example](../../examples/value_selection.ceru). The `lower if-value` annotation identifies the source file and byte range of the original `if` expression. Each `Branch` in the [execution trace](../design/observability.en.md) gives the location and outcome of a condition that ran. If the selected expression stops, you can inspect the failing operation’s location and the output produced up to that point.
 
 `while` repeats its body while its condition is `true`. The condition is evaluated before the body on every iteration, so a condition that starts as `false` executes the body zero times.
 
