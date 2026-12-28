@@ -95,6 +95,31 @@ Windows x64、Ryzen 9 5950X、`cargo build --locked --release --bin cerune`。�
 
 MIR・SSA・VM の書換え例は約 31〜33% 短縮しました。Waves は全 50 回で [同じ 97,405 バイト](../../docs/design/waves-measurements.ja.md) を出力しました。Waves では動的配列への書込みや数値の整形も行います。今回の測定からは、画面全体でも同じ割合で短縮できるとは言えません。
 
+### VM が配列の型を確かめるとき
+
+[計測例](vm_arrays.rs) は各操作を1万回繰り返します。固定長配列では長さを読んで交互に2要素を足し、二次元配列では更新前に保存した値との差を求めます。動的配列では最後に書いた要素を読みます。各例で HIR と VM の出力を期待値（順に 35000、9999、9999）と照合します。
+
+VM は配列が持つ要素の型と長さを命令の指定と直接比べます。型が違うときに、診断に使う二つの型を組み立てます。
+
+```powershell
+cargo build --release --locked --lib
+$lib = @('--extern','cerune_lang=target/release/libcerune_lang.rlib','-L','dependency=target/release/deps')
+rustc --edition 2024 -O @lib experiments/timing/vm_arrays.rs -o target/array-time.exe
+rustc --edition 2024 -O @lib --cfg count_allocs experiments/timing/vm_arrays.rs -o target/array-count.exe
+./target/array-time.exe
+./target/array-count.exe
+```
+
+リポジトリのルートで実行します。時間版は1万回分のナノ秒、確保版は同じ1万回分の確保要求の回数と合計バイト数を出力します。どちらもコンパイルを終えてから3回の準備運転と10回の測定を行います。
+
+Windows x64、Ryzen 9 5950X、Rust 1.98.0 で、`685fd214` と今回の変更を同じ計測例で比べました。時間は実行順を交互に変えて各版6セット、計60回の中央値を1万で割った値です。
+
+| 操作 | 1万回分の確保要求（回） | 1反復の時間（ns） |
+| --- | ---: | ---: |
+| 固定長配列の長さと要素の読取り | 40,012 → 12 | 557 → 391 |
+| 二次元配列の更新 | 190,042 → 30,030 | 1,341 → 637 |
+| 動的配列の更新 | 210,046 → 170,042 | 2,708 → 2,484 |
+
 ## 関数が同じ文字列を繰り返し読むとき
 
 [文字列の例](literals.ceru) は `byte_len("label") + 1` を返す関数を2万回呼びます。`cerune project run literals --manifest Cerune.toml --allow-read .` をこのディレクトリで実行すると、合計は120000です。

@@ -280,6 +280,23 @@ pub(crate) enum Value {
 }
 
 impl Value {
+    // 成功時は値の要素型と長さを直接比較し、診断を作るときにだけ型を複製する。
+    fn fixed_array(&self, element: &Type, length: usize) -> VmResult<&std::rc::Rc<[Value]>> {
+        match self {
+            Self::Array {
+                element: actual,
+                values,
+            } if actual == element && values.len() == length => Ok(values),
+            _ => Err(VmErrorKind::TypeMismatch {
+                expected: Type::Array {
+                    element: Box::new(element.clone()),
+                    length,
+                },
+                actual: self.ty(),
+            }),
+        }
+    }
+
     fn ty(&self) -> Type {
         match self {
             Self::BorrowedFixed { element, .. } | Self::DynamicArray { element, .. } => {
@@ -1128,17 +1145,7 @@ fn execute_until_event(
             }
             InstructionKind::ArrayLength { element, length } => {
                 let value = at_instruction(pop_value(stack), pc)?;
-                let expected = Type::Array {
-                    element: Box::new(element.clone()),
-                    length: *length,
-                };
-                let actual = value.ty();
-                if actual != expected {
-                    return Err(VmError::new(
-                        VmErrorKind::TypeMismatch { expected, actual },
-                        pc,
-                    ));
-                }
+                at_instruction(value.fixed_array(element, *length), pc)?;
                 stack.push(Value::Integer(*length as i128, IntegerType::I64));
             }
             InstructionKind::MonotonicNs => {
@@ -1588,22 +1595,7 @@ fn execute_until_event(
                     .ok_or_else(|| {
                         VmError::new(VmErrorKind::UninitializedSlot { slot: *slot }, pc)
                     })?;
-                let expected = Type::Array {
-                    element: Box::new(element.clone()),
-                    length: *length,
-                };
-                if value.ty() != expected {
-                    return Err(VmError::new(
-                        VmErrorKind::TypeMismatch {
-                            expected,
-                            actual: value.ty(),
-                        },
-                        pc,
-                    ));
-                }
-                let Value::Array { element, values } = value else {
-                    unreachable!()
-                };
+                let values = at_instruction(value.fixed_array(element, *length), pc)?;
                 stack.push(Value::BorrowedFixed {
                     element: element.clone(),
                     values: values.clone(),
@@ -1903,40 +1895,9 @@ fn execute_until_event(
             InstructionKind::Index { element, length } => {
                 let index = at_instruction(pop_i64(stack), pc)?;
                 let value = at_instruction(pop_value(stack), pc)?;
-                let expected = Type::Array {
-                    element: Box::new(element.clone()),
-                    length: *length,
-                };
-                let actual = value.ty();
-                let Value::Array {
-                    element: actual_element,
-                    values,
-                } = value
-                else {
-                    return Err(VmError::new(
-                        VmErrorKind::TypeMismatch { expected, actual },
-                        pc,
-                    ));
-                };
-                if actual_element != *element || values.len() != *length {
-                    return Err(VmError::new(
-                        VmErrorKind::TypeMismatch { expected, actual },
-                        pc,
-                    ));
-                }
-                let value = usize::try_from(index)
-                    .ok()
-                    .and_then(|index| values.get(index).cloned())
-                    .ok_or_else(|| {
-                        VmError::new(
-                            VmErrorKind::ArrayIndexOutOfBounds {
-                                index,
-                                length: *length,
-                            },
-                            pc,
-                        )
-                    })?;
-                stack.push(value);
+                let values = at_instruction(value.fixed_array(element, *length), pc)?;
+                let index = at_instruction(array_index(index, *length), pc)?;
+                stack.push(values[index].clone());
             }
 
             InstructionKind::Call {
@@ -2558,25 +2519,23 @@ fn array_index(index: i64, length: usize) -> VmResult<usize> {
         .ok_or(VmErrorKind::ArrayIndexOutOfBounds { index, length })
 }
 fn checked_array_slot(current: &Value, access: &ArrayAccess, index: i64) -> VmResult<usize> {
-    let expected = match access.length {
-        Some(length) => Type::Array {
-            element: Box::new(access.element.clone()),
-            length,
-        },
-        None => Type::DynamicArray {
-            element: Box::new(access.element.clone()),
-        },
-    };
-    if current.ty() != expected {
-        return Err(VmErrorKind::TypeMismatch {
-            expected,
-            actual: current.ty(),
-        });
+    if let Some(length) = access.length {
+        current.fixed_array(&access.element, length)?;
+        return array_index(index, length);
     }
     match current {
-        Value::Array { values, .. } => array_index(index, values.len()),
-        Value::DynamicArray { storage, .. } => array_index(index, storage.len()),
-        _ => Err(VmErrorKind::InvalidArrayOwnership),
+        Value::DynamicArray { element, storage } if element == &access.element => {
+            array_index(index, storage.len())
+        }
+        Value::BorrowedFixed { element, .. } if element == &access.element => {
+            Err(VmErrorKind::InvalidArrayOwnership)
+        }
+        _ => Err(VmErrorKind::TypeMismatch {
+            expected: Type::DynamicArray {
+                element: Box::new(access.element.clone()),
+            },
+            actual: current.ty(),
+        }),
     }
 }
 fn assign_array_path(
@@ -2890,6 +2849,72 @@ mod tests {
             }
         );
         assert_eq!(error.instruction_index(), 1);
+    }
+
+    #[test]
+    fn malformed_fixed_array_reads_report_the_instruction_and_both_types() {
+        let source = "fn first(borrow a: [i64]) -> i64 { return a[0]; }
+                      a: [i64; 2] = [7, 8]; print(1); print(first(borrow a)); print(a[1]);";
+        let original = compile_to_bytecode(source).unwrap();
+        assert_eq!(run(&original).unwrap(), "1\n7\n8\n");
+        let mut checked = 0;
+        for (pc, instruction) in original.instructions.iter().enumerate() {
+            let prefix = match instruction.kind {
+                InstructionKind::BorrowFixed { .. } => "1\n",
+                InstructionKind::Index { .. } => "1\n7\n",
+                _ => continue,
+            };
+            let mut program = original.clone();
+            match &mut program.instructions[pc].kind {
+                InstructionKind::BorrowFixed { length, .. }
+                | InstructionKind::Index { length, .. } => *length = 1,
+                _ => unreachable!(),
+            }
+            let array = |length| Type::Array {
+                element: Box::new(Type::Integer(IntegerType::I64)),
+                length,
+            };
+            let error = run(&program).unwrap_err();
+            assert_eq!(
+                error.kind(),
+                VmErrorKind::TypeMismatch {
+                    expected: array(1),
+                    actual: array(2)
+                }
+            );
+            assert_eq!(error.instruction_index(), pc);
+            assert_eq!(error.output(), prefix);
+            checked += 1;
+        }
+        assert_eq!(checked, 2);
+    }
+
+    #[test]
+    fn array_writes_check_type_and_ownership_before_bounds() {
+        let view = Value::BorrowedFixed {
+            element: Type::Bool,
+            values: std::rc::Rc::from([Value::Bool(true)]),
+        };
+        let mut access = bytecode::ArrayAccess {
+            element: Type::Bool,
+            length: None,
+        };
+        assert_eq!(
+            super::checked_array_slot(&view, &access, -1),
+            Err(VmErrorKind::InvalidArrayOwnership)
+        );
+        access.element = Type::F64;
+        assert_eq!(
+            super::checked_array_slot(&view, &access, -1),
+            Err(VmErrorKind::TypeMismatch {
+                expected: Type::DynamicArray {
+                    element: Box::new(Type::F64)
+                },
+                actual: Type::DynamicArray {
+                    element: Box::new(Type::Bool)
+                },
+            })
+        );
     }
 
     #[test]

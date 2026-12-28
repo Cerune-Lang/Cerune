@@ -95,6 +95,31 @@ Windows x64, Ryzen 9 5950X, `cargo build --locked --release --bin cerune`. Run f
 
 MIR, SSA and VM took about 31–33% less time on the array workload. All 50 Waves runs produced the [same 97,405 bytes](../../docs/design/waves-measurements.en.md). The frame also includes dynamic array writes and number formatting. The array result alone cannot predict the improvement for a whole frame.
 
+### Checking array types in the VM
+
+[The measurement program](vm_arrays.rs) repeats each operation 10,000 times. It sums alternating elements using the fixed array's length, compares a nested array with a copy saved before the writes, and reads the last value written to a dynamic array. It checks HIR and VM output against 35000, 9999 and 9999 respectively.
+
+The VM compares the stored element type and length directly with the instruction. It constructs both types for the diagnostic only on a mismatch.
+
+```powershell
+cargo build --release --locked --lib
+$lib = @('--extern','cerune_lang=target/release/libcerune_lang.rlib','-L','dependency=target/release/deps')
+rustc --edition 2024 -O @lib experiments/timing/vm_arrays.rs -o target/array-time.exe
+rustc --edition 2024 -O @lib --cfg count_allocs experiments/timing/vm_arrays.rs -o target/array-count.exe
+./target/array-time.exe
+./target/array-count.exe
+```
+
+Run from the repository root. For each batch of 10,000 iterations, the timing binary prints nanoseconds and the counting binary prints allocation requests and total bytes requested. Both compile once per case, warm up three times and measure ten runs.
+
+On Windows x64, Ryzen 9 5950X and Rust 1.98.0, the same program measured `685fd214` and the direct type checks. We alternated which version ran first over six sets per version. Time per iteration is the median of 60 batch times divided by 10,000.
+
+| Operation | Allocation requests per batch | Time per iteration (ns) |
+| --- | ---: | ---: |
+| Fixed array length and index | 40,012 → 12 | 557 → 391 |
+| Nested array write | 190,042 → 30,030 | 1,341 → 637 |
+| Dynamic array write | 210,046 → 170,042 | 2,708 → 2,484 |
+
 ## Repeated reads of a string literal
 
 The [literal example](literals.ceru) calls a function returning `byte_len("label") + 1` 20,000 times. Run `cerune project run literals --manifest Cerune.toml --allow-read .` here to check the sum of 120000.
