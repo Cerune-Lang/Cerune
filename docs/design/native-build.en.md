@@ -54,7 +54,13 @@ HIR → MIR → LIR → NativeProgram ┬→ program.origins.s
 | `version.*`, `link.*` | Raw stdout/stderr and exit code/termination reason/duration. Clang `-v` also records downstream linker selection and arguments |
 | `program.link.map`, `link-result.json` | Downstream linker map and overall link result |
 
-Use `program.object-map.txt` for byte offsets from the start of each section. To find a linked address, look up the object's origin symbol in `program.link.map`. The machine listing and object map are human-readable reports whose format may change between versions.
+### Find an instruction in the object and the source
+
+The `entries` in `program.machine.txt` list instructions, labels and constants in generation order. Count entries from zero and find the same `EntryId` in `program.object-map.txt`. Its `section`, `start` and `end` give the range of bytes in that object section, from the inclusive start to the exclusive end. Labels have equal start and end offsets. A section switch has `range: None`.
+
+For example, the constant in `print("星星星星星星星星星星\0\r\n");` contains ten stars encoded as UTF-8 and three final bytes, 33 bytes in total. Instructions and symbols take one line each. Long `Data` entries wrap every 16 bytes. Count the three lines of 16, 16 and 1 bytes as one entry. In a Windows x64 build, `EntryId(14)` covered offsets 40 through 72 in `ReadOnlyData`.
+
+When an instruction has a source location, look up the `OriginId` from `provenance.origins` under the same `id` in `program.origins.json` to find the file and source span. To find a linked address, look up the object's origin symbol in `program.link.map`. The machine listing and object map are human-readable reports whose format may change between versions.
 
 Once object and annotated assembly generation succeed, the compiler creates the output directory. It writes `program.machine.txt`, `program.object-map.txt` and `program.origins.json` in sequence, using a 64 KiB buffer for one file at a time. Linking waits for the final flush to succeed. A write error may leave partial files in the directory. See the [Ribuné measurements](compiler-roadmap.en.md).
 

@@ -6,7 +6,7 @@ use cerune_lang::{
     modules::Compilation,
     runtime::arguments::Limits,
 };
-use sashimi_assembler::program::{Artifact, Linkage};
+use sashimi_assembler::program::{Artifact, Entry, EntryKind, Linkage, Program};
 use std::{
     fs::File,
     io::{self, BufWriter, Write},
@@ -45,15 +45,10 @@ impl Files {
             create(name)?.write_all(&bytes)?;
         }
         buffered(create("program.machine.txt")?, |out| {
-            writeln!(out, "{:#?}", self.program.program())
+            write_machine(out, self.program.program())
         })?;
         buffered(create("program.object-map.txt")?, |out| {
-            // Object offsets are not linked virtual addresses.
-            writeln!(
-                out,
-                "cerune-object-map-v1\npositions: object-section-offsets\nentries: {:#?}\nsymbols: {:#?}\nreferences: {:#?}",
-                self.artifact.entries, self.artifact.symbols, self.artifact.references
-            )
+            write_object_map(out, &self.artifact)
         })?;
         buffered(create("program.origins.json")?, |out| {
             write_origins(out, self.program.origins())
@@ -78,6 +73,60 @@ fn buffered<W: Write>(
     let mut out = BufWriter::with_capacity(64 * 1024, sink);
     emit(&mut out)?;
     out.flush()
+}
+
+// Keep each record together so a reader can follow an instruction and its
+// origins on the same line. Stream the slices, including large literals.
+fn write_rows(out: &mut impl Write, indent: &str, rows: &[impl std::fmt::Debug]) -> io::Result<()> {
+    for row in rows {
+        writeln!(out, "{indent}{row:?},")?;
+    }
+    Ok(())
+}
+
+fn write_machine(out: &mut impl Write, program: &Program) -> io::Result<()> {
+    let Program {
+        target,
+        symbols,
+        entries,
+    } = program;
+    writeln!(out, "Program {{\n    target: {target:?},\n    symbols: [")?;
+    write_rows(out, "        ", symbols)?;
+    writeln!(out, "    ],\n    entries: [")?;
+    const BYTES_PER_LINE: usize = 16;
+    for entry in entries {
+        let Entry { kind, provenance } = entry;
+        if let EntryKind::Data(bytes) = kind
+            && bytes.len() > BYTES_PER_LINE
+        {
+            writeln!(out, "        Entry {{ kind: Data([")?;
+            for chunk in bytes.chunks(BYTES_PER_LINE) {
+                write!(out, "            {}", chunk[0])?;
+                for byte in &chunk[1..] {
+                    write!(out, ", {byte}")?;
+                }
+                writeln!(out, ",")?;
+            }
+            writeln!(out, "        ]), provenance: {provenance:?} }},")?;
+        } else {
+            writeln!(out, "        {entry:?},")?;
+        }
+    }
+    writeln!(out, "    ],\n}}")
+}
+
+fn write_object_map(out: &mut impl Write, artifact: &Artifact) -> io::Result<()> {
+    // Object offsets are not linked virtual addresses.
+    writeln!(
+        out,
+        "cerune-object-map-v1\npositions: object-section-offsets\nentries: ["
+    )?;
+    write_rows(out, "    ", &artifact.entries)?;
+    writeln!(out, "]\nsymbols: [")?;
+    write_rows(out, "    ", &artifact.symbols)?;
+    writeln!(out, "]\nreferences: [")?;
+    write_rows(out, "    ", &artifact.references)?;
+    writeln!(out, "]")
 }
 
 fn write_origins(out: &mut impl Write, origins: &[native::NativeOrigin]) -> io::Result<()> {
@@ -238,6 +287,49 @@ pub(super) fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_wraps_after_sixteen_bytes_and_keeps_one_origin_list() {
+        use sashimi_assembler::program::{OriginId, Provenance};
+
+        let mut program = Program::new(sashimi_assembler::Target::X86_64UnknownLinuxGnu);
+        let provenance = Provenance {
+            origins: vec![OriginId(7), OriginId(9)],
+            synthetic: true,
+        };
+        let literal = "星星星星星星星星星星\0\r\n".as_bytes();
+        for bytes in [&b""[..], b"0123456789abcdef", literal] {
+            program.push(EntryKind::Data(bytes.to_vec()), provenance.clone());
+        }
+        let mut bytes = Vec::new();
+        write_machine(&mut bytes, &program).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        let mut lines = text
+            .lines()
+            .skip_while(|line| *line != "    entries: [")
+            .skip(1);
+        for entry in &program.entries[..2] {
+            assert_eq!(lines.next().unwrap(), format!("        {entry:?},"));
+        }
+        assert_eq!(lines.next(), Some("        Entry { kind: Data(["));
+        for chunk in literal.chunks(16) {
+            let values = lines
+                .next()
+                .unwrap()
+                .trim()
+                .strip_suffix(',')
+                .unwrap()
+                .split(", ")
+                .map(|n| n.parse::<u8>().unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(values, chunk);
+        }
+        assert_eq!(
+            lines.next().unwrap(),
+            format!("        ]), provenance: {provenance:?} }},")
+        );
+        assert_eq!(lines.next(), Some("    ],"));
+    }
 
     #[test]
     fn origin_records_preserve_source_fields_nulls_and_separators() {
