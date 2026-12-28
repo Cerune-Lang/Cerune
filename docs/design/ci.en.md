@@ -48,6 +48,16 @@ The required checks on `master` are `rust`, `ci-gate` and `Dependency Review`. T
 
 GUI checks exercise the browser host, Weston and X11 on Linux, pixel buffers on Windows and a hidden AppKit window on macOS. The [archive checks](../distribution/compiler/README.en.md) replay Studio using the extracted GUI.
 
+## Check the SSA replay time for each example
+
+`ssa-replay` compares up to four [runnable examples](../../tests/ssa_executor.rs) at once. Rust’s estimate of available parallelism limits the worker count. If the estimate is unavailable, the test uses one worker. Each worker compares HIR, MIR, SSA and VM results in that order for a single example.
+
+Match each `SSA comparison` line by file name with `SSA elapsed` (success) or `SSA failed` (failure) to see the duration. The test finishes checking the other examples before propagating the first failure. Run the following command to see the log locally.
+
+```sh
+cargo test --locked --features sqlite --test ssa_executor all_runnable_examples_match_hir_mir_and_vm -- --nocapture
+```
+
 ## Diagnose Windows link timeouts
 
 In this [Windows Native run](https://github.com/Cerune-Lang/Cerune/actions/runs/49829896347/job/153534752516), four tests exceeded 30 seconds on their first link. None had reached execution of the generated program.
