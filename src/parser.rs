@@ -842,7 +842,8 @@ impl Parser {
         match &self.peek().kind {
             TokenKind::Match => self.parse_match(),
             TokenKind::Mut | TokenKind::LeftParen => self.parse_binding(),
-            TokenKind::Identifier(_) => match &self.peek_next().kind {
+            TokenKind::Identifier(name) => match &self.peek_next().kind {
+                TokenKind::Identifier(_) if name == "defer" => self.parse_call_statement(true),
                 TokenKind::Colon => self.parse_binding(),
                 TokenKind::ColonColon => {
                     // A qualified name may introduce a call or a variant pattern.
@@ -851,11 +852,11 @@ impl Parser {
                     }) {
                         self.parse_binding_else()
                     } else {
-                        self.parse_call_statement()
+                        self.parse_call_statement(false)
                     }
                 }
                 TokenKind::Equal | TokenKind::LeftBracket => self.parse_assignment(),
-                TokenKind::LeftParen => self.parse_call_statement(),
+                TokenKind::LeftParen => self.parse_call_statement(false),
                 TokenKind::Dot => Err(Diagnostic::new(
                     "fields cannot be assigned directly; construct a new value and reassign the whole mutable binding",
                     self.peek_next().span,
@@ -1203,19 +1204,27 @@ impl Parser {
         })
     }
 
-    fn parse_call_statement(&mut self) -> ParseResult<Stmt> {
+    fn parse_call_statement(&mut self, deferred: bool) -> ParseResult<Stmt> {
+        let start = self.peek().span.start();
+        if deferred {
+            self.advance();
+        }
         let value = self.parse_expression()?;
         let semicolon = self.expect_simple(TokenKind::Semicolon)?;
-        let span = self.span(value.span.start(), semicolon.end());
         if !matches!(value.kind, ExprKind::Call { .. } | ExprKind::GenericCall(_)) {
             return Err(Diagnostic::new(
                 "only a function call can be used as an expression statement",
                 value.span,
             ));
         }
+        let kind = if deferred {
+            StmtKind::Defer { value }
+        } else {
+            StmtKind::Call { value }
+        };
         Ok(Stmt {
-            kind: StmtKind::Call { value },
-            span,
+            kind,
+            span: self.span(start, semicolon.end()),
         })
     }
 
@@ -2298,6 +2307,38 @@ mod tests {
     use crate::source::Span;
 
     use super::{MAX_SYNTAX_NESTING, parse};
+
+    #[test]
+    fn defer_prefix_is_contextual_and_keeps_the_call_span() {
+        let source = "defer jobs::finish(1);";
+        let program = parse(lex(source).unwrap()).unwrap();
+        let statement = program.statement(0);
+        let StmtKind::Defer { value } = &statement.kind else {
+            panic!("expected deferred call");
+        };
+        assert_eq!(statement.span, Span::new(0, source.len()));
+        assert_eq!(value.span, Span::new(6, source.len() - 1));
+
+        let ordinary = "mut defer:i64=0; defer=1; defer(2); defer::finish(3);";
+        let program = parse(lex(ordinary).unwrap()).unwrap();
+        assert!(matches!(
+            program.statement(0).kind,
+            StmtKind::Binding { .. }
+        ));
+        assert!(matches!(
+            program.statement(1).kind,
+            StmtKind::Assignment { .. }
+        ));
+        for index in [2, 3] {
+            assert!(matches!(
+                program.statement(index).kind,
+                StmtKind::Call { .. }
+            ));
+        }
+        for invalid in ["defer value;", "defer f() + 1;", "defer f()"] {
+            assert!(parse(lex(invalid).unwrap()).is_err(), "{invalid}");
+        }
+    }
 
     #[test]
     fn parses_binding() {

@@ -466,7 +466,9 @@ impl Resolver<'_> {
                 }
                 self.expr(value)?;
             }
-            StmtKind::Print { value } | StmtKind::Call { value } => self.expr(value)?,
+            StmtKind::Print { value } | StmtKind::Call { value } | StmtKind::Defer { value } => {
+                self.expr(value)?
+            }
             StmtKind::Return { value } => {
                 if let Some(v) = value {
                     self.expr(v)?;

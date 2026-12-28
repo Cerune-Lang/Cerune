@@ -364,7 +364,8 @@ impl Lowerer {
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding { value, .. }
             | StmtKind::Print { value }
-            | StmtKind::Call { value } => self.expr(value)?,
+            | StmtKind::Call { value }
+            | StmtKind::Defer { value } => self.expr(value)?,
             StmtKind::Assignment { target, value } => {
                 for AssignmentProjection::Index { index, .. } in &mut target.projections {
                     self.expr(index)?;

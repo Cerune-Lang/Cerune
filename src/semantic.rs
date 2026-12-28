@@ -1147,7 +1147,7 @@ fn check_statements(
                 model.expr_type(value, bindings)?;
             }
 
-            StmtKind::Call { value } => {
+            StmtKind::Call { value } | StmtKind::Defer { value } => {
                 if let ExprKind::Binary {
                     op: BinaryOp::Wrapping(op),
                     ..
@@ -1182,6 +1182,25 @@ fn check_statements(
                 else {
                     unreachable!("parser only creates call statements from calls")
                 };
+                if matches!(statement.kind, StmtKind::Defer { .. }) {
+                    if matches!(name.as_str(), "array_try_push" | "array_reserve") {
+                        return Err(Diagnostic::new(
+                            format!(
+                                "defer saves argument values, but `{name}` needs a mutable array binding"
+                            ),
+                            *name_span,
+                        ));
+                    }
+                    if let Some(arg) = arguments
+                        .iter()
+                        .find(|arg| matches!(arg.kind, ExprKind::BorrowSlice(_)))
+                    {
+                        return Err(Diagnostic::new(
+                            "defer saves argument values until block exit; a borrowed slice lasts only for the call",
+                            arg.span,
+                        ));
+                    }
+                }
                 if let ReturnType::Value(ty) =
                     check_call(name, *name_span, arguments, bindings, model)?
                 {
@@ -3080,6 +3099,31 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn deferred_calls_require_void_results_and_owned_arguments() {
+        for (source, message) in [
+            (
+                "fn result()->i64{return 1;} defer result();",
+                "result of function `result` must be used",
+            ),
+            (
+                "fn show(borrow a:[i64])->void{} a: = [1]; defer show(borrow a);",
+                "borrowed slice",
+            ),
+            (
+                "mut a:[i64]=array_copy([1]); defer array_reserve(a,2);",
+                "mutable array binding",
+            ),
+            (
+                "mut a:[i64]=array_copy([1]); defer array_try_push(a,2);",
+                "mutable array binding",
+            ),
+        ] {
+            let error = check(&parse(lex(source).unwrap()).unwrap()).unwrap_err();
+            assert!(error.message().contains(message), "{source}: {error:?}");
+        }
     }
 
     #[test]

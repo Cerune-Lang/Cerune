@@ -841,7 +841,9 @@ impl Expander<'_> {
                 }
                 self.expr_expected(value, hint.as_ref())?;
             }
-            StmtKind::Print { value } | StmtKind::Call { value } => self.expr(value)?,
+            StmtKind::Print { value } | StmtKind::Call { value } | StmtKind::Defer { value } => {
+                self.expr(value)?
+            }
             StmtKind::Return { value } => {
                 if let Some(v) = value {
                     let result = self.result_type.clone();

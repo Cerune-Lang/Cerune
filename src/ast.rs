@@ -352,6 +352,10 @@ pub enum StmtKind {
     Call {
         value: Expr,
     },
+    /// Evaluate the arguments now and call the function on block exit.
+    Defer {
+        value: Expr,
+    },
     Return {
         value: Option<Expr>,
     },

@@ -1,6 +1,7 @@
 //! 所有の処理を通常の束縛・関数・分岐に展開し、生成先ごとの差を防ぎます。
 use super::aggregates::{bind_borrowed_length, visit_expr, visit_program};
 use super::*;
+use std::collections::HashSet;
 mod arrays;
 
 // A module such as std:env can allocate even when the user only calls arg_count.
@@ -40,7 +41,7 @@ fn scalar_only(f: &FunctionDefinition) -> bool {
     all_scalar
 }
 
-pub(super) fn lower(program: &mut Program) {
+pub(super) fn lower(program: &mut Program, transfers: HashSet<BindingId>) {
     let mut needed = program.first_dynamic_array_span().is_some();
     let mut node = 0;
     let mut binding = 0;
@@ -70,6 +71,7 @@ pub(super) fn lower(program: &mut Program) {
         }
     }
     let mut l = Lowerer {
+        transfers,
         node,
         binding,
         base: program.function_definitions.len(),
@@ -113,6 +115,7 @@ struct ReadValue {
     owned: bool,
 }
 struct Lowerer {
+    transfers: HashSet<BindingId>,
     node: usize,
     binding: usize,
     base: usize,
@@ -491,6 +494,19 @@ impl Lowerer {
             self.manage(value, false, body);
         }
     }
+    fn prepare_transfer(&mut self, value: &mut Expr, out: &mut Vec<Statement>) {
+        // A deferred argument or result is already an owner. Hand its slot
+        // directly to the call or return, without an alias or a second copy.
+        if let ExprKind::Variable { id, .. } = &value.kind
+            && self.transfers.contains(id)
+        {
+            return;
+        }
+        let evaluated = self.wrap(value.clone());
+        let p = self.bind(evaluated, false, out);
+        *value = self.var(&p);
+    }
+
     // 式を値を返す関数にすることで、while/for条件の評価位置を保ちます。
     fn wrap(&mut self, mut value: Expr) -> Expr {
         let span = value.span;
@@ -904,6 +920,12 @@ impl Lowerer {
                 ..
             } => {
                 *value = self.wrap(value.clone());
+                if self.transfers.contains(id) {
+                    // The caller of a returned value or the deferred callee
+                    // releases it. The enclosing block must not release it again.
+                    out.push(s);
+                    return;
+                }
                 self.scopes.last_mut().unwrap().push(Parameter {
                     borrow: None,
                     id: *id,
@@ -1003,17 +1025,15 @@ impl Lowerer {
             } => {
                 let mut owners = vec![];
                 self.call_arguments(arguments, Some(*function_id), |this, a, borrowed| {
-                    *a = if borrowed {
+                    if borrowed {
                         let read = this.read(a.clone(), out);
                         if read.owned {
                             owners.push(this.copy(&read.value));
                         }
-                        read.value
+                        *a = read.value;
                     } else {
-                        let evaluated = this.wrap(a.clone());
-                        let p = this.bind(evaluated, false, out);
-                        this.var(&p)
-                    };
+                        this.prepare_transfer(a, out);
+                    }
                 });
                 out.push(s);
                 for value in owners.into_iter().rev() {
@@ -1023,9 +1043,7 @@ impl Lowerer {
             }
             StatementKind::Return { value } => {
                 if let Some(v) = value {
-                    let evaluated = self.wrap(v.clone());
-                    let p = self.bind(evaluated, false, out);
-                    *v = self.var(&p);
+                    self.prepare_transfer(v, out);
                 }
                 self.cleanup(0, out);
             }

@@ -1,10 +1,11 @@
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
 };
 
 mod constants;
 pub(super) use constants::{constant_order, float_text};
+mod defer;
 mod slices;
 
 use crate::{
@@ -27,8 +28,8 @@ pub fn build(program: &ast::Program) -> Result<Program, Diagnostic> {
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
     let model = semantic::analyze_lowered(&program).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
-    let mut ir = lower_typed(&program, &model, lowered, uses)?;
-    super::ownership::lower(&mut ir);
+    let (mut ir, transfers) = lower_typed(&program, &model, lowered, uses)?;
+    super::ownership::lower(&mut ir, transfers);
     Ok(ir)
 }
 
@@ -37,8 +38,8 @@ pub(crate) fn lower_typed(
     model: &SemanticModel,
     lowered: crate::generics::Lowered,
     uses: Vec<crate::array_lengths::LengthUse>,
-) -> Result<Program, Diagnostic> {
-    let mut ir = build_with_model(program, model).map_err(|e| lowered.context(e))?;
+) -> Result<(Program, HashSet<BindingId>), Diagnostic> {
+    let (mut ir, transfers) = build_with_model(program, model).map_err(|e| lowered.context(e))?;
     for (name, origin) in lowered.type_origins {
         ir.type_definitions
             .iter_mut()
@@ -60,7 +61,7 @@ pub(crate) fn lower_typed(
             .push(usage.span);
     }
     super::aggregates::lower(&mut ir)?;
-    Ok(ir)
+    Ok((ir, transfers))
 }
 
 pub(crate) fn check_constants(
@@ -70,7 +71,10 @@ pub(crate) fn check_constants(
     Builder::new(program, model).prepare_constants()
 }
 
-fn build_with_model(program: &ast::Program, model: &SemanticModel) -> Result<Program, Diagnostic> {
+fn build_with_model(
+    program: &ast::Program,
+    model: &SemanticModel,
+) -> Result<(Program, HashSet<BindingId>), Diagnostic> {
     let mut builder = Builder::new(program, model);
 
     builder.prepare_constants()?;
@@ -97,29 +101,20 @@ fn build_with_model(program: &ast::Program, model: &SemanticModel) -> Result<Pro
         })
         .collect::<Result<_, _>>()?;
 
-    let statements = program
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            ast::Item::TypeDefinition(_)
-            | ast::Item::FunctionDefinition(_)
-            | ast::Item::ConstantDefinition(_) => None,
-            ast::Item::Statement(statement) => {
-                Some(builder.build_statements(std::slice::from_ref(statement)))
-            }
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let statements = statements.into_iter().flatten().collect();
+    let statements = builder.sequence(program.items.iter().filter_map(|item| match item {
+        ast::Item::Statement(statement) => Some(statement),
+        _ => None,
+    }))?;
     function_definitions.extend(builder.slice_helpers.into_inner());
-    Ok(Program {
+    let ir = Program {
         string_heap_limit: super::DEFAULT_STRING_HEAP_LIMIT,
         array_heap_limit: super::DEFAULT_ARRAY_HEAP_LIMIT,
         constant_definitions,
         type_definitions: builder.type_definitions,
         function_definitions,
         statements,
-    })
+    };
+    Ok((ir, builder.transfers))
 }
 
 #[derive(Debug, Clone)]
@@ -138,6 +133,10 @@ impl BindingLookup for Vec<HashMap<String, ResolvedBinding>> {
 }
 
 struct Builder<'a> {
+    deferred: Vec<defer::Deferred>,
+    transfers: HashSet<BindingId>,
+    loop_base: usize,
+    exit_nodes: usize,
     slice_windows: HashMap<BindingId, Parameter>,
     slice_helpers: RefCell<Vec<FunctionDefinition>>,
     type_definitions: Vec<TypeDefinition>,
@@ -166,6 +165,10 @@ impl<'a> Builder<'a> {
             })
             .collect();
         Self {
+            deferred: Vec::new(),
+            transfers: HashSet::new(),
+            loop_base: 0,
+            exit_nodes: 0,
             type_definitions: Vec::new(),
             scopes: vec![HashMap::new()],
             next_binding_id: Cell::new(0),
@@ -285,22 +288,7 @@ impl<'a> Builder<'a> {
     }
 
     fn build_statements(&mut self, statements: &[ast::Stmt]) -> Result<Vec<Statement>, Diagnostic> {
-        let mut result = Vec::new();
-        for statement in statements {
-            if let ast::StmtKind::Block(body) = &statement.kind {
-                result.extend(self.with_scope(|builder| builder.build_statements(body))?);
-            } else if let ast::StmtKind::ForEach {
-                mode, header_span, ..
-            } = &statement.kind
-            {
-                result.extend(self.with_scope(|builder| {
-                    builder.build_iteration(statement, mode, *header_span)
-                })?);
-            } else {
-                result.push(self.build_statement(statement)?);
-            }
-        }
-        Ok(result)
+        self.sequence(statements.iter())
     }
 
     fn build_iteration(
@@ -349,7 +337,8 @@ impl<'a> Builder<'a> {
         let bindings = &self.scopes;
 
         let kind = match &statement.kind {
-            ast::StmtKind::TupleBinding { .. }
+            ast::StmtKind::Defer { .. }
+            | ast::StmtKind::TupleBinding { .. }
             | ast::StmtKind::Block(_)
             | ast::StmtKind::Propagate { .. }
             | ast::StmtKind::BindingElse { .. }
@@ -555,7 +544,7 @@ impl<'a> Builder<'a> {
             }
             ast::StmtKind::While { condition, body } => {
                 let condition = self.build_expr(condition, Some(semantic::Type::Bool), bindings)?;
-                let body = self.with_scope(|builder| builder.build_statements(body))?;
+                let body = self.loop_body(body)?;
 
                 StatementKind::While { condition, body }
             }
@@ -569,7 +558,7 @@ impl<'a> Builder<'a> {
                 let bindings = &builder.scopes;
                 let condition =
                     builder.build_expr(condition, Some(semantic::Type::Bool), bindings)?;
-                let body = builder.with_scope(|builder| builder.build_statements(body))?;
+                let body = builder.loop_body(body)?;
                 let update = Box::new(builder.build_statement(update)?);
 
                 Ok(StatementKind::For {

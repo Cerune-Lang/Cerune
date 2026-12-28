@@ -32,6 +32,18 @@ fn contextual_let_preserves_identifiers_and_for_binding_forms() {
 }
 
 #[test]
+fn contextual_defer_preserves_calls_and_argument_values() {
+    let source = "fn defer(n:i64)->void{print(n);}mut x:i64=1;defer defer ( x );x=2;defer(x);";
+    for style in STYLES {
+        let text = format(source, style).unwrap();
+        assert!(text.contains("defer defer(x);"), "{text}");
+        assert_eq!(format(&text, style).unwrap(), text);
+        let program = crate::compile_to_ir(&text).unwrap();
+        assert_eq!(crate::ir_executor::run(&program).unwrap(), "2\n1\n");
+    }
+}
+
+#[test]
 fn else_if_chains_format_idempotently_and_preserve_execution() {
     let source =
         "mut x:i64=2;if x<0{print(0);}else if x<2{print(1);}else if x<3{print(2);}else{print(3);}";
