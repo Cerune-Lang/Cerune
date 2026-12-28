@@ -19,6 +19,12 @@ cerune run examples/modules/port.ceru
 
 この例は5行分の文字列をソースに記述しています。`std:num` の `parse_i64` が返す `ParseI64` を、`decimal` で `Result<i64, PortError>` に変換します。`port` は 1〜65535 の場合に限り、番号を `u16` に変換します。
 
+## 呼出し元に何を渡すか
+
+検索では見つかった位置が 0 の場合もあります。[`Option<T>`](../../src/standard/option.ceru) なら `Some { value: 0 }` と `None` で、先頭で見つかった場合と見つからなかった場合を表せます。理由で次の処理を選びたいときは、上のポート番号のように [`Result<T, E>`](../../src/standard/result.ceru) の `E` に理由を持たせます。
+
+どちらも標準モジュールが公開する通常の [enum](sum-types.ja.md) です。既存の型検査で `match` が全候補を扱うことを確かめられます。独自の型を返す既存の関数は、そのまま呼べます。例えば `parse_i64` は数値としての誤りを返し、ポート番号の範囲を判断するのは `port` です。途中まで受信したバイト列も必要な TCP では、状態とデータを一緒に返す `Outcome` が役立ちます。
+
 ## `?` が実行する分岐
 
 ```ceru
@@ -44,6 +50,8 @@ decimal(text) ─┬─ Err  → 同じ PortError を持つ Err を port から�
 | `Option<U>` | `Option<T>` | `T` | `None` |
 
 関数内の宣言で `n: i64 = 式?;` のように成功時の型を明記します。`let` を書く形と `mut` も使えます。代入、引数、`for` の初期化欄には通常の式を使います。エラーを別の型に変換したいときや、同じ関数で回復したいときは `match` で各分岐を書きます。
+
+[改行を探す例](../../examples/line_sizes.ceru)の `(end, next): (i64, i64) = items::find_range(borrow data, borrow newline)?;` も同じ順です。見つかれば二つの位置から行の長さを計算し、見つからなければ `None` を返します。どちらの戻り方でも、その時点までに登録した `defer` が戻る直前に働きます。
 
 型は `std:option` と `std:result` の宣言で識別します。別名で import しても同じ型です。成功したときは `match` のパターンで受け取る値を宣言した変数へコピーします。配列を変更したときの独立性、確保量の上限、ブロック末尾での解放順は、手で同じ分岐と宣言を書いた場合に従います。
 
@@ -110,6 +118,19 @@ sum = sum + n;
 | [SQLite](sqlite.ja.md) `db::run` | `transaction`、`failure`、`rollback_failure` を調べる。行を Cerune の値に変換する際にヒープ上限を超えると更新を取り消して停止する。 |
 | [C 関数](c-ffi.ja.md) `ffi` | 動的な `call` と `call_bytes` は権限不足を `PermissionDenied` で返す。後者は `called`、`processed`、`release_called`、`release_code` も返す。同じ権限不足で静的な `extern "C"` 呼出しは停止する。 |
 
+### 新規保存が途中で止まったら
+
+`港` の UTF-8 表現は `E6 B8 AF` の3バイトです。最初の1バイトを受け取ったと接続先が答えた後、保存に失敗したとします。現在の `write_new` はそこで停止します。実行後に [file-v1 の記録](file-io.ja.md)から次のことを調べられます。
+
+| 記録 | ファイルをもう一度扱う前に確認すること |
+| --- | --- |
+| `created=yes`、`transferred=1`、`progress=known` | [部分書込みの試験](../../tests/file_io/partial_write.rs)では `E6` が残ります。再び同名で新規保存を試すと `already-exists` で停止します。 |
+| `transferred=1`、`progress=unknown` | [WAT の試験](../../tests/file_io/wat.rs)では、残りの受理数が不正なとき、実際に残った長さは1バイトまたは3バイトです。再開位置を決めるには内容の確認が必要です。 |
+| `cleanup=failed` | 書込みとファイルを閉じる処理が両方失敗したときは書込みの失敗が主な理由です。閉じる処理だけが失敗したときの理由は `close-failed` です。 |
+| `permission-denied` | ファイル名に対する許可を確認します。許可の検査はファイルを開く前に行います。 |
+
+部分書込み後にプログラムが処理を続ける API の案を [#677](https://github.com/Cerune-Lang/Cerune/issues/677) で検討します。判断材料は作成の有無、確認済みの量、その確かさ、閉じた結果です。どの失敗を値で受け取るかを [#342](https://github.com/Cerune-Lang/Cerune/issues/342) で、誰が資源を解放するかを [#672](https://github.com/Cerune-Lang/Cerune/issues/672) で検討します。
+
 ## 同じ NUL 検索を2つのアプリで試す
 
 `std:bytes` の `find` は、借りた範囲の先頭を 0 として最初に一致したバイト位置を返します。範囲の先頭が NUL なら `Some { value: 0 }`、範囲内に NUL がなければ `None` です。呼出し側が、その結果をどう扱うか決めます。
@@ -126,3 +147,5 @@ sum = sum + n;
 `cerune emit-ir examples/modules/port.ceru` で分岐と早期の `return` を探します。生成した分岐と失敗時の `return` は `?` の位置を指し、右辺の計算で起きた停止は元の演算を指します。[試験](../../tests/support/propagate.rs)では手で展開した関数と比較し、計算中のゼロ除算では理由・位置・停止前の出力まで照合します。
 
 開発版では `rt::attempt::<i64>(if ready { 9 / n } else { 4 })` の[実行記録](observability.ja.md)に `ready` の位置と真偽が残ります。`ready` が真で `n` がゼロなら、`Err` は `9 / n` の位置を示します。記録から除数の内部検査を省くため、この例の `Branch` は1件です。[分岐と停止位置の試験](../../tests/support/value_selection.rs)
+
+[プロジェクトの試験](../../tests/modules/project_test_run.rs)では、`?` で返した値を表示して終わる例と、同じ表示の後で `7 / 0` を計算する例を比べます。どちらも表示は `Err{error: 0}` の1行です。前者の期待は `normal`、後者は `runtime-stop` と除算の理由・位置です。期待を入れ替えると、出力が一致しても両方とも `FAIL` になります。
