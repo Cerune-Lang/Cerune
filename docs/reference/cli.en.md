@@ -12,9 +12,15 @@ This guide describes the CLI in this source tree. Run `cerune --version` to iden
 
 `observe` saves full sources, HIR, MIR, annotated assembly and `manifest.json` in one compilation. Specify the target with `--target` and a new directory with `-o`. Both heap limits are available. The compiler stops before program execution, external tools or linking.
 
-Add `--object` to save LIR, the machine listing, the origin records, the object map and `program.o` with origin symbols. Look up `object_assembly` in `manifest.json` to find the assembly corresponding to your choice of `--ssa`, `--pass` and `--reuse-registers`.
+Repeat `--emit` to add `bytecode`, `c`, `llvm`, `qbe`, `wat` or `asm`. For example, `--emit bytecode --emit llvm` saves bytecode with an instruction-to-source map and both plain and annotated LLVM IR. Missing, duplicate or unknown names are errors.
 
-Add `--emit` once per output name. Choose from `bytecode`, `c`, `llvm`, `qbe`, `wat` and `asm`. For example, `--emit bytecode --emit llvm` saves bytecode with an instruction-to-source map and both plain and annotated LLVM IR. Missing, duplicate or unknown names are errors.
+To include `program.o`, choose one of the following options. The object reflects your choice of `--ssa`, `--pass` and `--reuse-registers`.
+
+| Option | Files added to the base observation |
+| --- | --- |
+| `--emit obj` | Plain object file |
+| `--emit obj-origins` | Object file with origin symbols |
+| `--object` | Object file with origin symbols, LIR, machine listing, origin records and object map |
 
 In a Cerune checkout, save local runs under the Git-ignored `target/` directory. Create `target/` first, then choose a fresh name such as `-o target/observe-demo` for each run. See [saved files and sharing checks](../design/observation-bundle.en.md).
 

@@ -1,6 +1,7 @@
 //! 同一のコンパイル結果を保存します。実行や外部ツール起動は担当しません。
 pub(super) mod emissions;
 use cerune_lang::{codegen::x86_64, ir, mir, modules::Compilation};
+use emissions::Output;
 use std::{
     fs::{self, File},
     io::Write,
@@ -35,22 +36,30 @@ pub(super) fn save(
     let use_lir = lir || reuse || object;
     let mut selected = None;
     let mut plain_assembly = None;
+    let mut object_bytes = None;
+    let plain_asm = emissions.contains(&Output::Asm);
+    let plain_obj = emissions.contains(&Output::Obj);
+    let annotated_obj = emissions.contains(&Output::ObjOrigins);
     // Only the final LIR produces an object. Keep the program that rendered
     // its assembly, including the separate register-reuse listing if selected.
     let mut render = |module: &x86_64::ir::Module, final_stage: bool| -> Result<String, String> {
-        // Finish the plain listing before building annotated instructions.
-        if final_stage && emissions.contains(&emissions::Output::Asm) {
-            plain_assembly = Some(
-                crate::native_registers::select(module, false, false, reuse)
-                    .and_then(|p| p.render_asm())
-                    .map_err(|e| source.render(&e))?,
-            );
+        // Both plain outputs share one selection. Release it before building
+        // the annotated instructions used by the observation bundle.
+        if final_stage && (plain_asm || plain_obj) {
+            let plain = crate::native_registers::select(module, false, false, reuse)
+                .map_err(|e| source.render(&e))?;
+            if plain_asm {
+                plain_assembly = Some(plain.render_asm().map_err(|e| source.render(&e))?);
+            }
+            if plain_obj {
+                object_bytes = Some(plain.assemble().map_err(|e| source.render(&e))?.object);
+            }
         }
         let program =
             x86_64::build_program_from_lir(module, true).map_err(|e| source.render(&e))?;
         let assembly = program.render_asm().map_err(|e| source.render(&e))?;
-        if final_stage && (reuse || object) {
-            selected = Some(if reuse {
+        if final_stage {
+            let program = if reuse {
                 // The original assembly is complete. Free its typed instructions
                 // before selecting a second set for the same LIR.
                 drop(program);
@@ -58,7 +67,13 @@ pub(super) fn save(
                     .map_err(|e| source.render(&e))?
             } else {
                 program
-            });
+            };
+            if annotated_obj {
+                object_bytes = Some(program.assemble().map_err(|e| source.render(&e))?.object);
+            }
+            if reuse || object {
+                selected = Some(program);
+            }
         }
         Ok(assembly)
     };
@@ -258,6 +273,7 @@ pub(super) fn save(
                 call_depth_limit,
                 source,
                 plain_assembly,
+                object_bytes,
             };
             manifest = extra.save(&emissions, &manifest, &assembly_key, create)?;
         }

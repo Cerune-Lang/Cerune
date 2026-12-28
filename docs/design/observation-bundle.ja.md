@@ -116,6 +116,12 @@ cerune observe examples/ir_stages/control_flow.ceru --ssa --emit bytecode --emit
 | `qbe` | `qbe` | `program.qbe.ssa` | `hir` |
 | `wat` | `wat` | `program.wat` | `hir` |
 | `asm` | `plain_assembly` | `program.s` | 最後に選んだ注釈付きアセンブリと同じ入力 |
+| `obj` | `object` | `program.o` | `asm` と同じ入力 |
+| `obj-origins` | `object` | `program.o` | `asm` と同じ入力 |
+
+セクションやシンボルを調べるときは、`--emit obj` で通常の `emit-obj` と同じファイルを追加できます。ソース位置を示すシンボルも必要なら `--emit obj-origins` を選びます。これは `emit-obj --annotate-origins` と同じ内容です。命令ごとの位置表まで保存する場合は上記の `--object` を使います。どれも `program.o` を作るため、一度に選べるのは一つです。
+
+たとえば `--ssa --emit obj-origins` では `artifact_inputs.object` が `ssa_lowered_mir` を指します。ここに `--lir` を加えると、さらに一段先の `ssa_lir` をたどれます。`object_assembly` は同じ命令から作った一覧のキーです。出所付きなら `ssa_assembly`、`--ssa --emit obj --emit asm` なら `plain_assembly` です。`--emit obj` で `--emit asm` を省くと対応する一覧がないため、このキーも省きます。どの指定でも基本の記録にはソース全文と注釈付きアセンブリが含まれます。
 
 `program.cebc` は `emit-bytecode` の命令一覧です。`program.s` は注釈なしの `emit-asm` と同じです。`--ssa`、`--pass`、`--reuse-registers` の選択を反映します。HIR から直接生成する出力には変換前の HIR を使います。LLVM IR は `emit-llvm` と、出所を示す `--annotate-origins` を付けた版の両方を保存します。
 
