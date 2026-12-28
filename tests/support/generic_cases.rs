@@ -3,6 +3,10 @@ pub fn all() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
 }
 
 const NUMBERS: &[(&str, &str)] = &[
+    (
+        include_str!("../../examples/value_selection.ceru"),
+        "divide\n3\n2\n0\n17\n",
+    ),
     (include_str!("../../examples/thresholds.ceru"), "4\n2\n"),
     (include_str!("../../examples/count_matching.ceru"), "4\n2\n"),
     (

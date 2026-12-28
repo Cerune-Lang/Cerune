@@ -13,6 +13,8 @@ mod generic_cases;
 mod inference;
 #[path = "support/propagate.rs"]
 mod propagate;
+#[path = "support/value_selection.rs"]
+mod value_selection;
 
 #[test]
 fn examples_preserve_values_copies_and_evaluation_order() {

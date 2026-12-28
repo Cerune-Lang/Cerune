@@ -211,8 +211,18 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
     .unwrap();
     let implicit = dir.join("main.ceru");
     fs::write(&implicit, "fn main()->void { if true { print(7); } }").unwrap();
+    let selection = dir.join("selection.ceru");
+    fs::write(
+        &selection,
+        "fn mark(n:i64)->i64 { print(n); return n; }
+         print(if mark(1) == 0 { 7/0 } else if mark(2) == 2 { mark(3) } else { 9 });
+         print(if false { 6/0 } else { 8/0 });",
+    )
+    .unwrap();
     let factorial = Path::new("examples/recursion/factorial.ceru");
     for (i, (src, extra, success)) in [
+        (selection.as_path(), &[][..], false),
+        (Path::new("examples/value_selection.ceru"), &[][..], true),
         (factorial, &[][..], true),
         (factorial, &["--trace-event-limit", "2"][..], true),
         (factorial, &["--trace-byte-limit", "128"][..], true),

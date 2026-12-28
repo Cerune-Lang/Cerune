@@ -1144,6 +1144,36 @@ fn append_rejects_wrong_types_arity_and_unused_results() {
 }
 
 #[test]
+fn a_failed_second_choice_releases_the_first_array_before_the_next_call() {
+    let source = r#"import "std:result" as r;
+fn fetch(i:i64) -> r::Result<[u8],i64> {
+    print(i);
+    return r::Result::<[u8],i64>::Ok{value:array_copy([u8(i),9u8])};
+}
+fn sum(skip:bool) -> r::Result<i64,i64> {
+    mut a:[u8]=fetch(1)?;
+    b:[u8]=if skip { r::Result::<[u8],i64>::Err{error:55} } else { fetch(2) }?;
+    a[1]=55;
+    return r::Result::<i64,i64>::Ok{value:i64(a[1])+i64(b[1])};
+}
+print(sum(true));
+print(sum(false));"#;
+    let expected = "1\nErr{error: 55}\n1\n2\nOk{value: 64}\n";
+    // Two arrays, each with a subject, a pattern binding and a local copy.
+    assert_eq!(compare(source, 96).unwrap(), expected);
+    let error = compare(source, 95).unwrap_err();
+    assert_eq!(error.output(), "1\nErr{error: 55}\n1\n2\n");
+    assert_eq!(
+        error.runtime_failure().unwrap().code.name(),
+        "allocation-limit-exceeded"
+    );
+    assert_eq!(
+        error.origin().unwrap().span.start(),
+        source.rfind('?').unwrap()
+    );
+}
+
+#[test]
 fn protected_arithmetic_checks_the_operands_once_before_the_next_call() {
     let source = r#"import "std:runtime" as rt;
 fn trace(n:i64)->i64 { print(n); return n; }
