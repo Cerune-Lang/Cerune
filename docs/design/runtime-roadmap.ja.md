@@ -34,7 +34,7 @@
 
 ## [4バイトを渡して処理と解放を追う](c-ffi-bytes.ja.md)
 
-[WAT と JS/TS](wat-js-bindings.ja.md) にはホストから Cerune の `i32`・`f64` 関数を呼ぶ仕組みがあります。[C ABI の試験](c-ffi.ja.md)では Cerune から C を呼ぶための登録先を用意します。静的な宣言と動的な要求に同じ登録表を使います。
+[WAT と JS/TS](wat-js-bindings.ja.md) にはホストから Cerune の `i32`・`f64` 関数を呼ぶ仕組みがあります。開発版では `f32` も使えます。[C ABI の試験](c-ffi.ja.md)では Cerune から C を呼ぶための登録先を用意します。静的な宣言と動的な要求に同じ登録表を使います。
 
 ```text
 実行者が許可した名前 → 型と呼出し方を照合 → テスト用 C 関数

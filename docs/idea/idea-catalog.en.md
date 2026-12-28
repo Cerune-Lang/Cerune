@@ -431,7 +431,7 @@ These ideas build on functions generated from WAT that JavaScript/TypeScript can
 
 ### Typed host-function experiments
 
-[VM embedding](../design/vm-embedding.en.md) supports f64 arguments and f64/void results through a Rust API; the [WAT library JS/TS API](../design/wat-js-bindings.en.md) supports i32/f64 public arguments and results. Assemble WAT externally and use the wrapper from the same generation. A dedicated CLI, general aggregate values, and IR/VM JavaScript exports are not implemented.
+Try the same function with the [VM embedding Rust API](../design/vm-embedding.en.md) and the [WAT library JS/TS API](../design/wat-js-bindings.en.md). WAT exports support `i32` and `f64` parameters and results. The development build adds `f32`. Use its `emit-wat-library` command, assemble the WAT externally and call the Wasm from the JS generated alongside it.
 
 - **Repeated-call benchmark** — Compare VM embedding and generated Wasm for a shared f64 computation, measuring preparation, compilation/instantiation, and repeated execution separately.
 - **Typed-boundary rejection matrix** — Pass out-of-range i32 values, extra arguments, values requiring implicit coercion, NaN, and negative zero to generated JS; distinguish rejection from valid special values.

@@ -94,10 +94,33 @@ const fs = require('node:fs');
     assert.throws(() => broken.functions.step(1,2,3), phase('closed'));
   }
   const names = await import(pathToFileURL(path.join(dir,'names.mjs')));
-  const named = await names.createLibrary(fs.readFileSync(path.join(dir,'names.wasm')));
+  const nameBytes = fs.readFileSync(path.join(dir,'names.wasm'));
+  const named = await names.createLibrary(nameBytes);
   assert.equal(named.functions.__proto__(), 7);
   assert.equal(named.functions.constructor(9), 9);
   assert.equal(named.functions.then(), 8);
   for (const value of [-2147483648, 0, 2147483647]) assert.equal(named.functions.identity(value), value);
+
+  const signature = names.metadata.exports.find(e => e.name === 'add_f32');
+  const f32 = {cerune:'f32', wasm:'f32', internal:'f32'};
+  assert.deepEqual(signature.parameters, [f32, f32]);
+  assert.deepEqual(signature.result, f32);
+  const {instance: raw} = await WebAssembly.instantiate(nameBytes, {
+    cerune: {write_error_byte() {assert.fail('unexpected f32 diagnostic');}}
+  });
+  const add = named.functions.add_f32;
+  assert.equal(raw.exports.add_f32(0.1, 0), Math.fround(0.1));
+  for (const value of [0.1, 16777217, Number.MIN_VALUE, Number.MAX_VALUE, '1', 1n, object, new Number(1)]) {
+    assert.throws(() => add(0, value), e =>
+      e instanceof names.CeruneHostError && e.phase === 'arguments' && e.functionName === 'add_f32');
+  }
+  assert.equal(coerced, false);
+  assert.equal(add(Math.fround(0.1), 0), Math.fround(0.1));
+  const fromBits = bits => new Float32Array(new Uint32Array([bits]).buffer)[0];
+  for (const row of JSON.parse(fs.readFileSync(path.join(dir, 'f32.json'), 'utf8'))) {
+    const [x, y, expected] = row.map(fromBits);
+    assert.equal(raw.exports.add_f32(x, y), expected);
+    assert.equal(add(x, y), expected);
+  }
 
 })().catch(error => { console.error(error); process.exitCode = 1; });

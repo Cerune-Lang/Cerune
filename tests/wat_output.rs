@@ -423,12 +423,48 @@ fn library_exports_execute_typed_functions_and_preserve_dependency_failure_origi
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    let names=modules::from_source("pub fn __proto__()->i32{return 7;} pub fn constructor(x:f64)->f64{return x;} pub fn then()->f64{return 8.0;} pub fn identity(x:i32)->i32{return x;}").unwrap();
-    let names = cerune_lang::codegen::wat::emit_library(
-        &names,
-        &["__proto__", "constructor", "then", "identity"],
+    let extra = modules::from_source(
+        "pub fn __proto__() -> i32 { return 7; }
+         pub fn constructor(x: f64) -> f64 { return x; }
+         pub fn then() -> f64 { return 8.0; }
+         pub fn identity(x: i32) -> i32 { return x; }
+         pub fn add_f32(x: f32, y: f32) -> f32 { return x + y; }",
     )
     .unwrap();
+    let names = cerune_lang::codegen::wat::emit_library(
+        &extra,
+        &["__proto__", "constructor", "then", "identity", "add_f32"],
+    )
+    .unwrap();
+    let vm = Arc::new(bytecode::lower(names.program()).unwrap());
+    let add = extra
+        .function_declarations()
+        .iter()
+        .find(|d| d.name() == "add_f32")
+        .unwrap();
+    let add = embedding::resolve_function(vm, add.resolved_name()).unwrap();
+    // Send binary32 bits through JSON to preserve signed zero and non-finite values.
+    let mut cases = Vec::new();
+    for (x, y) in [
+        (-0.0, -0.0),
+        (0.1, 0.2),
+        (16_777_216.0, 1.0),
+        (f32::from_bits(1), 0.0),
+        (f32::MIN_POSITIVE, -f32::from_bits(1)),
+        (f32::MAX, 0.0),
+        (f32::MAX, f32::MAX),
+        (f32::NEG_INFINITY, 1.0),
+        (f32::INFINITY, f32::NEG_INFINITY),
+        (f32::NAN, 1.0),
+    ] {
+        let call =
+            embedding::invoke_function(&add, &[HostValue::F32(x), HostValue::F32(y)]).unwrap();
+        let Some(HostValue::F32(value)) = call.return_value() else {
+            panic!("expected f32")
+        };
+        cases.push([x.to_bits(), y.to_bits(), value.to_bits()]);
+    }
+    fs::write(dir.join("f32.json"), serde_json::to_vec(&cases).unwrap()).unwrap();
     fs::write(dir.join("names.mjs"), names.javascript()).unwrap();
     fs::write(dir.join("names.wat"), names.wat()).unwrap();
     let output = run(

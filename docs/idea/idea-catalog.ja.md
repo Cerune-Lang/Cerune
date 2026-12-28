@@ -431,7 +431,7 @@ Ceruneで書いた計算内容の比較だけでなく、**完成した実行フ
 
 ### 型付きホスト関数の実験
 
-[VM埋め込み](../design/vm-embedding.ja.md)はRust APIのf64引数・f64/void戻り値、[WATライブラリのJS/TS API](../design/wat-js-bindings.ja.md)はi32/f64の公開引数・結果に対応する。WATは外部でWasm化し、同じ生成から得たwrapperと組にして使う。専用CLI・一般の複合値・IR/VMのJS公開は未実装。
+[VM 埋め込み](../design/vm-embedding.ja.md)の Rust API と [WAT ライブラリの JS/TS API](../design/wat-js-bindings.ja.md) で同じ関数を試せます。WAT の公開引数と結果には `i32`・`f64`、開発版では `f32` も使えます。開発版の `emit-wat-library` で生成した WAT を外部で Wasm に変換し、同時に生成した JS から呼びます。
 
 - **反復呼出しベンチマーク** — 共通のf64計算関数についてVM埋め込みと生成Wasmを比較し、準備・compile/instantiate・反復実行の費用を分ける。
 - **型付き境界の拒否行列** — 生成JSに範囲外i32、余分な引数、暗黙変換を要する値、NaN・負のゼロ等を渡し、拒否と正常な特殊値を区別する。

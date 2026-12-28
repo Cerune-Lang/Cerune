@@ -50,9 +50,9 @@ Start with WAT exports for ahead-of-time application logic used repeatedly: the 
 | Export selection | Explicitly select named, nongeneric pub functions in the entry module. pub alone does not imply a Wasm export |
 | Declaration catalog | Preserve public names, types, origins and their IR function mapping in the frontend. Do not infer visibility from internal FunctionId or `module_N_` names |
 | Library initialization | Reject top-level executable statements and main. Do not implicitly run user code at instantiate time |
-| Initial values/bodies | Public arguments/results are i32/f64. Bodies allow scalar computation, local mutation, branches, loops and calls. Diagnose libraries containing I/O, heap allocation or aggregate values |
+| v0.12.0 Rust API | Public parameters and results use `i32` and `f64`. Bodies allow scalar computation, local mutation, branches, loops and calls. Diagnose libraries containing I/O, heap allocation or aggregate values |
 | Validation scope | Conservatively check the whole library initially, including private helpers. Do not silently remove unused functions to make it qualify |
-| Artifacts | WAT, a versioned public-name/type/origin catalog, checked JS and TS declarations. Exact CLI/API names remain to be settled during implementation |
+| Artifacts | WAT, a versioned export catalog with types and origins, checked JS and TS declarations. The development CLI generates them together with `emit-wat-library` |
 | State | Synchronous sequential calls within an instance. No shared application state, reentrancy or concurrent calls initially |
 | After failure | Close the JS handle after a language stop, trap or host exception during execution. Argument rejection does not close it because execution has not started |
 | Capabilities | No implicit DOM/network/arbitrary host callbacks. Connect diagnostic output explicitly |
@@ -70,7 +70,7 @@ Internal WAT uses i64 for Cerune integers, including i32. Exposing those functio
 | f64 | Number only; NaN/Infinity/-0 allowed. No implicit string/object conversion | f64 |
 | i32 | Integral Number within range. Reject -0 instead of silently losing its sign | Sign-extend external i32 to internal i64; wrap the result back to i32 |
 | u64 (later candidate, experiment only) | BigInt in 0 through 2^64−1 | i64 bit pattern; explicitly restore unsigned return interpretation |
-| f32 (later candidate, raw experiment only) | Undecided whether the API permits rounding or accepts only exactly representable Numbers | Tests f32 rounding separately from the f64 contract |
+| f32 (development build) | Numbers preserved by `Math.fround`. See [rounding examples](wat-js-bindings.en.md) | f32 in exports and internal code |
 
 Raw calls in the [WebAssembly JS API](https://webassembly.github.io/spec/js-api/) convert arguments. The experiment confirms fractional truncation, integer wrapping and NaN for omitted arguments. TS declarations do not validate runtime values; JS must check argument count, types and ranges. The existing [floating-point contract](float-rounding.en.md) for per-operation rounding remains unchanged.
 
@@ -85,7 +85,7 @@ The experiment saves original IR, bytecode, ordinary WAT, WAT with wrappers, and
 ## Sequence and remaining work
 
 1. **Completed here:** inventory, fixed-function A/B comparison, ordinary examples, TS type checks, bilingual design, CI comparisons of results/failures/artifacts.
-2. **Rust API implemented:** [declarations, selection, library validation and WAT wrappers](wat-library.en.md). Initially rejects all generic declarations, including unused ones; exported results are i32/f64.
+2. The [Rust API](wat-library.en.md) selects exports, validates the library including unused generic declarations, and generates WAT wrappers. The development build adds `f32` parameters and results.
 3. **Implemented:** [checked JS and TS declarations](wat-js-bindings.en.md), invalid-input/stop/reuse regression tests, and a verified [HTML repeated-call example](../../experiments/host_calls/browser/README.en.md).
 4. Use real requirements to assess additional scalar types, IR/VM exposure to JS, aggregate values and ownership.
 
