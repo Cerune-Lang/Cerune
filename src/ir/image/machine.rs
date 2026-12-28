@@ -249,6 +249,16 @@ fn ir_capacity(version: u16) -> u16 {
     }
 }
 
+// Choose the largest IDs available before VM 53 using the operands
+// that survived lowering. Binding IDs in the IR do not affect VM slots.
+fn prior_vm_capacity(data: Option<u16>) -> u16 {
+    match data {
+        Some(super::VM_MULTI_FILE..) => super::VM_LARGE_PROJECT,
+        Some(super::VM_UTF8..) => super::VM_EXTENDED_IDS,
+        _ => super::VM_LARGE,
+    }
+}
+
 fn node_limit(version: u16) -> usize {
     match version {
         super::VM_LARGE.. => super::ir_node_limit(ir_capacity(version)),
@@ -1276,7 +1286,7 @@ fn save_vm_from(
     };
     let data = image.data_version(None)?;
     image.vm_format_version = if image
-        .constant_threshold(super::VM_LARGE_PROJECT)
+        .constant_threshold(prior_vm_capacity(data))
         .is_none_or(|limit| constants_reach(&program.constant_definitions, limit))
     {
         image.constants = constants::encode(super::NodeLayout::OrderedBindings, program)?;
@@ -1424,7 +1434,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     )?;
     let (layouts, data_version) = verify::program(&image).map_err(VmSaveError::message)?;
     let check_constants = match image.vm_format_version {
-        super::VM_EXPANDED_IDS => image.constant_threshold(super::VM_LARGE_PROJECT),
+        super::VM_EXPANDED_IDS => image.constant_threshold(prior_vm_capacity(data_version)),
         super::VM_LARGE
             if bytes.len() <= super::WIDE_BYTES
                 && !image.body_exceeds(super::WIDE_FUNCTIONS, NESTED_NODES) =>
