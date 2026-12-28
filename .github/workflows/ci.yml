@@ -5,10 +5,14 @@ on:
     branches:
       - master
   pull_request:
+  schedule:
+    - cron: '23 3 * * 3'
+  workflow_dispatch:
+  workflow_call:
 
-# Keep the newest CI run for each PR and for master. Release uses its own workflow.
+# Keep the newest run per PR or ref without cancelling a different trigger.
 concurrency:
-  group: cerune-ci-${{ github.event.pull_request.number || github.ref }}
+  group: cerune-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -34,7 +38,7 @@ jobs:
           node scripts/check-ci-windows-coverage.cjs
           node scripts/check-ci-linux-coverage.cjs
           node scripts/check-ci-macos-coverage.cjs
-          node --test scripts/release-inventory.test.cjs scripts/ci-timing.test.cjs scripts/check-docs.test.cjs scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.cjs scripts/fetch-qbe.test.cjs
+          node --test scripts/release-inventory.test.cjs scripts/ci-timing.test.cjs scripts/check-docs.test.cjs scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.cjs scripts/macos-impact.test.cjs scripts/release-matrix.test.cjs scripts/fetch-qbe.test.cjs
       - name: Check Linux comparison logic without Docker
         run: python3 -B experiments/containers/test_compare.py
       - name: Call-depth probe contract and shallow smoke test
@@ -56,6 +60,7 @@ jobs:
     timeout-minutes: ${{ matrix.timeout }}
     # Fresh runners discard incremental state. Retain source lines and debug checks.
     env: &backend-profile
+      BACKEND_CACHE_WRITER: ${{ matrix.suite == 'core' }}
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       # Replay every example through all interpreters. Keep debug assertions and overflow checks.
@@ -124,7 +129,7 @@ jobs:
         with:
           shared-key: cerune-backends-v1-${{ runner.os }}-${{ runner.arch }}
           cache-workspace-crates: "false"
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && (runner.os == 'macOS' || matrix.suite == 'core') }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && env.BACKEND_CACHE_WRITER == 'true' }}
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -687,13 +692,29 @@ jobs:
             target/stdin-*
           if-no-files-found: ignore
 
+  macos-impact:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      macos: ${{ steps.impact.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: impact
+        run: node scripts/macos-impact.cjs
+
   # Share checkout, tools and the default CLI build. SSA replay keeps its own
   # optimized test profile and still checks overflows and debug assertions.
   macos-backends:
     name: macOS / Apple Silicon
+    needs: macos-impact
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && needs.macos-impact.result == 'success' && needs.macos-impact.outputs.macos == 'skip') }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
+      BACKEND_CACHE_WRITER: "true"
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
@@ -1071,6 +1092,7 @@ jobs:
       - linux-backends
       - lean-verification
       - windows-backends
+      - macos-impact
       - macos-backends
       - host-call-probe
       - subprocess-os-probe

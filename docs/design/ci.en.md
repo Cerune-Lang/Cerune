@@ -20,6 +20,24 @@ We compared one run per job on the preceding PR and the kit update PR in each re
 
 Symnexa previously built the linker and compiler in one step. Across the other eight jobs, compiler and supervisor preparation took 799 seconds before the change and 10 seconds after it. Cisa, LiseOS and Sashimi’s regular `test` jobs already used kits. The latter increased from 71 to 80 seconds on Windows and 18 to 43 on Linux. Runner and cache variation can affect these samples. Compare the same jobs again on the next upgrade.
 
+## When a PR needs a Mac
+
+Regular CI and Release both run the [same check](../../scripts/macos-impact.cjs). Each workflow records the decision and its reason in the run summary.
+
+| Change or trigger | macOS tests | Archive build and extraction |
+| --- | --- | --- |
+| Every changed file in a PR is on the reviewed list | Skip | Two Linux targets and Windows |
+| PR touches macOS, shared code, dependencies, CI settings or an unknown path | Run | Those three targets plus Apple Silicon |
+| Push to `master` | Run | Covered by the weekly run |
+| Weekly or manual runs | CI runs the full suite | Release tests all four targets |
+| Release tag push | Release calls CI for the same commit | All four targets |
+
+For example, [#725](https://github.com/Cerune-Lang/Cerune/pull/725) edits timing scripts and documentation and qualifies for a skip. [#724](https://github.com/Cerune-Lang/Cerune/pull/724) changes WAT and runs on the Mac too. Shared Unix I/O and documents read by module tests also require the Mac.
+
+The check verifies the merge commit under test and both parent IDs. It compares the merged tree with the base and checks both names of a renamed file. Mismatched IDs, unreadable or empty changes, a change list exceeding 512 paths or 1 MiB, and symbolic links all select full coverage. Before adding a path to the list, check whether Mac builds, tests or packages use it and add a [test](../../scripts/macos-impact.test.cjs) for a mixed change.
+
+To request Mac coverage, apply the `ci:macos` label before the next push. A rerun uses the labels from the original event. CI is scheduled for Wednesday at 03:23 UTC and Release at 04:41 UTC.
+
 ## Add a test
 
 ```text
@@ -44,7 +62,7 @@ node scripts/check-ci-macos-coverage.cjs
 node --test scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.cjs scripts/ci-timing.test.cjs
 ```
 
-The required checks on `master` are `rust`, `ci-gate` and `Dependency Review`. The PR [distribution workflow](../../.github/workflows/release.yml) checks four targets each for the compiler and GUI and two subprocess runtime targets. A release tag also triggers publication.
+The required checks on `master` are `rust`, `ci-gate` and `Dependency Review`. [Distribution tests](../distribution/compiler/README.en.md) cover the compiler and GUI for each selected target and both subprocess runtimes. Publication runs on release tags.
 
 GUI checks exercise the browser host, Weston and X11 on Linux, pixel buffers on Windows and a hidden AppKit window on macOS. The [archive checks](../distribution/compiler/README.en.md) replay Studio using the extracted GUI.
 
@@ -78,7 +96,7 @@ The [archive check on the same PR](https://github.com/Cerune-Lang/Cerune/actions
 
 ## Compare durations
 
-Use a GitHub CLI account with read access to Cerune Actions. Give the [timing script](../../scripts/ci-timing.cjs) two CI run IDs for the same event. Every job must have succeeded on the first attempt. The JSON output uses seconds.
+Use a GitHub CLI account with read access to Cerune Actions. Give the [timing script](../../scripts/ci-timing.cjs) two CI run IDs for the same event. Every job must have succeeded on the first attempt. The JSON output uses seconds. The timing comparison excludes PRs that skipped the Mac job.
 
 ```sh
 gh run list --repo Cerune-Lang/Cerune --workflow ci.yml --status success
@@ -94,7 +112,7 @@ node scripts/ci-timing.cjs BEFORE_ID AFTER_ID
 
 Regular CI keeps the newest run for each PR number and for `master`. If two PRs merge in quick succession, the second push tests both changes together. Treat cancelled runs as incomplete. The Release workflow independently builds archives and validates release tags. Compare matching job names and record which other workflows ran concurrently.
 
-In [this CI run](https://github.com/Cerune-Lang/Cerune/actions/runs/49382363391), the tests were cancelled but the gate still waited for a runner, holding up the next push. [GitHub re-evaluates job conditions on cancellation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation). Cancelling a `master` run now stops its gate too. Ordinary test failures still run the gate. PRs always request the required check, which rejects a failed, cancelled or skipped prerequisite.
+In [this CI run](https://github.com/Cerune-Lang/Cerune/actions/runs/49382363391), the tests were cancelled but the gate still waited for a runner, holding up the next push. [GitHub re-evaluates job conditions on cancellation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation). Cancelling a `master` run now stops its gate too. Ordinary test failures still run the gate. On a PR, `ci-gate` accepts a skipped `macos-backends` job only when the decision job succeeded and returned `skip`. A missing decision, failure or cancellation requires investigation.
 
 ## Reuse dependencies
 

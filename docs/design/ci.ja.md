@@ -20,6 +20,24 @@
 
 Symnexa は以前、リンカとコンパイラを同じステップでビルドしていました。残る8ジョブでコンパイラと監督プログラムの準備時間を足すと、799秒から10秒になりました。Cisa、LiseOS と Sashimi の通常の `test` は従来からキットを使っています。例えば Sashimi の `test` は Windows で71秒から80秒、Linux で18秒から43秒に増えました。実行機やキャッシュの影響を含むため、次の更新でも同じジョブを比較します。
 
+## PR で Mac を使う条件
+
+通常 CI と配布試験は同じ[判定プログラム](../../scripts/macos-impact.cjs)を実行します。各ワークフローの Summary に実行理由と判定結果が残ります。
+
+| 変更または実行のきっかけ | macOS の通常 CI | アーカイブのビルドと展開試験 |
+| --- | --- | --- |
+| PR の全ファイルが確認済みの一覧に該当 | 省略 | Linux 2対象と Windows |
+| macOS、共通コード、依存物、CI 設定、未知のパスを含む PR | 実行 | 上の3対象と Apple Silicon |
+| `master` の更新 | 実行 | 週次に検査 |
+| 水曜の定期実行、各ワークフローの手動実行 | CI は全項目 | Release は全4対象 |
+| リリースタグの push | Release から同じコミットの CI を実行 | 全4対象 |
+
+たとえば計測スクリプトと説明文を変更する [#725](https://github.com/Cerune-Lang/Cerune/pull/725) は省略候補です。WAT を変更する [#724](https://github.com/Cerune-Lang/Cerune/pull/724) は Mac でも実行します。Unix 共通の入出力や、モジュールの試験が読む文書も検査対象です。
+
+判定には GitHub が試験するマージコミットと両親の ID を使います。取り込み先との差分をすべて読み、改名は旧パスと新パスの両方を調べます。ID の不一致、差分の取得失敗、空の差分、512 パスまたは 1 MiB を超える差分一覧、シンボリックリンクがあれば全検査を選びます。新しい省略候補を加えるときは、Mac のビルド・試験・配布物からの参照を調べ、混在時の例も[テスト](../../scripts/macos-impact.test.cjs)に追加します。
+
+Mac でも調べたい PR には次の push の前に `ci:macos` ラベルを付けます。再実行には元のイベントのラベルが使われます。週次の開始予定は通常 CI が水曜 03:23 UTC、Release が 04:41 UTC です。
+
 ## テストを追加する
 
 ```text
@@ -44,7 +62,7 @@ node scripts/check-ci-macos-coverage.cjs
 node --test scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.cjs scripts/ci-timing.test.cjs
 ```
 
-`master` の必須チェックは `rust`、`ci-gate`、`Dependency Review` です。PR の[配布試験](../../.github/workflows/release.yml)ではコンパイラと GUI 各4対象、子プロセス用ランタイム2対象を確認します。正式タグで公開処理まで進みます。
+`master` の必須チェックは `rust`、`ci-gate`、`Dependency Review` です。[配布試験](../distribution/compiler/README.md)は選択した全対象のコンパイラと GUI、子プロセス用ランタイム2対象を検査します。正式タグで公開処理まで進みます。
 
 GUI の変更は Linux のブラウザ用ホスト・Weston・X11、Windows の画素バッファ、macOS の非表示の AppKit ウィンドウで確認します。[アーカイブの試験](../distribution/compiler/README.md)では、展開した GUI で Studio の操作を再生します。
 
@@ -78,7 +96,7 @@ cargo test --locked --features sqlite --test ssa_executor all_runnable_examples_
 
 ## 所要時間を比較する
 
-GitHub CLI で Cerune の Actions を読める環境を使います。[集計スクリプト](../../scripts/ci-timing.cjs)には、同じイベントで起動し、初回に全ジョブが成功した通常 CI の実行 ID を2つ渡します。結果は秒単位の JSON です。
+GitHub CLI で Cerune の Actions を読める環境を使います。[集計スクリプト](../../scripts/ci-timing.cjs)には、同じイベントで起動し、初回に全ジョブが成功した通常 CI の実行 ID を2つ渡します。結果は秒単位の JSON です。集計では Mac を省略した PR を全件実行の比較から除きます。
 
 ```sh
 gh run list --repo Cerune-Lang/Cerune --workflow ci.yml --status success
@@ -94,7 +112,7 @@ node scripts/ci-timing.cjs BEFORE_ID AFTER_ID
 
 通常 CI は PR 番号ごと、または `master` のブランチ名ごとに最新の実行を優先します。たとえば、PR 2 本を続けて統合した場合、2 本目の統合後に両方の変更をまとめて検査します。途中で取り消された実行は未検証として扱います。配布物の作成と正式タグの検査は専用の Release が担当します。比較にはジョブ名が一致する実行を使い、同時に動いた他のワークフローも記録してください。
 
-[旧版の CI](https://github.com/Cerune-Lang/Cerune/actions/runs/49382363391) では、試験が取り消された後も集計用の実行機を待ち、次の `master` が開始待ちになりました。[GitHub は取消時にもジョブの条件を評価します](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation)。そこで `master` の実行を取り消すときは `ci-gate` も止めます。通常のテスト失敗では集計を続けます。PR は常に集計の対象で、前提の検査に失敗・取消・スキップが一つでもあれば合格になりません。
+[旧版の CI](https://github.com/Cerune-Lang/Cerune/actions/runs/49382363391) では、試験が取り消された後も集計用の実行機を待ち、次の `master` が開始待ちになりました。[GitHub は取消時にもジョブの条件を評価します](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation)。そこで `master` の実行を取り消すときは `ci-gate` も止めます。通常のテスト失敗では集計を続けます。PR の `ci-gate` が省略を認めるのは、判定が成功して `skip` を返したときの `macos-backends` だけです。判定の欠落、失敗、取消があればログで原因を調べます。
 
 ## 依存物を再利用する
 
