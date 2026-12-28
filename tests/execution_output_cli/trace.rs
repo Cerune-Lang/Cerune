@@ -223,6 +223,20 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
            print(rt::attempt::<i64>(if 1/0>0 {3} else {4}));"#,
     )
     .unwrap();
+    let cleanup_stop = dir.join("cleanup-stop.ceru");
+    fs::write(
+        &cleanup_stop,
+        "fn emit(n:i64)->void { print(n); }
+         fn close(n:i64)->void { print(10/n); }
+         fn read(n:i64)->i64 {
+             defer emit(9);
+             defer close(n);
+             print(7);
+             return n+1;
+         }
+         print(read(0));",
+    )
+    .unwrap();
     let tuple_stop = dir.join("tuple-stop.ceru");
     fs::write(
         &tuple_stop,
@@ -242,6 +256,8 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
     let factorial = Path::new("examples/recursion/factorial.ceru");
     for (i, (src, extra, success)) in [
         (protected.as_path(), &[][..], true),
+        (cleanup_stop.as_path(), &[][..], false),
+        (Path::new("examples/scope_exit.ceru"), &[][..], true),
         (tuple_stop.as_path(), &[][..], false),
         (Path::new("examples/tuple_bindings.ceru"), &[][..], true),
         (selection.as_path(), &[][..], false),

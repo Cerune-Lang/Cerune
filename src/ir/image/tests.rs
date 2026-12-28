@@ -13,6 +13,7 @@ mod compact_rows;
 mod constant_owners;
 mod conversions;
 mod data_constants;
+mod defer;
 mod dense;
 mod display;
 mod enum_arrays;

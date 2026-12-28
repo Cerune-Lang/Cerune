@@ -57,6 +57,25 @@ fn compare(source: &str, limit: u64) -> Result<String, ir_executor::ExecutionErr
     native_arrays::compare(&program, &direct);
     direct
 }
+#[test]
+fn deferred_call_and_return_transfer_the_saved_array_once() {
+    let src = r#"fn show(v:[i64])->void { print(v); }
+        fn get(early:bool)->[i64] {
+            defer show(array_copy([1]));
+            if early { return array_copy([2]); }
+            return array_copy([3]);
+        }
+        print(get(true));
+        print(get(false));"#;
+    assert_eq!(compare(src, 16).unwrap(), "[1]\n[2]\n[1]\n[3]\n");
+    failure(src, 15, "allocation-limit-exceeded", "");
+
+    let capture = "fn show(v:[i64])->void {print(v);} defer show(array_copy([7]));";
+    assert_eq!(compare(capture, 8).unwrap(), "[7]\n");
+    let result = "fn done()->void{print(3);} fn get()->[i64]{defer done();return array_copy([7]);} print(get());";
+    assert_eq!(compare(result, 8).unwrap(), "3\n[7]\n");
+}
+
 fn success(source: &str, expected: &str) {
     assert_eq!(
         compare(source, ir::DEFAULT_ARRAY_HEAP_LIMIT).unwrap(),
