@@ -239,6 +239,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [split_fields.ceru](split_fields.ceru) | Use the development compiler to split `tags=海::🌙::::A::` into a name and field sizes in bytes, including empty and trailing fields |
 | [line_sizes.ceru](line_sizes.ceru) | Find CRLF and return byte counts on each side with the development compiler |
 | [first_alert.ceru](first_alert.ceru) | Find the first reading above a threshold, counting from the start of the borrowed slice, with the development compiler |
+| [lookup_binding.ceru](lookup_binding.ceru) | Look up the most recent binding and return its index and slot with the development compiler |
 | [sample_window.ceru](sample_window.ceru) | Sum a borrowed window, find an item and replay a seeded sequence |
 | [path_record.ceru](path_record.ceru) | Find NUL, slice UTF-8 and inspect a file name and extension |
 | [generic_evaluation_order.ceru](generic_evaluation_order.ceru) | Generic forwarding, argument evaluation order, short-circuiting |
@@ -329,6 +330,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
+| `lookup_binding.ceru` | `Some{value: (2, 30)} → Some{value: (0, 10)} → Some{value: (1, 30)} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |
 | `path_record.ceru` | `12 → src/星.ceru → none → 星.ceru → ceru → true → true → true` |
 | `generic_evaluation_order.ceru` | `評価順 → 配列 → 添字 → 2 → 末尾 → false → true`; does not print `呼ばれない` |

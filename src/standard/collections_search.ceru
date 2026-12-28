@@ -19,9 +19,22 @@ pub fn find_range<T>(borrow items: [T], borrow needle: [T]) -> opt::Option<(i64,
 
 // Evaluate the predicate once per visited item and stop at the first match.
 pub fn position_if<T>(borrow items: [T], matches: fn(T) -> bool) -> opt::Option<i64> {
-    for (index: i64, item: T in borrow items) {
-        if invoke(matches, item) {
+    size: i64 = array_len(items);
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        if invoke(matches, items[index]) {
             return opt::Option::<i64>::Some { value: index };
+        }
+    }
+    return opt::Option::<i64>::None {};
+}
+
+// Use the same slice-relative indices as position_if, visiting the last item first.
+pub fn rposition_if<T>(borrow items: [T], matches: fn(T) -> bool) -> opt::Option<i64> {
+    mut end: i64 = array_len(items);
+    while end > 0 {
+        end = end - 1;
+        if invoke(matches, items[end]) {
+            return opt::Option::<i64>::Some { value: end };
         }
     }
     return opt::Option::<i64>::None {};

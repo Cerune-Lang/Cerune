@@ -239,6 +239,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [split_fields.ceru](split_fields.ceru) | 開発版で `tags=海::🌙::::A::` から名前と各項目のバイト数を取り出す。途中と末尾の空欄も数える |
 | [line_sizes.ceru](line_sizes.ceru) | 開発版で CRLF を検索し、改行の前後のバイト数を組にして返す |
 | [first_alert.ceru](first_alert.ceru) | 開発版で基準値を超える最初の測定値を探し、借りた範囲の先頭から数えた位置を返す |
+| [lookup_binding.ceru](lookup_binding.ceru) | 開発版で同じ名前の変数を末尾から探し、位置と格納先の番号を返す |
 | [sample_window.ceru](sample_window.ceru) | 配列の一部を借りて合計・位置を調べ、初期値から数列を再現する |
 | [path_record.ceru](path_record.ceru) | NULを探し、UTF-8文字列を切り出してファイル名と拡張子を読む |
 | [generic_evaluation_order.ceru](generic_evaluation_order.ceru) | ジェネリック関数の転送、引数の評価順、短絡 |
@@ -329,6 +330,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
+| `lookup_binding.ceru` | `Some{value: (2, 30)} → Some{value: (0, 10)} → Some{value: (1, 30)} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |
 | `path_record.ceru` | `12 → src/星.ceru → none → 星.ceru → ceru → true → true → true` |
 | `generic_evaluation_order.ceru` | `評価順 → 配列 → 添字 → 2 → 末尾 → false → true`。「呼ばれない」は出ない |

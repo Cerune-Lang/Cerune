@@ -97,7 +97,42 @@ fn zero_length_unsuccessful_search_and_checked_arithmetic() {
 }
 
 #[test]
+fn searches_borrow_the_array_and_copy_only_the_predicate_argument() {
+    check(
+        r#"import "std:collections::search" as items;
+        type Box { data:[i64] }
+        fn hit(b:Box)->bool { print(2); return b.data[0]==7; }
+        data:[Box;1]=[Box{data:array_copy([7,8])}];
+        print(items::position_if(borrow data,fn hit));
+        print(items::rposition_if(borrow data,fn hit));
+        print(data[0].data);"#,
+        "2\nSome{value: 0}\n2\nSome{value: 0}\n[7, 8]\n",
+        &["--array-heap-limit", "32"],
+    );
+}
+
+#[test]
 fn searches_stop_at_the_first_match_and_need_no_array_copies() {
+    check(
+        include_str!("../../examples/lookup_binding.ceru"),
+        "Some{value: (2, 30)}\nSome{value: (0, 10)}\nSome{value: (1, 30)}\nNone{}\n",
+        &["--array-heap-limit", "0"],
+    );
+    check(
+        r#"import "std:collections::search" as items;
+        fn present(row:(u8,bool))->bool {
+            (id,ok): = row;
+            print(id);
+            return ok;
+        }
+        data:[(u8,bool);5]=[(1,false),(2,true),(3,true),(4,false),(5,false)];
+        print(items::rposition_if(borrow data[3..3],fn present));
+        print(items::position_if(borrow data,fn present));
+        print(items::rposition_if(borrow data[1..5],fn present));
+        print(items::rposition_if(borrow data[3..5],fn present));"#,
+        "None{}\n1\n2\nSome{value: 1}\n5\n4\n3\nSome{value: 1}\n5\n4\nNone{}\n",
+        &["--array-heap-limit", "0"],
+    );
     let limit = &["--array-heap-limit", "0"];
     check(
         include_str!("../../examples/line_sizes.ceru"),

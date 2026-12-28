@@ -1,0 +1,25 @@
+import "std:collections::search" as items;
+import "std:option" as opt;
+
+type Binding {
+    name: string,
+    slot: i64,
+}
+
+fn lookup(borrow scope: [Binding], name: string) -> opt::Option<(i64, i64)> {
+    index: i64 = items::rposition_if(borrow scope, fn [name: string](entry: Binding) -> bool {
+        return entry.name == name;
+    })?;
+    return opt::Option::<(i64, i64)>::Some { value: (index, scope[index].slot) };
+}
+
+bindings: [Binding; 4] = [
+    Binding { name: "color", slot: 10 },
+    Binding { name: "width", slot: 20 },
+    Binding { name: "color", slot: 30 },
+    Binding { name: "height", slot: 40 },
+];
+print(lookup(borrow bindings, "color"));
+print(lookup(borrow bindings[0 .. 2], "color"));
+print(lookup(borrow bindings[1 .. 4], "color"));
+print(lookup(borrow bindings, "depth"));
