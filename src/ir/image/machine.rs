@@ -23,6 +23,12 @@ struct VmImage {
     vm_format_version: u16,
     #[serde(default, skip_serializing_if = "steps::Layout::named")]
     instruction_fields: steps::Layout,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "super::read_fields"
+    )]
+    slot_fields: Option<String>,
     semantics_version: u16,
     source_id: usize,
     source_name: String,
@@ -65,13 +71,58 @@ struct Body {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 struct Slot {
+    #[serde(skip)]
+    ordered: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     borrowed: bool,
     name: String,
     ty: ValueType,
     mutable: bool,
+}
+
+const SLOT_FIELDS: &str = "name,ty,borrowed,mutable";
+
+impl Serialize for Slot {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if self.ordered {
+            (&self.name, self.ty, self.borrowed, self.mutable).serialize(s)
+        } else {
+            Slot::serialize(self, s)
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Slot {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{
+            MapAccess, SeqAccess, Visitor,
+            value::{MapAccessDeserializer, SeqAccessDeserializer},
+        };
+        struct SlotVisitor;
+        impl<'de> Visitor<'de> for SlotVisitor {
+            type Value = Slot;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a VM slot")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                Slot::deserialize(MapAccessDeserializer::new(map))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+                let (name, ty, borrowed, mutable) =
+                    Deserialize::deserialize(SeqAccessDeserializer::new(seq))?;
+                Ok(Slot {
+                    ordered: true,
+                    name,
+                    ty,
+                    borrowed,
+                    mutable,
+                })
+            }
+        }
+        d.deserialize_any(SlotVisitor)
+    }
 }
 
 #[derive(Deserialize)]
@@ -271,6 +322,12 @@ fn node_limit(version: u16) -> usize {
 }
 
 impl VmImage {
+    fn all_slots_mut(&mut self) -> impl Iterator<Item = &mut Slot> {
+        std::iter::once(&mut self.entry)
+            .chain(self.functions.iter_mut().map(|f| &mut f.body))
+            .flat_map(|body| &mut body.slots)
+    }
+
     fn has_display(&self) -> bool {
         self.functions
             .iter()
@@ -1116,6 +1173,7 @@ impl Body {
                 .enumerate()
                 .map(|(i, s)| {
                     Ok(Slot {
+                        ordered: false,
                         borrowed: parameters.get(i).is_some_and(|p| p.borrow.is_some()),
                         name: s.name,
                         ty: ValueType::from_machine(&s.ty)?,
@@ -1264,6 +1322,7 @@ fn save_vm_from(
     let mut image = VmImage {
         vm_format_version: 1,
         instruction_fields: steps::Layout::Named,
+        slot_fields: None,
         semantics_version: 1,
         source_id: source.id().index(),
         source_name: source.name().into(),
@@ -1352,10 +1411,24 @@ fn save_vm_from(
         };
         return serialize(&image).map_err(Into::into);
     }
-    if bytes.len() > image.byte_limit() {
+    let oversized = bytes.len() > image.byte_limit();
+    if oversized && image.vm_format_version != super::VM_EXPANDED_IDS {
         return Err("image too large".into());
     }
+    // Verify the program with its original ID limits before packing the slots.
     verify::program(&image)?;
+    if oversized {
+        drop(bytes);
+        image.vm_format_version = super::VM_ORDERED_SLOTS;
+        image.slot_fields = Some(SLOT_FIELDS.into());
+        for slot in image.all_slots_mut() {
+            slot.ordered = true;
+        }
+        bytes = serialize(&image)?;
+        if bytes.len() > super::MAX_BYTES {
+            return Err("image too large".into());
+        }
+    }
     Ok(bytes)
 }
 
@@ -1412,7 +1485,22 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         return Err("image too large");
     }
     let format_version = image.vm_format_version;
-    if matches!(
+    let ordered = format_version == super::VM_ORDERED_SLOTS;
+    if image.slot_fields.take().as_deref() != ordered.then_some(SLOT_FIELDS) {
+        return Err("invalid slot fields");
+    }
+    for slot in image.all_slots_mut() {
+        if slot.ordered != ordered {
+            return Err("invalid slot layout");
+        }
+        slot.ordered = false;
+    }
+    if ordered {
+        image.vm_format_version = super::VM_EXPANDED_IDS;
+        if super::encoded_size(&image)? <= super::MAX_BYTES {
+            return Err("image fits the named slot format");
+        }
+    } else if matches!(
         format_version,
         super::VM_DENSE_PROJECT | super::VM_DENSE_IDS
     ) {

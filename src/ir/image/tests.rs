@@ -9,6 +9,7 @@ mod bundled_sources;
 mod capacity;
 mod clock;
 mod compact;
+mod compact_rows;
 mod constant_owners;
 mod conversions;
 mod data_constants;
