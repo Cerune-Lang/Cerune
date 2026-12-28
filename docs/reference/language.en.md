@@ -625,7 +625,7 @@ Single files and projects use the same `pub const` declarations. The compiler ev
 
 Time conversions use `i64` to support signed differences. For a `u64` difference between two `monotonic_ns()` readings, use `elapsed / u64(units::NANOSECONDS_PER_MILLISECOND)` to get milliseconds. The application chooses its calendar and time zone rules.
 
-[Saved IR and VM images](../design/owned-routes.en.md) can use integer constants such as the one in the example. Saving checks every imported constant declaration. Both `std:num::float::limits` and `std:math::constants` contain floating-point declarations, which currently support normal execution but not image creation.
+Saving an [IR or VM image](../design/owned-routes.en.md) checks every imported constant declaration. Development builds can save both integer and floating-point constants. The [second hand example](../../examples/standard_constants.ceru) uses the bit width from `std:num::float::limits` and π from `std:math::constants`. Replaying the image prints `30`, `half turn` and `480` in that order.
 
 ## Modules and visibility
 

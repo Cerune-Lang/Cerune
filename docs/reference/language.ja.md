@@ -625,7 +625,7 @@ print(SESSION_MINUTES);
 
 時間の換算には負の差も扱える `i64` を使います。`monotonic_ns()` から求めた `u64` の差をミリ秒に直す例は `elapsed / u64(units::NANOSECONDS_PER_MILLISECOND)` です。日付や時差の扱いはアプリが決めます。
 
-[IR・VM ファイルに保存](../design/owned-routes.ja.md)する場合は、上の例のような整数定数を使えます。保存時は読み込んだ定数宣言をすべて検査します。`std:num::float::limits` と `std:math::constants` は浮動小数点数の宣言を含むため、通常の実行で利用できますが、現時点では保存の対象外です。
+[IR・VM ファイルに保存](../design/owned-routes.ja.md)するときは、読み込んだ定数宣言をすべて検査します。開発版では整数と浮動小数点数の両方を保存できます。[秒針の角度を計算する例](../../examples/standard_constants.ceru)は `std:num::float::limits` のビット数と `std:math::constants` の円周率を使い、読込み後にも `30`、`half turn`、`480` の順に表示します。
 
 ## モジュールと公開範囲
 

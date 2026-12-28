@@ -32,6 +32,16 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
         "0,".repeat(127)
     );
     let cases = [
+        (
+            "mut a:[[[i64];1];1]=[[array_copy([2])]]; b:=a; a[0][0][0]=9; print(b);print(a);",
+            true,
+            "[[[2]]]\n[[[9]]]\n",
+        ),
+        (
+            "const T:bool=[1,2]==[1,2]; const V:i64=if T {3} else {1/0};print(T);print(V);",
+            true,
+            "true\n3\n",
+        ),
         (wide_index.as_str(), false, "7\n"),
         (
             include_str!("../../examples/constants.ceru"),
@@ -1154,6 +1164,20 @@ fn saved_fixed_rows_copy_each_row_before_the_source_changes() {
 }
 
 #[test]
+fn saved_nested_fixed_rows_preserve_the_copy_site_and_live_bytes() {
+    let src = "mut a:[[[i64];1];1]=[[array_copy([2])]];print(a);
+        b:=a; a[0][0][0]=9; print(b); print(a);";
+    compare_heap(src, "--array-heap-limit", "15", false, "[[[2]]]\n");
+    compare_heap(
+        src,
+        "--array-heap-limit",
+        "16",
+        true,
+        "[[[2]]]\n[[[2]]]\n[[[9]]]\n",
+    );
+}
+
+#[test]
 fn saved_packet_rows_copy_only_the_selected_payload() {
     let src = include_str!("../../experiments/images/packets.ceru");
     // Each live array holds two 24-byte packets and one 8-byte element.
@@ -1337,10 +1361,6 @@ fn unsupported_aggregate_copies_stop_before_writing_an_image() {
         (
             "type P { t:[[i64];1], s:[[i64];1] }
             p:=P{t:[array_copy([3])],s:[array_copy([2])]}; q:=p;print(q.s);",
-            "invalid fixed row copy source",
-        ),
-        (
-            "mut a:[[[i64];1];1]=[[array_copy([2])]]; b:=a; print(b);",
             "invalid fixed row copy source",
         ),
     ] {

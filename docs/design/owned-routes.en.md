@@ -160,15 +160,17 @@ The [v0.12.0 table](https://github.com/Cerune-Lang/Cerune/blob/v0.12.0/docs/desi
 | Dynamic arrays | Arrays of numbers, booleans, strings or records. A record can itself contain dynamic arrays. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Read-only slices | Pass all or part of an array with `borrow`. Keep selected elements with `array_copy`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
+| [`defer`](../../src/ir/image/tests/defer.rs) | The call uses the argument values captured at registration. In the [reservation example](../../examples/scope_exit.ceru), an early return through `?` on the second reservation releases only the first. On success, the second reservation is released first. |
 | I/O | Read lines and arguments. Read and create files with `std:fs` for text or `std:fs::bytes` for bytes. Run a child synchronously with `std:process::run`. Use `std:process::task` for asynchronous work and `std:process::session` for startup notifications. Supply connections and arguments at run time. |
-| Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
+| Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit, including [copies inside fixed arrays](#copy-dynamic-rows-inside-fixed-arrays). |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | [Tuples](#save-and-run-a-tuple) | Pairs such as `(1, true)`, singletons such as `(4,)`, nesting, function results and destructuring. Tuples and records together allow up to eight levels and 4,096 elements per expanded value. |
 | `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums. The compiler can copy enum values with a `[string; 2]` payload of string literals. |
 | Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. The development compiler allows up to 192 KiB of user sources for [multi-file apps](#save-a-multi-file-application) and up to 32 KiB per bundled module, 64 KiB combined. The [format](#which-format-stores-65-print-statements) sets a JSON limit of up to 8 MiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, conversions between integers, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. It also saves booleans, strings, floats, fixed arrays, records and enum values. Initializers can use simple `match` expressions on enums, `f64(5)`, `byte_len("ab")` and `array_len` on a named array constant or a literal such as `array_len([1, 2])`. |
-| Current limits | [#728](https://github.com/Cerune-Lang/Cerune/issues/728) covers comparing entire arrays or records in constant initializers, copying dynamic rows inside two fixed dimensions and placing a `concat` result in a `[string; 2]` enum field. [#733](https://github.com/Cerune-Lang/Cerune/issues/733) covers network, database and C calls. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) covers function dispatch and `attempt`. |
+| [Comparisons and branches in constants](#load-comparisons-and-branches-in-constants) | `==` and `!=` on fixed arrays, records and enum values, and `if` expressions. |
+| Current limits | The writer rejects [some copies of records that contain dynamic rows](#copy-dynamic-rows-inside-fixed-arrays) and `concat` results in fixed arrays of strings inside enums. [#733](https://github.com/Cerune-Lang/Cerune/issues/733) covers network, database and C calls. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) covers function dispatch and `attempt`. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
 ### Compare aggregate values in a saved program
@@ -184,7 +186,7 @@ cerune run-image vm section.vm.json
 
 Search for `aggregate-equality` in `emit-ir` to follow each `==` or `!=` from its source span to the generated function. The program evaluates the left operand once, then the right operand once. It compares array lengths and elements, record fields, or enum tags and the selected payload. The first mismatch ends the comparison.
 
-[Loader tests](../../src/ir/image/tests/equality.rs) check that both parameters have the same type, the result is `bool`, and the array loop resumes at the correct instruction. This support covers runtime comparisons. Saving comparisons in constant initializers such as `const SAME` in [the aggregate example](../../examples/aggregate_comparison.ceru) remains future work.
+[Loader tests](../../src/ir/image/tests/equality.rs) check that both parameters have the same type, the result is `bool`, and the array loop resumes at the correct instruction. For `const SAME` in [the aggregate example](../../examples/aggregate_comparison.ceru), the loader checks the result using [the comparison stored in the constant declaration](#load-comparisons-and-branches-in-constants).
 
 The [nested enum tests](../../src/ir/image/tests/enum_arrays.rs) copy the rows only when the plan loads successfully. The inactive array must have length zero. For a field such as `empty().rows`, the loader also checks that the program retains the array before releasing its parent.
 
@@ -401,7 +403,7 @@ In the [calibration example](../../examples/constants.ceru), `TUNED` changes jus
 
 Development formats IR 56 and VM 49 record the initializer in `expression` and the computed result in `frozen`. Integers and one-dimensional integer arrays keep their existing `value` and `array_value` fields. For instance, `byte_len(LABEL)` reads text, so the compiler selects the new format and stores the integer 9 in `value`.
 
-The loader checks types and dependencies even in skipped operands. It evaluates only the selected operands, so the division by zero in `SKIP` stays unevaluated. It compares record fields in declaration order and checks the tag and inactive fields of an enum. Saving an initializer that compares whole arrays or records still requires verification of the generated equality helper.
+The loader checks types and dependencies even in skipped operands. It evaluates only the selected operands, so it skips the division by zero in `SKIP`. When checking the computed result against the saved value, the loader checks record fields in declaration order and includes the tag and inactive fields of an enum.
 
 | Where to look | What the loader checks |
 | --- | --- |
@@ -835,6 +837,7 @@ v0.12.0 writes formats through IR 26 and VM 21. Use the development compiler for
 | [IR 60 or VM 53 exceeds 8 MiB and the rows fit in 8 MiB](#when-ir-60-or-vm-53-exceeds-8-mib) (development compiler) | 61 | 54 |
 | [`if` expression evaluated at runtime](../../examples/value_selection.ceru) (development compiler) | 62 | 55 |
 | [A tuple in the type table](#save-and-run-a-tuple) (development compiler) | 63 | 56 |
+| [Constant initializer with an `if` expression or an aggregate comparison (`==`, `!=`)](#load-comparisons-and-branches-in-constants) (development compiler) | 64 | 57 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -1041,7 +1044,7 @@ cerune run-image vm division.vm.json
 
 Both print `divide`, `3`, `2`, `0` and `17` on successive lines. At zero capacity all `17` items remain.
 
-IR 62 and VM 55 record the `if` expression in an `$if_value` helper so a trace can identify the condition and its result. Only the source call to `divide` adds a level of call depth. [Loader tests](../../src/ir/image/tests/selection.rs) check the branch location against the helper role and reject a rewritten format number. Saving an `if` expression in a constant initializer remains [open in #728](https://github.com/Cerune-Lang/Cerune/issues/728#issuecomment-8161292636).
+IR 62 and VM 55 record the `if` expression in an `$if_value` helper so a trace can identify the condition and its result. Only the source call to `divide` adds a level of call depth. [Loader tests](../../src/ir/image/tests/selection.rs) check the branch location against the helper role and reject a rewritten format number.
 
 ### Save and run a tuple
 
@@ -1054,9 +1057,45 @@ cerune build vm pair.ceru --include-sources -o pair.vm.json
 cerune run-image vm pair.vm.json
 ```
 
-A tuple in the type table selects IR 63 and VM 56, even when the program also uses an `if` expression. Tuples with the same element types in the same order share one declaration. The first tuple type is `$tuple_0`, with fields `_0`, `_1` and so on. Both loaders check for duplicate types and verify element names, order and source positions.
+This example uses IR 63 and VM 56 because the type table contains a tuple. Adding a runtime `if` expression keeps those formats. Tuples with the same element types in the same order share one declaration. The first tuple type is `$tuple_0`, with fields `_0`, `_1` and so on. Both loaders check for duplicate types and verify element names, order and source positions.
 
 The [round-trip tests](../../src/ir/image/tests/tuples.rs) check that `(a, b): = pair(3);` calls `pair` once and binds 3 to `a` and 4 to `b`. In `(mark(1), 2 / 0, mark(3))`, both routes print `1` and stop at `2 / 0` with `division-by-zero`.
+
+### Load comparisons and branches in constants
+
+The development compiler uses IR 64 and VM 57 when a constant initializer contains an `if` expression or an aggregate comparison. The declarations below store the comparison for `T` and the branch for `V`.
+
+```cerune
+const T: bool = [1, 2] == [1, 2];
+const V: i64 = if T { 3 } else { 1 / 0 };
+print(V);
+```
+
+[Both loaders](../../src/ir/image/constants/evaluate.rs) check the types, source positions and references in the condition and both branches. Recomputing `T` from the stored operations gives `true`, so only the branch returning `3` runs for `V`. The loaders reject mismatched results and cyclic references before execution. At runtime the program uses the computed value and prints `3`.
+
+The `==` and `!=` operators compare array elements or record fields. For enums they compare tags first and examine only the selected payload when the tags match. The rules from IR 54 and VM 48 still apply to [`match` expressions that select integers from enum values](#trace-a-length-back-to-its-constant).
+
+### Copy dynamic rows inside fixed arrays
+
+The existing formats support this copy with two fixed outer dimensions and a dynamic inner row.
+
+```cerune
+mut a: [[[i64]; 1]; 1] = [[array_copy([2])]];
+print(a);
+b: = a;
+a[0][0][0] = 9;
+print(b);
+print(a);
+```
+
+At `b: = a;`, the original row and its copy each need eight bytes. [CLI tests](../../tests/main_entry/images.rs) compare output and failure locations across source execution and both saved routes.
+
+| `--array-heap-limit` | Result |
+| --- | --- |
+| `15` | Prints `[[[2]]]` and stops with `allocation-limit-exceeded` while copying into `b`. |
+| `16` | Prints `[[[2]]]`, `[[[2]]]`, then `[[[9]]]`. Updating `a` leaves `b` unchanged. |
+
+Two record copies still fail with `invalid fixed row copy source` before the writer creates a file. One copies `type P { title: string, s: [[i64]; 1] }` with a `concat` result in `title`. The other copies both rows in `type P { t: [[i64]; 1], s: [[i64]; 1] }`.
 
 ### When IR 60 or VM 53 exceeds 8 MiB
 
