@@ -223,6 +223,15 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
            print(rt::attempt::<i64>(if 1/0>0 {3} else {4}));"#,
     )
     .unwrap();
+    let predicate_stop = dir.join("predicate-stop.ceru");
+    fs::write(
+        &predicate_stop,
+        r#"import "std:collections::search" as items;
+           fn test(n:i64)->bool { print(n); return 12/n > 6; }
+           values:[i64;3]=[2,0,1];
+           print(items::position_if(borrow values,fn test));"#,
+    )
+    .unwrap();
     let cleanup_stop = dir.join("cleanup-stop.ceru");
     fs::write(
         &cleanup_stop,
@@ -256,6 +265,9 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
     let factorial = Path::new("examples/recursion/factorial.ceru");
     for (i, (src, extra, success)) in [
         (protected.as_path(), &[][..], true),
+        (Path::new("examples/line_sizes.ceru"), &[][..], true),
+        (Path::new("examples/first_alert.ceru"), &[][..], true),
+        (predicate_stop.as_path(), &[][..], false),
         (cleanup_stop.as_path(), &[][..], false),
         (Path::new("examples/scope_exit.ceru"), &[][..], true),
         (tuple_stop.as_path(), &[][..], false),

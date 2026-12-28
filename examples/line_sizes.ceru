@@ -1,0 +1,14 @@
+import "std:collections::search" as items;
+import "std:option" as opt;
+
+fn line_sizes(borrow data: [u8]) -> opt::Option<(i64, i64)> {
+    newline: [u8; 2] = [13, 10];
+    (end, next): (i64, i64) = items::find_range(borrow data, borrow newline)?;
+    return opt::Option::<(i64, i64)>::Some { value: (end, array_len(data) - next) };
+}
+
+// "sky" followed by CRLF and "sea"
+data: [u8; 8] = [115, 107, 121, 13, 10, 115, 101, 97];
+print(line_sizes(borrow data));
+print(line_sizes(borrow data[3 .. 8]));
+print(line_sizes(borrow data[0 .. 4]));

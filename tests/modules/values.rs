@@ -97,6 +97,73 @@ fn zero_length_unsuccessful_search_and_checked_arithmetic() {
 }
 
 #[test]
+fn searches_stop_at_the_first_match_and_need_no_array_copies() {
+    let limit = &["--array-heap-limit", "0"];
+    check(
+        include_str!("../../examples/line_sizes.ceru"),
+        "Some{value: (3, 3)}\nSome{value: (0, 3)}\nNone{}\n",
+        limit,
+    );
+    check(
+        include_str!("../../examples/first_alert.ceru"),
+        "Some{value: 1}\nSome{value: 1}\nNone{}\n",
+        limit,
+    );
+    check(
+        r#"import "std:collections::search" as items;
+        fn hit(n:u8)->bool {print(n);return n>1u8;}
+        data:[u8;3]=[1,2,3];
+        print(items::position_if(borrow data[1..1],fn hit));
+        print(items::position_if(borrow data,fn hit));"#,
+        "None{}\n1\n2\nSome{value: 1}\n",
+        limit,
+    );
+}
+
+#[test]
+fn find_range_reports_the_first_match_relative_to_each_borrowed_slice() {
+    check(
+        r#"import "std:collections::search" as items;
+        data: [u8; 8] = [255, 0, 0, 0, 13, 10, 0, 0];
+        print(items::find_range(borrow data[1..1], borrow data[7..7]));
+        print(items::find_range(borrow data[1..1], borrow data[1..2]));
+        print(items::find_range(borrow data, borrow data[7..7]));
+        print(items::find_range(borrow data, borrow data[1..3]));
+        print(items::find_range(borrow data, borrow data[2..5]));
+        print(items::find_range(borrow data[1..6], borrow data[4..6]));
+        print(items::find_range(borrow data[1..5], borrow data[4..6]));
+        print(items::find_range(borrow data, borrow data));
+        print(items::find_range(borrow data[1..2], borrow data[1..3]));
+        values: [(i64, bool); 3] = [(5, false), (5, true), (5, false)];
+        print(items::find_range(borrow values, borrow values[1..3]));
+        numbers: [f64; 3] = [0.0, -0.0, 0.0 / 0.0];
+        print(items::find_range(borrow numbers, borrow numbers[1..2]));
+        print(items::find_range(borrow numbers, borrow numbers[2..3]));
+        "#,
+        concat!(
+            "Some{value: (0, 0)}\nNone{}\nSome{value: (0, 0)}\n",
+            "Some{value: (1, 3)}\nSome{value: (2, 5)}\nSome{value: (3, 5)}\n",
+            "None{}\nSome{value: (0, 8)}\nNone{}\n",
+            "Some{value: (1, 3)}\nSome{value: (0, 1)}\nNone{}\n",
+        ),
+        &["--array-heap-limit", "0"],
+    );
+}
+
+#[test]
+fn find_range_compares_nested_dynamic_arrays_without_copying_rows() {
+    // Only the three input rows fit. Copying an element during search would fail.
+    check(
+        r#"import "std:collections::search" as items;
+        rows: [[i64]; 3] = [array_copy([1]), array_copy([2]), array_copy([1])];
+        print(items::find_range(borrow rows, borrow rows[1..3]));
+        "#,
+        "Some{value: (1, 3)}\n",
+        &["--array-heap-limit", "24"],
+    );
+}
+
+#[test]
 fn integer_square_roots_and_seeded_steps_match_independent_values() {
     use std::fmt::Write;
     let mut src = String::from("import \"std:math\" as m;import \"std:random\" as r;\n");

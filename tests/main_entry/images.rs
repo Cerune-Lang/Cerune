@@ -71,6 +71,11 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             "Some{value: 3}\n",
         ),
         (
+            include_str!("../../examples/line_sizes.ceru"),
+            true,
+            "Some{value: (3, 3)}\nSome{value: (0, 3)}\nNone{}\n",
+        ),
+        (
             include_str!("../../examples/sample_window.ceru"),
             true,
             "59\n80\n0\n4294967295\n2\n12\n1\n64538327\n1478294467\n",
