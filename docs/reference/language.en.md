@@ -59,6 +59,7 @@ parameter   := IDENT ":" type_ref | "borrow" IDENT ":" dynamic_array_type
 return_type := type_ref | "void"
 
 statement   := binding
+             | tuple_binding
              | assignment
              | "print" "(" expression ")" ";"
              | "flush" "(" ")" ";"
@@ -94,6 +95,10 @@ binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
              | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
 
+tuple_binding := "let"? "mut"? tuple_pattern ":" type_spec? "=" expression ";"
+tuple_pattern := "(" tuple_part "," (tuple_part ("," tuple_part)* ","?)? ")"
+tuple_part := IDENT | tuple_pattern
+
 binding_clause := "let"? "mut"? IDENT ":" type_spec? "=" expression
 
 assignment  := assignment_target "=" expression ";"
@@ -107,6 +112,8 @@ type_ref    := "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64"
              | "f32" | "f64" | "bool" | "string"
              | fixed_array_type | dynamic_array_type | path type_arguments?
              | "fn" "(" (type_ref ("," type_ref)* ","?)? ")" "->" return_type
+             | tuple_type
+tuple_type := "(" type_ref "," (type_ref ("," type_ref)* ","?)? ")"
 type_arguments := "<" type_ref ("," type_ref)* ","? ">"
 
 fixed_array_type := "[" type_ref ";" array_length "]"
@@ -157,6 +164,7 @@ primary     := if_expression
              | path "{" field_value ("," field_value)* ","? "}"
              | path "{" ".." expression ("," field_value)* ","? "}"
              | "(" expression ")"
+             | "(" expression "," (expression ("," expression)* ","?)? ")"
 
 arguments   := argument ("," argument)* ","?
 argument    := expression | borrowed_slice
@@ -299,6 +307,35 @@ NUL and line endings count as data. No Unicode normalization occurs. This does n
 `byte_len` is reserved as a built-in operation name: defining a function with that name is rejected. Wrong argument counts/types and discarding its result in a call statement produce source-located diagnostics. Variable and function namespaces remain separate. The operation accepts function results, array elements, fields, and defaults.
 
 `byte_len(f())` evaluates `f()` exactly once. Short-circuited operands remain unevaluated. If evaluating the argument fails, for example through an out-of-bounds access, execution stops before reading the length.
+
+## Tuples and destructuring declarations (development compiler)
+
+A function can return several values in a tuple. The [decimal digit example](../../examples/tuple_bindings.ceru) returns the remaining integer and the ASCII code of the last digit.
+
+```cerune
+fn split_digit(n: i64) -> (i64, u8) {
+    q: = n / 10;
+    return (q, u8(48 + (n - q * 10)));
+}
+
+(q, digit): = split_digit(123);
+print((q, digit));
+```
+
+This prints `(12, 51)`. Use nonnegative inputs. Computing the digit before adding 48 keeps the addition in range even for the largest `i64`.
+
+| Notation | Meaning |
+| --- | --- |
+| `(n)`, `(n,)` | The first groups an expression. The second constructs a single-element tuple whose type also needs a comma, such as `(i64,)` |
+| `(a, (_, b)): = value;` | Bind names in a nested tuple. The underscore discards the corresponding value |
+| `let mut (x, y): (u8, bool) = (3, true);` | Both names accept reassignment. The optional `let` and the required colon follow the usual declaration syntax |
+| `pair._0`, `pair._1` | Read the first or second element. Destructuring gives names to several elements at once |
+
+Tuples with the same number of elements in the same order and of the same types have the same type. Named products retain the identity of their declaration even when their fields have the same types. An explicit tuple type supplies the expected type of each element. Tuples of the same type support `==` and `!=`.
+
+A destructuring declaration evaluates its right-hand side once. Tuple construction evaluates elements from left to right, including discarded elements. A stop prevents evaluation of the remaining elements and subsequent statements. The prior output and stop site remain observable. The compiler checks arity at each level and rejects duplicate names in a declaration. To update existing variables, use one target per assignment, such as `x = value;`.
+
+Updating an extracted array preserves the original value. Use `array_copy` to return an owned copy of a borrowed slice. When a variant holds a tuple, use `match` or `binding-else` to select the variant and then destructure its payload. See [lowering and saved programs](../design/product-types.en.md).
 
 ## Named product types
 

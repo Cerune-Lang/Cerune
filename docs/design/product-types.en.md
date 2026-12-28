@@ -433,17 +433,28 @@ The following scope is implemented:
 
 Whole-value `==` / `!=` and `print` are also implemented; see [comparison order and display formats](aggregate-values.en.md).
 
-## Deferred features
+## Returning several values in a tuple (development compiler)
 
-The following are not rejected. They are separated into later design decisions:
+In the [division example](../../examples/value_selection.ceru), `Division` gives each field a name that readers can follow across callers. In the [digit example](../../examples/tuple_bindings.ceru), the caller picks the names in `(q, digit): = split_digit(123);`. Functions that return the same ordered pair of types can share `(i64, u8)`.
 
-- type aliases and newtypes;
-- tuples and generic types ([sum types](sum-types.en.md) are implemented);
-- field visibility and module boundaries;
-- copy, move, borrow, and references;
-- recursive types through references;
-- custom layout and external ABI;
-- concrete `Secret` representation and propagation.
+### Reading several elements from one evaluation
+
+1. The parser uses the comma to distinguish `(x)` from `(x,)`. It keeps the location of each expression, element type and bound name.
+2. During [generic specialization](generic-functions.en.md), identical sequences of element types share a product type. For example, `(i64, u8)` has fields `_0` and `_1`. User declarations with those field names keep their own type identity and display format.
+3. The compiler stores the right-hand side once in a temporary such as `$unpack_0`. Even if all positions are discarded, output and failures remain observable. Nested patterns read the required fields and bind them at the positions of the corresponding names. The user can reassign the extracted names when the declaration includes `mut`.
+4. HIR and later stages reuse product construction, field reads, comparison, copying and cleanup. Printing lists the values in order, as in `(12, 51)`. [Saved IR and VM programs](owned-routes.en.md) also check the mapping between types and elements at load time.
+
+A tuple pattern with matching types and arity always succeeds. For a [sum type](sum-types.en.md), first handle all alternatives with `match` or supply the mismatch action in binding-else. Updates to existing variables use one assignment at a time. This lets readers trace the order of writes when targets repeat or a later array index is out of range.
+
+See the [syntax and examples](../reference/language.en.md) and [tests of types, evaluation order and stop locations](../../tests/support/tuple_bindings.rs).
+
+## Further design questions
+
+- Type aliases and newtypes
+- Which modules can access a field
+- Recursive types through references and the lifetimes of their values
+- Memory layout and external ABI
+- Representation of `Secret` and how extracting a field affects it
 
 ## Verification
 

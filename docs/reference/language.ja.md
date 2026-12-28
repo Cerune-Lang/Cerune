@@ -59,6 +59,7 @@ parameter   := IDENT ":" type_ref | "borrow" IDENT ":" dynamic_array_type
 return_type := type_ref | "void"
 
 statement   := binding
+             | tuple_binding
              | assignment
              | "print" "(" expression ")" ";"
              | "flush" "(" ")" ";"
@@ -94,6 +95,10 @@ binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
              | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
 
+tuple_binding := "let"? "mut"? tuple_pattern ":" type_spec? "=" expression ";"
+tuple_pattern := "(" tuple_part "," (tuple_part ("," tuple_part)* ","?)? ")"
+tuple_part := IDENT | tuple_pattern
+
 binding_clause := "let"? "mut"? IDENT ":" type_spec? "=" expression
 
 assignment  := assignment_target "=" expression ";"
@@ -107,6 +112,8 @@ type_ref    := "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64"
              | "f32" | "f64" | "bool" | "string"
              | fixed_array_type | dynamic_array_type | path type_arguments?
              | "fn" "(" (type_ref ("," type_ref)* ","?)? ")" "->" return_type
+             | tuple_type
+tuple_type := "(" type_ref "," (type_ref ("," type_ref)* ","?)? ")"
 type_arguments := "<" type_ref ("," type_ref)* ","? ">"
 
 fixed_array_type := "[" type_ref ";" array_length "]"
@@ -157,6 +164,7 @@ primary     := if_expression
              | path "{" field_value ("," field_value)* ","? "}"
              | path "{" ".." expression ("," field_value)* ","? "}"
              | "(" expression ")"
+             | "(" expression "," (expression ("," expression)* ","?)? ")"
 
 arguments   := argument ("," argument)* ","?
 argument    := expression | borrowed_slice
@@ -299,6 +307,35 @@ NULや改行も数え、Unicodeの正規化はしません。Unicodeスカラー
 `byte_len`は組み込み操作名なので、同名の関数は定義できません。引数の数や型が違う場合、または結果を使わずに呼び出し文にした場合はソース位置付きで診断します。変数名と関数名の名前空間は従来どおり別です。関数の返却値、配列要素、フィールド、既定値にも適用できます。
 
 `byte_len(f())`でも`f()`を必ず一度評価します。短絡評価で実行されない右辺は評価しません。引数の評価が範囲外アクセスなどで失敗した場合、長さの取得前に停止します。
+
+## タプルと分解束縛（開発版）
+
+一つの計算から複数の値を受け取るときは、タプルにして返せます。[10進数の桁を取り出す例](../../examples/tuple_bindings.ceru)では、次に処理する整数と、最後の桁を表す ASCII コードを受け取ります。
+
+```cerune
+fn split_digit(n: i64) -> (i64, u8) {
+    q: = n / 10;
+    return (q, u8(48 + (n - q * 10)));
+}
+
+(q, digit): = split_digit(123);
+print((q, digit));
+```
+
+この例の出力は `(12, 51)` です。入力には 0 以上の整数を使います。桁の値を計算してから 48 を足すので、最大の `i64` でも加算が範囲に収まります。
+
+| 書き方 | 意味 |
+| --- | --- |
+| `(n)`、`(n,)` | 前者は括弧で囲んだ式、後者は要素が1個のタプル。型も `(i64,)` と書く |
+| `(a, (_, b)): = value;` | 入れ子をたどって新しい名前を付ける。`_` は名前を付けずに値を受け取る |
+| `let mut (x, y): (u8, bool) = (3, true);` | `x` と `y` の両方に再代入できる。`let` は省略可能。通常の宣言と同じく `:` を使う |
+| `pair._0`、`pair._1` | 先頭、2番目の要素を読む。必要な値が複数あるときは分解して名前を付けられる |
+
+タプルの型は要素の個数、順番、型で決まります。名前付きの `type` は同じ型の要素を持っていても、宣言した型名で識別します。型を明記した場合は、要素ごとにその型を使って式を検査します。同じ型のタプル同士を `==` と `!=` で比較できます。
+
+分解する式を一度評価します。タプルを作るときは `_` に対応する要素も含めて左から順に評価し、途中で停止するとその位置で評価を終えます。停止前の出力と停止位置を記録できます。分解の各段で、要素の個数と入れ子が合うことをコンパイル時に確認します。一つの宣言に同じ名前を二度書くとエラーです。既存の変数を更新するときは `x = value;` のように代入先を一つ指定します。
+
+取り出した配列を更新しても元の値は保たれます。借りた区間を返したいときは `array_copy` で保存用の配列を作ります。列挙値の場合は `match` または `binding-else` で選択肢を確かめてから、中のタプルを分解できます。[変換後の命令と保存方法](../design/product-types.ja.md)も参照してください。
 
 ## 名前付きproduct type
 

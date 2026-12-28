@@ -155,6 +155,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | DB のテーブル数 | [table_count.ceru](sqlite/app/table_count.ceru) | 登録アプリの計画で読取りの申告を確認し、起動時に選んだ DB のテーブル数を表示する。[名前で実行する手順](../docs/design/sqlite.ja.md#登録したアプリを名前で実行する) |
 | TCPで受け取った4バイトをSQLiteに保存 | [tcp_blob.ceru](sqlite/app/tcp_blob.ceru) | `peer` から届いたバイト列を `packets(payload BLOB)` に保存し、コミット後に同じ4バイトを返信する |
 | 保存前の形式検査 | [checked_packet.ceru](sqlite/app/checked_packet.ceru) | `Cerune.locked.toml` で `packet-store` を選び、末尾が CR・LF のときだけ保存する。[試し方](../docs/design/sqlite.ja.md#保存前に4バイトの末尾を検査する) |
+| タプル `(i64, u8)` | [tuple_bindings.ceru](tuple_bindings.ceru) | 開発版で `123` を10で割った商と末尾の数字の ASCII コードを受け取る。結果は `(12, 51)`。3桁を並べると `[49, 50, 51]` |
 | 固定長配列 `[T; N]` | [fixed_arrays.ceru](fixed_arrays.ceru)、[bubble_sort.ceru](bubble_sort.ceru) | 添字、要素の更新、コピー後の独立性 |
 | 構造体 `type Point { ... }` | [product-point.ceru](product-point.ceru)、[product_arrays.ceru](product_arrays.ceru) | フィールド・既定値と、構造体を要素にする配列 |
 | 入れ子の配列・構造体 | [function_values.ceru](function_values.ceru)、[u64_values.ceru](u64_values.ceru)、[string_lookup.ceru](string_lookup.ceru) | 数値や文字列を組み合わせ、関数へ値として渡す |

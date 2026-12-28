@@ -150,6 +150,7 @@ Ordinary integer overflow stops execution. [wrapping.ceru](wrapping.ceru) detect
 | Type form | Example | What to observe |
 | --- | --- | --- |
 | Dynamic array `[T]` | [copy.ceru](dynamic_arrays/copy.ceru), [nested.ceru](dynamic_arrays/nested.ceru), [repeat.ceru](dynamic_arrays/repeat.ceru) | Empty ranges, runtime repetition, independent copies, nesting, functions, enums, iteration |
+| Tuple `(i64, u8)` | [tuple_bindings.ceru](tuple_bindings.ceru) | In development builds, dividing `123` by ten gives `(12, 51)`, the quotient and the ASCII code for the last digit. All three digits give `[49, 50, 51]` |
 | Fixed array `[T; N]` | [fixed_arrays.ceru](fixed_arrays.ceru), [bubble_sort.ceru](bubble_sort.ceru) | indexing, element updates, and independent copies |
 | SQL values and rows | [sqlite_values.ceru](sqlite_values.ceru) | Build the five parameters for an SQL statement and match null, integer, real, text and blob values |
 | SQLite SELECT | [query.ceru](sqlite/query.ceru) | Bind five values and read the returned row in IR, MIR, SSA, the VM, generated C, LLVM, QBE, WAT, or Native. [Connection settings](../docs/design/sqlite.en.md) |
