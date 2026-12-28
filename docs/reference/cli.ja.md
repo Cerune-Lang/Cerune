@@ -12,9 +12,15 @@
 
 `observe` は 1 回のコンパイルでソース全文、HIR、MIR、注釈付きアセンブリ、`manifest.json` を保存します。`--target` で生成先を、`-o` で新しいディレクトリを指定します。外部ツールの起動、リンク、プログラムの実行を伴わず、両方のヒープ上限を設定できます。
 
-`--object` を付けると、LIR、機械語一覧、出所の対応表、オブジェクト内の位置表、出所付きの `program.o` が加わります。`--ssa`、`--pass`、`--reuse-registers` で選んだ生成手順に対応するアセンブリは、`manifest.json` の `object_assembly` から確認できます。
+`--emit` を繰り返して `bytecode`、`c`、`llvm`、`qbe`、`wat`、`asm` を追加できます。たとえば `--emit bytecode --emit llvm` で、命令とソース位置の対応表を含むバイトコードと、注釈あり・なしの LLVM IR を一緒に保存できます。名前の省略、重複、一覧にない名前はエラーです。
 
-`--emit` で `bytecode`、`c`、`llvm`、`qbe`、`wat`、`asm` を追加できます。たとえば `--emit bytecode --emit llvm` で、命令とソース位置の対応表を含むバイトコードと、注釈あり・なしの LLVM IR を一緒に保存できます。名前の省略、重複、一覧にない名前はエラーです。
+`program.o` も必要な場合は、次のうち一つを選びます。`--ssa`、`--pass`、`--reuse-registers` の指定が反映されます。
+
+| 指定 | 基本の記録に加わるもの |
+| --- | --- |
+| `--emit obj` | 通常のオブジェクトファイル |
+| `--emit obj-origins` | 出所シンボル付きのオブジェクトファイル |
+| `--object` | 出所シンボル付きのオブジェクトファイル、LIR、機械語一覧、出所の対応表、オブジェクト内の位置表 |
 
 Cerune のリポジトリで試すときは、Git の対象外になっている `target/` に保存します。親の `target/` を先に用意し、`-o target/observe-demo` のように毎回新しい名前を選びます。 [保存内容と共有前の確認](../design/observation-bundle.ja.md)を参照してください。
 

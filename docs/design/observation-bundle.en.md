@@ -116,6 +116,12 @@ Selecting any `--emit` output uses `cerune-observation-v11` in `manifest.json`. 
 | `qbe` | `qbe` | `program.qbe.ssa` | `hir` |
 | `wat` | `wat` | `program.wat` | `hir` |
 | `asm` | `plain_assembly` | `program.s` | Same input as the final selected annotated assembly |
+| `obj` | `object` | `program.o` | Same input as `asm` |
+| `obj-origins` | `object` | `program.o` | Same input as `asm` |
+
+To inspect sections or symbols, use `--emit obj` to add the same file as plain `emit-obj`. For source location symbols, choose `--emit obj-origins`, which matches `emit-obj --annotate-origins`. To trace individual instruction offsets, use `--object` as described above. Choose at most one of these options because all three write `program.o`.
+
+For example, `--ssa --emit obj-origins` records `ssa_lowered_mir` in `artifact_inputs.object`. Adding `--lir` gives you the next stage, `ssa_lir`, as the recorded input. The `object_assembly` key identifies the listing generated from the same instructions. It points to `ssa_assembly` in this example and to `plain_assembly` for `--ssa --emit obj --emit asm`. With `--emit obj` alone the corresponding plain listing and this key are absent. The base files always include the full sources and annotated assembly.
 
 `program.cebc` contains the text listing from `emit-bytecode`. `program.s` matches plain `emit-asm` with the selected `--ssa`, `--pass` and `--reuse-registers` options. Outputs generated directly from HIR use the original HIR. LLVM IR includes both the default `emit-llvm` output and the version generated with `--annotate-origins`.
 

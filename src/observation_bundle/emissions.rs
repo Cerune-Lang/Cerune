@@ -1,5 +1,5 @@
 //! Save additional outputs one backend at a time. The source has already been
-//! checked, and only plain assembly follows the chosen Native transformations.
+//! checked, and assembly and object code follow the chosen Native transformations.
 use cerune_lang::{
     bytecode::{self, BytecodeProgram, InstructionOrigin},
     codegen::{c, llvm, qbe, wat, x86_64},
@@ -25,15 +25,19 @@ pub(crate) enum Output {
     Qbe,
     Wat,
     Asm,
+    Obj,
+    ObjOrigins,
 }
 
-const NAMES: [(&str, Output); 6] = [
+const NAMES: [(&str, Output); 8] = [
     ("bytecode", Output::Bytecode),
     ("c", Output::C),
     ("llvm", Output::Llvm),
     ("qbe", Output::Qbe),
     ("wat", Output::Wat),
     ("asm", Output::Asm),
+    ("obj", Output::Obj),
+    ("obj-origins", Output::ObjOrigins),
 ];
 
 pub(crate) fn parse(args: Vec<String>) -> Result<(Vec<String>, BTreeSet<Output>), String> {
@@ -73,12 +77,23 @@ pub(crate) fn parse(args: Vec<String>) -> Result<(Vec<String>, BTreeSet<Output>)
     Ok((rest, selected))
 }
 
+// All three forms claim program.o. Resolve conflicts before reading the source.
+pub(crate) fn validate_object(outputs: &BTreeSet<Output>, full: bool) -> Result<(), String> {
+    let plain = outputs.contains(&Output::Obj);
+    let annotated = outputs.contains(&Output::ObjOrigins);
+    if (plain && annotated) || (full && (plain || annotated)) {
+        return Err("choose at most one of --object, --emit obj, --emit obj-origins".into());
+    }
+    Ok(())
+}
+
 pub(super) struct Selection<'a> {
     pub source: &'a Compilation,
     pub hir: &'a ir::Program,
     pub target: x86_64::Target,
     pub call_depth_limit: NonZeroU32,
     pub plain_assembly: Option<String>,
+    pub object_bytes: Option<Vec<u8>>,
 }
 
 impl Selection<'_> {
@@ -110,9 +125,9 @@ impl Selection<'_> {
             names.push(name);
             let diagnostic = |e| format!("--emit {name}: {}", self.source.render(&e));
             let mut save =
-                |key: &str, file: &str, input: &str, text: String| -> Result<(), String> {
+                |key: &str, file: &str, input: &str, bytes: &[u8]| -> Result<(), String> {
                     create(file)
-                        .and_then(|mut f| f.write_all(text.as_bytes()))
+                        .and_then(|mut f| f.write_all(bytes))
                         .map_err(|e| format!("failed to write {file}: {e}"))?;
                     m["artifacts"][key] = json!(file);
                     m["artifact_inputs"][key] = json!(input);
@@ -125,7 +140,7 @@ impl Selection<'_> {
                         "bytecode",
                         "program.cebc",
                         "hir",
-                        bytecode::format_program(&program),
+                        bytecode::format_program(&program).as_bytes(),
                     )?;
                     let file = "program.bytecode-map.json";
                     create(file)
@@ -137,15 +152,20 @@ impl Selection<'_> {
                 Output::C => {
                     let text = c::emit_c_with_target(self.hir, self.target, Some(calls))
                         .map_err(diagnostic)?;
-                    save("c", "program.c", "hir", text)?;
+                    save("c", "program.c", "hir", text.as_bytes())?;
                 }
                 Output::Llvm => {
                     let target = llvm::Target::parse(self.target.triple())
                         .ok_or("unsupported LLVM target")?;
                     let (plain, annotated) = llvm::emit_llvm_pair(self.hir, target, limits, calls)
                         .map_err(diagnostic)?;
-                    save("llvm", "program.ll", "hir", plain)?;
-                    save("llvm_origins", "program.origins.ll", "hir", annotated)?;
+                    save("llvm", "program.ll", "hir", plain.as_bytes())?;
+                    save(
+                        "llvm_origins",
+                        "program.origins.ll",
+                        "hir",
+                        annotated.as_bytes(),
+                    )?;
                 }
                 Output::Qbe => {
                     let target =
@@ -153,16 +173,31 @@ impl Selection<'_> {
                     let text =
                         qbe::emit_qbe_with_runtime_limits(self.hir, Some(target), limits, calls)
                             .map_err(diagnostic)?;
-                    save("qbe", "program.qbe.ssa", "hir", text)?;
+                    save("qbe", "program.qbe.ssa", "hir", text.as_bytes())?;
                 }
                 Output::Wat => {
                     let text = wat::emit_wat_with_runtime_limits(self.hir, limits, calls)
                         .map_err(diagnostic)?;
-                    save("wat", "program.wat", "hir", text)?;
+                    save("wat", "program.wat", "hir", text.as_bytes())?;
                 }
                 Output::Asm => {
                     let text = self.plain_assembly.take().ok_or("missing plain assembly")?;
-                    save("plain_assembly", "program.s", &assembly_input, text)?;
+                    save(
+                        "plain_assembly",
+                        "program.s",
+                        &assembly_input,
+                        text.as_bytes(),
+                    )?;
+                }
+                Output::Obj | Output::ObjOrigins => {
+                    let bytes = self.object_bytes.as_deref().ok_or("missing object bytes")?;
+                    save("object", "program.o", &assembly_input, bytes)?;
+                    // Only link a listing produced from these exact instructions.
+                    if output == Output::ObjOrigins {
+                        m["object_assembly"] = json!(assembly_key);
+                    } else if outputs.contains(&Output::Asm) {
+                        m["object_assembly"] = json!("plain_assembly");
+                    }
                 }
             }
         }

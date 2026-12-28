@@ -199,6 +199,7 @@ fn run() -> Result<(), String> {
             let (rest, ssa) = parse_ssa_option(args.collect())?;
             let (rest, lir) = parse_flag(rest, "--lir")?;
             let (rest, object) = parse_flag(rest, "--object")?;
+            observation_bundle::emissions::validate_object(&emissions, object)?;
             let (rest, reuse) = parse_flag(rest, "--reuse-registers")?;
             let (output, target, _) = parse_native_options(&rest, "observe", "observation/")?;
             let output = output.ok_or("observe requires -o <new-directory>")?;
@@ -1136,7 +1137,8 @@ fn print_help() {
            cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]\n\
            cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>\n\
            cerune observe <file> [--ssa [--pass <name>]] [--emit <name>]... [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>\n\
-             --emit: bytecode, c, llvm, qbe, wat, asm (repeat for distinct outputs)\n\
+             --emit: bytecode, c, llvm, qbe, wat, asm, obj, obj-origins (repeat for distinct outputs)\n\
+             choose at most one of --object, --emit obj, --emit obj-origins\n\
            cerune emit-mir <file> [--ssa] [-o <output.txt>]\n\
            cerune emit-bytecode <file> [-o <output.cebc>]\n\
          Execute:\n\

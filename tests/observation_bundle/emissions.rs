@@ -97,6 +97,96 @@ fn additional_emissions_match_individual_commands_before_and_after_native_passes
 }
 
 #[test]
+fn selected_objects_match_emit_obj_without_machine_listings() {
+    let scratch = Scratch::new();
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("experiments/timing/registers.ceru");
+    for &target in TARGETS {
+        for (assembly, from, flags) in [
+            ("assembly", "mir", &[][..]),
+            ("ssa_assembly", "ssa_lowered_mir", &["--ssa"]),
+            (
+                "folded_assembly",
+                "folded_mir",
+                &["--ssa", "--pass", "ssa-const-fold-v1"],
+            ),
+            (
+                "reused_assembly",
+                "folded_lir",
+                &["--ssa", "--pass", "ssa-const-fold-v1", "--reuse-registers"],
+            ),
+        ] {
+            for name in ["obj", "obj-origins"] {
+                let case = format!("{target}-{assembly}-{name}");
+                let out = scratch.0.join(&case);
+                let mut args = vec!["--target", target, "--call-depth-limit", "17"];
+                args.extend(BUDGETS);
+                args.extend(flags);
+                let mut options = args.clone();
+                options.extend(["--emit", name]);
+                let with_asm = flags.contains(&"--reuse-registers");
+                if with_asm {
+                    options.extend(["--emit", "asm"]);
+                }
+                let m = save(&input, &out, &options);
+                assert_eq!(m["artifacts"]["object"], "program.o");
+                assert_eq!(m["artifact_inputs"]["object"], from);
+                assert!(m["artifacts"][from].is_string());
+                for key in ["machine", "object_map", "origins"] {
+                    assert!(m["artifacts"].get(key).is_none(), "{case}: {key}");
+                }
+                if with_asm {
+                    assert_eq!(m["emissions"], json!(["asm", name]));
+                    assert_eq!(m["artifact_inputs"]["plain_assembly"], from);
+                    let asm = cli("emit-asm", &input, &args);
+                    success(&asm);
+                    assert!(
+                        fs::read(out.join("program.s")).unwrap() == asm.stdout,
+                        "{case}"
+                    );
+                } else {
+                    assert_eq!(m["emissions"], json!([name]));
+                    for key in ["lir", "ssa_lir", "folded_lir", "plain_assembly"] {
+                        assert!(m["artifacts"].get(key).is_none(), "{case}: {key}");
+                    }
+                }
+                if name == "obj-origins" {
+                    assert_eq!(m["object_assembly"], assembly);
+                    args.push("--annotate-origins");
+                } else if with_asm {
+                    assert_eq!(m["object_assembly"], "plain_assembly");
+                } else {
+                    assert!(m.get("object_assembly").is_none());
+                }
+                let object = out.with_extension("o");
+                args.extend(["-o", object.to_str().unwrap()]);
+                success(&cli("emit-obj", &input, &args));
+                assert!(
+                    fs::read(object).unwrap() == fs::read(out.join("program.o")).unwrap(),
+                    "{case}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn help_advertises_both_object_emissions() {
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_cerune"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    success(&help);
+    let text = String::from_utf8(help.stdout).unwrap();
+    let names = text
+        .lines()
+        .find(|line| line.trim_start().starts_with("--emit:"))
+        .unwrap();
+    for name in ["obj", "obj-origins"] {
+        assert!(names.split([',', ' ']).any(|word| word == name));
+    }
+}
+
+#[test]
 fn bytecode_map_retains_function_local_pcs_imported_conditions_and_synthetic_instructions() {
     let scratch = Scratch::new();
     let input = scratch.0.join("main.ceru");
@@ -166,6 +256,14 @@ fn invalid_emissions_fail_before_writing() {
         &["--emit", "--string-heap-limit", "1024", "c"],
         &["--emit", "--array-heap-limit", "1024", "c"],
         &["--emit", "bytecode", "--emit", "bytecode"],
+        &["--emit", "obj", "--emit", "obj"],
+        &["--emit", "obj-origins", "--emit", "obj-origins"],
+        &["--emit", "obj", "--emit", "obj-origins"],
+        &["--emit", "obj-origins", "--emit", "obj"],
+        &["--object", "--emit", "obj"],
+        &["--object", "--emit", "obj-origins"],
+        &["--emit", "obj", "--object"],
+        &["--emit", "obj-origins", "--object"],
         &["--emit", "c", "--emit", "wat", "--emit", "c"],
     ] {
         let mut args = vec!["--target", TARGETS[0], "-o", out.to_str().unwrap()];
