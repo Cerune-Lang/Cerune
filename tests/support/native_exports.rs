@@ -1,8 +1,9 @@
 use super::{Target, Workspace, bounded_output};
 use cerune_lang::{
     bytecode,
-    codegen::x86_64::library::{Abi, Options, emit_library},
+    codegen::x86_64::library::{Abi, Library, Options, emit_library, emit_library_with_pass},
     embedding::{self, HostValue},
+    mir::ssa::Pass,
     modules,
 };
 use std::{fs, process::Command, sync::Arc, time::Duration};
@@ -14,10 +15,27 @@ fn check_exports(
     caller: &str,
     expected: &str,
 ) {
+    let baseline = emit_library(source, functions, options).unwrap();
+    run_caller(&baseline, caller, expected);
+    for pass in Pass::ALL {
+        let optimized = emit_library_with_pass(
+            source,
+            functions,
+            Options {
+                ssa: true,
+                ..options
+            },
+            pass,
+        )
+        .unwrap();
+        run_caller(&optimized.library, caller, expected);
+    }
+}
+
+fn run_caller(library: &Library, caller: &str, expected: &str) {
     let workspace = Workspace::new();
     let dir = &workspace.0;
     let cc = std::env::var_os("CERUNE_TEST_CC").unwrap_or_else(|| "cc".into());
-    let library = emit_library(source, functions, options).unwrap();
     fs::write(dir.join("exports.h"), library.c_header()).unwrap();
     fs::write(dir.join("caller.c"), caller).unwrap();
     let program = library.native_program();
