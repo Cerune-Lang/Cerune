@@ -143,6 +143,13 @@ fn run() -> Result<(), String> {
     if command == "run-image" {
         return image_cli::run(compiler_args, &program_arguments, trace_config);
     }
+    // Read output names before extracting limits, so "--emit" must be
+    // immediately followed by a name even when both options are present.
+    let (compiler_args, emissions) = if command == "observe" {
+        observation_bundle::emissions::parse(compiler_args)?
+    } else {
+        (compiler_args, Default::default())
+    };
     let (rest, string_heap_limit, array_heap_limit) = parse_heap_limits(compiler_args, &command)?;
     let (rest, call_depth_limit) = call_depth_cli::parse(rest, &command)?;
     let mut args = rest.into_iter();
@@ -207,6 +214,7 @@ fn run() -> Result<(), String> {
                 &output,
                 observation_bundle::Options {
                     mode: ssa,
+                    emissions,
                     lir,
                     object,
                     reuse,
@@ -1035,7 +1043,7 @@ fn parse_native_options(
             }
             _ => {
                 return Err(if route == "observe" {
-                    "usage: cerune observe <file> [--ssa [--pass <name>]] [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>"
+                    "usage: cerune observe <file> [--ssa [--pass <name>]] [--emit <name>]... [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>"
                         .to_owned()
                 } else {
                     format!(
@@ -1127,7 +1135,8 @@ fn print_help() {
            cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]\n\
            cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]\n\
            cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>\n\
-           cerune observe <file> [--ssa [--pass <name>]] [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>\n\
+           cerune observe <file> [--ssa [--pass <name>]] [--emit <name>]... [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>\n\
+             --emit: bytecode, c, llvm, qbe, wat, asm (repeat for distinct outputs)\n\
            cerune emit-mir <file> [--ssa] [-o <output.txt>]\n\
            cerune emit-bytecode <file> [-o <output.cebc>]\n\
          Execute:\n\

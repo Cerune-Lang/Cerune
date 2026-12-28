@@ -138,8 +138,33 @@ fn emit_configured(
     call_limit: Option<std::num::NonZeroU32>,
     with_trace: bool,
 ) -> Result<String, Diagnostic> {
+    let module = prepare_module(program, options.target, limits, call_limit)?;
+    Ok(emit::emit_configured(
+        &module,
+        options.annotate_origins,
+        with_trace,
+    ))
+}
+
+/// 同じ LLVM 命令列から通常のテキストと出所付きのテキストを順に返します。
+pub fn emit_llvm_pair(
+    program: &cerune_ir::Program,
+    target: Target,
+    limits: crate::runtime::arguments::Limits,
+    calls: std::num::NonZeroU32,
+) -> Result<(String, String), Diagnostic> {
+    let module = prepare_module(program, Some(target), limits, Some(calls))?;
+    Ok((emit::emit(&module), emit::emit_with_origins(&module, true)))
+}
+
+fn prepare_module(
+    program: &cerune_ir::Program,
+    target: Option<Target>,
+    limits: crate::runtime::arguments::Limits,
+    call_limit: Option<std::num::NonZeroU32>,
+) -> Result<ir::Module, Diagnostic> {
     crate::codegen::support::reject_tasks_and_ffi(program, "LLVM")?;
-    if options.target.is_none()
+    if target.is_none()
         && let Some(span) = program.first_clock_span()
     {
         return Err(Diagnostic::new(
@@ -148,7 +173,7 @@ fn emit_configured(
         ));
     }
     let tcp = crate::codegen::support::first_tcp(program);
-    if options.target.is_none()
+    if target.is_none()
         && let Some((operation, span)) = tcp
     {
         return Err(Diagnostic::new(
@@ -156,7 +181,7 @@ fn emit_configured(
             span,
         ));
     }
-    if options.target.is_none()
+    if target.is_none()
         && let Some(span) = program.first_database_span()
     {
         return Err(Diagnostic::new(
@@ -164,7 +189,7 @@ fn emit_configured(
             span,
         ));
     }
-    if options.target.is_none()
+    if target.is_none()
         && let Some(span) = program.first_process_span()
     {
         return Err(Diagnostic::new(
@@ -172,7 +197,7 @@ fn emit_configured(
             span,
         ));
     }
-    if options.target.is_none()
+    if target.is_none()
         && let Some(span) = program.first_file_span()
     {
         return Err(Diagnostic::new(
@@ -180,7 +205,6 @@ fn emit_configured(
             span,
         ));
     }
-    let target = options.target;
     if let Some(span) = program
         .first_argument_span()
         .or_else(|| program.first_file_span())
@@ -256,11 +280,7 @@ fn emit_configured(
     module.argument_limits = limits;
     module.uses_strings = string_span.is_some();
 
-    Ok(emit::emit_configured(
-        &module,
-        options.annotate_origins,
-        with_trace,
-    ))
+    Ok(module)
 }
 
 #[cfg(test)]

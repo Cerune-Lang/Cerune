@@ -1,4 +1,5 @@
 //! 同一のコンパイル結果を保存します。実行や外部ツール起動は担当しません。
+pub(super) mod emissions;
 use cerune_lang::{codegen::x86_64, ir, mir, modules::Compilation};
 use std::{
     fs::{self, File},
@@ -8,6 +9,7 @@ use std::{
 
 pub(super) struct Options {
     pub mode: super::SsaMode,
+    pub emissions: std::collections::BTreeSet<emissions::Output>,
     pub lir: bool,
     pub object: bool,
     pub reuse: bool,
@@ -23,6 +25,7 @@ pub(super) fn save(
 ) -> Result<(), String> {
     let Options {
         mode,
+        emissions,
         lir,
         object,
         reuse,
@@ -31,9 +34,18 @@ pub(super) fn save(
     x86_64::check_executor_calls(hir).map_err(|d| source.render(&d))?;
     let use_lir = lir || reuse || object;
     let mut selected = None;
+    let mut plain_assembly = None;
     // Only the final LIR produces an object. Keep the program that rendered
     // its assembly, including the separate register-reuse listing if selected.
     let mut render = |module: &x86_64::ir::Module, final_stage: bool| -> Result<String, String> {
+        // Finish the plain listing before building annotated instructions.
+        if final_stage && emissions.contains(&emissions::Output::Asm) {
+            plain_assembly = Some(
+                crate::native_registers::select(module, false, false, reuse)
+                    .and_then(|p| p.render_asm())
+                    .map_err(|e| source.render(&e))?,
+            );
+        }
         let program =
             x86_64::build_program_from_lir(module, true).map_err(|e| source.render(&e))?;
         let assembly = program.render_asm().map_err(|e| source.render(&e))?;
@@ -238,8 +250,21 @@ pub(super) fn save(
     } else {
         None
     };
-    files.push(("manifest.json", manifest));
-    write_bundle(output, &files, compiled)
+    write_bundle(output, &files, compiled, |create| {
+        if !emissions.is_empty() {
+            let extra = emissions::Selection {
+                hir,
+                target,
+                call_depth_limit,
+                source,
+                plain_assembly,
+            };
+            manifest = extra.save(&emissions, &manifest, &assembly_key, create)?;
+        }
+        create("manifest.json")
+            .and_then(|mut f| f.write_all(manifest.as_bytes()))
+            .map_err(|e| format!("failed to write manifest.json: {e}"))
+    })
 }
 
 fn with_object(base: &str, assembly: &str) -> Result<String, String> {
@@ -328,13 +353,14 @@ fn with_optimization(
 }
 
 pub(crate) fn write_new_directory(output: &Path, files: &[(&str, String)]) -> Result<(), String> {
-    write_bundle(output, files, None)
+    write_bundle(output, files, None, |_| Ok(()))
 }
 
 fn write_bundle(
     output: &Path,
     files: &[(&str, String)],
     compiled: Option<(&x86_64::NativeProgram, sashimi_assembler::program::Artifact)>,
+    finish: impl FnOnce(&mut emissions::Create<'_>) -> Result<(), String>,
 ) -> Result<(), String> {
     fs::create_dir(output).map_err(|e| {
         format!(
@@ -360,6 +386,10 @@ fn write_bundle(
         }
         Ok(())
     })();
+    let result = match result {
+        Ok(()) => finish(&mut create),
+        Err(e) => Err(format!("failed to write {}: {e}", path.display())),
+    };
     if let Err(error) = result {
         // Remove only files that this operation created.
         let mut cleanup_failed = false;
@@ -372,10 +402,7 @@ fn write_bundle(
         } else {
             ""
         };
-        return Err(format!(
-            "failed to write {}: {error}{suffix}",
-            path.display()
-        ));
+        return Err(format!("{error}{suffix}"));
     }
     Ok(())
 }
@@ -415,9 +442,18 @@ mod tests {
             &output,
             &[("program.o", "collision".into())],
             Some((&program, artifact)),
+            |_| Ok(()),
         )
         .unwrap_err();
         assert!(error.contains("program.o"));
+        assert!(!output.exists());
+        // An extra backend can fail after earlier outputs were saved.
+        let error = write_bundle(&output, &[("program.s", "ok".into())], None, |create| {
+            create("program.cebc").unwrap();
+            Err("--emit wat: test diagnostic".into())
+        })
+        .unwrap_err();
+        assert_eq!(error, "--emit wat: test diagnostic");
         assert!(!output.exists());
         assert_eq!(fs::read(&marker).unwrap(), b"keep");
         fs::remove_file(marker).unwrap();

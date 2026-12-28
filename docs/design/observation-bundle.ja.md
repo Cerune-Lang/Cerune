@@ -7,7 +7,7 @@
 [`cerune observe`](https://github.com/Cerune-Lang/Cerune/issues/60) は、1 回のコンパイルで入力の全文、HIR、最適化前の MIR、注釈付きアセンブリを保存します。`manifest.json` から、各ファイルの名前と選択した変換を確認できます。
 
 ```text
-cerune observe <file> [--ssa [--pass <name>]] [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
+cerune observe <file> [--ssa [--pass <name>]] [--emit <name>]... [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
 ```
 
 `--target` には `x86_64-unknown-linux-gnu` または `x86_64-pc-windows-msvc` を指定します。文字列と配列のヒープ上限、呼出し深さの上限も指定できます。
@@ -79,7 +79,7 @@ v9 は [レジスタの再利用](native-encoder.ja.md) を記録します。`--
 
 ## オブジェクトから命令とソースをたどる
 
-`--object` は `--lir` の保存内容に次の 4 件を加えます。`manifest.json` の形式は `cerune-observation-v10` です。表のキーを `artifacts` で引くと、ファイル名が分かります。
+`--object` は `--lir` の保存内容に次の 4 件を加えます。`--emit` を省いた場合は `cerune-observation-v10` を使います。表のキーを `artifacts` で引くと、ファイル名が分かります。
 
 | キー | ファイル | 調べられること |
 | --- | --- | --- |
@@ -96,6 +96,41 @@ cerune observe examples/ir_stages/lir_layout.ceru --ssa --object --target x86_64
 
 `--ssa --pass <name>` を指定すると変換後の LIR を使います。`--reuse-registers` を併用すると `object_assembly` は `reused_assembly` になります。比較用の変換前の記録も残り、`program.o` は最後に選んだ命令から 1 件だけ作ります。同じ入力・生成先・上限・変換指定で `emit-obj --annotate-origins` を実行したときとバイト単位で一致します。
 
+## 同じソースから複数の出力を比べる
+
+条件分岐がバイトコード、LLVM IR、アセンブリでどう表されるかを比べてみましょう。
+
+```sh
+cerune observe examples/ir_stages/control_flow.ceru --ssa --emit bytecode --emit llvm --emit asm --target x86_64-unknown-linux-gnu -o target/observe-flow
+```
+
+`--emit` を一つでも指定すると、`manifest.json` は `cerune-observation-v11` になります。省略すると従来の形式とファイルが保たれます。`emissions` は選んだ名前を表の順で一度ずつ記録します。表のキーで `artifacts` を引くとファイル名が、`artifact_inputs` を引くと生成に使った入力が分かります。
+
+| `--emit` | キー | ファイル | 入力 |
+| --- | --- | --- | --- |
+| `bytecode` | `bytecode` | `program.cebc` | `hir` |
+| `bytecode` | `bytecode_map` | `program.bytecode-map.json` | `bytecode` |
+| `c` | `c` | `program.c` | `hir` |
+| `llvm` | `llvm` | `program.ll` | `hir` |
+| `llvm` | `llvm_origins` | `program.origins.ll` | `hir` |
+| `qbe` | `qbe` | `program.qbe.ssa` | `hir` |
+| `wat` | `wat` | `program.wat` | `hir` |
+| `asm` | `plain_assembly` | `program.s` | 最後に選んだ注釈付きアセンブリと同じ入力 |
+
+`program.cebc` は `emit-bytecode` の命令一覧です。`program.s` は注釈なしの `emit-asm` と同じです。`--ssa`、`--pass`、`--reuse-registers` の選択を反映します。HIR から直接生成する出力には変換前の HIR を使います。LLVM IR は `emit-llvm` と、出所を示す `--annotate-origins` を付けた版の両方を保存します。
+
+`--target` は Native・C・LLVM・QBE に適用します。WAT とバイトコードは両方の生成先で共通です。どの組み合わせでも Native の生成を含むため、生成先の指定が必要で、実行器専用の非同期タスクや FFI 呼出しはエラーになります。選んだ出力の生成に失敗すると標準エラーに理由を示し、保存全体を取り消します。
+
+個別の `emit-*` と比較するときは `--with-trace` を省き、ヒープと呼出し深さの上限をそろえます。`emit-bytecode` では `--call-depth-limit` を省きます。v11 にはプログラム引数の既定の上限も記録します。`argument_count_limit` は 4096 件、`argument_byte_limit` は UTF-8 で合計 1048576 バイトです。
+
+異なる環境で比べるときは、まず `sources.json` のファイル番号と本文を照合します。相対パスで読み込んだファイルの `files[].name` には、その環境の絶対パスが入ることがあります。フォルダーの共有前にパスと本文を確認してください。
+
+### バイトコードの分岐から条件式を探す
+
+`program.bytecode-map.json` の `schema` は `cerune-bytecode-map-v1` です。`instructions` は各関数の命令、続いてトップレベルの命令を、コンパイラが補った命令も含めて並べます。`function` は 0 から始まる関数番号で、トップレベルでは `null` です。`pc` は関数ごとに 0 から始まり、トップレベルでも 0 に戻ります。
+
+上の例では `function` が `null` の命令を調べます。`if` の分岐命令には `if_condition` に条件式のノード番号があり、ほかの命令では `null` です。`source.node` は命令の元になったノードを示します。`source.file` で `sources.json` の SourceId を引き、本文の `source.start` から `source.end` の直前までを UTF-8 バイト単位で読むと元の記述を確認できます。ソース位置を持たない命令は `source` が `null` です。
+
 ## 確認
 
-[IR段階のexample](../../examples/ir_stages/README.md)を使い、各ファイルを同じオプションの個別emitとバイト単位で比較します。両target、複数ファイル、文字列バイト、heap予算、決定性、入力エラー、出力先の衝突を確認します。実行すると停止するプログラムも、観測だけでは実行しないことを確認します。
+[IR の各段階を試す例](../../examples/ir_stages/README.md)を使い、対応する個別コマンドの出力とバイト単位で比較します。バイトコードの対応表は命令番号とソース位置を照合します。両方の生成先、複数ファイル、文字列のバイト列、ヒープ上限、再現性、入力エラー、出力先の衝突を確認します。実行すると異常停止する例でも、観測時は生成までで終わることを確かめます。

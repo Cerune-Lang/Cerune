@@ -1,3 +1,5 @@
+#[path = "observation_bundle/emissions.rs"]
+mod emissions;
 #[path = "observation_bundle/object.rs"]
 mod object;
 #[path = "observation_bundle/registers.rs"]
