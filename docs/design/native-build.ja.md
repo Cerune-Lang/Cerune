@@ -54,7 +54,13 @@ HIR → MIR → LIR → NativeProgram ┬→ program.origins.s
 | `version.*`・`link.*` | stdout/stderrの生ログと終了コード／終了理由・経過時間。Clangの`-v`で実際の下位リンカ選択・引数も記録 |
 | `program.link.map`・`link-result.json` | 下位リンカのmapとリンク全体の結果 |
 
-セクション先頭からのバイト数は `program.object-map.txt` で確認します。リンク後のアドレスを調べるときは、オブジェクトの出自シンボルを `program.link.map` で探します。機械命令と位置表は人が確認するためのテキストで、版によって書式が変わることがあります。
+### 命令の位置と元のソースを調べる
+
+`program.machine.txt` の `entries` は命令、ラベル、定数などを生成順に並べます。先頭を 0 として数えると、同じ番号の `EntryId` が `program.object-map.txt` にあります。`section` が示すセクション内で、`start` から `end` の直前までがその項目のバイト範囲です。ラベルのように位置だけを表す項目では `start` と `end` が同じ値になり、セクションを切り替える項目では `range` が `None` になります。
+
+たとえば `print("星星星星星星星星星星\0\r\n");` の定数は、星 10 個の UTF-8 表現と末尾の 3 バイトで計 33 バイトです。命令や記号は 1 件 1 行、長い `Data` は 16 バイトずつ表示します。この例では 16、16、1 バイトの 3 行をまとめて 1 件と数えます。Windows x64 で確認した例では `EntryId(14)` が `ReadOnlyData` のオフセット 40 から 72 までを指します。
+
+ソースに対応する命令では、`provenance.origins` 内の `OriginId` と同じ番号の `id` を `program.origins.json` で探すと、ファイル番号やソース位置を確認できます。リンク後のアドレスは `program.link.map` で出自シンボルを探します。機械命令と位置表は人が確認するためのテキストで、版によって書式が変わることがあります。
 
 オブジェクトと注釈付きアセンブリの生成に成功すると、出力先を新規作成します。`program.machine.txt`、`program.object-map.txt`、`program.origins.json` は順に、1ファイルずつ 64 KiB のバッファを通して書きます。最後にバッファに残った分まで書けたことを確認してからリンクに進みます。書込みに失敗すると、途中までのファイルが出力先に残ることがあります。[Ribuné での測定結果](compiler-roadmap.ja.md) を参照してください。
 

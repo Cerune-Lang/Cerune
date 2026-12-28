@@ -111,6 +111,27 @@ With [streaming report checks](native-release.en.md), the x86-64 Windows build o
 
 We ran each check once on the same input, built by the [4283e8c5 development compiler](https://github.com/Cerune-Lang/Cerune/tree/4283e8c560cbd7980352623ddd89c5e2b6d009ab). The packaging compiler included the changes described above.
 
+### Size and time with one Native record per line (#696)
+
+[Grouping fields on the same line](native-build.en.md) for each instruction and symbol reduced the eight reports checked against the package size limit from 3,634,853,475 to 1,734,987,829 bytes for [Ribuné](https://github.com/Cerune-Lang/Ribune/tree/b825a9f8d55d588aaa94aefac1fa75b660436ad3). The compressed archive was about 35% smaller.
+
+| Run | Layout | Build (s) | Package and verify extraction (s) | tar.gz (bytes) |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | Previous | 40.844 | 30.647 | 168,691,235 |
+| 2 | Updated | 15.515 | 14.091 | 109,217,860 |
+| 3 | Updated | 14.227 | 13.980 | 109,217,622 |
+| 4 | Previous | 45.330 | 51.166 | 168,657,991 |
+
+We ran [the previous compiler](https://github.com/Cerune-Lang/Cerune/tree/3b10cf8cb34e4c279501cec544c71af941547dd9) and the updated compiler twice each on Ubuntu 24.04 x86-64 under WSL2, using Clang 22.1.8 and Rust 1.98.0 release builds. Other tests ran on the same PC, so timings are indicative. In the Ribuné root, choose fresh output paths for each run and time the first and third commands from launch to exit.
+
+```sh
+cerune project build native ribune --manifest Cerune.toml --allow-read . --target x86_64-unknown-linux-gnu --linker /usr/bin/clang-22 -o stage
+cerune project release verify --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release.toml --target x86_64-unknown-linux-gnu --allow-read . --build stage --receipt receipt.json
+cerune project release package --receipt receipt.json --build stage --archive ribune.tar.gz --json
+```
+
+The object, executable and origins JSON had identical SHA-256 digests across all four runs. The extracted executable reported 13 instructions with `--check` each time. Each archive includes records from its link step, so we verified its digest individually.
+
 ### Time to emit an object with origins (#268)
 
 Building a Windows object from [Ribuné](https://github.com/Cerune-Lang/Ribune/tree/3b9a23a4f70f63f8e90a6fef39f9a09c105a96f9) produces 951,208 symbols and 17,868 relocations. [Sashimi #16](https://github.com/Cerune-Lang/Sashimi/pull/16) uses binary search on sorted symbol names to find the index for each relocation.

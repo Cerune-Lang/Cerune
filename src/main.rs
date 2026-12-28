@@ -191,6 +191,7 @@ fn run() -> Result<(), String> {
             let input = required_path(args.next(), "missing input file")?;
             let (rest, ssa) = parse_ssa_option(args.collect())?;
             let (rest, lir) = parse_flag(rest, "--lir")?;
+            let (rest, object) = parse_flag(rest, "--object")?;
             let (rest, reuse) = parse_flag(rest, "--reuse-registers")?;
             let (output, target, _) = parse_native_options(&rest, "observe", "observation/")?;
             let output = output.ok_or("observe requires -o <new-directory>")?;
@@ -207,6 +208,7 @@ fn run() -> Result<(), String> {
                 observation_bundle::Options {
                     mode: ssa,
                     lir,
+                    object,
                     reuse,
                     call_depth_limit,
                 },
@@ -1033,7 +1035,7 @@ fn parse_native_options(
             }
             _ => {
                 return Err(if route == "observe" {
-                    "usage: cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>"
+                    "usage: cerune observe <file> [--ssa [--pass <name>]] [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>"
                         .to_owned()
                 } else {
                     format!(
@@ -1125,7 +1127,7 @@ fn print_help() {
            cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]\n\
            cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]\n\
            cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>\n\
-           cerune observe <file> [--ssa] [--reuse-registers] [--lir] --target <triple> -o <new-directory>\n\
+           cerune observe <file> [--ssa [--pass <name>]] [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>\n\
            cerune emit-mir <file> [--ssa] [-o <output.txt>]\n\
            cerune emit-bytecode <file> [-o <output.cebc>]\n\
          Execute:\n\

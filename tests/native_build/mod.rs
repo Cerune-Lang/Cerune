@@ -96,8 +96,12 @@ fn exe(dir: &Path) -> PathBuf {
     })
 }
 
-// Compare the two streamed debug listings with the in-memory renderings
-// for a small program. Include references to an external output routine.
+fn check_rows(lines: &mut std::str::Lines<'_>, rows: &[impl std::fmt::Debug]) {
+    for row in rows {
+        assert_eq!(lines.next().unwrap().trim_start(), format!("{row:?},"));
+    }
+}
+
 #[test]
 fn native_listings_retain_the_complete_instruction_and_object_records() {
     use cerune_lang::{codegen::x86_64 as native, mir, modules};
@@ -127,15 +131,38 @@ fn native_listings_retain_the_complete_instruction_and_object_records() {
     .unwrap();
     let program = native::build_program_from_lir(&lir, true).unwrap();
     let object = program.assemble().unwrap();
+    let program = program.program();
+    let machine = text(&dir, "program.machine.txt");
+    let mut lines = machine.lines();
+    assert_eq!(lines.next(), Some("Program {"));
     assert_eq!(
-        text(&dir, "program.machine.txt"),
-        format!("{:#?}\n", program.program())
+        lines.next().unwrap(),
+        format!("    target: {:?},", program.target)
     );
-    let expected = format!(
-        "cerune-object-map-v1\npositions: object-section-offsets\nentries: {:#?}\nsymbols: {:#?}\nreferences: {:#?}\n",
-        object.entries, object.symbols, object.references
-    );
-    assert_eq!(text(&dir, "program.object-map.txt"), expected);
+    assert_eq!(lines.next(), Some("    symbols: ["));
+    check_rows(&mut lines, &program.symbols);
+    assert_eq!(lines.next(), Some("    ],"));
+    assert_eq!(lines.next(), Some("    entries: ["));
+    check_rows(&mut lines, &program.entries);
+    assert_eq!(lines.next(), Some("    ],"));
+    assert_eq!(lines.next(), Some("}"));
+    assert_eq!(lines.next(), None);
+
+    let map = text(&dir, "program.object-map.txt");
+    let mut lines = map.lines();
+    assert_eq!(lines.next(), Some("cerune-object-map-v1"));
+    assert_eq!(lines.next(), Some("positions: object-section-offsets"));
+    assert_eq!(lines.next(), Some("entries: ["));
+    check_rows(&mut lines, &object.entries);
+    assert_eq!(lines.next(), Some("]"));
+    assert_eq!(lines.next(), Some("symbols: ["));
+    check_rows(&mut lines, &object.symbols);
+    assert_eq!(lines.next(), Some("]"));
+    assert_eq!(lines.next(), Some("references: ["));
+    assert!(!object.references.is_empty());
+    check_rows(&mut lines, &object.references);
+    assert_eq!(lines.next(), Some("]"));
+    assert_eq!(lines.next(), None);
 }
 
 #[test]

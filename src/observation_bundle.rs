@@ -1,7 +1,7 @@
 //! 同一のコンパイル結果を保存します。実行や外部ツール起動は担当しません。
 use cerune_lang::{codegen::x86_64, ir, mir, modules::Compilation};
 use std::{
-    fs::{self, OpenOptions},
+    fs::{self, File},
     io::Write,
     path::Path,
 };
@@ -9,6 +9,7 @@ use std::{
 pub(super) struct Options {
     pub mode: super::SsaMode,
     pub lir: bool,
+    pub object: bool,
     pub reuse: bool,
     pub call_depth_limit: std::num::NonZeroU32,
 }
@@ -23,30 +24,37 @@ pub(super) fn save(
     let Options {
         mode,
         lir,
+        object,
         reuse,
         call_depth_limit,
     } = options;
     x86_64::check_executor_calls(hir).map_err(|d| source.render(&d))?;
-    let use_lir = lir || reuse;
+    let use_lir = lir || reuse || object;
     let mut selected = None;
-    let mut select = |module: &x86_64::ir::Module| -> Result<(), String> {
-        if reuse {
-            selected = Some(
+    // Only the final LIR produces an object. Keep the program that rendered
+    // its assembly, including the separate register-reuse listing if selected.
+    let mut render = |module: &x86_64::ir::Module, final_stage: bool| -> Result<String, String> {
+        let program =
+            x86_64::build_program_from_lir(module, true).map_err(|e| source.render(&e))?;
+        let assembly = program.render_asm().map_err(|e| source.render(&e))?;
+        if final_stage && (reuse || object) {
+            selected = Some(if reuse {
+                // The original assembly is complete. Free its typed instructions
+                // before selecting a second set for the same LIR.
+                drop(program);
                 x86_64::build_program_with_register_reuse(module, true, false)
-                    .map_err(|e| source.render(&e))?,
-            );
+                    .map_err(|e| source.render(&e))?
+            } else {
+                program
+            });
         }
-        Ok(())
+        Ok(assembly)
     };
-    // frontendもMIR変換も繰り返さず、観測するsnapshotをNativeへ渡します。
     let mir = mir::lower(hir).map_err(|e| source.render(&e.diagnostic()))?;
     let lir = x86_64::lower_mir_with_call_limit(&mir, target, call_depth_limit)
         .map_err(|e| source.render(&e))?;
-    let assembly = x86_64::emit_asm_from_lir(&lir, true).map_err(|e| source.render(&e))?;
     let use_ssa = mode.enabled();
-    if !use_ssa {
-        select(&lir)?;
-    }
+    let assembly = render(&lir, !use_ssa)?;
     let ssa = use_ssa
         .then(|| mir::ssa::construct(&mir))
         .transpose()
@@ -75,10 +83,7 @@ pub(super) fn save(
         let lowered = mir::ssa::lower(ssa).map_err(|e| source.render(&e.diagnostic()))?;
         let lir = x86_64::lower_mir_with_call_limit(&lowered.program, target, call_depth_limit)
             .map_err(|e| source.render(&e))?;
-        let assembly = x86_64::emit_asm_from_lir(&lir, true).map_err(|e| source.render(&e))?;
-        if mode.pass().is_none() {
-            select(&lir)?;
-        }
+        let assembly = render(&lir, mode.pass().is_none())?;
         if use_lir {
             files.push((
                 "program.ssa.lir.txt",
@@ -163,7 +168,7 @@ pub(super) fn save(
         transformations,
         artifacts,
     );
-    let manifest = if let Some(pass) = mode.pass() {
+    let (mut manifest, mut assembly_key) = if let Some(pass) = mode.pass() {
         let input = ssa.as_ref().expect("optimization requires SSA");
         let optimized = pass
             .apply(input)
@@ -173,7 +178,6 @@ pub(super) fn save(
             mir::ssa::lower(optimized.program()).map_err(|e| source.render(&e.diagnostic()))?;
         let lir = x86_64::lower_mir_with_call_limit(&lower.program, target, call_depth_limit)
             .map_err(|e| source.render(&e))?;
-        select(&lir)?;
         let [mir_file, map_file, asm_file, lir_file] = match pass {
             mir::ssa::Pass::ConstFold => [
                 "program.folded.mir.txt",
@@ -202,10 +206,7 @@ pub(super) fn save(
         };
         files.push((mir_file, mir::text::emit_optimized(&lower.program, pass)));
         files.push((map_file, lower.mapping));
-        files.push((
-            asm_file,
-            x86_64::emit_asm_from_lir(&lir, true).map_err(|e| source.render(&e))?,
-        ));
+        files.push((asm_file, render(&lir, true)?));
         if use_lir {
             files.push((
                 lir_file,
@@ -219,14 +220,49 @@ pub(super) fn save(
             use_lir.then_some(lir_file),
         )?
     } else {
-        manifest
+        let key = if use_ssa { "ssa_assembly" } else { "assembly" };
+        (manifest, key.to_owned())
     };
-    let manifest = match selected {
-        Some(program) => crate::native_registers::observe(&manifest, &program, &mut files)?,
-        None => manifest,
+    if reuse {
+        let program = selected.as_ref().ok_or("missing register selection")?;
+        manifest = crate::native_registers::observe(&manifest, program, &mut files)?;
+        assembly_key = "reused_assembly".into();
+    }
+    let compiled = if object {
+        let program = selected
+            .as_ref()
+            .ok_or("missing object instruction selection")?;
+        let artifact = program.assemble().map_err(|e| source.render(&e))?;
+        manifest = with_object(&manifest, &assembly_key)?;
+        Some((program, artifact))
+    } else {
+        None
     };
     files.push(("manifest.json", manifest));
-    write_new_directory(output, &files)
+    write_bundle(output, &files, compiled)
+}
+
+fn with_object(base: &str, assembly: &str) -> Result<String, String> {
+    use serde_json::json;
+    let mut manifest: serde_json::Value = serde_json::from_str(base).map_err(|e| e.to_string())?;
+    let lir = manifest["artifact_inputs"][assembly]
+        .as_str()
+        .ok_or("missing assembly input")?
+        .to_owned();
+    manifest["schema"] = json!("cerune-observation-v10");
+    manifest["object_assembly"] = json!(assembly);
+    for (key, name, input) in [
+        ("machine", "program.machine.txt", lir.as_str()),
+        ("origins", "program.origins.json", "machine"),
+        ("object_map", "program.object-map.txt", "machine"),
+        ("object", "program.o", "machine"),
+    ] {
+        manifest["artifacts"][key] = json!(name);
+        manifest["artifact_inputs"][key] = json!(input);
+    }
+    serde_json::to_string_pretty(&manifest)
+        .map(|s| s + "\n")
+        .map_err(|e| e.to_string())
 }
 
 fn with_optimization(
@@ -234,7 +270,7 @@ fn with_optimization(
     pass: mir::ssa::Pass,
     [mir_file, map_file, asm_file]: [&str; 3],
     lir_file: Option<&str>,
-) -> Result<String, String> {
+) -> Result<(String, String), String> {
     use serde_json::json;
     let mut m: serde_json::Value = serde_json::from_str(base).map_err(|e| e.to_string())?;
     let (schema, prefix, record_key) = match pass {
@@ -263,8 +299,9 @@ fn with_optimization(
     if let Some(file) = lir_file {
         add(&lir, file, &mir);
     }
+    let assembly_key = format!("{prefix}_assembly");
     add(
-        &format!("{prefix}_assembly"),
+        &assembly_key,
         asm_file,
         if lir_file.is_some() { &lir } else { &mir },
     );
@@ -286,12 +323,19 @@ fn with_optimization(
         );
     }
     serde_json::to_string_pretty(&m)
-        .map(|s| s + "\n")
+        .map(|s| (s + "\n", assembly_key))
         .map_err(|e| e.to_string())
 }
 
 pub(crate) fn write_new_directory(output: &Path, files: &[(&str, String)]) -> Result<(), String> {
-    // create_dirは既存ディレクトリやsymlinkも拒否し、親を暗黙に作りません。
+    write_bundle(output, files, None)
+}
+
+fn write_bundle(
+    output: &Path,
+    files: &[(&str, String)],
+    compiled: Option<(&x86_64::NativeProgram, sashimi_assembler::program::Artifact)>,
+) -> Result<(), String> {
     fs::create_dir(output).map_err(|e| {
         format!(
             "failed to create new observation directory {}: {e}",
@@ -299,33 +343,39 @@ pub(crate) fn write_new_directory(output: &Path, files: &[(&str, String)]) -> Re
         )
     })?;
     let mut created = Vec::new();
-    for (name, content) in files {
-        let path = output.join(name);
-        let result = (|| {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)?;
-            created.push(path.clone());
-            file.write_all(content.as_bytes())
-        })();
-        if let Err(error) = result {
-            // この操作が作ったファイルだけを削除します。他のファイルは消しません。
-            let mut cleanup_failed = false;
-            for path in created.iter().rev() {
-                cleanup_failed |= fs::remove_file(path).is_err();
-            }
-            cleanup_failed |= fs::remove_dir(output).is_err();
-            let suffix = if cleanup_failed {
-                "; incomplete observation directory remains"
-            } else {
-                ""
-            };
-            return Err(format!(
-                "failed to write {}: {error}{suffix}",
-                path.display()
-            ));
+    let mut path = output.to_path_buf();
+    let mut create = |name: &str| -> std::io::Result<File> {
+        path = output.join(name);
+        let file = File::create_new(&path)?;
+        created.push(path.clone());
+        Ok(file)
+    };
+    let result = (|| -> std::io::Result<()> {
+        if let Some((program, artifact)) = compiled {
+            crate::native_build::write_listings(program, &artifact, &mut create)?;
+            create("program.o")?.write_all(&artifact.object)?;
         }
+        for (name, content) in files {
+            create(name)?.write_all(content.as_bytes())?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        // Remove only files that this operation created.
+        let mut cleanup_failed = false;
+        for path in created.iter().rev() {
+            cleanup_failed |= fs::remove_file(path).is_err();
+        }
+        cleanup_failed |= fs::remove_dir(output).is_err();
+        let suffix = if cleanup_failed {
+            "; incomplete observation directory remains"
+        } else {
+            ""
+        };
+        return Err(format!(
+            "failed to write {}: {error}{suffix}",
+            path.display()
+        ));
     }
     Ok(())
 }
@@ -353,6 +403,21 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("failed to write"));
+        assert!(!output.exists());
+
+        // Force a collision after the native listings and binary are on disk.
+        let hir = cerune_lang::compile_to_ir("print(7);").unwrap();
+        let mir = mir::lower(&hir).unwrap();
+        let lir = x86_64::lower_mir(&mir, x86_64::Target::X86_64UnknownLinuxGnu).unwrap();
+        let program = x86_64::build_program_from_lir(&lir, true).unwrap();
+        let artifact = program.assemble().unwrap();
+        let error = write_bundle(
+            &output,
+            &[("program.o", "collision".into())],
+            Some((&program, artifact)),
+        )
+        .unwrap_err();
+        assert!(error.contains("program.o"));
         assert!(!output.exists());
         assert_eq!(fs::read(&marker).unwrap(), b"keep");
         fs::remove_file(marker).unwrap();

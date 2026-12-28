@@ -111,6 +111,27 @@ cerune project build native ribune --manifest Cerune.toml --allow-read . --targe
 
 これは開発版 [4283e8c5](https://github.com/Cerune-Lang/Cerune/tree/4283e8c560cbd7980352623ddd89c5e2b6d009ab) でビルドした同じ入力を使った各1回の動作確認です。梱包に使う Cerune には上記の変更を含めています。
 
+### Native の一覧を 1 件 1 行で書くときの容量と時間（#696）
+
+[Ribuné](https://github.com/Cerune-Lang/Ribune/tree/b825a9f8d55d588aaa94aefac1fa75b660436ad3) の命令やシンボルを[1 件ごとに 1 行で書く](native-build.ja.md)と、配布時に容量を検査する記録 8 件が 3,634,853,475 バイトから 1,734,987,829 バイトになりました。圧縮後の配布ファイルも約 35% 小さくなりました。
+
+| 実行順 | 書式 | ビルド（秒） | 梱包と展開検査（秒） | tar.gz（バイト） |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | 変更前 | 40.844 | 30.647 | 168,691,235 |
+| 2 | 変更後 | 15.515 | 14.091 | 109,217,860 |
+| 3 | 変更後 | 14.227 | 13.980 | 109,217,622 |
+| 4 | 変更前 | 45.330 | 51.166 | 168,657,991 |
+
+WSL2 の Ubuntu 24.04 x86-64、Clang 22.1.8、Rust 1.98.0 の release ビルドで、[変更前](https://github.com/Cerune-Lang/Cerune/tree/3b10cf8cb34e4c279501cec544c71af941547dd9)と変更後を 2 回ずつ測りました。同じ PC で他の試験も実行しており、所要時間は目安です。Ribuné のルートで出力先を毎回変え、下の 1 番目と 3 番目のコマンドを起動から終了まで測ります。
+
+```sh
+cerune project build native ribune --manifest Cerune.toml --allow-read . --target x86_64-unknown-linux-gnu --linker /usr/bin/clang-22 -o stage
+cerune project release verify --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release.toml --target x86_64-unknown-linux-gnu --allow-read . --build stage --receipt receipt.json
+cerune project release package --receipt receipt.json --build stage --archive ribune.tar.gz --json
+```
+
+全 4 回でオブジェクト、実行ファイル、出所を記録する JSON の SHA-256 が一致しました。展開後の `--check` は毎回 13 命令を報告しました。配布物にはリンク時の記録も含むため、各回のアーカイブは個別にハッシュを検査しました。
+
 ### 出自を付けた Object を生成する時間（#268）
 
 [Ribuné のソース](https://github.com/Cerune-Lang/Ribune/tree/3b9a23a4f70f63f8e90a6fef39f9a09c105a96f9)から Windows 向けの Object を作ると、951,208個のシンボルと17,868件の再配置が入ります。[Sashimi #16](https://github.com/Cerune-Lang/Sashimi/pull/16) では、再配置に必要な番号を、名前順に並べたシンボル表から二分探索で求めます。

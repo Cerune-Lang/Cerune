@@ -1,3 +1,5 @@
+#[path = "observation_bundle/object.rs"]
+mod object;
 #[path = "observation_bundle/registers.rs"]
 mod registers;
 use std::{
@@ -372,6 +374,7 @@ fn rejects_missing_or_duplicate_options_without_creating_output() {
             "2",
         ],
         vec!["--target", TARGETS[0], "-o", path, "--ssa", "--ssa"],
+        vec!["--target", TARGETS[0], "-o", path, "--object", "--object"],
     ] {
         let result = cli("observe", &input, &options);
         assert!(!result.status.success(), "{options:?}");

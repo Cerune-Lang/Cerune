@@ -123,13 +123,13 @@ HIRのNodeIdは引き続き意味上の元の文・式を指します。MIRのBl
 | 各pass | 入力・出力snapshot、pass名と版・順序・明示オプション、要素の対応 |
 | LIR→成果物 | 既存のASM注釈・Objectシンボルへの対応。命令選択後にemitterで行う展開も説明 |
 
-観測はコンパイラ状態から切り離した読み取り専用の情報とし、可変状態やruntimeのheapを公開しません。新しい公開形式には版を付けます。ソース本文・パスは明示要求時だけ含め、時刻・ランダムID・環境の秘密情報を保存しません。
+観測用の記録は読み取り専用で、コンパイラの動作や実行中のヒープを変更する手段を持ちません。公開する形式には版を付けます。記録からは時刻、ランダムな ID、環境変数の値を除きます。`observe` は入力の名前とソース全文も保存するため、共有用の例には公開できるデータを使います。
 
 ## CLI・bundle・Leanとの関係
 
-`emit-mir <file> [-o <output.txt>]`を実装しました。`run-mir`で独立実行できます。[`emit-lir`とLIRの構造検証](lir-observation.ja.md)も実装済みです。`emit-hir`とpass指定は未実装です。観測テキストは`Cerune MIR v0.1`で、専用拡張子・load形式・配布用snapshotは未確定です。`emit-ir`の互換性を維持し、MIR実行器の追加だけで新しい配布用routeやbuild形式まで増やしません。
+`emit-ir` で HIR、`emit-mir` で MIR、[`emit-lir`](lir-observation.ja.md) で Native の LIR を確認できます。`emit-mir` の表示用テキストには `Cerune MIR v0.1` と記載されます。`run-mir` はソースから生成した MIR を直接実行します。`--ssa --pass <name>` で SSA の変換を 1 つ選べます。
 
-[#60の観測bundle](observation-bundle.ja.md)は、一回のfrontend処理からsources・HIR・MIR・注釈付きASMを保存します。manifestはtarget・heap予算・pass列（現状は空）と成果物を結ぶ索引であり、新しい意味IRではありません。Objectや他backendの同梱は後続です。
+[#60 の観測ファイル](observation-bundle.ja.md)には、ソースと変換前後の記録を 1 回のコンパイルで保存できます。`--object` を付けると、選択した命令とオブジェクト内の位置、元のソース位置を照合できます。`manifest.json` は生成先、上限、変換順、ファイル名を記録します。
 
 [#81](https://github.com/Cerune-Lang/Cerune/issues/81)のshow／emit／build／run／via／releaseと、表現段階は別の分類です。最適化はreleaseの別名にせず、passとその順序を明示します。各backendの外部ツールによる最適化も、Ceruneのpassとは区別して記録します。
 
@@ -168,7 +168,7 @@ callの結果: true → 加算 / false → update
 | 1（実装済み） | MIRの型・block・命令・検証器、HIR→MIR、`emit-mir` | 全exampleの変換と決定性、評価順・短絡・loopの辺・出自、破損したMIRの拒否を検証。実行比較は次段階、静的なheap寿命の保証は後続 |
 | 2（実装済み） | [独立したMIR Interpreter](mir-executor.ja.md)・`run-mir` | HIR・VMを内部実行せず、現在の言語機能・停止・出自・寿命を比較。動的配列はWindows/Linuxの9経路で照合 |
 | 3（実装済み） | [NativeをMIR入力へ移行](native-mir.ja.md) | 現行ASM・COFF/ELFとの既知出力・失敗・出自・ABI比較をWindows/Linuxで通す |
-| 4（一部実装済み） | 観測bundle・Lean対応、必要な他backendの移行 | sources/HIR/MIR/ASMのbundleは実装済み。u8の直列・if・短絡・while／for・break／continue・入れ子・更新停止出自と明示上限内の完了を証明。一般のloop・heapは後続。その他の成果物と証明範囲は個別に拡張 |
+| 4（一部実装済み） | 観測bundle・Lean対応、必要な他backendの移行 | ソース・HIR・MIR・ASM のほか、LIR とオブジェクトも選択して保存可能。u8の直列・if・短絡・while／for・break／continue・入れ子・更新停止出自と明示上限内の完了を証明。一般のloop・heapは後続。その他の成果物と証明範囲は個別に拡張 |
 | 5（一部実装済み） | [SSA変換](mir-ssa.ja.md)、個別の最適化pass | scalar SSAと残存slotの表現・構造検証・観測テキスト・MIR→SSA変換・直接実行を実装。公開CLI・bundleも対応。SSA→MIR／Nativeも対応。有限例のLean対応も実装。[最初の定数畳み込みpass](ssa-constant-folding.ja.md)を明示指定可能 |
 
-最初のMIR PRでSSA、最適化、全backendの付替え、Image loaderを一括導入しません。MIR実行は型・関数・module・generic・配列・文字列・所有・停止診断に対応しています。NativeのMIR移行も実装しました。観測bundleの初期範囲も実装済みです。HIR→MIRのLean検証はu8関数の直列・分岐・短絡・whileの明示上限内の完了まで進みました。while内の分岐・break／continueと入れ子の行き先も検証しました。forの初期化と、本文末尾・continueが更新を通りbreakが飛ばす対応、更新時overflowの出自も検証しました。この非最適化MIRを基準とする[SSA設計](mir-ssa.ja.md)をまとめました。SSAの専用表現・構造検証器・決定的な観測テキストを実装しました。元MIRを保持する自動変換も実装しました。SSA直接実行も実装し、実行用example・停止例・heap予算で基準経路と出力・停止・所有の意味を比較します。公開CLIとbundleでも`--ssa`を明示して利用できます。`emit-asm --ssa`／`emit-obj --ssa`はSSAから明示copy付きMIRへ戻してNativeを生成し、bundleには基準／SSA経由の両ASMを保存します。SSAの有限例のLean対応も実装済みです。[定数畳み込みの設計](ssa-constant-folding.ja.md)と基準exampleを残し、pass実装は保留します。[ロードマップ](language-roadmap.ja.md)に沿って言語機能・入出力・完成成果物を優先します。
+最初のMIR PRでSSA、最適化、全backendの付替え、Image loaderを一括導入しません。MIR実行は型・関数・module・generic・配列・文字列・所有・停止診断に対応しています。NativeのMIR移行も実装しました。観測bundleの初期範囲も実装済みです。HIR→MIRのLean検証はu8関数の直列・分岐・短絡・whileの明示上限内の完了まで進みました。while内の分岐・break／continueと入れ子の行き先も検証しました。forの初期化と、本文末尾・continueが更新を通りbreakが飛ばす対応、更新時overflowの出自も検証しました。この非最適化MIRを基準とする[SSA設計](mir-ssa.ja.md)をまとめました。SSAの専用表現・構造検証器・決定的な観測テキストを実装しました。元MIRを保持する自動変換も実装しました。SSA直接実行も実装し、実行用example・停止例・heap予算で基準経路と出力・停止・所有の意味を比較します。公開CLIとbundleでも`--ssa`を明示して利用できます。`emit-asm --ssa`／`emit-obj --ssa`はSSAから明示copy付きMIRへ戻してNativeを生成し、bundleには基準／SSA経由の両ASMを保存します。SSAの有限例のLean対応も実装済みです。[定数畳み込み](ssa-constant-folding.ja.md)を選ぶと、置換前後の SSA と根拠を確認できます。[ロードマップ](language-roadmap.ja.md)に沿って言語機能・入出力・完成成果物を優先します。
