@@ -2,6 +2,9 @@ name: Compiler archive smoke
 on:
   workflow_call:
     inputs:
+      matrix:
+        required: true
+        type: string
       plan:
         required: true
         type: string
@@ -12,7 +15,7 @@ jobs:
     name: Compiler archive / ${{ matrix.host }}
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(inputs.plan).ci.github.artifacts_matrix }}
+      matrix: ${{ fromJSON(inputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
     steps:
