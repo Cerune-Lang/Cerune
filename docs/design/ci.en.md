@@ -76,6 +76,24 @@ In [ordinary CI on PR #547](https://github.com/Cerune-Lang/Cerune/actions/runs/4
 
 The [archive check on the same PR](https://github.com/Cerune-Lang/Cerune/actions/runs/49387919163/job/152026922039) was cancelled before a Mac picked it up. Check the commit and annotations in Actions before retrying. An empty runner name and zero steps indicate the test never started. When steps did run, inspect their logs to locate the failure.
 
+## Inspect queued jobs and cancelled attempts
+
+With GitHub CLI access to Cerune Actions, supply a CI or Release run ID.
+
+```sh
+node scripts/ci-timing.cjs --queue 52319424936
+```
+
+In the JSON `jobs` list, match a job name across retries by `attempt`. The `runnerReported` flag indicates whether GitHub recorded a runner name. GitHub can show identical job creation and start times while a job is still queued. The `elapsedSeconds` field measures from job creation to the point indicated by `until`.
+
+| `until` | End of measurement |
+| --- | --- |
+| `first-step` | Start of the first step that ran. The elapsed time includes runner setup. |
+| `completion` | Job completion with no recorded step start. Check `conclusion` for cancellation or a skipped job. |
+| `cutoff` | For an unfinished job with no recorded step start, the local time when the script finished fetching the list. |
+
+A retry can carry over a successful step that ran before the new job was created. For reversed or missing timestamps and skipped jobs, `elapsedSeconds` is `null`. Check `createdAt` and `endAt` to see the timestamps used.
+
 ## Compare durations
 
 Use a GitHub CLI account with read access to Cerune Actions. Give the [timing script](../../scripts/ci-timing.cjs) two CI run IDs for the same event. Every job must have succeeded on the first attempt. The JSON output uses seconds.

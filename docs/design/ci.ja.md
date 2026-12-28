@@ -76,6 +76,24 @@ cargo test --locked --features sqlite --test ssa_executor all_runnable_examples_
 
 [同じ PR の配布試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49387919163/job/152026922039)では、Mac が割り当てられる前にジョブが取り消されました。再試行するときは Actions で対象コミットと注記を確認します。実行機名が空でステップが 0 件なら、その試験は未実行です。実行済みのステップがある場合はログで失敗した処理を特定します。
 
+## 実行中や取消後のジョブを調べる
+
+GitHub CLI で Cerune の Actions を読める環境で、通常 CI や Release の実行 ID を指定します。
+
+```sh
+node scripts/ci-timing.cjs --queue 52319424936
+```
+
+JSON の `jobs` で、同じジョブ名の初回と再試行を `attempt` ごとに追えます。`runnerReported` は GitHub に実行機名が記録されているかを示します。割当て待ちでもジョブの開始時刻が作成時刻と同じになることがあるため、`elapsedSeconds` は作成から次の時点までを秒で示します。
+
+| `until` | 計測を終える時点 |
+| --- | --- |
+| `first-step` | 最初に実行したステップの開始。実行機上の準備時間も含みます。 |
+| `completion` | ステップの開始記録がないままジョブが終了した時刻。`conclusion` で取消やスキップを確認できます。 |
+| `cutoff` | ステップの開始記録がない進行中のジョブについて、一覧を取得し終えた時刻。端末の時計を使います。 |
+
+再試行では、前回成功したステップの時刻が新しいジョブの作成時刻より前になることがあります。時刻の逆転や欠落、ジョブのスキップは `elapsedSeconds` が `null` になります。`createdAt` と `endAt` で元の時刻を確認できます。
+
 ## 所要時間を比較する
 
 GitHub CLI で Cerune の Actions を読める環境を使います。[集計スクリプト](../../scripts/ci-timing.cjs)には、同じイベントで起動し、初回に全ジョブが成功した通常 CI の実行 ID を2つ渡します。結果は秒単位の JSON です。

@@ -5,13 +5,14 @@
 const assert = require('node:assert/strict');
 const {execFileSync} = require('node:child_process');
 
-function fetchRun(id) {
+function fetchRun(id, allAttempts = false) {
     assert.match(id, /^[1-9]\d*$/, 'expected an Actions run ID');
     const url = 'repos/Cerune-Lang/Cerune/actions/runs/' + id;
     const api = (...args) => JSON.parse(execFileSync('gh', ['api', ...args],
         {encoding: 'utf8', maxBuffer: 32 * 1024 * 1024}));
     const run = api(url);
-    const pages = api('--paginate', '--slurp', url + '/jobs?per_page=100');
+    const query = allAttempts ? 'filter=all&per_page=100' : 'per_page=100';
+    const pages = api('--paginate', '--slurp', url + '/jobs?' + query);
     run.jobs = pages.flatMap(page => page.jobs);
     assert.equal(run.jobs.length, pages[0].total_count, 'incomplete job list');
     return run;
@@ -55,9 +56,35 @@ function compare(before, after) {
     return {before: a, after: b, wallSecondsSaved: a.wall - b.wall, jobSecondsSaved: a.jobSeconds - b.jobSeconds};
 }
 
+// GitHub can report started_at = created_at while a job is still queued.
+// Measure to the first recorded step, keeping each attempt independent.
+function queueReport(run, cutoff) {
+    const jobs = run.jobs.map(job => {
+        const first = (job.steps ?? [])
+            .filter(step => step.started_at && step.conclusion !== 'skipped'
+                && (step.status === 'in_progress' || step.status === 'completed'))
+            .map(step => step.started_at).sort()[0];
+        const done = job.status === 'completed';
+        const end = first ?? (done ? job.completed_at : cutoff);
+        // A partial retry may carry over steps completed before this job was created.
+        const measured = job.conclusion !== 'skipped' && Date.parse(end) >= Date.parse(job.created_at);
+        return {
+            id: job.id, attempt: job.run_attempt, name: job.name,
+            status: job.status, conclusion: job.conclusion,
+            runnerReported: Boolean(job.runner_name), createdAt: job.created_at, endAt: end,
+            until: first ? 'first-step' : done ? 'completion' : 'cutoff',
+            elapsedSeconds: measured ? seconds(job.created_at, end) : null,
+        };
+    }).sort((a, b) => a.attempt - b.attempt || a.id - b.id);
+    return {id: run.id, commit: run.head_sha, cutoff, jobs};
+}
+
 if (require.main === module) {
     const ids = process.argv.slice(2);
-    assert.equal(ids.length, 2, 'usage: node scripts/ci-timing.cjs BEFORE_ID AFTER_ID');
-    console.log(JSON.stringify(compare(...ids.map(fetchRun)), null, 2));
+    assert.equal(ids.length, 2, 'usage: node scripts/ci-timing.cjs BEFORE_ID AFTER_ID | --queue RUN_ID');
+    const result = ids[0] === '--queue'
+        ? queueReport(fetchRun(ids[1], true), new Date().toISOString())
+        : compare(...ids.map(id => fetchRun(id)));
+    console.log(JSON.stringify(result, null, 2));
 }
-module.exports = {summarize, compare};
+module.exports = {summarize, compare, queueReport};
