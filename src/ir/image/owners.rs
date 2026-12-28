@@ -217,6 +217,10 @@ pub(super) struct Owners {
 }
 
 impl Owners {
+    pub(super) fn trim_stack(&mut self) {
+        self.stack.shrink_to_fit();
+    }
+
     pub fn parameter(&mut self, slot: usize, borrowed: bool) {
         if borrowed {
             self.loans.insert(slot, None);
