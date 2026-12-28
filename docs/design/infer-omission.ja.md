@@ -44,3 +44,7 @@ print(value);
 ## 条件で初期値を選ぶ
 
 [#105](https://github.com/Cerune-Lang/Cerune/issues/105) の [`else if` 文](../../examples/else_if.ceru)に加え、開発版では [`if` 式](../../examples/value_selection.ceru)を初期値に使えます。`count: = if ready { 1u8 } else { 0 };` は `count: infer =` と書いた場合と同じく、最初の選択肢の `1u8` から `count` と `0` の型を `u8` に決めます。
+
+条件式には文と同じ `if` と `else if` を使うため、条件を上から順に読むと、どの値を選ぶかが分かります。候補の `?:` を使うと、式が重なったときの結び付きを新しく覚える必要があります。今の書き方では、式の末尾の `?` は失敗を呼出し元へ返す箇所を示します。
+
+例えば `if ready { 1 } else { 2u8 }` を単独で使うと、先頭の `1` は `i64` になり、`2u8` で型の違いが分かります。タプルの中でも同じです。`count: u8 = if ready { 1 } else { 2u8 };` と書けば、両方を `u8` として検査します。

@@ -107,6 +107,43 @@ fn both_arms_are_checked_including_unreachable_code() {
 }
 
 #[test]
+fn a_later_arm_cannot_choose_the_type_of_an_unconstrained_first_arm() {
+    for expr in ["if true {1} else {2u8}", "if false {1.0} else {2.0f32}"] {
+        for value in [
+            expr.to_owned(),
+            format!("({expr},true)._0"),
+            format!("id({expr})"),
+        ] {
+            let src = format!("fn id<T>(x:T)->T{{return x;}} print({value});");
+            let err = compile_to_ir(&src).unwrap_err();
+            let (site, message) = if value.starts_with("id(") {
+                ("id(", "cannot infer T")
+            } else {
+                (
+                    expr.split_once("else {").unwrap().1.trim_end_matches('}'),
+                    "both branches must have the same type",
+                )
+            };
+            assert_eq!(
+                err.primary_span().unwrap().start(),
+                src.find(site).unwrap(),
+                "{src} {err:?}"
+            );
+            assert!(err.message().contains(message), "{src} {err:?}");
+        }
+    }
+    compare(
+        "fn id<T>(x:T)->T{return x;}
+         fn first<T>(x:T,y:T)->T{return x;}
+         pair:(u8,bool)=(if true {1} else {2u8},true);
+         print(pair._0);print(id::<u8>(if false {1} else {2u8}));
+         print(first(if true {3} else {4u8},5u8));
+         print((if true {1} else {2},true)._0+255);",
+        "1\n2\n3\n256\n",
+    );
+}
+
+#[test]
 fn value_context_reaches_constructors_indices_matches_and_generics() {
     compare(
         r#"enum Pick{A,B}

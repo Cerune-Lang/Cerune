@@ -114,15 +114,9 @@ impl Expander<'_> {
                 };
                 ty.kind.clone()
             }
-            E::Conditional {
-                then_value,
-                else_value,
-                ..
-            } => {
-                self.evidence(then_value)
-                    .or_else(|| self.evidence(else_value))?
-                    .kind
-            }
+            // An expected type can come from the caller or a sibling argument.
+            // Within an if expression only the first arm can supply that type.
+            E::Conditional { then_value, .. } => self.evidence(then_value)?.kind,
             E::Logical { .. }
             | E::Boolean(_)
             | E::Unary {
