@@ -4,6 +4,24 @@ use cerune_lang::{
 };
 
 #[test]
+fn a_result_requires_a_use_but_a_binding_can_keep_the_failure() {
+    let load = r#"import "std:result" as r;
+        fn load()->r::Result<i64,bool> {
+            print(1);
+            return r::Result::<i64,bool>::Err{error:true};
+        }"#;
+    let source = format!("{load} load();");
+    let error = compile_to_ir(&source).unwrap_err();
+    assert!(error.message().contains("must be used"), "{error:?}");
+    let span = error.primary_span().unwrap();
+    assert_eq!(span.start(), source.rfind("load()").unwrap());
+    let saved = format!("{load} saved: = load(); print(2);");
+    assert_eq!(run_vm(&saved).unwrap(), "1\n2\n");
+    let matched = format!("{saved} print(saved);");
+    assert_eq!(run_vm(&matched).unwrap(), "1\n2\nErr{error: true}\n");
+}
+
+#[test]
 fn short_and_explicit_forms_follow_the_same_branches() {
     let source = include_str!("../../examples/modules/port.ceru");
     let explicit = source

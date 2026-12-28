@@ -42,7 +42,7 @@ Variants missing an unguarded arm, unreachable patterns after that arm, mixed en
 
 Programs can return a value such as `Error { ... }` to represent a recoverable failure. Match does not catch runtime stops such as overflow or division by zero. Failure while evaluating a subject or payload prevents subsequent evaluation and preserves the existing reason, expression span, and prior output.
 
-Whole-enum printing/equality, guards, and match expressions are supported; see the [aggregate and match rules](aggregate-values.en.md). Direct field access, product updates on enums, whole-arm wildcards, nested patterns, and implicit error propagation remain unsupported.
+You can print or compare whole enum values and use guards in [`match` expressions](aggregate-values.en.md). In the development compiler, `Hit { row: (_, (_, n)) }` unpacks a nested tuple in one field. For a field containing another enum, bind the field to a name and inspect it with a second `match`. Direct field access, product updates on enums, whole-arm wildcards and implicit error propagation remain open proposals.
 
 ## Generic enums
 
