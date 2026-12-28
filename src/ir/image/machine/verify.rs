@@ -804,9 +804,14 @@ fn body(
                 state.pop(kind.ty()?)?;
                 state.pop(Scalar::String)?;
             }
-            Op::ProcessTask { outcome, .. } => {
-                // unary_helper fixes the operand to a read of parameter 0.
-                // Once the standard sources are restored, check both type IDs.
+            Op::ProcessTask { operation, outcome } => {
+                // input_helper checks argument order. The restored standard
+                // sources identify the first argument and the result type.
+                if matches!(operation, crate::ir::image::process::Task::SessionStart) {
+                    let limit = Scalar::Integer(crate::types::IntegerType::U64);
+                    state.pop(limit)?;
+                    state.pop(limit)?;
+                }
                 let param = b.slots.first().ok_or("missing task parameter")?;
                 records::get(&image.records, outcome)?;
                 state.pop(param.ty)?;

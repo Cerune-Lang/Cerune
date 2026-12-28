@@ -207,6 +207,7 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 
 | プログラムで使うもの | IR | VM |
 | --- | --- | --- |
+| [`std:process::session` で子プロセスの最初の1行を受け取る](../design/owned-routes.ja.md#保存したアプリで子プロセスの起動を確認する) | 59 | 52 |
 | [保存したアプリでの時刻の読取り](../design/owned-routes.ja.md#保存したアプリに同じ時刻列を渡す) | 57 | 50 |
 | [文字列・真偽値・浮動小数点数・レコード・列挙値を使う定数式](../design/owned-routes.ja.md#設定値をコピーした後に元の値を確かめる) | 56 | 49 |
 | 列挙値の `match` で決めた `i64` 定数（[対応する式と検査方法](../design/owned-routes.ja.md#配列の長さを決めた定数を調べる)） | 54 | 48 |
@@ -217,13 +218,15 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 
 IR と VM はそれぞれの JSON のバイト数で保存形式を選びます。IR 43 で 2 MiB を超えると IR 58、VM 37 で 2 MiB を超えると VM 51 を使います。[Symnexa の例](../design/owned-routes.ja.md#ir-43-または-vm-37-で-2-mib-を超える場合)では IR だけが 2 MiB を超えるため、IR 58・VM 37 になります。
 
-IR 46・VM 40 で保存を試みたとき、関数の総数や番号が上限を超えた経路では IR 50・VM 44 を使います。関数の総数と番号が収まり、JSON が 2 MiB を超えた経路では IR 49・VM 43 を使います。IR 47〜54・56〜58 と VM 41〜51 の JSON は最大 8 MiB です。再実行にはその形式に対応する開発版を使います。
+IR 46・VM 40 で保存を試みたとき、関数の総数や番号が上限を超えた経路では IR 50・VM 44 を使います。関数の総数と番号が収まり、JSON が 2 MiB を超えた経路では IR 49・VM 43 を使います。IR 47〜54・56〜59 と VM 41〜52 の JSON は最大 8 MiB です。再実行にはその形式に対応する開発版を使います。
 
 ファイル単体が大きすぎる場合、`source too large` の後に、最初に上限を超えたファイルの番号、名前、実際のバイト数と上限が表示されます。合計が大きすぎる場合は、対象の種類と合計も表示されます。例えば `bundled modules total 65537 bytes (limit 65536)` は、標準モジュールの合計が上限を 1 バイト超えたことを示します。
 
 開発版で[保存したアプリにファイル操作を許可する](../design/owned-routes.ja.md#保存したアプリにファイル操作を許可する)ときは、信頼できる JSON ファイルを選びます。`--manifest` と `--target` でアプリを指定し、`--permissions-sha256` に `project plan` で確認した許可一覧の SHA-256、`--file-root` に操作先を渡します。4項目をすべて省くと最初のファイル操作で `unconfigured` になります。
 
-[子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。開発版の IR 48・VM 42、IR 51〜54・56〜57・VM 45〜50 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` に受付番号と状態遷移が残ります。
+[子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。
+
+開発版の IR 48・51〜54・56〜57・59 と VM 42・45〜50・52 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
 
 ## 標準入力からソースを実行する
 

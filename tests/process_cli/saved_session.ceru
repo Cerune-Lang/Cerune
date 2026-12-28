@@ -1,0 +1,45 @@
+import "std:process" as p;
+import "std:process::session" as session;
+import "std:process::task" as jobs;
+import "std:string" as text;
+import "std:task" as task;
+
+fn exchange(mode: string) -> void {
+    request: = p::Request {
+        target: "tool", arguments: array_copy([mode]), stdin: text::to_bytes("DEMO\n"),
+        stdout_limit: 32, stderr_limit: 32, timeout_ms: 10000,
+    };
+    child: = session::start(request, 10, 5000);
+    if child.id == 0u64 { print(child.state); return; }
+
+    line: = session::wait_line(child.id);
+    print(line.state);
+    print(line.bytes);
+    if (line.state == task::State::Ready {}) {
+        again: = session::wait_line(child.id);
+        print(again.state);
+        closing: = session::close_stdin(child.id);
+        print(closing == task::State::Pending {} || closing == task::State::Ready {});
+    }
+    print(jobs::wait(child.id));
+    match jobs::poll(child.id) {
+        task::Poll::<p::Outcome>::Ready { value: result } => {
+            print(result.report.failure);
+            print(result.report.exit);
+            print(result.stdout);
+            print(result.stderr);
+            print(result.report.stdin_accepted);
+        },
+        task::Poll::<p::Outcome>::Pending {} => { return; },
+        task::Poll::<p::Outcome>::Cancelling {} => { return; },
+        task::Poll::<p::Outcome>::Cancelled { value: partial } => { return; },
+        task::Poll::<p::Outcome>::Unknown {} => { return; },
+        task::Poll::<p::Outcome>::Unavailable {} => { return; },
+    }
+    print(jobs::wait(child.id));
+}
+
+fn main() -> void {
+    exchange("session");
+    exchange("partial");
+}

@@ -1,7 +1,7 @@
 //! Follow string and array operands in lockstep with the existing typed stack verifier.
 use super::super::{Body, Helper, Op, Owners, Procedure, Scalar, ValueType};
 use super::records::Layout;
-use crate::ir::image::process::{TASK_MODULE, Task};
+use crate::ir::image::process::Task;
 
 pub(super) fn initial(
     b: &Body,
@@ -57,7 +57,7 @@ fn old_element(b: &Body, checked: &[usize], pc: usize) -> Option<usize> {
         if at != first + 2 * i
             || at == 0
             || !matches!(
-                (&b.instructions[at-1].op, &b.instructions[start+2*i+1].op, &b.instructions[start+2*i+2].op),
+                (&b.instructions[at-1].op, &b.instructions[start+2 * i + 1].op, &b.instructions[start+2*i+2].op),
                 (Op::Load(a), Op::Load(b), Op::Index(_) | Op::DynamicIndex(_)) if a == b
             )
         {
@@ -150,9 +150,9 @@ pub(super) fn step(
             }
         }
         Op::ProcessTask { operation, .. } => match operation {
-            Task::Start => state.inspect()?,
-            Task::Take => state.construct(0)?,
-            Task::Status | Task::Wait | Task::Cancel => {}
+            Task::Start | Task::SessionStart => state.inspect()?,
+            Task::Take | Task::WaitLine => state.construct(0)?,
+            Task::Status | Task::Wait | Task::Cancel | Task::CloseStdin => {}
         },
         Op::ArgumentGet | Op::ReadLine => state.construct(0)?,
         Op::FileRead(_) | Op::ProcessRun { .. } => {
@@ -334,31 +334,28 @@ fn argument_helper(body: &Body, function: Option<&Procedure>) -> bool {
         && matches!(ret.op, Op::Return(true))
 }
 
-// Both wrappers borrow their one argument and return the owned result.
-fn unary_helper(body: &Body, function: Option<&Procedure>) -> bool {
-    let (Some(f), [arg, borrow, limit, read, store, result, ret]) =
-        (function, body.instructions.as_slice())
-    else {
-        return false;
-    };
+// Each wrapper borrows parameters in order, then loads the borrows in
+// the same order. In session.start the last two loads have the same type.
+fn input_helper(body: &Body, f: &Procedure, pc: usize, n: usize) -> bool {
+    let steps = &body.instructions;
     f.helper == Some(Helper::Expression)
-        && f.parameter_count == 1
-        && body.slots.len() == 3
+        && f.parameter_count == n
+        && body.slots.len() == 2 * n + 1
         && body.slots.iter().all(|slot| !slot.mutable)
-        && read
+        && pc == 3 * n
+        && steps.len() == pc + 4
+        && steps[pc]
             .origin
             .as_ref()
             .is_some_and(|(_, span)| *span == f.declaration)
-        && matches!(arg.op, Op::Load(0))
-        && matches!(borrow.op, Op::Borrow(1))
-        && matches!(limit.op, Op::Load(1))
-        && matches!(
-            read.op,
-            Op::ReadLine | Op::ProcessRun { .. } | Op::ProcessTask { .. }
-        )
-        && matches!(store.op, Op::Store(2))
-        && matches!(result.op, Op::Load(2))
-        && matches!(ret.op, Op::Return(true))
+        && (0..n).all(|i| {
+            matches!(steps[2 * i].op, Op::Load(slot) if slot == i)
+                && matches!(steps[2 * i + 1].op, Op::Borrow(slot) if slot == n + i)
+                && matches!(steps[2 * n + i].op, Op::Load(slot) if slot == n + i)
+        })
+        && matches!(steps[pc + 1].op, Op::Store(slot) if slot == 2 * n)
+        && matches!(steps[pc + 2].op, Op::Load(slot) if slot == 2 * n)
+        && matches!(steps[pc + 3].op, Op::Return(true))
 }
 
 // Only the bundled wrappers may perform file I/O. Check both argument
@@ -467,13 +464,17 @@ pub(super) fn index_interiors(
             }
             continue;
         }
-        let unary = match s.op {
-            Op::ReadLine => Some(("std:io", "__cerune_read_line_utf8")),
-            Op::ProcessRun { .. } => Some(("std:process::run", "__cerune_process_run")),
-            Op::ProcessTask { operation, .. } => Some((TASK_MODULE, operation.intrinsic())),
+        let input = match s.op {
+            Op::ReadLine => Some(("std:io", "__cerune_read_line_utf8", 1)),
+            Op::ProcessRun { .. } => Some(("std:process::run", "__cerune_process_run", 1)),
+            Op::ProcessTask { operation, .. } => Some((
+                operation.module(),
+                operation.intrinsic(),
+                operation.operation().arity(),
+            )),
             _ => None,
         };
-        if let Some((module, expected)) = unary {
+        if let Some((module, expected, arity)) = input {
             let call = s
                 .origin
                 .as_ref()
@@ -481,7 +482,7 @@ pub(super) fn index_interiors(
             if call != Some(expected) {
                 return Err("invalid VM input or process origin");
             }
-            if !unary_helper(body, function) {
+            if !function.is_some_and(|f| input_helper(body, f, pc, arity)) {
                 return Err("invalid VM input or process helper");
             }
             continue;

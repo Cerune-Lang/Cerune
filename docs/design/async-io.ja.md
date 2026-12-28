@@ -101,7 +101,7 @@ async_echo.ceru:10:9 → jobs::wait(ticket.id) → std:net::tcp::task → task.t
 
 C・LLVM・QBE・WAT・Native の診断は、標準モジュールの中にある処理から呼出し元をたどります。型だけを使う場合も import した関数が生成対象に残るので、呼出し元が見つからないときは標準モジュールの位置を示します。`build native` はこの検査をランタイムの読込みより先に行います。非同期処理を含むアプリは HIR・MIR・SSA・VM で実行できます。
 
-開発版では `std:process::task` を使うアプリを [IR 48・VM 42 で保存](owned-routes.ja.md#git-の読取り中に画面を操作する)できます。起動先と許可を実行時に指定し、毎回空の受付一覧から始めます。`std:process::session` や `std:net::tcp::task` を含む場合は、保存時に未対応の操作が表示されます。ソースから HIR・MIR・SSA・VM で実行してください。
+開発版は [`std:process::task` を使うアプリ](owned-routes.ja.md#git-の読取り中に画面を操作する)を IR 48・VM 42 から、[`std:process::session` を使うアプリ](owned-routes.ja.md#保存したアプリで子プロセスの起動を確認する)を IR 59・VM 52 で保存できます。起動先と許可を実行時に指定し、毎回空の受付一覧から始めます。`std:net::tcp::task` は保存の対象外です。ソースから HIR・MIR・SSA・VM で実行してください。
 
 ## 実行と記録
 

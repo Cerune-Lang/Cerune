@@ -203,7 +203,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
 | [並列計算](docs/design/compute.ja.md) | [色の合成・熱拡散](examples/compute/cells.ceru)を CPU と GPU で計算。元の式から WGSL をたどり、数値と失敗位置を照合 |
 | [描画と GUI](examples/gui/README.md) | 2D・3D 描画と入力。ネイティブ版で [CPU と GPU の画素を照合](docs/design/gpu-rendering.ja.md)し、[RGB を連続出力](docs/distribution/v0.9.2-notes.ja.md) |
-| [非同期処理](docs/design/async-io.ja.md) | 子プロセスと TCP 送受信の開始・取消・結果取得。HIR・MIR・SSA・VM で実行 |
+| [非同期処理](docs/design/async-io.ja.md) | 子プロセスと TCP 送受信の開始・取消・結果取得。HIR・MIR・SSA・VM で実行。開発版では[子プロセスの最初の1行を読むアプリ](docs/design/owned-routes.ja.md#保存したアプリで子プロセスの起動を確認する)も保存可能 |
 
 **計算の規則：** 暗黙の数値変換はありません。整数の桁あふれ、不正な整数除算、範囲外参照、正確な変換で値を保てない場合や、丸め後に範囲を超える場合は停止します。飽和を明示すると型の端へ収めます。浮動小数点計算には丸めがあります。
 

@@ -29,6 +29,7 @@ import "std:fs" as fs;
 import "std:fs::bytes" as bytes;
 import "std:process::run" as child;
 import "std:process::task" as job;
+import "std:process::session" as session;
 print("SECRET海");
 flush();
 fs::write_new("unwanted", "payload", 7);
@@ -100,6 +101,9 @@ print(io::read_line(4));"#;
                 "process.status",
                 "process.take",
                 "process.wait",
+                "session.close_stdin",
+                "session.start",
+                "session.wait_line",
                 "stdin.read-line",
                 "stdout.flush",
                 "stdout.print",

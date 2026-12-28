@@ -304,6 +304,7 @@ pub(super) enum Data {
     ConstantMatches,
     TypedConstants,
     Clock,
+    ProcessSessions,
 }
 
 impl Data {
@@ -421,6 +422,7 @@ impl Data {
             Self::WideBundle => Some((IR_WIDE_BUNDLE, VM_WIDE_BUNDLE)),
             Self::WideArrays => Some((IR_WIDE_ARRAYS, VM_WIDE_ARRAYS)),
             Self::Clock => Some((IR_CLOCK, VM_CLOCK)),
+            Self::ProcessSessions => Some((IR_PROCESS_SESSIONS, VM_PROCESS_SESSIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
             Self::ConstantMatches => Some((IR_CONSTANT_MATCHES, VM_CONSTANT_MATCHES)),
             Self::NumericConversions => Some((IR_NUMERIC_CONVERSIONS, VM_NUMERIC_CONVERSIONS)),
@@ -502,6 +504,11 @@ pub(super) fn program_arrays(
                 ExprKind::MonotonicNs => Data::Clock,
                 ExprKind::ArgumentCount | ExprKind::ArgumentGet { .. } => Data::Arguments,
                 ExprKind::ProcessRun { .. } => Data::Process,
+                ExprKind::Task { operation, .. }
+                    if process::Task::try_from(operation).is_ok_and(process::Task::is_session) =>
+                {
+                    Data::ProcessSessions
+                }
                 ExprKind::Task { .. } => Data::ProcessTasks,
                 ExprKind::ReadLine { .. } => Data::Stdin,
                 ExprKind::FileReadText { .. } | ExprKind::FileReadBytes { .. } => Data::Files,
