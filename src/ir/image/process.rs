@@ -41,7 +41,11 @@ const TASK_MODULE: &str = "std:process::task";
 const SESSION_MODULE: &str = "std:process::session";
 
 pub(super) fn has_task_wrapper(sources: &SourceMap) -> bool {
-    module_id(sources, TASK_MODULE).is_some() || module_id(sources, SESSION_MODULE).is_some()
+    module_id(sources, TASK_MODULE).is_some() || has_session_wrapper(sources)
+}
+
+pub(super) fn has_session_wrapper(sources: &SourceMap) -> bool {
+    module_id(sources, SESSION_MODULE).is_some()
 }
 
 // Only an instruction crosses the save/load boundary. Job slots, grants and

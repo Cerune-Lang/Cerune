@@ -210,8 +210,12 @@ const VM_DENSE_IDS: u16 = 51;
 // Interactive process instructions refer to a session created on each run.
 const IR_PROCESS_SESSIONS: u16 = 59;
 const VM_PROCESS_SESSIONS: u16 = 52;
-const MAX_IR_FORMAT: u16 = IR_PROCESS_SESSIONS;
-const MAX_VM_FORMAT: u16 = VM_PROCESS_SESSIONS;
+// Preserve helper functions and source IDs that exceed the largest earlier
+// image. The serialized byte limit and per-function VM limits stay unchanged.
+const IR_EXPANDED_IDS: u16 = 60;
+const VM_EXPANDED_IDS: u16 = 53;
+const MAX_IR_FORMAT: u16 = IR_EXPANDED_IDS;
+const MAX_VM_FORMAT: u16 = VM_EXPANDED_IDS;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -430,6 +434,7 @@ fn has_display(program: &Program) -> bool {
 
 fn ir_node_limit(version: u16) -> usize {
     match version {
+        IR_EXPANDED_IDS.. => 262_144,
         IR_LARGE_PROJECT.. => 131_072,
         IR_ORDERED_BINDINGS.. => 65536,
         IR_STDIN.. => 32768,
@@ -445,6 +450,7 @@ fn ir_node_limit(version: u16) -> usize {
 
 fn ir_binding_limit(version: u16) -> usize {
     match version {
+        IR_EXPANDED_IDS.. => 65_536,
         IR_LARGE_PROJECT.. => 32_768,
         IR_ORDERED_BINDINGS.. => 16384,
         IR_STDIN.. => 8192,
@@ -458,6 +464,7 @@ fn ir_binding_limit(version: u16) -> usize {
 
 fn function_limit(version: u16) -> usize {
     match version {
+        IR_EXPANDED_IDS.. => 8192,
         IR_LARGE_PROJECT.. => 4096,
         IR_ORDERED_BINDINGS.. => 2048,
         IR_STDIN.. => 1024,
@@ -1317,7 +1324,11 @@ fn encode(
         records::Data::new(&constants, source.text(), &inputs.imports),
     )?;
     let ids = largest_ids(program);
-    let format = data.formats(&records, || operation_version(program).0 >= 13);
+    let format = if exceeds_ir_ids(program, ids, IR_LARGE_PROJECT) {
+        Some((IR_EXPANDED_IDS, VM_EXPANDED_IDS))
+    } else {
+        data.formats(&records, || operation_version(program).0 >= 13)
+    };
     // Keep every source and helper ID. A large ID can require ordered
     // declarations even when the named encoding fits the byte limit.
     let layout =
@@ -2479,6 +2490,10 @@ fn encode_checked(
     limit: NonZeroU32,
 ) -> Result<Vec<u8>, &'static str> {
     let entry = inputs.entry;
+    // Diagnose capacity before checking individual function IDs on reload.
+    if program.function_definitions.len() > function_limit(MAX_IR_FORMAT) {
+        return Err("too many functions");
+    }
     let mut image = encode(NodeLayout::Named, program, inputs, limit)?;
     let serialize = |image: &Image| serde_json::to_vec(image).map_err(|_| "could not encode IR");
     let mut bytes = serialize(&image)?;
@@ -2802,7 +2817,12 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     let format = data
         .formats(&image.records, || split_index || required >= 13)
         .map(|(ir, _)| ir);
-    let required_format = if format == Some(IR_MULTI_FILE) {
+    let required_format = if image.format_version == IR_EXPANDED_IDS {
+        if !exceeds_ir_ids(&program, largest_ids(&program), IR_LARGE_PROJECT) {
+            return Err("IR format exceeds the required capacity");
+        }
+        Some(IR_EXPANDED_IDS)
+    } else if format == Some(IR_MULTI_FILE) {
         Some(project_ir_version(&program, largest_ids(&program)))
     } else if image.format_version == IR_ORDERED_BINDINGS
         && (matches!(format, Some(IR_STDIN..=IR_BUNDLED))
@@ -2841,7 +2861,9 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         f.generic_origin = origins.remove(&f.name);
     }
     functions::check_helpers(&program, image.format_version)?;
-    if image.format_version >= IR_PROCESS_SESSIONS {
+    if format == Some(IR_PROCESS_SESSIONS)
+        || (image.format_version == IR_EXPANDED_IDS && process::has_session_wrapper(&sources))
+    {
         process::check_session_calls(&program, &sources)?;
     }
     constants::check_initializers(

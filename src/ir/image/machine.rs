@@ -230,6 +230,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_EXPANDED_IDS.. => super::IR_EXPANDED_IDS,
         super::VM_PROCESS_SESSIONS.. => super::IR_PROCESS_SESSIONS,
         super::VM_CLOCK.. => super::IR_CLOCK,
         super::VM_DATA_CONSTANTS => super::IR_DATA_CONSTANTS,
@@ -408,8 +409,14 @@ impl VmImage {
         self.functions.len() > functions
             || std::iter::once(&self.entry)
                 .chain(self.functions.iter().map(|f| &f.body))
-                .flat_map(|body| &body.instructions)
-                .any(|step| step.origin.as_ref().is_some_and(|(id, _)| *id >= nodes))
+                .any(|body| {
+                    // A copied constant has both a payload origin and a use site.
+                    body.constant_uses.iter().any(|&(_, _, id)| id >= nodes)
+                        || body
+                            .instructions
+                            .iter()
+                            .any(|step| step.origin.as_ref().is_some_and(|(id, _)| *id >= nodes))
+                })
     }
 
     // When the body fits, only a constant's origin can require more IDs.
@@ -1268,7 +1275,13 @@ fn save_vm_from(
         )?,
     };
     let data = image.data_version(None)?;
-    image.vm_format_version = if let Some(version @ super::VM_UTF8..) = data {
+    image.vm_format_version = if image
+        .constant_threshold(super::VM_LARGE_PROJECT)
+        .is_none_or(|limit| constants_reach(&program.constant_definitions, limit))
+    {
+        image.constants = constants::encode(super::NodeLayout::OrderedBindings, program)?;
+        super::VM_EXPANDED_IDS
+    } else if let Some(version @ super::VM_UTF8..) = data {
         // Bytecode uses local slots. Count functions and origin IDs,
         // including constants, independently of the IR's binding IDs.
         let more_ids = image
@@ -1411,6 +1424,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     )?;
     let (layouts, data_version) = verify::program(&image).map_err(VmSaveError::message)?;
     let check_constants = match image.vm_format_version {
+        super::VM_EXPANDED_IDS => image.constant_threshold(super::VM_LARGE_PROJECT),
         super::VM_LARGE
             if bytes.len() <= super::WIDE_BYTES
                 && !image.body_exceeds(super::WIDE_FUNCTIONS, NESTED_NODES) =>
@@ -1458,7 +1472,10 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         return Err("VM format exceeds the required capacity");
     }
     let definitions = records::restore(&image.records, &sources)?;
-    if image.vm_format_version >= super::VM_PROCESS_SESSIONS {
+    if data_version == Some(super::VM_PROCESS_SESSIONS)
+        || (image.vm_format_version == super::VM_EXPANDED_IDS
+            && super::process::has_session_wrapper(&sources))
+    {
         check_session_calls(&image.functions, &sources)?;
     }
     if image.vm_format_version == super::VM_PROCESS_TASKS

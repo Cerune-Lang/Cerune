@@ -78,14 +78,28 @@ fn unused_sessions_still_require_the_bundled_notification_and_their_own_format()
 #[test]
 fn session_wrappers_check_limit_order_and_operation_origins() {
     // Both close_stdin and wait are available and have the same signature.
-    let (ir, vm) = save(
-        r#"import "std:process::task" as jobs;
+    let source = r#"import "std:process::task" as jobs;
            import "std:process::session" as session;
-           print(7);"#,
-    );
-    load_vm(&vm[..]).unwrap();
-    let ir: Json = serde_json::from_slice(&ir).unwrap();
-    let vm: Json = serde_json::from_slice(&vm).unwrap();
+           print(7);"#;
+    let (ir, vm) = save(source);
+    check_session_edits(&ir, &vm);
+
+    // Large origin IDs change the header. Session wrappers still have to
+    // forward the two u64 arguments in their declared order.
+    let (ast, sources) = crate::modules::parse_inline_with_sources("<memory>", source).unwrap();
+    let mut program = crate::ir::builder::build(&ast).unwrap();
+    program.statements[0].id = NodeId(131_072);
+    let ir = save_ir_with_sources(&program, &sources, NonZeroU32::MIN).unwrap();
+    let vm = save_vm_with_sources(&program, &sources, NonZeroU32::MIN).unwrap();
+    assert_eq!(load_ir(&ir[..]).unwrap().format_version(), IR_EXPANDED_IDS);
+    assert_eq!(load_vm(&vm[..]).unwrap().format_version(), VM_EXPANDED_IDS);
+    check_session_edits(&ir, &vm);
+}
+
+fn check_session_edits(ir: &[u8], vm: &[u8]) {
+    load_vm(vm).unwrap();
+    let ir: Json = serde_json::from_slice(ir).unwrap();
+    let vm: Json = serde_json::from_slice(vm).unwrap();
     let body = |pc: usize, name: &str| {
         let path = format!("/body/instructions/{pc}/2/process_task/operation");
         let id = vm["functions"]

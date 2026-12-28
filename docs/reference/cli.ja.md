@@ -218,7 +218,7 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 
 IR と VM はそれぞれの JSON のバイト数で保存形式を選びます。IR 43 で 2 MiB を超えると IR 58、VM 37 で 2 MiB を超えると VM 51 を使います。[Symnexa の例](../design/owned-routes.ja.md#ir-43-または-vm-37-で-2-mib-を超える場合)では IR だけが 2 MiB を超えるため、IR 58・VM 37 になります。
 
-IR 46・VM 40 で保存を試みたとき、関数の総数や番号が上限を超えた経路では IR 50・VM 44 を使います。関数の総数と番号が収まり、JSON が 2 MiB を超えた経路では IR 49・VM 43 を使います。IR 47〜54・56〜59 と VM 41〜52 の JSON は最大 8 MiB です。再実行にはその形式に対応する開発版を使います。
+IR 46・VM 40 で保存を試みたとき、関数の総数や番号が上限を超えた経路では IR 50・VM 44 を使います。関数の総数と番号が収まり、JSON が 2 MiB を超えた経路では IR 49・VM 43 を使います。関数が4,097個以上、NodeId が131,072以上、または BindingId が32,768以上の場合は IR 60 を使います。VM 53 は関数の数か命令・定数の NodeId がこの範囲に入ったときに使います。IR 47〜54・56〜60 と VM 41〜53 の JSON は最大 8 MiB です。再実行にはその形式に対応する開発版を使います。
 
 ファイル単体が大きすぎる場合、`source too large` の後に、最初に上限を超えたファイルの番号、名前、実際のバイト数と上限が表示されます。合計が大きすぎる場合は、対象の種類と合計も表示されます。例えば `bundled modules total 65537 bytes (limit 65536)` は、標準モジュールの合計が上限を 1 バイト超えたことを示します。
 
@@ -226,7 +226,7 @@ IR 46・VM 40 で保存を試みたとき、関数の総数や番号が上限を
 
 [子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。
 
-開発版の IR 48・51〜54・56〜57・59 と VM 42・45〜50・52 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
+開発版の IR 48・51〜54・56〜57・59〜60 と VM 42・45〜50・52〜53 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
 
 ## 標準入力からソースを実行する
 

@@ -35,6 +35,10 @@ pub(super) fn program(image: &VmImage) -> Result<(Vec<records::Layout>, Option<u
     let sizes = records::validate(&image.records, record_format || wide_records)?;
     let data_version = image.data_version(Some(&sizes))?;
     let data = match data_version {
+        // Verify the need for this capacity after restoring constant origins.
+        _ if image.vm_format_version == super::super::VM_EXPANDED_IDS => {
+            Some(super::super::VM_EXPANDED_IDS)
+        }
         Some(VM_MULTI_FILE) if image.vm_format_version == VM_PROJECT_IDS => Some(VM_PROJECT_IDS),
         Some(VM_UTF8..=VM_EXTENDED_IDS) if image.vm_format_version == VM_EXTENDED_IDS => {
             Some(VM_EXTENDED_IDS)
