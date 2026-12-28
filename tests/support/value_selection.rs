@@ -169,3 +169,85 @@ fn attempt_checks_only_the_selected_operations_in_order() {
         ),
     );
 }
+
+#[test]
+fn attempt_traces_only_the_source_conditions_even_when_an_arm_fails() {
+    let src = r#"import "std:runtime" as rt;
+        fn mark(n:i64)->i64{print(n);return n;}
+        fn pick(d:i64)->i64{return if d==0 {mark(7)/d} else {mark(8)/d};}
+        print(rt::attempt::<i64>(if mark(1)>0 {pick(2)} else {mark(99)}));
+        print(rt::attempt::<i64>(pick(0)));
+        print(pick(4));"#;
+    let ir = compile_to_ir(src).unwrap();
+    let (out, trace) = ir_executor::run_with_trace(&ir, 256);
+    let out = out.unwrap();
+    let error = out
+        .strip_prefix("1\n8\nOk{value: 4}\n7\n")
+        .and_then(|tail| tail.strip_suffix("\n8\n2\n"))
+        .unwrap();
+    assert!(error.starts_with("Err{error: ") && error.contains("division-by-zero"));
+    assert!(!error.contains('\n'));
+    compare(src, &out);
+    assert_eq!(trace.incomplete(), None);
+    let mut branches = Vec::new();
+    for event in trace.events() {
+        if let Event::Branch { site, taken } = event {
+            assert!(site.node.is_some());
+            branches.push((&src[site.span.start()..site.span.end()], *taken));
+        }
+    }
+    assert_eq!(
+        branches,
+        [
+            ("mark(1)>0", true),
+            ("d==0", false),
+            ("d==0", true),
+            ("d==0", false)
+        ]
+    );
+}
+
+#[test]
+fn protected_boolean_calls_keep_the_call_site_and_skip_incomplete_conditions() {
+    let src = r#"import "std:runtime" as rt;
+        fn ready(d:i64)->bool{return 12/d>1;}
+        fn check(n:i64)->i64{
+            if ready(n){return 5;}
+            return 8;
+        }
+        print(rt::attempt::<i64>(if ready(4){6}else{7}));
+        print(rt::attempt::<i64>(check(12)));
+        print(rt::attempt::<i64>(check(0)));
+        print(check(3));"#;
+    let ir = compile_to_ir(src).unwrap();
+    let (out, trace) = ir_executor::run_with_trace(&ir, 256);
+    let out = out.unwrap();
+    assert!(out.starts_with("Ok{value: 6}\nOk{value: 8}\nErr{error: "));
+    assert!(out.contains("division-by-zero") && out.ends_with("\n5\n"));
+    compare(src, &out);
+    let mut calls = Vec::new();
+    let mut branches = Vec::new();
+    for event in trace.events() {
+        match event {
+            Event::Call { site, .. }
+                if src[site.span.start()..site.span.end()].starts_with("ready(") =>
+            {
+                calls.push(*site);
+            }
+            Event::Branch { site, taken } => branches.push((*site, *taken)),
+            _ => {}
+        }
+    }
+    assert_eq!(calls.len(), 4);
+    assert_eq!(calls[0].span.start(), src.find("ready(4)").unwrap());
+    assert_eq!(calls[1].span.start(), src.find("ready(n)").unwrap());
+    assert_eq!(
+        branches,
+        [(calls[0], true), (calls[1], false), (calls[3], true)]
+    );
+    let text = cerune_lang::compile_to_ir_text(src).unwrap();
+    for (site, _) in branches {
+        assert!(text.contains(&format!("[source-condition={}]", site.node.unwrap().0)));
+    }
+    assert!(text.contains("[attempt-check]"));
+}

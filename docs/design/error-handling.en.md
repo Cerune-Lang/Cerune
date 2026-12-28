@@ -124,3 +124,5 @@ Run `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow
 ## Inspect the transformation
 
 Run `cerune emit-ir examples/modules/port.ceru` and find the branch and early return in `port`. Both point to the `?` token. A failure while evaluating the initializer still points to the original operation. The [tests](../../tests/support/propagate.rs) compare the explicit and abbreviated functions and check the reason, location and preceding output when an operation divides by zero.
+
+In development builds, the [trace](observability.en.md) for `rt::attempt::<i64>(if ready { 9 / n } else { 4 })` records the location and value of `ready`. If `ready` is true and `n` is zero, the `Err` points to `9 / n`. The trace omits the internal divisor check, leaving one `Branch` event. [Branch and failure location tests](../../tests/support/value_selection.rs)

@@ -124,3 +124,5 @@ sum = sum + n;
 ## 生成過程を追う
 
 `cerune emit-ir examples/modules/port.ceru` で分岐と早期の `return` を探します。生成した分岐と失敗時の `return` は `?` の位置を指し、右辺の計算で起きた停止は元の演算を指します。[試験](../../tests/support/propagate.rs)では手で展開した関数と比較し、計算中のゼロ除算では理由・位置・停止前の出力まで照合します。
+
+開発版では `rt::attempt::<i64>(if ready { 9 / n } else { 4 })` の[実行記録](observability.ja.md)に `ready` の位置と真偽が残ります。`ready` が真で `n` がゼロなら、`Err` は `9 / n` の位置を示します。記録から除数の内部検査を省くため、この例の `Branch` は1件です。[分岐と停止位置の試験](../../tests/support/value_selection.rs)

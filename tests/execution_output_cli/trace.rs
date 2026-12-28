@@ -211,6 +211,18 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
     .unwrap();
     let implicit = dir.join("main.ceru");
     fs::write(&implicit, "fn main()->void { if true { print(7); } }").unwrap();
+    let protected = dir.join("protected.ceru");
+    fs::write(
+        &protected,
+        r#"import "std:runtime" as rt;
+           fn ready(n:i64)->bool {print(n);return n>0;}
+           fn pick(n:i64)->i64 {return if ready(n) {12/n} else {9/n};}
+           print(pick(4));
+           print(rt::attempt::<i64>(pick(0)));
+           print(rt::attempt::<i64>(if ready(3) {pick(3)} else {1/0}));
+           print(rt::attempt::<i64>(if 1/0>0 {3} else {4}));"#,
+    )
+    .unwrap();
     let selection = dir.join("selection.ceru");
     fs::write(
         &selection,
@@ -221,6 +233,7 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
     .unwrap();
     let factorial = Path::new("examples/recursion/factorial.ceru");
     for (i, (src, extra, success)) in [
+        (protected.as_path(), &[][..], true),
         (selection.as_path(), &[][..], false),
         (Path::new("examples/value_selection.ceru"), &[][..], true),
         (factorial, &[][..], true),

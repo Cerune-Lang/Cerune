@@ -35,7 +35,24 @@ Rust で `Event` の全種類を照合するコードには `HostStop` の処理
 
 深さの上限に達したときは、C・LLVM・QBE・WAT・Native でも呼出しを試みた位置に `operation: "call"` と `code: "depth-limit"` を記録します。たとえば上限が 1 なら、`divide` が `announce` を呼ぼうとしたところで止まり、履歴に残る関数は `divide` だけです。Rust からは `Record::stop_operation()` と `stop_code()` で取得できます。LLVM・QBE・Native のトレース付き生成物には同じ版で出力したトレース用の C コードをリンクします。[比較試験](../../tests/execution_output_cli/trace.rs)
 
-記録順は `trace.events()` の添字で読み取ります。関数名は同じHIRの `FunctionId` から引けます。暗黙のmain呼出しと関数末尾での復帰には関数宣言のSpanを使い、NodeIdは空になります。コンパイラ生成補助関数の出入りと内部の分岐は省きます。
+記録順は `trace.events()` の添字で読み取ります。関数名は同じHIRの `FunctionId` から引けます。暗黙のmain呼出しと関数末尾での復帰には関数宣言のSpanを使い、NodeIdは空になります。コンパイラが生成した補助関数の出入りや、ゼロ除算を検出するために追加した分岐は記録から省きます。
+
+開発版では、`attempt` の内側でも、ソースに書いた `if` 式の条件を `Branch` で追えます。[同じ関数を二通りに呼ぶ例](https://github.com/Cerune-Lang/Cerune/issues/341#issuecomment-8161572654)で確かめます。
+
+```cerune
+import "std:runtime" as rt;
+
+fn pick(n: i64) -> i64 {
+    return if n == 0 { 4 } else { 9 };
+}
+
+print(pick(0));
+print(rt::attempt::<i64>(pick(1)));
+```
+
+表示は順に `4`、`Ok{value: 9}` です。`--trace` の記録で `n == 0` を指す `branch` の `taken` を読むと、通常の呼出しで `true`、`attempt` からの呼出しで `false` になります。
+
+`emit-ir` では、`[source-condition=番号]` の番号を `branch` の `node` と照合できます。`[attempt-check]` は失敗を検出して返すために追加した判定です。条件の計算中に失敗して `Err` が返ると、その条件の真偽はまだ決まっていないため、直前の記録までが残ります。
 
 上限の次の出来事が発生すると、先頭から上限件までを保持し、`trace.incomplete()` が `EventLimit` を返します。記録用メモリの確保失敗では `AllocationFailed` を返します。どちらでもプログラムは同じ処理を続けます。CLIでは同じイベントを[バイト上限付きJSON Lines](../reference/cli.ja.md)に保存できます。MIRは `if` の分岐命令に条件式のNodeIdとSpanを保持し、SSAは対応する元のMIRブロックからその位置を取得します。各実行器が実際に選んだ真偽値が記録されるので、ループの継続判定や短絡評価で作られたジャンプは件数に入りません。VMはジャンプ命令に付いた条件式のNodeIdと、スタックから取り出した真偽値を記録します。生成C・LLVM・QBE・WAT・Nativeでも同じ記録を照合しています。[経路ごとの試験項目](https://github.com/Cerune-Lang/Cerune/issues/282)
 
