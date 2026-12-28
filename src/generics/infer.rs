@@ -43,9 +43,18 @@ impl Evidence {
         ret: &ReturnTypeRef,
         bindings: &HashMap<String, Argument>,
     ) {
-        if let ReturnTypeRef::Value(ty) = ret
-            && let TypeRefKind::Named(n) = &ty.kind
-        {
+        if let ReturnTypeRef::Value(ty) = ret {
+            let TypeRefKind::Named(n) = &ty.kind else {
+                if matches!(
+                    ty.kind,
+                    TypeRefKind::Array { .. }
+                        | TypeRefKind::ArrayConstant { .. }
+                        | TypeRefKind::DynamicArray { .. }
+                ) {
+                    self.results.insert(name.to_owned(), ty.clone());
+                }
+                return;
+            };
             let ty = match bindings.get(n) {
                 Some(Argument::Type(t)) => t,
                 Some(Argument::Length(_)) => return,
@@ -178,6 +187,62 @@ impl Expander<'_> {
             _ => return None,
         };
         Some(TypeRef { kind, span: e.span })
+    }
+
+    // Look through tuple patterns before assigning defaults to bare integers.
+    // This pass only reads evidence. Ordinary inference still checks the
+    // expanded arguments, including disagreements between explicit suffixes.
+    pub(super) fn tuple_call_hints(
+        &self,
+        name: &str,
+        args: &[Expr],
+    ) -> Result<Vec<GenericArgument>, Diagnostic> {
+        let Some(f) = self.templates.get(name) else {
+            return Ok(vec![]);
+        };
+        if !args.iter().any(super::tuples::needs_context) {
+            return Ok(vec![]);
+        }
+        let mut candidates = Candidates {
+            parameters: &f.generic_parameters,
+            found: HashMap::new(),
+        };
+        for (p, arg) in f.parameters.iter().zip(args) {
+            self.literal_evidence(&mut candidates, &p.type_ref, arg)?;
+        }
+        Ok(f.generic_parameters
+            .iter()
+            .map(|p| candidates.found.remove(&p.name))
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default())
+    }
+
+    fn literal_evidence(
+        &self,
+        candidates: &mut Candidates<'_>,
+        pattern: &TypeRef,
+        arg: &Expr,
+    ) -> Result<(), Diagnostic> {
+        if let ExprKind::Construct {
+            type_name, fields, ..
+        } = &arg.kind
+            && type_name == TUPLE
+        {
+            if let TypeRefKind::Applied(a) = &pattern.kind
+                && a.name == TUPLE
+            {
+                for (p, item) in a.arguments.iter().zip(fields) {
+                    self.literal_evidence(candidates, p, &item.value)?;
+                }
+            }
+        } else if !super::tuples::needs_context(arg)
+            && let Some(mut known) = self.evidence(arg)
+            && !matches!(&known.kind, TypeRefKind::Named(n) if self.generic_type(n).is_some())
+        {
+            crate::array_lengths::resolve_type(self.source, &mut known)?;
+            candidates.collect(pattern, &known, arg.span, &self.evidence)?;
+        }
+        Ok(())
     }
 
     pub(super) fn infer_call(

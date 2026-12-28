@@ -204,13 +204,10 @@ impl Expander<'_> {
                     _ => None,
                 }
             }
-            E::Match { arms, .. } => {
-                if let Some(result) = arms.iter().find_map(|arm| arm.result.as_ref()) {
-                    self.value_type(result)?
-                } else {
-                    None
-                }
-            }
+            E::Match { arms, .. } => match arms.first() {
+                Some(arm) => self.arm_type(arm)?,
+                None => None,
+            },
             E::Conditional { then_value, .. } => self.value_type(then_value)?,
             E::Array(items) if !items.is_empty() => self.value_type(&items[0])?.map(|ty| TypeRef {
                 kind: TypeRefKind::Array {
@@ -224,6 +221,11 @@ impl Expander<'_> {
                     && matches!(name.as_str(), "array_len" | "array_capacity" | "byte_len") =>
             {
                 Some(named("i64", span))
+            }
+            E::Call { name, .. }
+                if name == "array_try_push" && !self.functions.contains_key(name.as_str()) =>
+            {
+                Some(named("bool", span))
             }
             E::Call { name, .. }
                 if name == "concat" && !self.functions.contains_key(name.as_str()) =>
@@ -255,7 +257,14 @@ impl Expander<'_> {
                 if let Some(f) = self.functions.get(name.as_str())
                     && f.generic_parameters.is_empty()
                     && let ReturnTypeRef::Value(mut ty) = f.return_type.clone()
-                    && (contains_tuple(&ty) || matches!(ty.kind, TypeRefKind::Named(_)))
+                    && (contains_tuple(&ty)
+                        || matches!(
+                            ty.kind,
+                            TypeRefKind::Named(_)
+                                | TypeRefKind::Array { .. }
+                                | TypeRefKind::ArrayConstant { .. }
+                                | TypeRefKind::DynamicArray { .. }
+                        ))
                 {
                     self.ty(&mut ty)?;
                     Some(ty)
@@ -279,6 +288,22 @@ impl Expander<'_> {
             _ => None,
         };
         Ok(ty)
+    }
+
+    // Resolve pattern names in the arm, even when a surrounding declaration
+    // asks for the type after expansion has left the arm's lexical scope.
+    pub(super) fn arm_type(&mut self, arm: &MatchArm) -> Result<Option<TypeRef>, Diagnostic> {
+        let Some(result) = &arm.result else {
+            return Ok(None);
+        };
+        self.evidence.scopes.push(HashMap::new());
+        for field in &arm.fields {
+            let ty = self.field_type(&arm.variant, &field.name)?;
+            self.evidence.bind(&field.binding, ty);
+        }
+        let ty = self.value_type(result);
+        self.evidence.scopes.pop();
+        ty
     }
 
     pub(super) fn parameter_hint(

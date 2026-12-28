@@ -256,12 +256,6 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
                 && d.generic_parameters.is_empty()
             {
                 evidence.result(&d.name, &d.return_type, &HashMap::new());
-            } else if let Item::ConstantDefinition(c) = item
-                && matches!(c.type_ref.kind, TypeRefKind::Named(_))
-            {
-                evidence
-                    .constants
-                    .insert(c.name.clone(), c.type_ref.clone());
             }
         }
     }
@@ -291,6 +285,17 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
         Item::TypeDefinition(d) => d.generic_parameters.is_empty(),
         _ => true,
     });
+    // Constants are visible throughout the module, including in functions
+    // and script statements placed before the declaration.
+    for item in &mut output.items {
+        if let Item::ConstantDefinition(c) = item {
+            expander.ty(&mut c.type_ref)?;
+            expander
+                .evidence
+                .constants
+                .insert(c.name.clone(), c.type_ref.clone());
+        }
+    }
     let input = std::mem::take(&mut output.items);
     output.items.reserve(input.len());
     for mut item in input {
@@ -654,6 +659,12 @@ impl Expander<'_> {
         // A caller can unpack the result before this function's body is expanded.
         if let ReturnTypeRef::Value(ty) = &mut definition.return_type
             && (tuples::contains_tuple(ty)
+                || matches!(
+                    ty.kind,
+                    TypeRefKind::Array { .. }
+                        | TypeRefKind::ArrayConstant { .. }
+                        | TypeRefKind::DynamicArray { .. }
+                )
                 || (matches!(ty.kind, TypeRefKind::Applied(_))
                     && substitutions
                         .values()
@@ -715,10 +726,6 @@ impl Expander<'_> {
     fn item(&mut self, item: &mut Item) -> Result<(), Diagnostic> {
         match item {
             Item::ConstantDefinition(d) => {
-                self.ty(&mut d.type_ref)?;
-                self.evidence
-                    .constants
-                    .insert(d.name.clone(), d.type_ref.clone());
                 self.expr_expected(&mut d.value, Some(&d.type_ref))?;
             }
             Item::TypeDefinition(d) => {
@@ -958,12 +965,30 @@ impl Expander<'_> {
             } => {
                 self.expr(condition)?;
                 self.expr_expected(then_value, expected)?;
-                self.expr_expected(else_value, expected)?;
+                let hint = if expected.is_none() && tuples::needs_context(else_value) {
+                    self.value_type(then_value)?
+                } else {
+                    None
+                };
+                self.expr_expected(else_value, expected.or(hint.as_ref()))?;
             }
             ExprKind::Match { value, arms } => {
                 self.expr(value)?;
-                for arm in arms {
-                    self.match_arm(arm, expected)?;
+                if let Some((first, rest)) = arms.split_first_mut() {
+                    self.match_arm(first, expected)?;
+                    let hint = if expected.is_none()
+                        && rest.iter().any(|arm| {
+                            arm.result
+                                .as_ref()
+                                .is_some_and(|r| tuples::needs_context(r))
+                        }) {
+                        self.arm_type(first)?
+                    } else {
+                        None
+                    };
+                    for arm in rest {
+                        self.match_arm(arm, expected.or(hint.as_ref()))?;
+                    }
                 }
             }
             ExprKind::GenericCall(call) => {
@@ -1042,9 +1067,17 @@ impl Expander<'_> {
                 name_span,
                 arguments,
             } => {
+                let optional_types = self.tuple_call_hints(name, arguments)?;
+                let mut element = None;
                 for (index, arg) in arguments.iter_mut().enumerate() {
-                    let hint = self.parameter_hint(name, index, arg, &[])?;
-                    self.expr_expected(arg, hint.as_ref())?;
+                    let hint = self.parameter_hint(name, index, arg, &optional_types)?;
+                    self.expr_expected(arg, hint.as_ref().or(element.as_ref()))?;
+                    if index == 0
+                        && matches!(name.as_str(), "array_append" | "array_try_push")
+                        && !self.functions.contains_key(name.as_str())
+                    {
+                        element = self.value_type(arg)?.and_then(tuples::element_type);
+                    }
                 }
                 if name == "invoke" && !self.functions.contains_key("invoke") {
                     let ty = arguments.first().and_then(|arg| self.evidence(arg));
@@ -1075,8 +1108,16 @@ impl Expander<'_> {
                     ) => Some(element.as_ref()),
                     _ => None,
                 };
-                for argument in arguments {
-                    self.expr_expected(argument, element)?;
+                if let Some((first, rest)) = arguments.split_first_mut() {
+                    self.expr_expected(first, element)?;
+                    let hint = if element.is_none() && rest.iter().any(tuples::needs_context) {
+                        self.value_type(first)?
+                    } else {
+                        None
+                    };
+                    for argument in rest {
+                        self.expr_expected(argument, element.or(hint.as_ref()))?;
+                    }
                 }
             }
             ExprKind::Unary { value, .. } | ExprKind::FieldAccess { base: value, .. } => {

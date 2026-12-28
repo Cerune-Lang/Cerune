@@ -200,3 +200,90 @@ fn tuple_type_references_resolve_to_the_same_types_as_their_bindings() {
         .unwrap();
     assert_eq!(origin.calls.len(), 2);
 }
+
+#[test]
+fn tuple_constants_are_visible_before_their_declaration() {
+    compare(
+        r#"fn pair()->void { (n,b):=P; print((n,b)); }
+           print((N, true));
+           const P:(i64,bool)=(1,true);
+           const N:i64=8;
+           pair();"#,
+        "(8, true)\n(1, true)\n",
+    );
+}
+
+#[test]
+fn first_element_and_first_arm_set_tuple_literal_context() {
+    compare(
+        r#"enum Flag { Yes, No }
+           p: (u8, bool) = (1, true);
+           print(if false { p } else { (2, false) });
+           row: = [p, (3, false)];
+           print(row[1]);
+           other: = match (Flag::No {}) {
+               Flag::Yes {} => p,
+               Flag::No {} => (4, true),
+           };
+           print(other);
+           mut a: = array_append([p], (5, false));
+           array_reserve(a, 3);
+           print(array_try_push(a, (6, true)));
+           print(a[1]);
+           print(a[2]);"#,
+        "(2, false)\n(3, false)\n(4, true)\ntrue\n(5, false)\n(6, true)\n",
+    );
+    // As for scalars, the second element or arm cannot change the type
+    // that the first one has established.
+    for src in [
+        "p:(u8,bool)=(1,true); print([(2,false),p]);",
+        "p:(u8,bool)=(1,true); print(if true {(2,false)} else {p});",
+        "p:(u8,bool)=(1,true); print([p,(256,false)]);",
+        "p:(u8,bool)=(1,true); print([p,(1i64,false)]);",
+    ] {
+        assert!(compile_to_ir(src).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn match_results_retain_arm_bindings_and_push_reports_a_bool() {
+    compare(
+        r#"enum Flag { Yes { code:u8 }, No }
+           flag: = Flag::Yes {code:2};
+           n: = match flag { Flag::Yes {code:v} => v, Flag::No {} => 0, };
+           mut a: = array_copy([1]);
+           array_reserve(a, 2);
+           row: = (n,array_try_push(a,4),array_len(a));
+           print(row);"#,
+        "(2, true, 2)\n",
+    );
+}
+
+#[test]
+fn array_results_keep_their_element_types_inside_tuples() {
+    compare(
+        r#"fn twice<T>(x:T)->[T;2] { return [x,x]; }
+           print((row(), twice(3u8)));
+           print((twice((2u8, true)), false));
+           fn row()->[i64;2] { return [1,2]; }"#,
+        "([1, 2], [3, 3])\n([(2, true), (2, true)], false)\n",
+    );
+}
+
+#[test]
+fn generic_parameters_use_typed_tuple_elements_before_literal_defaults() {
+    compare(
+        r#"fn eq<T>(p:(T,bool), q:(T,bool))->bool {return p==q;}
+           fn second<T>(p:(u8,T))->T {(_,b):=p; return b;}
+           print(eq((1u8,true),(1,true)));
+           print(eq((1,true),(1u8,true)));
+           print(second((1,false)));"#,
+        "true\ntrue\nfalse\n",
+    );
+    assert!(
+        compile_to_ir(
+            "fn eq<T>(p:(T,bool),q:(T,bool))->bool{return p==q;} print(eq((1u8,true),(1i64,true)));"
+        )
+        .is_err()
+    );
+}
