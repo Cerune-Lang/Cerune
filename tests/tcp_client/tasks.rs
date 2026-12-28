@@ -206,11 +206,67 @@ fn waiting_for_a_reply_gives_the_same_trace_on_each_route() {
     }
 }
 
+fn greeting_exchange(
+    mut cmd: Command,
+    dir: &std::path::Path,
+    complete: bool,
+    args: &[&str],
+) -> std::process::Output {
+    let config = dir.join("tcp.json");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    fs::write(
+        &config,
+        serde_json::json!({
+            "schema": "cerune-tcp-config-v1",
+            "endpoints": [{"name": "echo", "address": listener.local_addr().unwrap(),
+                "send_bytes": 0, "receive_bytes": 2, "timeout_ms": 5000}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    cmd.arg("--tcp-config").arg(config).arg("--").args(args);
+    let client = thread::spawn(move || cmd.output().unwrap());
+    // Keep the connection open until the client cancels or collects the greeting.
+    listener.set_nonblocking(true).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut peer = loop {
+        let finished = client.is_finished();
+        match listener.accept() {
+            Ok((socket, _)) => break socket,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if finished {
+                    panic!(
+                        "client exited before connecting: {:?}",
+                        client.join().unwrap()
+                    );
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "client never connected"
+                );
+                thread::sleep(Duration::from_millis(2));
+            }
+            Err(e) => panic!("accept: {e}"),
+        }
+    };
+    peer.set_nonblocking(false).unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    if complete {
+        peer.write_all(b"ok").unwrap();
+    }
+    let out = client.join().unwrap();
+    assert_eq!(peer.read(&mut [0; 1]).unwrap(), 0);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    out
+}
+
 #[test]
 fn scoped_receive_collects_before_disconnect_on_early_return_and_completion() {
     let dir = tempfile::tempdir().unwrap();
     let source = std::path::Path::new(EXAMPLE).with_file_name("scoped_receive.ceru");
-    let config = dir.path().join("tcp.json");
     let trace = dir.path().join("trace.jsonl");
     let text = fs::read_to_string(&source).unwrap();
     for (route, flags) in [
@@ -228,57 +284,12 @@ fn scoped_receive_collects_before_disconnect_on_early_return_and_completion() {
             ),
         ] {
             for traced in [false, true] {
-                let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-                fs::write(
-                    &config,
-                    serde_json::json!({
-                        "schema": "cerune-tcp-config-v1",
-                        "endpoints": [{"name": "echo", "address": listener.local_addr().unwrap(),
-                            "send_bytes": 0, "receive_bytes": 2, "timeout_ms": 5000}]
-                    })
-                    .to_string(),
-                )
-                .unwrap();
                 let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
-                cmd.arg(route)
-                    .arg(&source)
-                    .args(flags)
-                    .arg("--tcp-config")
-                    .arg(&config);
+                cmd.arg(route).arg(&source).args(flags);
                 if traced {
                     cmd.arg("--trace").arg(&trace).arg("--trace-tcp");
                 }
-                cmd.args(["--", arg]);
-                let client = thread::spawn(move || cmd.output().unwrap());
-                // Keep the connection open until the client cancels or collects the greeting.
-                listener.set_nonblocking(true).unwrap();
-                let deadline = std::time::Instant::now() + Duration::from_secs(10);
-                let mut peer = loop {
-                    let finished = client.is_finished();
-                    match listener.accept() {
-                        Ok((socket, _)) => break socket,
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                            if finished {
-                                panic!(
-                                    "{route} exited before connecting: {:?}",
-                                    client.join().unwrap()
-                                );
-                            }
-                            assert!(
-                                std::time::Instant::now() < deadline,
-                                "{route} never connected"
-                            );
-                            thread::sleep(Duration::from_millis(2));
-                        }
-                        Err(e) => panic!("accept: {e}"),
-                    }
-                };
-                peer.set_nonblocking(false).unwrap();
-                peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-                if complete {
-                    peer.write_all(b"ok").unwrap();
-                }
-                let out = client.join().unwrap();
+                let out = greeting_exchange(cmd, dir.path(), complete, &[arg]);
                 assert!(
                     out.status.success(),
                     "{route} {flags:?} {arg}: {}",
@@ -288,11 +299,6 @@ fn scoped_receive_collects_before_disconnect_on_early_return_and_completion() {
                     out.stdout,
                     expected.as_bytes(),
                     "{route} {flags:?} {arg} trace={traced}"
-                );
-                assert_eq!(peer.read(&mut [0; 1]).unwrap(), 0);
-                assert_eq!(
-                    listener.accept().unwrap_err().kind(),
-                    std::io::ErrorKind::WouldBlock
                 );
                 if traced {
                     check_scoped_trace(&text, &fs::read_to_string(&trace).unwrap(), complete);
@@ -343,4 +349,151 @@ fn check_scoped_trace(source: &str, trace: &str, complete: bool) {
     assert_eq!(take["state"], if complete { "Ready" } else { "Cancelled" });
     assert_eq!(take["received"], if complete { 2 } else { 0 });
     assert_eq!(events.last().unwrap()["status"], "Ok");
+}
+
+#[test]
+fn stale_ticket_cannot_collect_a_second_receive_and_shutdown_discards_it_only_once() {
+    // The peer sends both bytes at once. Only the second ticket can consume
+    // the second result, even if it is already ready during the stale calls.
+    const PROGRAM: &str = r#"
+import "std:task" as task;
+import "std:net::tcp" as tcp;
+import "std:net::tcp::task" as jobs;
+
+fn collect(ticket: task::Ticket) -> void {
+    print(jobs::wait(ticket.id));
+    task::Poll::<tcp::Outcome>::Ready { value: reply } = jobs::poll(ticket.id) else { return; };
+    print(reply.bytes);
+}
+
+fn close_echo() -> void {
+    print(tcp::disconnect("echo").status);
+}
+
+fn main() -> void {
+    print(tcp::connect("echo").status);
+    defer close_echo();
+    first: = jobs::receive_exact("echo", 1u64);
+    collect(first);
+    second: = jobs::receive_exact("echo", 1u64);
+    print(jobs::wait(first.id));
+    print(jobs::cancel(first.id));
+    print(jobs::poll(first.id));
+    print(jobs::wait(second.id));
+    print(7 / 0);
+}
+"#;
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("handoff.ceru");
+    fs::write(&source, PROGRAM).unwrap();
+    let trace = dir.path().join("trace.jsonl");
+    let start = PROGRAM.find("7 / 0").unwrap();
+    let mut diagnostic = None;
+    let mut reference = None;
+    for (route, flags) in [
+        ("run", &[][..]),
+        ("run-mir", &[]),
+        ("run-mir", &["--ssa"]),
+        ("run-vm", &[]),
+    ] {
+        for traced in [false, true] {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
+            cmd.arg(route)
+                .arg(&source)
+                .args(flags)
+                .args(["--diagnostic-format", "runtime-v1"]);
+            if traced {
+                cmd.arg("--trace").arg(&trace).arg("--trace-tcp");
+            }
+            let out = greeting_exchange(cmd, dir.path(), true, &[]);
+            assert_eq!(out.status.code(), Some(1), "{route} {flags:?}: {out:?}");
+            assert_eq!(
+                out.stdout, b"Ok{}\nReady{}\n[111]\nUnknown{}\nUnknown{}\nUnknown{}\nReady{}\n",
+                "{route} {flags:?}: {out:?}"
+            );
+            let error = String::from_utf8(out.stderr).unwrap();
+            assert!(
+                error.contains("runtime-v1 code=division-by-zero")
+                    && error.contains(&format!("bytes={start}..{}", start + "7 / 0".len())),
+                "{error}"
+            );
+            assert_eq!(diagnostic.get_or_insert_with(|| error.clone()), &error);
+            if traced {
+                let text = fs::read_to_string(&trace).unwrap();
+                fs::remove_file(&trace).unwrap();
+                check_handoff_trace(PROGRAM, &text);
+                assert_eq!(
+                    reference.get_or_insert_with(|| text.clone()),
+                    &text,
+                    "{route} {flags:?}"
+                );
+            }
+        }
+    }
+}
+
+fn check_handoff_trace(source: &str, trace: &str) {
+    let events: Vec<Value> = trace
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|r| r["event"] == "task" || r["event"] == "tcp")
+        .collect();
+    let operations: Vec<_> = events
+        .iter()
+        .map(|r| r["operation"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        operations,
+        [
+            "connect",
+            "tcp.receive_exact",
+            "tcp.wait",
+            "tcp.status",
+            "receive_exact",
+            "tcp.take",
+            "tcp.receive_exact",
+            "tcp.wait",
+            "tcp.cancel",
+            "tcp.status",
+            "tcp.wait",
+            "receive_exact",
+            "tcp.take",
+        ]
+    );
+    let first = &events[1];
+    let second = &events[6];
+    for (index, expr) in [
+        (2, "jobs::wait(ticket.id)"),
+        (3, "jobs::poll(ticket.id)"),
+        (5, "jobs::poll(ticket.id)"),
+        (7, "jobs::wait(first.id)"),
+        (8, "jobs::cancel(first.id)"),
+        (9, "jobs::poll(first.id)"),
+        (10, "jobs::wait(second.id)"),
+    ] {
+        let action = &events[index]["action"];
+        let pos = source.find(expr).unwrap();
+        assert_eq!(action["start"], pos);
+        assert_eq!(action["end"], pos + expr.len());
+        assert_eq!(action["file"], first["file"]);
+    }
+    assert!(events[12].get("action").is_none());
+    assert_ne!(first["ticket"], second["ticket"]);
+    for attempt in &events[7..10] {
+        assert_eq!(attempt["ticket"], first["ticket"]);
+        assert_eq!(attempt["state"], "Unknown");
+    }
+    let mut calls = source.match_indices(r#"jobs::receive_exact("echo", 1u64)"#);
+    for (start, take, discarded) in [(first, &events[5], false), (second, &events[12], true)] {
+        let (pos, expr) = calls.next().unwrap();
+        assert_eq!(start["start"], pos);
+        assert_eq!(start["end"], pos + expr.len());
+        for field in ["node", "file", "start", "end", "ticket"] {
+            assert_eq!(take[field], start[field]);
+        }
+        assert_eq!(take["state"], "Ready");
+        assert_eq!(take["received"], 1);
+        assert_eq!(take["timed_out"], false);
+        assert_eq!(take["discarded"], discarded);
+    }
 }

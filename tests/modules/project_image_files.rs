@@ -239,7 +239,7 @@ fn session_trace(w: &Workspace, name: &str) -> Vec<serde_json::Value> {
         .filter(|row| row["event"] == "task")
         .map(|mut row| {
             // The child can finish between requesting EOF and checking its state.
-            if row["operation"] == "session.close_stdin" {
+            if row["operation"] == "session.close_stdin" && row["state"] != "Unknown" {
                 assert!(row["state"] == "Pending" || row["state"] == "Ready");
                 row.as_object_mut().unwrap().remove("state");
             }
@@ -323,6 +323,182 @@ fn process_cli_saved_sessions_deliver_one_line_then_collect_after_eof() {
             );
             assert_eq!(saved, direct, "{route} {target}");
             assert_eq!(session_trace(&w, &log), events, "{route} {target}");
+        }
+    }
+}
+
+#[test]
+#[cfg_attr(
+    target_os = "linux",
+    ignore = "requires CERUNE_TEST_PROCESS_SUPERVISOR"
+)]
+fn process_cli_saved_session_rejects_a_copied_ticket_after_deferred_collection() {
+    let w = project();
+    let source = w.put("src/copy.ceru", include_str!("../process_cli/handoff.ceru"));
+    w.put(
+        "Cerune.permissions.toml",
+        "schema=1\n[run.copy]\nprocess-targets=['tool']\n",
+    );
+    let digest = pin(&w);
+    for route in ["ir", "vm"] {
+        build_image(&w, route);
+    }
+    let config = crate::process_cli::registered_child(&w);
+    w.put("process.json", &config.to_string());
+    let complete = format!(
+        "Ready{{}}\ntrue\nReady{{}}\nReady{{}}\nNone{{}}\nCode{{value: 7}}\n{:?}\n{:?}\n5\n",
+        b"probe-id\r\nnext\ndone\n", b"test-err"
+    );
+    let expected = format!("{complete}{}{complete}", "Unknown{}\n".repeat(4));
+    let mut reference = None;
+    for route in ["hir", "mir", "ssa", "vm", "saved-ir", "saved-vm"] {
+        if route == "saved-ir" {
+            fs::remove_file(&source).unwrap();
+        }
+        let log = format!("{route}.trace");
+        for traced in [false, true] {
+            let mut args = vec!["--process-config", "process.json"];
+            if traced {
+                args.extend(["--trace", &log]);
+            }
+            let output = if let Some(image) = route.strip_prefix("saved-") {
+                run_image(&w, image, &digest, &args)
+            } else {
+                let mut options = vec!["--route", route, "--permissions-sha256", &digest];
+                options.extend(args);
+                run(&w, None, &options)
+            };
+            assert!(
+                output.status.success() && output.stderr.is_empty(),
+                "{route} {traced} {output:?}"
+            );
+            assert_eq!(output.stdout, expected.as_bytes(), "{route} {traced}");
+        }
+
+        let events = session_trace(&w, &log);
+        check_handoff(&events, route);
+        if let Some(original) = &reference {
+            assert_eq!(&events, original, "{route}");
+        } else {
+            reference = Some(events);
+        }
+    }
+}
+
+fn check_handoff(events: &[serde_json::Value], route: &str) {
+    let starts: Vec<_> = events
+        .iter()
+        .filter(|r| r["operation"] == "session.start")
+        .map(|r| r["ticket"].as_u64().unwrap())
+        .collect();
+    let [first, second] = starts[..] else {
+        panic!("unexpected ticket sequence {starts:?}")
+    };
+    assert!(first > 0 && second > 0 && first != second);
+    let source = include_str!("../process_cli/handoff.ceru");
+    for r in events {
+        let action = &r["action"];
+        assert_eq!(action["file"], 1, "{route} {r}");
+        assert!(action["node"].is_u64(), "{route} {r}");
+        let origin = if r["state"] == "Unknown" {
+            action
+        } else {
+            &events[0]["action"]
+        };
+        for key in ["node", "file", "start", "end"] {
+            assert_eq!(r[key], origin[key], "{route} {r}");
+        }
+        assert_eq!(r["discarded"], false);
+        if r["operation"] == "process.take" {
+            assert_eq!(r["sent"], 5);
+            assert_eq!(r["received"], 20);
+            assert_eq!(r["stderr"], 8);
+        }
+    }
+    // session_trace normalizes the race between closing stdin and child exit.
+    let steps: Vec<_> = events
+        .iter()
+        .map(|r| {
+            (
+                r["ticket"].as_u64().unwrap(),
+                r["operation"].as_str().unwrap(),
+                r["state"].as_str().unwrap_or("closed"),
+                &source[r["action"]["start"].as_u64().unwrap() as usize
+                    ..r["action"]["end"].as_u64().unwrap() as usize],
+            )
+        })
+        .collect();
+    let finish = |id| {
+        [
+            (
+                id,
+                "session.close_stdin",
+                "closed",
+                "session::close_stdin(child.id)",
+            ),
+            (id, "process.wait", "Ready", "jobs::wait(child.id)"),
+            (id, "process.wait", "Ready", "jobs::wait(child.id)"),
+            (id, "process.status", "Ready", "jobs::poll(child.id)"),
+            (id, "process.take", "Ready", "jobs::poll(child.id)"),
+        ]
+    };
+    let start = "session::start(request, 10, 5000)";
+    let mut order = vec![
+        (first, "session.start", "Pending", start),
+        (
+            first,
+            "session.wait_line",
+            "Ready",
+            "session::wait_line(child.id)",
+        ),
+    ];
+    order.extend(finish(first));
+    order.extend([
+        (second, "session.start", "Pending", start),
+        (
+            first,
+            "session.wait_line",
+            "Unknown",
+            "session::wait_line(old.id)",
+        ),
+        (first, "process.wait", "Unknown", "jobs::wait(old.id)"),
+        (first, "process.cancel", "Unknown", "jobs::cancel(old.id)"),
+        (
+            first,
+            "session.close_stdin",
+            "Unknown",
+            "session::close_stdin(old.id)",
+        ),
+        (first, "process.status", "Unknown", "jobs::poll(old.id)"),
+        (
+            second,
+            "session.wait_line",
+            "Ready",
+            "session::wait_line(current.id)",
+        ),
+        (
+            second,
+            "process.status",
+            "Pending",
+            "jobs::poll(current.id)",
+        ),
+    ]);
+    order.extend(finish(second));
+    assert_eq!(steps, order, "{route}");
+    // The repeated waits are two calls. Status and take belong to one poll.
+    for pair in events.windows(2) {
+        if pair[1]["operation"] == "process.take" {
+            assert_eq!(pair[0]["action"], pair[1]["action"], "{route}");
+        }
+        if pair[0]["operation"] == "process.wait" && pair[1]["operation"] == "process.wait" {
+            assert_ne!(
+                pair[0]["action"]["node"], pair[1]["action"]["node"],
+                "{route}"
+            );
+            assert_ne!(
+                pair[0]["action"]["start"], pair[1]["action"]["start"],
+                "{route}"
+            );
         }
     }
 }
