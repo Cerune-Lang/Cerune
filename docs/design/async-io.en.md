@@ -87,6 +87,17 @@ The `session::Notification` returned by `wait_line` has `state` set to `Ready` a
 
 Other failures before a full line arrives, such as a launch failure, also yield `Unavailable`. Only `Ready` carries nonempty `bytes`. A line published before cancellation remains readable until final collection. For example, when both limits are ten bytes and the same read contains LF at byte ten and an eleventh byte, the notification is `Ready` and the final result reports `OutputLimit`. See the [test cases](../../tests/process_cli/session.ceru) and [#660](https://github.com/Cerune-Lang/Cerune/issues/660).
 
+### Estimate space before starting a child
+
+Suppose stdout can hold 48 bytes, stderr 16 and the startup line 8. The current executors use three 4,096-byte buffers for transfers and eight bytes per array element.
+
+| Call | Required `transfer_bytes` | Free array space for results |
+| --- | ---: | ---: |
+| `jobs::start` | 12,288 + 48 + 16 = 12,352 bytes | (48 + 16) × 8 = 512 bytes |
+| `session::start` | 12,352 + 8 = 12,360 bytes | (48 + 16 + 8) × 8 = 576 bytes |
+
+For an authorized request, a shortfall of even one byte in either pool releases the reservations before launch. A session's `wait_line` returns `Unavailable`. A `Ready` from `jobs::wait` means a result is available. Read it with `jobs::poll`. As with a synchronous call, `report.failure` gives `OutputBudget` during `Reserve` and both streams are empty. An allocation failure during reservation yields `AllocationFailed`. The [capacity test](../../tests/process_cli/session.rs) also allocates an array after collection to check for leaks.
+
 ## Find the call that prevents code generation
 
 Try generating C for the [asynchronous TCP example](../../examples/network/async_echo.ceru). The diagnostic points to `jobs::wait(ticket.id)` on line 10. You can check whether the generator can handle the wait before opening a connection.
@@ -120,3 +131,16 @@ Cancelling a Windows pipe read can leave its final byte count unknown. When a ch
 When a window closes with outstanding work, the executor requests cancellation, joins the workers and releases the reserved arrays. A result left uncollected at exit carries `discarded: true`.
 
 The log follows the order in which the program observes events. OS completion times are outside the log. Tests hold back publication to cancel first, then exercise cancellation after publication. The number of pending polls can vary.
+
+### Find both the start and the operation
+
+The [ticket example](../../tests/process_cli/handoff.ceru) starts a child in `open_child` and collects the result in `finish`. Each `task` row has `node`, `file`, `start` and `end` for the starting expression. The same four fields inside `action` locate the call that performed the operation. Byte offsets are relative to the start of the source file with an exclusive end.
+
+| Question | How to read the record |
+| --- | --- |
+| Where did the program wait twice? | Each `process.wait` row has an `action` pointing to its own `wait` call. |
+| Which call collected the result? | The `status` and `take` rows point to the same `poll`. |
+| What happens to a collected ticket? | The state is `Unknown` and both locations point to the attempted operation. |
+| What did the executor collect on exit? | `discarded: true` marks automatic collection. Only the start location remains. |
+
+Older traces without `action` remain readable. Use `discarded` to identify automatic collection.

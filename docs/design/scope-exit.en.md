@@ -32,6 +32,12 @@ The [display label example](../../examples/network/scoped_receive.ceru) register
 
 [Loopback tests](../../tests/tcp_client/tasks.rs) check both paths with tracing on and off for identical output, one connection and one disconnect. The `--trace-tcp` record shows one `tcp.take` for the same ticket before the disconnect.
 
+### What if the caller keeps a copy of the ticket?
+
+In the [child process example](../../tests/process_cli/handoff.ceru), `completed_copy` runs the deferred `finish(child)` before returning the ticket. Once `finish` collects the result, operations on any copy of that ticket yield `Unknown`. The next child gets a fresh ticket and keeps waiting for input when the program uses the old one.
+
+To collect the result in the caller, register `defer` there. [Read the task records](async-io.en.md) to find the expressions that started the child, collected the result and used the same ticket again.
+
 ## Why register a call?
 
 Cerune programs can copy a connection name or a slot number. Closing the resource for every copy would risk closing the same resource twice.
