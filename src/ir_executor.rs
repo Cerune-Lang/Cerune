@@ -950,7 +950,7 @@ impl Executor<'_, '_> {
                 let origin = self
                     .calls
                     .as_ref()
-                    .and_then(call::Stack::current_call)
+                    .and_then(|calls| operation.action_origin(calls))
                     .unwrap_or(output::Origin {
                         node_id: e.id,
                         span: e.span,

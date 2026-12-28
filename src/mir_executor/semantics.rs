@@ -457,7 +457,7 @@ fn operation<'a, R: Copy>(
             let site = state
                 .calls
                 .as_ref()
-                .and_then(call::Stack::current_call)
+                .and_then(|calls| operation.action_origin(calls))
                 .unwrap_or(output::Origin {
                     node_id: o.node_id,
                     span: o.span,

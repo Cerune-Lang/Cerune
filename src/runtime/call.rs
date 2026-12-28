@@ -102,8 +102,13 @@ impl Stack {
         Ok(())
     }
     pub(crate) fn current_call(&self) -> Option<crate::runtime::output::Origin> {
+        self.origin_at(0)
+    }
+    pub(super) fn origin_at(&self, from_top: usize) -> Option<crate::runtime::output::Origin> {
         self.active
-            .last()?
+            .iter()
+            .rev()
+            .nth(from_top)?
             .origin
             .map(|o| crate::runtime::output::Origin {
                 node_id: o.node_id,

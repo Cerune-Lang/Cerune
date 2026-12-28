@@ -81,6 +81,7 @@ impl Report {
             operation: op,
             ticket: 0,
             origin,
+            action: None,
             state: State::Unconfigured,
             timeout_ms: 0,
             sent: 0,
@@ -198,6 +199,7 @@ impl<V: IoValue> Tasks<V> {
             _ => true,
         });
         let mut r = Report::new(op, origin);
+        r.action = Some(origin);
         let result = match op {
             Op::ProcessStart | Op::ProcessSessionStart => {
                 if self.process.busy() {

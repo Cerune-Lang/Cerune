@@ -1302,7 +1302,7 @@ fn execute_until_event(
                 let site = input
                     .calls
                     .as_ref()
-                    .and_then(call::Stack::current_call)
+                    .and_then(|calls| operation.action_origin(calls))
                     .unwrap_or(output::Origin { node_id, span });
                 let definitions = crate::bytecode::runtime_types(&program.type_definitions);
                 let value = input
