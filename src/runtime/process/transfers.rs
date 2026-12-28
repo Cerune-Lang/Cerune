@@ -145,6 +145,21 @@ pub struct Transfers {
     sequence: u64,
 }
 impl Transfers {
+    pub(crate) fn check_capacity(
+        stdout: usize,
+        stderr: usize,
+        available_bytes: usize,
+    ) -> Result<(), Code> {
+        let required = stdout
+            .checked_add(stderr)
+            .and_then(|n| n.checked_add(3 * CHUNK))
+            .ok_or(Code::OutputBudget)?;
+        if required > available_bytes {
+            return Err(Code::OutputBudget);
+        }
+        Ok(())
+    }
+
     pub(super) fn stdout(&self) -> &[u8] {
         &self.output[0]
     }
@@ -157,13 +172,7 @@ impl Transfers {
         limits: [usize; 3],
         available_bytes: usize,
     ) -> Result<Self, Code> {
-        let required = limits[1]
-            .checked_add(limits[2])
-            .and_then(|n| n.checked_add(3 * CHUNK))
-            .ok_or(Code::OutputBudget)?;
-        if required > available_bytes {
-            return Err(Code::OutputBudget);
-        }
+        Self::check_capacity(limits[1], limits[2], available_bytes)?;
         fn allocate(size: usize, initialize: bool) -> Result<Vec<u8>, Code> {
             let mut bytes = Vec::new();
             bytes

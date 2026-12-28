@@ -18,6 +18,16 @@ pub(crate) enum Error {
     Array(ArrayError),
     Report(report_value::Error),
 }
+pub(crate) fn reservation_error(error: ArrayError) -> ReservationError {
+    match error {
+        ArrayError::AllocationSizeOverflow | ArrayError::AllocationLimitExceeded => {
+            ReservationError::Capacity
+        }
+        ArrayError::AllocationFailed => ReservationError::Allocation,
+        _ => unreachable!("private output reservation"),
+    }
+}
+
 impl From<ArrayError> for Error {
     fn from(value: ArrayError) -> Self {
         Self::Array(value)
@@ -85,13 +95,7 @@ impl<'d, 'h, V: Value> PreparedOutcome<'d, 'h, V> {
         let (outcome, _) = processes.run_with_reservation(request, available_bytes, origin, || {
             self.outputs
                 .reserve_limits(stdout, stderr)
-                .map_err(|e| match e {
-                    ArrayError::AllocationSizeOverflow | ArrayError::AllocationLimitExceeded => {
-                        ReservationError::Capacity
-                    }
-                    ArrayError::AllocationFailed => ReservationError::Allocation,
-                    _ => unreachable!("private output reservation"),
-                })
+                .map_err(reservation_error)
         });
         self.finish(&outcome)
     }
