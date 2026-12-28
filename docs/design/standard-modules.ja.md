@@ -10,7 +10,7 @@
 | --- | --- |
 | 行入力・起動引数 | `std:io`・`std:env` |
 | [数値の範囲・数学定数・固定単位・ASCII](../reference/language.ja.md#標準モジュールの定数) | `std:num::limits`・`std:num::float::limits`・`std:math::constants`・`std:time::units`・`std:bytes::units`・`std:ascii` |
-| 数値・文字列・バイト列 | `std:num`・`std:num::float`・`std:string`・`std:bytes` |
+| 数値・文字列・バイト列 | `std:num`・`std:num::float`・`std:string`・`std:string::split`・`std:bytes` |
 | 配列・数値計算・疑似乱数 | `std:collections`・`std:collections::search`・`std:math`・`std:random` |
 | パスの文字列操作 | `std:path` |
 | 値と失敗の扱い | `std:option`・`std:result`・`std:runtime` |
@@ -98,6 +98,7 @@ print(b::encode_u16_le(4660));                // [52, 18]
 - [文字列にする範囲を選ぶ](strings.ja.md)には `string::try_from_utf8_slice(borrow bytes[start..end])` を使います。`string::validate_utf8_slice` は検査だけを行います。
 - `string::slice(text, start, end)` は開始位置を含み終了位置を除く文字列を `Option<string>` で返します。負の位置、逆順、長さ超過、文字の途中なら `None` です。有効な同じ位置なら空文字列、全体なら元の値を返します。ほかの範囲は必要なバイトだけを一時配列へコピーします。配列や文字列の容量不足では通常どおり停止します。
 - [`string::find_in` と `range_equals`](../../examples/string_range.ceru) は、元の文字列にある区切りの位置を使って項目を探します。`valid_range` で両端の位置を確認できます。
+- [`std:string::split`](../../examples/split_fields.ceru) の `once` で最初の区切りの前後を取り出し、`range` で次の区切りの先頭と直後のバイト位置を調べます。
 - 開発版の [`std:num::float`](float-parsing.ja.md) では `parse_f32_in` と `parse_f64_in` で、区切りの間にある数値を元の文字列から直接読めます。
 - [`string::join(borrow parts, separator)`](../../examples/string_join.ceru) は、借りた範囲の文字列を順につなぎます。区切り文字を `""` にすると、各要素の UTF-8 のバイトがそのまま続きます。
 - [`path::file_name`・`path::extension`](../../src/standard/path.ceru) は文字列と `Separators::Slash {}`（`/`）または `Separators::SlashOrBackslash {}`（`/` と `\`）を受け取ります。末尾の名前が空なら `None`、最後の点が名前の先頭か末尾なら拡張子は `None` です。点のない名前も同様です。入力は文字列として扱い、実際のファイルを開くときの許可とパスの確認は `std:fs` が担います。

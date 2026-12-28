@@ -844,7 +844,18 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             "5\n",
         ),
     ];
-    for (src, ok, expected) in cases {
+    const SPLIT: &str = include_str!("../../examples/split_fields.ceru");
+    // Splitting reaches the fifth call while checking UTF-8 positions.
+    for (src, ok, expected, depth) in cases
+        .into_iter()
+        .map(|(src, ok, expected)| (src, ok, expected, 3))
+        .chain([
+            (SPLIT, false, "", 4),
+            (SPLIT, true, "tags\n3\n4\n0\n1\n0\n", 5),
+        ])
+    {
+        let limit = std::num::NonZeroU32::new(depth).unwrap();
+        let limit_arg = limit.to_string();
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
         fs::write(dir.join("demo.ceru"), src).unwrap();
@@ -854,7 +865,7 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
                 "run",
                 "demo.ceru",
                 "--call-depth-limit",
-                "3",
+                &limit_arg,
                 "--trace",
                 "source.trace",
                 "--diagnostic-format",
@@ -863,6 +874,13 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
         );
         assert_eq!(baseline.status.success(), ok, "{baseline:?}");
         assert_eq!(baseline.stdout, expected.as_bytes());
+        if src == SPLIT && !ok {
+            assert!(
+                baseline
+                    .stderr
+                    .starts_with(b"cerune: call-v1 reason=depth-limit limit=4 ")
+            );
+        }
         for route in ["ir", "vm"] {
             let built = cli(
                 dir,
@@ -871,7 +889,7 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
                     route,
                     "demo.ceru",
                     "--call-depth-limit",
-                    "3",
+                    &limit_arg,
                     "--include-sources",
                     "-o",
                     route,
@@ -883,7 +901,6 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             let (ast, sources) =
                 cerune_lang::modules::parse_inline_with_sources("demo.ceru", src).unwrap();
             let program = cerune_lang::ir::builder::build(&ast).unwrap();
-            let limit = std::num::NonZeroU32::new(3).unwrap();
             let api = if route == "ir" {
                 let loaded = cerune_lang::ir::image::load_ir(&original[..]).unwrap();
                 assert_eq!(loaded.program(), &program);

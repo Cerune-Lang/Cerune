@@ -33,7 +33,7 @@ match_statement := "match" expression "{" match_arm ("," match_arm)* ","? "}"
 match_arm   := variant_path "{" pattern_fields? "}" ("if" expression)? "=>" block
 match_expression := "match" expression "{" match_value_arm ("," match_value_arm)* ","? "}"
 match_value_arm := variant_path "{" pattern_fields? "}" ("if" expression)? "=>" expression
-pattern_fields := (IDENT ":" IDENT) ("," IDENT ":" IDENT)* ","?
+pattern_fields := IDENT ":" tuple_part ("," IDENT ":" tuple_part)* ","?
 
 constant_definition := "const" IDENT ":" type_ref "=" expression ";"
 
@@ -332,6 +332,7 @@ print((q, digit));
 | `(a, (_, b)): = value;` | 入れ子をたどって新しい名前を付ける。`_` は名前を付けずに値を受け取る |
 | `let mut (x, y): (u8, bool) = (3, true);` | `x` と `y` の両方に再代入できる。`let` は省略可能。通常の宣言と同じく `:` を使う |
 | `pair._0`、`pair._1` | 先頭、2番目の要素を読む。必要な値が複数あるときは分解して名前を付けられる |
+| `Some { value: (key, _) }` | `match` や `binding-else` で選択肢を確かめ、先頭だけを `key` に受け取る。型名を含む書き方は[文字列を分割する例](../../examples/split_fields.ceru)を参照 |
 
 タプルの型は要素の個数、順番、型で決まります。名前付きの `type` は同じ型の要素を持っていても、宣言した型名で識別します。型を明記した場合は、要素ごとにその型を使って式を検査します。同じ型のタプル同士を `==` と `!=` で比較できます。
 
@@ -339,7 +340,7 @@ print((q, digit));
 
 [改行を探す例](../../examples/line_sizes.ceru)では、`(end, next): (i64, i64) = items::find_range(borrow data, borrow newline)?;` と書きます。`?` を使うときは成功時の型を明記します。`std:option` の `Some` なら改行の先頭と直後の位置を受け取り、`None` なら分解する前に関数から `None` を返します。`std:result` では `Ok` の値を分解し、`Err` なら同じ型のエラーをそのまま返します。
 
-取り出した配列を更新しても元の値は保たれます。借りた区間を返したいときは `array_copy` で保存用の配列を作ります。列挙値の場合は `match` または `binding-else` で選択肢を確かめてから、中のタプルを分解できます。[変換後の命令と保存方法](../design/product-types.ja.md)も参照してください。
+取り出した配列を更新しても元の値は保たれます。借りた区間を返したいときは `array_copy` で保存用の配列を作ります。[変換後の命令と保存方法](../design/product-types.ja.md)も参照してください。
 
 ## 名前付きproduct type
 
@@ -573,7 +574,7 @@ match value {
 }
 ```
 
-`match`は文・式に使えます。対象を一度だけ評価してコピーし、ソース順に分岐を調べます。パターンの後に`if 条件`を付けると、タグが一致した場合だけ`bool`の条件を評価し、偽なら次へ進みます。各選択肢にガードなし分岐が必要で、その後に同じ選択肢の分岐は書けません。選んだ本文・結果だけを評価します。各フィールドは`field: binding`で不変なローカル値として取り出すか`field: _`で捨てます。構築式を対象へ直接書くときは括弧で囲みます。構築のフィールドはソース順に評価します。コピー後の再代入は他の値に影響しません。
+`match`は文・式に使えます。対象を一度だけ評価してコピーし、ソース順に分岐を調べます。パターンの後に`if 条件`を付けると、タグが一致した場合だけ`bool`の条件を評価し、偽なら次へ進みます。各選択肢にガードなし分岐が必要で、その後に同じ選択肢の分岐は書けません。選んだ本文・結果だけを評価します。フィールドの値は `field: name` で受け取り、タプルなら `field: (a, b)` で各要素に名前を付けられます。各名前は分岐内で使える不変の値です。使わない値には `_` を書けます。構築式を対象へ直接書くときは括弧で囲みます。構築のフィールドはソース順に評価します。コピー後の再代入は他の値に影響しません。
 
 `enum`・`match`は予約語です。`pub enum`は全選択肢とフィールドを公開し、import側では`alias::Enum::Variant`を使います。enumのフィールドには既定値を書けません。再帰的な値型、直接フィールド参照、構造体更新式、全体ワイルドカード、入れ子パターンは未対応です。全体の表示・等値比較は[複合値の規則](../design/aggregate-values.ja.md)に従います。`return`・`break`・`continue`は通常の関数・ループへ作用します。実行時停止の捕捉は行いません。[設計と表現](../design/sum-types.ja.md)、[example](../../examples/sum_lookup.ceru)を参照してください。
 

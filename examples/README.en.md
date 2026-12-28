@@ -236,6 +236,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [generic_pairs.ceru](generic_pairs.ceru) | Swap two strings and update a pair of arrays after copying |
 | [generic_inference.ceru](generic_inference.ceru) | Infer types and lengths from arguments and compare with an explicit call |
 | [generic_constraints.ceru](generic_constraints.ceru) | Use numeric constraints to extract the low bit, halve a float and clamp a value |
+| [split_fields.ceru](split_fields.ceru) | Use the development compiler to split `tags=海::🌙::::A::` into a name and field sizes in bytes, including empty and trailing fields |
 | [line_sizes.ceru](line_sizes.ceru) | Find CRLF and return byte counts on each side with the development compiler |
 | [first_alert.ceru](first_alert.ceru) | Find the first reading above a threshold, counting from the start of the borrowed slice, with the development compiler |
 | [sample_window.ceru](sample_window.ceru) | Sum a borrowed window, find an item and replay a seeded sequence |
@@ -325,6 +326,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `count_matching.ceru` | 4 even numbers and 2 positive numbers |
 | `thresholds.ceru` | 4 readings above 18 and 2 above 22 |
 | `generic_constraints.ceru` | `100 → 1 → 1.5 → 0.25` |
+| `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |

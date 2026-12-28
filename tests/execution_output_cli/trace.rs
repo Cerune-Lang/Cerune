@@ -246,6 +246,17 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
          print(read(0));",
     )
     .unwrap();
+    let guard_stop = dir.join("tuple-guard-stop.ceru");
+    fs::write(
+        &guard_stop,
+        r#"enum Pair { Found { pair: (i64, i64) } }
+           fn load() -> Pair { print(17); return Pair::Found { pair: (1, 0) }; }
+           match load() {
+               Pair::Found { pair: (x, y) } if x / y > 0 => { print(18); },
+               Pair::Found { pair: _ } => { print(19); },
+           }"#,
+    )
+    .unwrap();
     let tuple_stop = dir.join("tuple-stop.ceru");
     fs::write(
         &tuple_stop,
@@ -265,11 +276,13 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
     let factorial = Path::new("examples/recursion/factorial.ceru");
     for (i, (src, extra, success)) in [
         (protected.as_path(), &[][..], true),
+        (Path::new("examples/split_fields.ceru"), &[][..], true),
         (Path::new("examples/line_sizes.ceru"), &[][..], true),
         (Path::new("examples/first_alert.ceru"), &[][..], true),
         (predicate_stop.as_path(), &[][..], false),
         (cleanup_stop.as_path(), &[][..], false),
         (Path::new("examples/scope_exit.ceru"), &[][..], true),
+        (guard_stop.as_path(), &[][..], false),
         (tuple_stop.as_path(), &[][..], false),
         (Path::new("examples/tuple_bindings.ceru"), &[][..], true),
         (selection.as_path(), &[][..], false),
@@ -321,6 +334,15 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
         let hir = run("run", src, Some(&hir_path), &flags);
         assert_eq!(hir.status.success(), success, "{src:?}");
         let expected = fs::read(hir_path).unwrap();
+        if src == guard_stop {
+            assert_eq!(hir.stdout, b"17\n");
+            let history =
+                cerune_lang::runtime::trace::file::History::read(expected.as_slice()).unwrap();
+            assert_eq!(
+                history.records().last().unwrap().stop_code(),
+                Some("division-by-zero")
+            );
+        }
         let depth_flag = extra.starts_with(&["--call-depth-limit"]);
         if src == input || src == no_root {
             assert_eq!(hir.stdout, b"11\n");

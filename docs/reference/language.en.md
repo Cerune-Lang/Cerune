@@ -33,7 +33,7 @@ match_statement := "match" expression "{" match_arm ("," match_arm)* ","? "}"
 match_arm   := variant_path "{" pattern_fields? "}" ("if" expression)? "=>" block
 match_expression := "match" expression "{" match_value_arm ("," match_value_arm)* ","? "}"
 match_value_arm := variant_path "{" pattern_fields? "}" ("if" expression)? "=>" expression
-pattern_fields := (IDENT ":" IDENT) ("," IDENT ":" IDENT)* ","?
+pattern_fields := IDENT ":" tuple_part ("," IDENT ":" tuple_part)* ","?
 
 constant_definition := "const" IDENT ":" type_ref "=" expression ";"
 
@@ -332,6 +332,7 @@ This prints `(12, 51)`. Use nonnegative inputs. Computing the digit before addin
 | `(a, (_, b)): = value;` | Bind names in a nested tuple. The underscore discards the corresponding value |
 | `let mut (x, y): (u8, bool) = (3, true);` | Both names accept reassignment. The optional `let` and the required colon follow the usual declaration syntax |
 | `pair._0`, `pair._1` | Read the first or second element. Destructuring gives names to several elements at once |
+| `Some { value: (key, _) }` | In a `match` or `binding-else` pattern, take just the first element as `key` when the variant is `Some`. See [splitting fields](../../examples/split_fields.ceru) for the full variant path |
 
 Tuples with the same number of elements in the same order and of the same types have the same type. Named products retain the identity of their declaration even when their fields have the same types. An explicit tuple type supplies the expected type of each element. Tuples of the same type support `==` and `!=`.
 
@@ -339,7 +340,7 @@ A destructuring declaration evaluates its right-hand side once. Tuple constructi
 
 The [line break example](../../examples/line_sizes.ceru) uses `(end, next): (i64, i64) = items::find_range(borrow data, borrow newline)?;`. A binding with `?` requires an explicit success type. For `std:option`, `Some` supplies the positions at the start of the line break and immediately after it. On `None`, the function returns `None` before unpacking the tuple. For `std:result`, the binding unpacks the value in `Ok` or returns `Err` with the same error value and type.
 
-Updating an extracted array preserves the original value. Use `array_copy` to return an owned copy of a borrowed slice. When a variant holds a tuple, use `match` or `binding-else` to select the variant and then destructure its payload. See [lowering and saved programs](../design/product-types.en.md).
+Updating an extracted array preserves the original value. Use `array_copy` to return an owned copy of a borrowed slice. See [lowering and saved programs](../design/product-types.en.md).
 
 ## Named product types
 
@@ -573,7 +574,7 @@ match value {
 }
 ```
 
-`match` supports statements and expressions. Evaluate and copy the subject once, then try arms in source order. An optional `if condition` after a pattern evaluates its `bool` condition only for a matching tag; false continues to the next arm. Every variant requires an unguarded arm, after which another arm for that variant is unreachable. Evaluate only the selected body/result. Bind each field as an immutable local with `field: binding` or discard it with `field: _`. Parenthesize constructors used directly as subjects. Constructor fields evaluate in source order; reassigning a copy does not alter other values.
+`match` supports statements and expressions. Evaluate and copy the subject once, then try arms in source order. An optional `if condition` after a pattern evaluates its `bool` condition only for a matching tag; false continues to the next arm. Every variant requires an unguarded arm, after which another arm for that variant is unreachable. Evaluate only the selected body/result. Use `field: name` for a whole field, `field: (a, b)` for its tuple elements or `_` for any unused value. Each name is immutable and local to the arm. Parenthesize constructors used directly as subjects. Constructor fields evaluate in source order; reassigning a copy does not alter other values.
 
 `enum` and `match` are keywords. `pub enum` exports all variants and fields; importers use `alias::Enum::Variant`. Enum payload defaults, recursive value types, direct field access, product updates, whole-arm wildcards, and nested patterns are unsupported. Whole-enum display/equality follow the [aggregate rules](../design/aggregate-values.en.md). Return, break, and continue retain their ordinary function/loop targets. Match does not catch runtime stops. See the [design and representation](../design/sum-types.en.md) and [example](../../examples/sum_lookup.ceru).
 

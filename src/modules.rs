@@ -380,6 +380,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
             include_str!("standard/utf8_validation.ceru.inc"),
         ),
     ),
+    (
+        "std:string::split",
+        include_str!("standard/string_split.ceru"),
+    ),
     ("std:task", include_str!("standard/task.ceru")),
     ("std:test", include_str!("standard/test.ceru")),
     ("std:time", include_str!("standard/time.ceru")),

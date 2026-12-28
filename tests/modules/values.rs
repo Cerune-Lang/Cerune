@@ -226,6 +226,66 @@ fn string_range_example_reports_absolute_field_offsets() {
 }
 
 #[test]
+fn split_range_finds_complete_separators_without_copying_fields() {
+    check(
+        r#"import "std:string::split" as split;
+        text: string = "海\0\r\n🌙";
+        print(split::range(text, 3, 6, "\r\n"));
+        print(split::range(text, 3, 5, "\r\n"));
+        print(split::range(text, 0, 4, "\0"));
+        print(split::range(text, 6, 10, "🌙"));
+        print(split::range(text, 6, 6, ""));
+        print(split::range("", 0, 0, ""));
+        print(split::range(text, 1, 10, ""));
+        print(split::range(text, 0, 7, "海"));
+        print(split::range(text, -1, 0, ""));
+        print(split::range(text, 6, 3, ""));
+        print(split::range(text, 0, 11, ""));
+        print(split::range("ababa", 0, 5, "aba"));
+        print(split::range("ababa", 1, 5, "aba"));"#,
+        concat!(
+            "Some{value: (4, 6)}\nNone{}\nSome{value: (3, 4)}\nSome{value: (6, 10)}\n",
+            "Some{value: (6, 6)}\nSome{value: (0, 0)}\n",
+            "None{}\nNone{}\nNone{}\nNone{}\nNone{}\n",
+            "Some{value: (0, 3)}\nSome{value: (2, 5)}\n",
+        ),
+        &["--string-heap-limit", "0", "--array-heap-limit", "0"],
+    );
+}
+
+#[test]
+fn split_once_keeps_the_remaining_text_and_empty_fields() {
+    check(
+        include_str!("../../examples/split_fields.ceru"),
+        "tags\n3\n4\n0\n1\n0\n",
+        &[],
+    );
+    check(
+        r#"import "std:option" as opt;
+        import "std:string::split" as split;
+        fn fields(text: string, separator: string) -> void {
+            match split::once(text, separator) {
+                opt::Option::<(string, string)>::Some { value: (left, right) } => {
+                    print(left);
+                    print(right);
+                },
+                opt::Option::<(string, string)>::None {} => { print("missing"); },
+            }
+        }
+        fields("海\0🌙\r\nA\0B", "🌙");
+        fields("ababa", "aba");
+        fields("e\u{301}", "é");
+        fields("e\u{301}", "\u{301}");
+        fields("::A::", "::");
+        fields("猫", "");
+        fields("", "");
+        fields("", ":");"#,
+        "海\0\n\r\nA\0B\n\nba\nmissing\ne\n\n\nA::\n\n猫\n\n\nmissing\n",
+        &[],
+    );
+}
+
+#[test]
 fn join_inserts_separators_between_fields_and_reuses_single_strings() {
     check(
         include_str!("../../examples/string_join.ceru"),

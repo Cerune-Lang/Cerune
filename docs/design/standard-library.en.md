@@ -37,7 +37,7 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 | --- | --- |
 | `num::limits`, `num::float::limits`, `math::constants`, `time::units`, `bytes::units`, `ascii` | Check [constant types and values](../reference/language.en.md#standard-module-constants) and convert to the required units. |
 | `math`, `collections` | `sum` adds in order using the element type and stops on integer overflow. An out-of-range `get` returns `None`. Pass ascending integers to `lower_bound`. [Example](../../examples/sample_window.ceru) |
-| `bytes`, `string`, `path` | `bytes::find` returns a [byte offset from the start of the borrowed slice](error-handling.en.md). Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
+| `bytes`, `string`, `string::split`, `path` | `bytes::find` returns a [byte offset from the start of the borrowed slice](error-handling.en.md). Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
 | `bytes::read_le`, `encode_u16_le`, `encode_u32_le`, `encode_u64_le` | Short reads return `None`. Encoders return fixed arrays. [Read ELF fields and write a file](../../examples/files/README.en.md) |
 | `num`, `num::float`, `option`, `result`, `runtime`, `test` | Inspect return values for invalid syntax, range errors, missing values and numerical error. [Propagate a failure](error-handling.en.md) to the caller. Updates completed before a failure in an expression supported by [attempt](runtime-diagnostics.en.md) remain visible. |
 | `random`, `time` | Feed the previous result to `next_u31`. For [repeatable timing tests](../../experiments/timing/README.md), supply the same sequence of nanoseconds to `monotonic_ns`. |
@@ -62,6 +62,19 @@ Use `import "std:collections::search" as items;`. Both functions count from zero
 `position_if` accepts a `fn(T) -> bool` predicate on a number, boolean or string. The [execution tests](../../tests/modules/values.rs) run both examples with a zero-byte array heap limit. Ordinary call depth and allocation limits also apply inside the predicate.
 
 The [CRLF example](../../examples/line_sizes.ceru) can be saved as either IR or VM. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) tracks saving calls through predicates. The loader compares the saved standard module source with the compiler's bundled text. The new functions live in [`std:collections::search`](../../src/standard/collections_search.ceru) so existing images that import `std:collections` retain their original module text.
+
+## Splitting text (development compiler)
+
+Use `import "std:string::split" as split;` to call [these functions](../../src/standard/string_split.ceru). The [example](../../examples/split_fields.ceru) splits `tags=海::🌙::::A::` at the first `=`, then reads fields separated by `::` on the right. Their lengths in bytes are 3, 4, 0, 1 and 0.
+
+| Call | Result on a match |
+| --- | --- |
+| `split::once(text, separator)` | Returns the text on either side of the first separator as `Option<(string, string)>`. Later separators stay in the right field. An empty separator gives `("", text)`. |
+| `split::range(text, start, end, separator)` | Returns the start and exclusive end of the first separator wholly within `[start, end)` as `Option<(i64, i64)>`. Both byte offsets count from the start of the original string. |
+
+Both functions return `None` for a missing separator. `range` requires `0 ≤ start ≤ end ≤ byte_len(text)` and both offsets at the start of a Unicode scalar or the end of the string. Invalid ranges return `None`. An empty separator matches at `(start, start)`, so the example checks for it before entering the loop.
+
+Matching uses exact UTF-8 bytes. NUL, CR and LF can all serve as separators. A split can fall between `e` and a combining accent. `range` works with both string and array heap limits set to zero. `once` uses `slice` from `std:string`. Each field other than the empty string or the entire input needs a temporary array and a new string. Exceeding a heap limit stops execution at the allocation.
 
 ## Choosing shared constants
 

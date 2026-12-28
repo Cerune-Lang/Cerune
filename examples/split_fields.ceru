@@ -1,0 +1,29 @@
+import "std:option" as opt;
+import "std:string::split" as split;
+
+// An empty separator would keep returning the same position.
+fn field_sizes(text: string, separator: string) -> void {
+    if separator == "" { return; }
+    mut start: i64 = 0;
+    while true {
+        match split::range(text, start, byte_len(text), separator) {
+            opt::Option::<(i64, i64)>::Some { value: (end, next) } => {
+                print(end - start);
+                start = next;
+            },
+            opt::Option::<(i64, i64)>::None {} => {
+                print(byte_len(text) - start);
+                return;
+            },
+        }
+    }
+}
+
+// Keep the empty field in the middle and the one at the end.
+match split::once("tags=海::🌙::::A::", "=") {
+    opt::Option::<(string, string)>::Some { value: (name, fields) } => {
+        print(name);
+        field_sizes(fields, "::");
+    },
+    opt::Option::<(string, string)>::None {} => { print("missing ="); },
+}
