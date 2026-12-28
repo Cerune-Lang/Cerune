@@ -183,39 +183,85 @@ impl Expander<'_> {
         Some(TypeRef { kind, span: e.span })
     }
 
+    // A nested call may return the callback that supplies a tuple's element
+    // types. Resolve those calls first, keeping the argument order in the AST.
+    fn inferred_arguments(
+        &mut self,
+        name: &str,
+        args: &mut [Expr],
+    ) -> Result<Vec<Option<TypeRef>>, Diagnostic> {
+        let mut pending = Vec::new();
+        let mut known = Vec::with_capacity(args.len());
+        for (i, arg) in args.iter_mut().enumerate() {
+            if super::tuples::needs_context(arg) {
+                pending.push(i);
+                known.push(None);
+            } else {
+                self.expr(arg)?;
+                let mut ty = self.evidence(arg);
+                // An inferred match may carry a definite function signature.
+                // Preserve the rule that default numeric types supply no evidence.
+                if ty.is_none()
+                    && matches!(
+                        arg.kind,
+                        ExprKind::Match { .. }
+                            | ExprKind::Variable(_)
+                            | ExprKind::Conditional { .. }
+                            | ExprKind::FieldAccess { .. }
+                            | ExprKind::Index { .. }
+                    )
+                {
+                    ty = self.value_type(arg)?.filter(
+                        |ty| matches!(&ty.kind, TypeRefKind::Named(n) if self.callables.has(n)),
+                    );
+                }
+                known.push(ty);
+            }
+        }
+        if !pending.is_empty() {
+            let types = self.tuple_call_hints(name, args, &known)?;
+            for i in pending {
+                let hint = self.parameter_hint(name, i, &args[i], &types)?;
+                self.expr_expected(&mut args[i], hint.as_ref())?;
+                known[i] = self.evidence(&args[i]);
+            }
+        }
+        Ok(known)
+    }
+
     // Look through tuple patterns before assigning defaults to bare integers.
     // This pass only reads evidence. Ordinary inference still checks the
     // expanded arguments, including disagreements between explicit suffixes.
-    pub(super) fn tuple_call_hints(
+    fn tuple_call_hints(
         &self,
         name: &str,
         args: &[Expr],
+        known: &[Option<TypeRef>],
     ) -> Result<Vec<GenericArgument>, Diagnostic> {
-        let Some(f) = self.templates.get(name) else {
-            return Ok(vec![]);
-        };
-        if !args.iter().any(super::tuples::needs_context) {
-            return Ok(vec![]);
-        }
+        let f = &self.templates[name];
         let mut candidates = Candidates {
             parameters: &f.generic_parameters,
             found: HashMap::new(),
             callables: &self.callables,
         };
         let mut literals = HashMap::<&str, Vec<&Expr>>::new();
-        for (p, arg) in f.parameters.iter().zip(args) {
-            self.literal_evidence(&mut candidates, &p.type_ref, arg)?;
+        for ((p, arg), ty) in f.parameters.iter().zip(args).zip(known) {
+            if let Some(mut ty) = ty.clone() {
+                crate::array_lengths::resolve_type(self.source, &mut ty)?;
+                candidates.collect(&p.type_ref, &ty, arg.span, &self.evidence)?;
+            } else {
+                self.literal_evidence(&mut candidates, &p.type_ref, arg)?;
+            }
             if let TypeRefKind::Named(n) = &p.type_ref.kind
                 && matches!(&arg.kind, ExprKind::Construct { type_name, .. } if type_name == TUPLE)
             {
                 literals.entry(n).or_default().push(arg);
             }
         }
-        // A repeated T may denote the entire tuple. Use explicit types from
-        // either argument before falling back to each literal's defaults.
+        // Each type parameter can denote an entire tuple. Use explicit types
+        // from all its arguments before applying numeric defaults.
         for (name, values) in literals {
-            if values.len() > 1
-                && !candidates.found.contains_key(name)
+            if !candidates.found.contains_key(name)
                 && let Some(ty) = self.shared_tuple_type(&values)
             {
                 candidates
@@ -260,22 +306,22 @@ impl Expander<'_> {
             )
         {
             candidates.callback(pattern, &signature, arg.span, &self.evidence)?;
-        } else if !super::tuples::needs_context(arg)
-            && let Some(mut known) = self.evidence(arg)
-            && !matches!(&known.kind, TypeRefKind::Named(n) if self.generic_type(n).is_some())
-        {
+        } else if let Some(mut known) = self.literal_type(arg) {
             crate::array_lengths::resolve_type(self.source, &mut known)?;
             candidates.collect(pattern, &known, arg.span, &self.evidence)?;
+        } else {
+            candidates.array_length(pattern, arg)?;
         }
         Ok(())
     }
 
     pub(super) fn infer_call(
-        &self,
+        &mut self,
         name: &str,
-        args: &[Expr],
+        args: &mut [Expr],
         span: Span,
     ) -> Result<Vec<GenericArgument>, Diagnostic> {
+        let types = self.inferred_arguments(name, args)?;
         let d = &self.templates[name];
         if args.len() != d.parameters.len() {
             return Err(Diagnostic::new(
@@ -288,23 +334,12 @@ impl Expander<'_> {
             found: HashMap::new(),
             callables: &self.callables,
         };
-        for (p, arg) in d.parameters.iter().zip(args) {
-            if let Some(mut known) = self.evidence(arg) {
+        for ((p, arg), ty) in d.parameters.iter().zip(args).zip(types) {
+            if let Some(mut known) = ty {
                 crate::array_lengths::resolve_type(self.source, &mut known)?;
                 candidates.collect(&p.type_ref, &known, arg.span, &self.evidence)?;
-            } else if let ExprKind::Array(items) = &arg.kind
-                && !items.is_empty()
-                && let TypeRefKind::ArrayConstant { constant, .. } = &p.type_ref.kind
-            {
-                // Unsuffixed elements still give a length, e.g. bytes([1, 2]).
-                candidates.record(
-                    &constant.name,
-                    GenericArgument::Length {
-                        value: items.len(),
-                        span: arg.span,
-                    },
-                    arg.span,
-                )?;
+            } else {
+                candidates.array_length(&p.type_ref, arg)?;
             }
         }
         d.generic_parameters
@@ -358,6 +393,24 @@ impl Candidates<'_> {
         Ok(())
     }
 
+    // Even without element types, an array literal determines its length.
+    fn array_length(&mut self, pattern: &TypeRef, arg: &Expr) -> Result<(), Diagnostic> {
+        if let ExprKind::Array(items) = &arg.kind
+            && !items.is_empty()
+            && let TypeRefKind::ArrayConstant { constant, .. } = &pattern.kind
+        {
+            self.record(
+                &constant.name,
+                GenericArgument::Length {
+                    value: items.len(),
+                    span: arg.span,
+                },
+                arg.span,
+            )?;
+        }
+        Ok(())
+    }
+
     fn callback(
         &mut self,
         pattern: &TypeRef,
@@ -373,15 +426,15 @@ impl Candidates<'_> {
         {
             return Ok(());
         }
-        let scalar = |name: &str| TypeRef {
+        let concrete = |name: &str| TypeRef {
             kind: TypeRefKind::Named(name.to_owned()),
             span,
         };
         for (parameter, input) in parameters.iter().zip(&actual.inputs) {
-            self.collect(parameter, &scalar(input), span, env)?;
+            self.collect(parameter, &concrete(input), span, env)?;
         }
         if let (ReturnTypeRef::Value(ty), Some(output)) = (result.as_ref(), &actual.output) {
-            self.collect(ty, &scalar(output), span, env)?;
+            self.collect(ty, &concrete(output), span, env)?;
         }
         Ok(())
     }

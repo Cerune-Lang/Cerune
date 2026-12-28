@@ -1,5 +1,6 @@
 //! 明示指定または値引数から決めた型と配列長で、通常の関数を生成します。
 use crate::{ast::*, diagnostic::Diagnostic, source::Span, types::IntegerType};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 mod callable;
@@ -195,7 +196,13 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             }
         }
         if let Item::FunctionDefinition(d) = item {
-            if functions.insert(d.name.as_str(), d).is_some() {
+            let header = FunctionHeader {
+                external: d.external.is_some(),
+                generic_parameters: &d.generic_parameters,
+                parameters: Cow::Borrowed(&d.parameters),
+                return_type: Cow::Borrowed(&d.return_type),
+            };
+            if functions.insert(d.name.as_str(), header).is_some() {
                 return Err(Diagnostic::new(
                     format!("duplicate function {}", d.name),
                     d.name_span,
@@ -266,13 +273,27 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
     // Forward calls need the same concrete type as calls after the definition.
     // Resolve nested tuples and callbacks before comparing inferred arguments.
     for item in &mut output.items {
-        if let Item::FunctionDefinition(d) = item
-            && let ReturnTypeRef::Value(ty) = &mut d.return_type
-        {
-            expander.ty(ty)?;
-            expander
-                .evidence
-                .result(&d.name, &d.return_type, &HashMap::new());
+        if let Item::FunctionDefinition(d) = item {
+            if let ReturnTypeRef::Value(ty) = &mut d.return_type {
+                expander.ty(ty)?;
+                expander
+                    .evidence
+                    .result(&d.name, &d.return_type, &HashMap::new());
+            }
+            // Applied types get concrete names such as $tuple_0. Both the
+            // declaration and references must use the same name.
+            for p in &mut d.parameters {
+                if matches!(p.type_ref.kind, TypeRefKind::Applied(_)) {
+                    expander.ty(&mut p.type_ref)?;
+                }
+            }
+            let header = expander.functions.get_mut(d.name.as_str()).unwrap();
+            if header.parameters.as_ref() != d.parameters {
+                header.parameters = Cow::Owned(d.parameters.clone());
+            }
+            if header.return_type.as_ref() != &d.return_type {
+                header.return_type = Cow::Owned(d.return_type.clone());
+            }
         }
         if let Item::ConstantDefinition(c) = item {
             expander.ty(&mut c.type_ref)?;
@@ -395,11 +416,20 @@ pub(crate) fn resolve_wrapping(
     Ok(())
 }
 
+// A function value can refer to a later declaration. Keep the parameter
+// and result types available while expanding calls in other function bodies.
+struct FunctionHeader<'a> {
+    external: bool,
+    generic_parameters: &'a [GenericParameter],
+    parameters: Cow<'a, [Parameter]>,
+    return_type: Cow<'a, ReturnTypeRef>,
+}
+
 struct Expander<'a> {
     tuples: tuples::Tuples,
     result_type: Option<TypeRef>,
     callables: callable::Callables,
-    functions: HashMap<&'a str, &'a FunctionDefinition>,
+    functions: HashMap<&'a str, FunctionHeader<'a>>,
     evidence: infer::Evidence,
     source: &'a Program,
     declared_types: HashMap<&'a str, &'a TypeDefinition>,
@@ -938,7 +968,7 @@ impl Expander<'_> {
                 captured,
             } => {
                 expr.kind = self.callables.reference(
-                    self.functions.get(name.as_str()).copied(),
+                    self.functions.get(name.as_str()),
                     name,
                     *name_span,
                     *captured,
@@ -1059,27 +1089,29 @@ impl Expander<'_> {
                 name_span,
                 arguments,
             } => {
-                let optional_types = self.tuple_call_hints(name, arguments)?;
-                let mut element = None;
-                for (index, arg) in arguments.iter_mut().enumerate() {
-                    let hint = self.parameter_hint(name, index, arg, &optional_types)?;
-                    self.expr_expected(arg, hint.as_ref().or(element.as_ref()))?;
-                    if index == 0
-                        && matches!(name.as_str(), "array_append" | "array_try_push")
-                        && !self.functions.contains_key(name.as_str())
-                    {
-                        element = self.value_type(arg)?.and_then(tuples::element_type);
-                    }
-                }
                 if name == "invoke" && !self.functions.contains_key("invoke") {
-                    let ty = arguments.first().and_then(|arg| self.evidence(arg));
+                    let mut arguments_iter = arguments.iter_mut();
+                    let ty = if let Some(callee) = arguments_iter.next() {
+                        self.expr(callee)?;
+                        self.value_type(callee)?
+                    } else {
+                        None
+                    };
+                    for (index, arg) in arguments_iter.enumerate() {
+                        let hint = ty
+                            .as_ref()
+                            .and_then(|ty| self.callables.input(ty, index, arg.span));
+                        self.expr_expected(arg, hint.as_ref())?;
+                    }
                     *name = self.callables.invoke(
                         ty,
                         arguments.len(),
                         expr.span,
                         &mut self.evidence,
                     )?;
-                } else if self.templates.contains_key(name) {
+                    return Ok(());
+                }
+                if self.templates.contains_key(name) {
                     let generic_arguments = self.infer_call(name, arguments, *name_span)?;
                     let call = GenericCall {
                         name: name.clone(),
@@ -1089,6 +1121,18 @@ impl Expander<'_> {
                     };
                     *name = self.instantiate(&call, expr.span, true)?;
                     *arguments = call.arguments;
+                } else {
+                    let mut element = None;
+                    for (index, arg) in arguments.iter_mut().enumerate() {
+                        let hint = self.parameter_hint(name, index, arg, &[])?;
+                        self.expr_expected(arg, hint.as_ref().or(element.as_ref()))?;
+                        if index == 0
+                            && matches!(name.as_str(), "array_append" | "array_try_push")
+                            && !self.functions.contains_key(name.as_str())
+                        {
+                            element = self.value_type(arg)?.and_then(tuples::element_type);
+                        }
+                    }
                 }
             }
             ExprKind::Array(arguments) => {

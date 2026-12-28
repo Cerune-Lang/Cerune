@@ -256,7 +256,7 @@ impl Expander<'_> {
             E::Call { name, .. } => {
                 if let Some(f) = self.functions.get(name.as_str())
                     && f.generic_parameters.is_empty()
-                    && let ReturnTypeRef::Value(mut ty) = f.return_type.clone()
+                    && let ReturnTypeRef::Value(mut ty) = f.return_type.as_ref().clone()
                     && (contains_tuple(&ty)
                         || matches!(
                             ty.kind,
@@ -303,14 +303,30 @@ impl Expander<'_> {
         ty
     }
 
+    // Before expansion, Row::<u8>{...} only supplies the name Row. The same
+    // applies inside an array. Wait for the concrete type in either case.
+    pub(super) fn literal_type(&self, expr: &Expr) -> Option<TypeRef> {
+        if needs_context(expr) {
+            return None;
+        }
+        let ty = self.evidence(expr)?;
+        let mut leaf = &ty.kind;
+        while let TypeRefKind::Array { element, .. }
+        | TypeRefKind::DynamicArray { element }
+        | TypeRefKind::ArrayConstant { element, .. } = leaf
+        {
+            leaf = &element.kind;
+        }
+        if matches!(leaf, TypeRefKind::Named(n) if self.generic_type(n).is_some()) {
+            return None;
+        }
+        Some(ty)
+    }
+
     // Each column of a tuple literal supplies independent type evidence.
-    // Inspect the source only. The actual arguments expand once in source order.
     pub(super) fn shared_tuple_type(&self, values: &[&Expr]) -> Option<TypeRef> {
         for expr in values {
-            if !needs_context(expr)
-                && let Some(ty) = self.evidence(expr)
-                && !matches!(&ty.kind, TypeRefKind::Named(n) if self.generic_type(n).is_some())
-            {
+            if let Some(ty) = self.literal_type(expr) {
                 return Some(ty);
             }
         }
@@ -444,7 +460,12 @@ impl Expander<'_> {
         };
         let mut ty = field.type_ref.clone();
         // Never instantiate an unrelated generic type just to obtain a hint.
-        if !contains_tuple(&ty) && !matches!(ty.kind, TypeRefKind::Named(_)) {
+        if !contains_tuple(&ty)
+            && !matches!(
+                ty.kind,
+                TypeRefKind::Named(_) | TypeRefKind::Function { .. }
+            )
+        {
             return Ok(None);
         }
         let substitutions = d
