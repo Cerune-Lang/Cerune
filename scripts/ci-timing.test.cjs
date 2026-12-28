@@ -28,6 +28,37 @@ test('overlapping jobs and a late gate have independent clocks', () => {
     assert.equal(summarize(r).medianWait, 5);
 });
 
+test('compare PRs only with the same approved Mac omission', () => {
+    function pr() {
+        const r = sample();
+        r.event = 'pull_request';
+        r.jobs.push({...r.jobs[0], name: 'macos-impact'});
+        r.jobs.push({name: 'macOS / Apple Silicon', conclusion: 'skipped'});
+        return r;
+    }
+    const {after} = compare(pr(), pr());
+    assert.deepEqual(after.skipped, ['macOS / Apple Silicon']);
+    assert.equal(after.jobs.length, 4);
+    assert.equal(after.jobSeconds, 93);
+    assert.equal(after.medianWait, 4);
+    const all = pr();
+    all.jobs[4] = {...all.jobs[0], name: 'macOS / Apple Silicon'};
+    assert.throws(() => compare(pr(), all), /inventory/);
+    const missing = pr();
+    missing.jobs.pop();
+    assert.throws(() => compare(pr(), missing), /inventory/);
+    for (const change of [
+        r => r.event = 'push', r => r.jobs.splice(2, 1), r => r.jobs.splice(3, 1),
+        r => r.jobs[2].conclusion = 'failure', r => r.jobs[3].conclusion = 'cancelled',
+        r => r.jobs[4].name = 'Linux / core', r => r.jobs.push(r.jobs[4]),
+        r => r.jobs[0].conclusion = 'skipped', r => r.jobs.push(all.jobs[4]),
+    ]) {
+        const r = pr();
+        change(r);
+        assert.throws(() => summarize(r));
+    }
+});
+
 test('comparison handles reordered jobs and slower runs', () => {
     const b = sample();
     b.jobs.reverse();

@@ -88,7 +88,7 @@ cargo test --locked --features sqlite --test ssa_executor all_runnable_examples_
 
 [PR #535](https://github.com/Cerune-Lang/Cerune/actions/runs/49259764206) の Apple Silicon では、SSA 再生の開始まで 3 時間 54 分 42 秒、実行には 5 分 53 秒かかりました。現在は `macos-26` を 1 台確保して 4 組の試験を順に実行します。準備と通常のビルド結果を再利用し、SSA 再生は従来のテスト用最適化レベル 1 を使います。一つの組が失敗しても残りを試し、組ごとのログを保存します。1 台で処理するため、空いている時間帯には並列実行のほうが早い場合があります。
 
-[配布試験](../distribution/compiler/README.md)は作成と展開後の確認にそれぞれ新しい Mac を使います。1 回の PR 更新で必要な Mac は、通常 CI の 8 台と配布試験の 4 台から、合計 3 台になります。
+Mac を使う PR では、通常 CI に 1 台、[配布試験](../distribution/compiler/README.md)の作成と展開に各 1 台を使います。対象外の PR では 3 件とも省略できます。
 
 [PR #547 の通常 CI](https://github.com/Cerune-Lang/Cerune/actions/runs/49387919329/job/152003939429) では、Mac 1 台の割当てに 2 分 13 秒、4 組の実行に 11 分 54 秒かかりました。並行する他の OS を含む通常 CI 全体は 1 時間 5 分 42 秒です。混雑度とジョブ数が異なるため、#535 との時間差には実行機の空き状況も影響します。
 
@@ -96,7 +96,9 @@ cargo test --locked --features sqlite --test ssa_executor all_runnable_examples_
 
 ## 所要時間を比較する
 
-GitHub CLI で Cerune の Actions を読める環境を使います。[集計スクリプト](../../scripts/ci-timing.cjs)には、同じイベントで起動し、初回に全ジョブが成功した通常 CI の実行 ID を2つ渡します。結果は秒単位の JSON です。集計では Mac を省略した PR を全件実行の比較から除きます。
+GitHub CLI で Cerune の Actions を読める環境を使います。[集計スクリプト](../../scripts/ci-timing.cjs)に同じイベントで起動し、初回に成功した通常 CI の実行 ID を2つ渡します。実行したジョブと省略したジョブの両方が一致する組を選びます。結果の時間は秒単位です。
+
+Mac を省略した PR では、判定と `ci-gate` の成功を確かめ、`skipped` にジョブ名を記録します。所要時間の合計と待ち時間の中央値は実行したジョブから求めます。
 
 ```sh
 gh run list --repo Cerune-Lang/Cerune --workflow ci.yml --status success
