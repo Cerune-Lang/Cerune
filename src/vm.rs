@@ -1034,6 +1034,8 @@ fn execute_until_event(
     let slots = &mut activation.slots;
     let initializers = &mut activation.initializers;
     let mut pc = activation.pc;
+    // Reuse the index buffer until the next call or return. Only i64 indices are retained.
+    let mut indices = Vec::new();
     loop {
         let instruction = instructions
             .get(pc)
@@ -1693,7 +1695,10 @@ fn execute_until_event(
 
             InstructionKind::ArrayAssign { slot, path } => {
                 let replacement = at_instruction(pop_value(stack), pc)?;
-                let mut indices = Vec::with_capacity(path.len());
+                indices.clear();
+                indices
+                    .try_reserve_exact(path.len())
+                    .map_err(|_| VmError::new(VmErrorKind::AllocationFailed, pc))?;
                 for _ in 0..path.len() {
                     indices.push(at_instruction(pop_i64(stack), pc)?);
                 }
@@ -2889,6 +2894,43 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 3);
+    }
+
+    #[test]
+    fn successive_writes_use_only_the_indices_of_the_current_assignment() {
+        let source = "mut grid: [[i64; 2]; 2] = [[1, 2], [3, 4]];
+                      saved: = grid;
+                      mut line: [i64] = array_copy([5, 6]);
+                      grid[1][0] = 7;
+                      line[0] = 8;
+                      grid[0][1] = line[0];
+                      print(grid[1][0]);
+                      print(grid[0][1]);
+                      print(saved[0][1]);
+                      print(saved[1][0]);
+                      line[2] = 9;";
+        let program = compile_to_bytecode(source).unwrap();
+        let error = run(&program).unwrap_err();
+        assert_eq!(error.output(), "7\n8\n2\n3\n");
+        assert_eq!(
+            error.kind(),
+            VmErrorKind::ArrayIndexOutOfBounds {
+                index: 2,
+                length: 2,
+            }
+        );
+        let code = error
+            .function_id()
+            .map(|id| &program.functions[id].instructions)
+            .unwrap_or(&program.instructions);
+        let stopped = &code[error.instruction_index()];
+        // Dynamic element access is checked before replacing the old element.
+        assert!(matches!(stopped.kind, InstructionKind::DynamicIndex { .. }));
+        let crate::bytecode::InstructionOrigin::Source { span, .. } = stopped.origin else {
+            panic!("missing source position")
+        };
+        assert_eq!(&source[span.start()..span.end()], "[2]");
+        assert_eq!(span.start(), source.rfind("[2]").unwrap());
     }
 
     #[test]
