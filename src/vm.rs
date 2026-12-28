@@ -2854,19 +2854,21 @@ mod tests {
     #[test]
     fn malformed_fixed_array_reads_report_the_instruction_and_both_types() {
         let source = "fn first(borrow a: [i64]) -> i64 { return a[0]; }
-                      a: [i64; 2] = [7, 8]; print(1); print(first(borrow a)); print(a[1]);";
+                      a: [i64; 2] = [7, 8]; print(1); print(array_len(a)); print(first(borrow a)); print(a[1]);";
         let original = compile_to_bytecode(source).unwrap();
-        assert_eq!(run(&original).unwrap(), "1\n7\n8\n");
+        assert_eq!(run(&original).unwrap(), "1\n2\n7\n8\n");
         let mut checked = 0;
         for (pc, instruction) in original.instructions.iter().enumerate() {
             let prefix = match instruction.kind {
-                InstructionKind::BorrowFixed { .. } => "1\n",
-                InstructionKind::Index { .. } => "1\n7\n",
+                InstructionKind::ArrayLength { .. } => "1\n",
+                InstructionKind::BorrowFixed { .. } => "1\n2\n",
+                InstructionKind::Index { .. } => "1\n2\n7\n",
                 _ => continue,
             };
             let mut program = original.clone();
             match &mut program.instructions[pc].kind {
-                InstructionKind::BorrowFixed { length, .. }
+                InstructionKind::ArrayLength { length, .. }
+                | InstructionKind::BorrowFixed { length, .. }
                 | InstructionKind::Index { length, .. } => *length = 1,
                 _ => unreachable!(),
             }
@@ -2886,7 +2888,7 @@ mod tests {
             assert_eq!(error.output(), prefix);
             checked += 1;
         }
-        assert_eq!(checked, 2);
+        assert_eq!(checked, 3);
     }
 
     #[test]
