@@ -65,6 +65,7 @@ fn statement(s: &Statement) -> Result<(), Diagnostic> {
             condition,
             then_body,
             else_body,
+            ..
         } => {
             expr(condition)?;
             statements(then_body)?;
@@ -110,6 +111,7 @@ fn expr(e: &Expr) -> Result<(), Diagnostic> {
             condition,
             then_value,
             else_value,
+            ..
         } => {
             expr(condition)?;
             expr(then_value)?;

@@ -1,0 +1,18 @@
+type Division {
+    quotient: i64,
+    remainder: i64,
+}
+
+fn divide(amount: i64, capacity: i64) -> Division {
+    print("divide");
+    return Division { quotient: amount / capacity, remainder: amount % capacity };
+}
+
+fn report(amount: i64, capacity: i64) -> void {
+    result: = if capacity > 0 { divide(amount, capacity) } else { Division { quotient: 0, remainder: amount } };
+    print(result.quotient);
+    print(result.remainder);
+}
+
+report(17, 5);
+report(17, 0);

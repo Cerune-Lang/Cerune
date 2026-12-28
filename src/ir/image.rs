@@ -217,8 +217,17 @@ const VM_EXPANDED_IDS: u16 = 53;
 // Keep the expanded ID ranges and share repeated field names across rows.
 const IR_ORDERED_PARAMETERS: u16 = 61;
 const VM_ORDERED_SLOTS: u16 = 54;
-const MAX_IR_FORMAT: u16 = IR_ORDERED_PARAMETERS;
-const MAX_VM_FORMAT: u16 = VM_ORDERED_SLOTS;
+// Preserve a source if expression as an observable branch for both readers.
+const IR_VALUE_SELECTION: u16 = 62;
+const VM_VALUE_SELECTION: u16 = 55;
+// Tuple records use positional initializers and their own display fragments.
+const IR_TUPLES: u16 = 63;
+const VM_TUPLES: u16 = 56;
+// Typed selection and aggregate comparison in constant declarations.
+const IR_CONSTANT_OPERATIONS: u16 = 64;
+const VM_CONSTANT_OPERATIONS: u16 = 57;
+const MAX_IR_FORMAT: u16 = IR_CONSTANT_OPERATIONS;
+const MAX_VM_FORMAT: u16 = VM_CONSTANT_OPERATIONS;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -344,7 +353,7 @@ enum Operation {
 
 // Use the language's type names in both file formats. The old strings
 // "bool", "i64" and "f64" retain their original encoding.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "&'static str")]
 enum Scalar {
     Integer(IntegerType),
@@ -653,7 +662,8 @@ fn operation_requirements(program: &Program) -> (u16, bool, bool) {
                 super::LoweringKind::AggregateDisplay
                 | super::LoweringKind::AggregateEquality
                 | super::LoweringKind::MatchBinding
-                | super::LoweringKind::MatchSelect,
+                | super::LoweringKind::MatchSelect
+                | super::LoweringKind::IfValue,
             ) => 12,
             Some(_) => 13,
             None => 6,
@@ -814,6 +824,11 @@ enum Value {
     },
     Index(Box<[Node<Value>; 2]>),
     Length(Box<Node<Value>>),
+    ConstantIf(Box<[Node<Value>; 3]>),
+    ConstantEqual {
+        negate: bool,
+        operands: Box<[Node<Value>; 2]>,
+    },
     Binary {
         #[serde(with = "Operator")]
         operator: BinaryOp,
@@ -1081,6 +1096,25 @@ fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static 
             ty: Scalar::from_ir(&left.ty)?,
             operands: Box::new([encode_value(left)?, encode_value(right)?]),
         },
+        ExprKind::Conditional {
+            syntax: crate::source::SelectionSyntax::If,
+            condition,
+            then_value,
+            else_value,
+        } => Value::ConstantIf(Box::new([
+            encode_value(condition)?,
+            encode_value(then_value)?,
+            encode_value(else_value)?,
+        ])),
+        ExprKind::Binary { op, left, right }
+            if matches!(op, BinaryOp::Equal | BinaryOp::NotEqual)
+                && matches!(left.ty, Type::Array { .. } | Type::Named(_)) =>
+        {
+            Value::ConstantEqual {
+                negate: *op == BinaryOp::NotEqual,
+                operands: Box::new([encode_value(left)?, encode_value(right)?]),
+            }
+        }
         ExprKind::Binary { op, left, right } => Value::Binary {
             operator: *op,
             ty: Scalar::from_ir(&left.ty)?,
@@ -1234,6 +1268,7 @@ fn encode_statement(
             condition,
             then_body,
             else_body,
+            ..
         } => Operation::If {
             condition: encode_value(condition)?,
             then_body: encode_body(layout, then_body)?,
@@ -1349,7 +1384,9 @@ fn encode(
     )?;
     let ids = largest_ids(program);
     let format = data.formats(&records, || operation_version(program).0 >= 13);
-    let format = if exceeds_ir_ids(program, ids, prior_ir_capacity(format.map(|(ir, _)| ir))) {
+    let format = if format.is_none_or(|(ir, _)| ir < IR_VALUE_SELECTION)
+        && exceeds_ir_ids(program, ids, prior_ir_capacity(format.map(|(ir, _)| ir)))
+    {
         Some((IR_EXPANDED_IDS, VM_EXPANDED_IDS))
     } else {
         format
@@ -1421,6 +1458,8 @@ fn encode(
 
 struct Decoder<'a> {
     format_version: u16,
+    // Only the shared constant reader can enable these two data operations.
+    constant_operations: bool,
     source: &'a SourceFile,
     sources: &'a SourceMap,
     default_scope: Option<Span>,
@@ -1464,6 +1503,7 @@ impl<'a> Decoder<'a> {
             signatures: &[],
             constants,
             format_version,
+            constant_operations: false,
             source,
             sources,
             ids,
@@ -1535,6 +1575,7 @@ impl<'a> Decoder<'a> {
     fn register(&mut self, binding: Binding, mutable: bool) -> Result<BindingId, &'static str> {
         validate_name(&binding.name)?;
         self.require_type(binding.ty)?;
+        records::check_unpack(self.records, &binding.name, binding.ty, mutable)?;
         let id = BindingId(binding.id as usize);
         if id.0 >= ir_binding_limit(self.format_version) {
             return Err("binding id exceeds image format limit");
@@ -1753,6 +1794,47 @@ impl<'a> Decoder<'a> {
                 let value = Box::new(self.value(*value)?);
                 ValueType::from_ir(&value.ty)?.element()?;
                 (I64, ExprKind::ArrayLength { value })
+            }
+            Value::ConstantIf(_) | Value::ConstantEqual { .. } if !self.constant_operations => {
+                return Err("expected a checked constant declaration");
+            }
+            Value::ConstantIf(values) => {
+                let [test, yes, no] = *values;
+                let condition = Box::new(self.typed_value(test, Scalar::Bool)?);
+                let then_value = Box::new(self.value(yes)?);
+                let else_value = Box::new(self.value(no)?);
+                if then_value.ty != else_value.ty {
+                    return Err("constant branches have different types");
+                }
+                (
+                    then_value.ty.clone(),
+                    ExprKind::Conditional {
+                        syntax: crate::source::SelectionSyntax::If,
+                        condition,
+                        then_value,
+                        else_value,
+                    },
+                )
+            }
+            Value::ConstantEqual { negate, operands } => {
+                let [a, b] = *operands;
+                let left = Box::new(self.value(a)?);
+                let right = Box::new(self.value(b)?);
+                if left.ty != right.ty || !matches!(left.ty, Type::Array { .. } | Type::Named(_)) {
+                    return Err("expected matching constant aggregate types");
+                }
+                (
+                    Type::Bool,
+                    ExprKind::Binary {
+                        op: if negate {
+                            BinaryOp::NotEqual
+                        } else {
+                            BinaryOp::Equal
+                        },
+                        left,
+                        right,
+                    },
+                )
             }
             Value::Binary { .. } | Value::Not(_) | Value::BitNot { .. }
                 if self.format_version < 11 =>
@@ -2325,6 +2407,7 @@ impl<'a> Decoder<'a> {
                     return Err("if requires format 5");
                 }
                 StatementKind::If {
+                    branch: crate::ir::BranchOrigin::Condition,
                     condition: self.typed_value(condition, Scalar::Bool)?,
                     then_body: self.branch(then_body, result)?,
                     else_body: self.branch(else_body, result)?,
@@ -2870,7 +2953,10 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     let format = data
         .formats(&image.records, || split_index || required >= 13)
         .map(|(ir, _)| ir);
-    let required_format = if image.format_version == IR_EXPANDED_IDS {
+    let required_format = if format >= Some(IR_VALUE_SELECTION) {
+        // Formats since IR 62 already include the expanded IDs.
+        format
+    } else if image.format_version == IR_EXPANDED_IDS {
         if !exceeds_ir_ids(&program, largest_ids(&program), prior_ir_capacity(format)) {
             return Err("IR format exceeds the required capacity");
         }
@@ -2915,7 +3001,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     }
     functions::check_helpers(&program, image.format_version)?;
     if format == Some(IR_PROCESS_SESSIONS)
-        || (image.format_version == IR_EXPANDED_IDS && process::has_session_wrapper(&sources))
+        || (image.format_version >= IR_EXPANDED_IDS && process::has_session_wrapper(&sources))
     {
         process::check_session_calls(&program, &sources)?;
     }

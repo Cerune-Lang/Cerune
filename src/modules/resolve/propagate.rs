@@ -51,24 +51,44 @@ pub(super) fn target<'a>(
 }
 
 pub(super) fn expand(body: &mut Vec<Stmt>, target: Target<'_>) {
-    if !body
-        .iter()
-        .any(|s| matches!(s.kind, StmtKind::Propagate { .. }))
-    {
+    if !body.iter().any(|s| {
+        matches!(
+            s.kind,
+            StmtKind::Propagate { .. }
+                | StmtKind::TupleBinding {
+                    operator: Some(_),
+                    ..
+                }
+        )
+    }) {
         return;
     }
     let (success, failure) = target.family.variants();
-    for stmt in std::mem::take(body) {
-        let StmtKind::Propagate {
-            mutable,
-            name,
-            ty,
-            value,
-            operator,
-        } = stmt.kind
-        else {
-            body.push(stmt);
-            continue;
+    for (index, stmt) in std::mem::take(body).into_iter().enumerate() {
+        let (mutable, name, pattern, ty, value, operator) = match stmt.kind {
+            StmtKind::Propagate {
+                mutable,
+                name,
+                ty,
+                value,
+                operator,
+            } => (mutable, name, None, ty, value, operator),
+            StmtKind::TupleBinding {
+                mutable,
+                pattern,
+                operator: Some(operator),
+                type_spec: TypeSpec::Explicit(ty),
+                value,
+            } => {
+                // Keep temporary names stable when formatting moves the operator.
+                // The operator span still identifies each branch in the source.
+                let name = format!("$tuple_{index}");
+                (mutable, name, Some(pattern), ty, value, operator)
+            }
+            _ => {
+                body.push(stmt);
+                continue;
+            }
         };
         let capture = format!("$match_{name}");
         let mut input = target.output.clone();
@@ -132,16 +152,28 @@ pub(super) fn expand(body: &mut Vec<Stmt>, target: Target<'_>) {
             ty.clone(),
             payload_access(&capture, success, "value", operator),
         ));
-        body.push(Stmt {
-            kind: StmtKind::Binding {
+        let value = Expr {
+            kind: ExprKind::Variable(hidden),
+            span: operator,
+        };
+        let type_spec = TypeSpec::Explicit(ty);
+        let kind = match pattern {
+            Some(pattern) => StmtKind::TupleBinding {
+                mutable,
+                pattern,
+                operator: None,
+                type_spec,
+                value,
+            },
+            None => StmtKind::Binding {
                 mutable,
                 name,
-                type_spec: TypeSpec::Explicit(ty),
-                value: Expr {
-                    kind: ExprKind::Variable(hidden),
-                    span: operator,
-                },
+                type_spec,
+                value,
             },
+        };
+        body.push(Stmt {
+            kind,
             span: stmt.span,
         });
     }

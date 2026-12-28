@@ -184,6 +184,50 @@ impl Lowerer {
         }
         Ok(())
     }
+    // Read leaves directly from the captured subject. Discarded fields never
+    // need their own temporary or a copy of the enclosing tuple.
+    fn bind_payload<'a>(
+        &self,
+        pattern: &'a TuplePatternItem,
+        ty: &TypeRef,
+        value: Expr,
+        names: &mut HashSet<&'a str>,
+        body: &mut Vec<Stmt>,
+    ) -> Result<(), Diagnostic> {
+        match pattern {
+            TuplePatternItem::Name(name, span) if name != "_" => {
+                if !names.insert(name) {
+                    return Err(Diagnostic::new(
+                        format!("duplicate pattern binding {name}"),
+                        *span,
+                    ));
+                }
+                body.push(match_binding(name.clone(), ty.clone(), value));
+            }
+            TuplePatternItem::Name(..) => {}
+            TuplePatternItem::Tuple(tuple) => {
+                let fields = match &ty.kind {
+                    TypeRefKind::Named(name) if is_tuple_type(name) => self.types.get(name),
+                    _ => None,
+                }
+                .filter(|t| t.fields.len() == tuple.items.len())
+                .ok_or_else(|| {
+                    Diagnostic::new("tuple pattern does not match payload", tuple.span)
+                })?;
+                for (i, (part, field)) in tuple.items.iter().zip(&fields.fields).enumerate() {
+                    self.bind_payload(
+                        part,
+                        &field.type_ref,
+                        value.tuple_element(i, part.span()),
+                        names,
+                        body,
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn lower_match(
         &mut self,
         value: &mut Expr,
@@ -239,19 +283,13 @@ impl Lowerer {
                         field.name_span,
                     ));
                 }
-                if field.binding != "_" {
-                    if !bindings.insert(&field.binding) {
-                        return Err(Diagnostic::new(
-                            format!("duplicate pattern binding {}", field.binding),
-                            field.binding_span,
-                        ));
-                    }
-                    body.push(match_binding(
-                        field.binding.clone(),
-                        declared.type_ref.clone(),
-                        payload_access(&capture, &variant.name, &field.name, field.binding_span),
-                    ));
-                }
+                self.bind_payload(
+                    &field.binding,
+                    &declared.type_ref,
+                    payload_access(&capture, &variant.name, &field.name, field.binding.span()),
+                    &mut bindings,
+                    &mut body,
+                )?;
             }
             if let Some(field) = variant.fields.iter().find(|f| !fields.contains(&f.name)) {
                 return Err(Diagnostic::new(
@@ -358,10 +396,14 @@ impl Lowerer {
             StmtKind::Propagate { operator, .. } => {
                 return Err(crate::modules::invalid_propagation(*operator));
             }
+            StmtKind::TupleBinding { .. } => {
+                unreachable!("tuple bindings expand before type checking")
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding { value, .. }
             | StmtKind::Print { value }
-            | StmtKind::Call { value } => self.expr(value)?,
+            | StmtKind::Call { value }
+            | StmtKind::Defer { value } => self.expr(value)?,
             StmtKind::Assignment { target, value } => {
                 for AssignmentProjection::Index { index, .. } in &mut target.projections {
                     self.expr(index)?;
@@ -418,6 +460,16 @@ impl Lowerer {
                 for operand in slice.operands_mut() {
                     self.expr(operand)?;
                 }
+            }
+            ExprKind::Conditional {
+                condition,
+                then_value,
+                else_value,
+                ..
+            } => {
+                self.expr(condition)?;
+                self.expr(then_value)?;
+                self.expr(else_value)?;
             }
             ExprKind::Match { value, arms } => {
                 let mut lowered_arms = arms.clone();
@@ -708,6 +760,7 @@ fn match_expression(body: &[Stmt]) -> Expr {
         } => Expr {
             span: first.span,
             kind: ExprKind::Conditional {
+                syntax: crate::source::SelectionSyntax::Match,
                 condition: Box::new(condition.clone()),
                 then_value: Box::new(match_expression(then_body)),
                 else_value: Box::new(match_expression(else_body)),

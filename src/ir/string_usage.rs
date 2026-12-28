@@ -139,6 +139,7 @@ fn string_statement(statement: &Statement) -> Option<Span> {
             condition,
             then_body,
             else_body,
+            ..
         } => string_expr(condition)
             .or_else(|| string_statements(then_body))
             .or_else(|| string_statements(else_body)),
@@ -171,9 +172,15 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         ExprKind::ArrayAllocate { length: value, .. } | ExprKind::ArrayReleaseOwner { value } => {
             string_expr(value)
         }
-        ExprKind::Let { .. } | ExprKind::Conditional { .. } => {
-            unreachable!("match expressions are lowered before code generation")
-        }
+        ExprKind::Let { value, body, .. } => string_expr(value).or_else(|| string_expr(body)),
+        ExprKind::Conditional {
+            condition,
+            then_value,
+            else_value,
+            ..
+        } => string_expr(condition)
+            .or_else(|| string_expr(then_value))
+            .or_else(|| string_expr(else_value)),
         ExprKind::Constant { value, .. } => string_expr(value),
         ExprKind::StringFromUtf8Bytes { bytes, start, end } => string_expr(bytes)
             .or_else(|| string_expr(start))

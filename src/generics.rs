@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 mod callable;
 mod infer;
+mod tuples;
 mod types;
 
 pub(crate) struct Lowered {
@@ -97,6 +98,16 @@ fn check_protected_expression(expr: &Expr) -> Result<(), Diagnostic> {
             check_protected_expression(base)?;
             check_protected_expression(index)
         }
+        ExprKind::Conditional {
+            condition,
+            then_value,
+            else_value,
+            ..
+        } => {
+            check_protected_expression(condition)?;
+            check_protected_expression(then_value)?;
+            check_protected_expression(else_value)
+        }
         ExprKind::Unary { value, .. } => check_protected_expression(value),
         ExprKind::Binary { left, right, .. } | ExprKind::Logical { left, right, .. } => {
             check_protected_expression(left)?;
@@ -147,7 +158,6 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
     let mut functions = HashMap::new();
     let mut evidence = infer::Evidence::default();
     evidence.scopes.push(HashMap::new());
-    let mut callables = callable::Callables::default();
     let globals: HashSet<_> = program
         .items
         .iter()
@@ -192,18 +202,6 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
                 ));
             }
             if d.generic_parameters.is_empty() {
-                if let ReturnTypeRef::Value(TypeRef {
-                    kind: TypeRefKind::Function { parameters, result },
-                    span,
-                }) = &d.return_type
-                {
-                    let key = callables.signature(parameters.iter(), result, *span)?;
-                    let ty = ReturnTypeRef::Value(TypeRef {
-                        kind: TypeRefKind::Named(key),
-                        span: *span,
-                    });
-                    evidence.result(&d.name, &ty, &HashMap::new());
-                }
                 continue;
             }
             if matches!(
@@ -239,23 +237,10 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             templates.insert(d.name.clone(), d.clone());
         }
     }
-    if !templates.is_empty() {
-        for item in &program.items {
-            if let Item::FunctionDefinition(d) = item
-                && d.generic_parameters.is_empty()
-            {
-                evidence.result(&d.name, &d.return_type, &HashMap::new());
-            } else if let Item::ConstantDefinition(c) = item
-                && matches!(c.type_ref.kind, TypeRefKind::Named(_))
-            {
-                evidence
-                    .constants
-                    .insert(c.name.clone(), c.type_ref.clone());
-            }
-        }
-    }
     let mut expander = Expander {
-        callables,
+        tuples: tuples::Tuples::default(),
+        result_type: None,
+        callables: callable::Callables::default(),
         functions,
         evidence,
         source: program,
@@ -278,8 +263,42 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
         Item::TypeDefinition(d) => d.generic_parameters.is_empty(),
         _ => true,
     });
+    // Forward calls need the same concrete type as calls after the definition.
+    // Resolve nested tuples and callbacks before comparing inferred arguments.
     for item in &mut output.items {
-        expander.item(item)?;
+        if let Item::FunctionDefinition(d) = item
+            && let ReturnTypeRef::Value(ty) = &mut d.return_type
+        {
+            expander.ty(ty)?;
+            expander
+                .evidence
+                .result(&d.name, &d.return_type, &HashMap::new());
+        }
+        if let Item::ConstantDefinition(c) = item {
+            expander.ty(&mut c.type_ref)?;
+            expander
+                .evidence
+                .constants
+                .insert(c.name.clone(), c.type_ref.clone());
+        }
+    }
+    let input = std::mem::take(&mut output.items);
+    output.items.reserve(input.len());
+    for mut item in input {
+        if let Item::Statement(
+            stmt @ Stmt {
+                kind: StmtKind::TupleBinding { .. },
+                ..
+            },
+        ) = item
+        {
+            output
+                .items
+                .extend(expander.unpack(stmt)?.into_iter().map(Item::Statement));
+        } else {
+            expander.item(&mut item)?;
+            output.items.push(item);
+        }
     }
     // A field default can instantiate a function whose body in turn uses another type.
     loop {
@@ -314,6 +333,13 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
         })?;
         output.items.push(item);
     }
+    output.items.extend(
+        expander
+            .tuples
+            .definitions
+            .into_iter()
+            .map(Item::TypeDefinition),
+    );
     expander.callables.finish(&mut output)?;
     Ok(Lowered {
         type_origins: expander.type_origins,
@@ -370,6 +396,8 @@ pub(crate) fn resolve_wrapping(
 }
 
 struct Expander<'a> {
+    tuples: tuples::Tuples,
+    result_type: Option<TypeRef>,
     callables: callable::Callables,
     functions: HashMap<&'a str, &'a FunctionDefinition>,
     evidence: infer::Evidence,
@@ -434,6 +462,13 @@ impl Expander<'_> {
     fn ty(&mut self, ty: &mut TypeRef) -> Result<(), Diagnostic> {
         match &mut ty.kind {
             TypeRefKind::Function { parameters, result } => {
+                // Check the concrete callback signature, including a generic result.
+                for input in parameters.iter_mut() {
+                    self.ty(input)?;
+                }
+                if let ReturnTypeRef::Value(output) = result.as_mut() {
+                    self.ty(output)?;
+                }
                 ty.kind = TypeRefKind::Named(self.callables.signature(
                     parameters.iter(),
                     result,
@@ -481,6 +516,25 @@ impl Expander<'_> {
         }
         Ok(())
     }
+    fn length_argument(&self, ty: &TypeRef) -> Result<usize, Diagnostic> {
+        let TypeRefKind::Named(name) = &ty.kind else {
+            return Err(Diagnostic::new(
+                "generic length requires a positive integer literal or constant name",
+                ty.span,
+            ));
+        };
+        Ok(match self.substitutions.get(name) {
+            Some(Argument::Length(value)) => *value,
+            Some(Argument::Type(_)) => {
+                return Err(Diagnostic::new(
+                    "type parameter used as a generic length",
+                    ty.span,
+                ));
+            }
+            None => crate::array_lengths::resolve_length(self.source, name, ty.span)?,
+        })
+    }
+
     fn instantiate(
         &mut self,
         call: &GenericCall,
@@ -518,22 +572,7 @@ impl Expander<'_> {
                 }
                 (true, GenericArgument::Type(ty)) => {
                     argument_spans.push(ty.span);
-                    let TypeRefKind::Named(name) = &ty.kind else {
-                        return Err(Diagnostic::new(
-                            "generic length requires a positive integer literal or constant name",
-                            ty.span,
-                        ));
-                    };
-                    Argument::Length(match self.substitutions.get(name) {
-                        Some(Argument::Length(value)) => *value,
-                        Some(Argument::Type(_)) => {
-                            return Err(Diagnostic::new(
-                                "type parameter used as a generic length",
-                                ty.span,
-                            ));
-                        }
-                        None => crate::array_lengths::resolve_length(self.source, name, ty.span)?,
-                    })
+                    Argument::Length(self.length_argument(ty)?)
                 }
                 (false, GenericArgument::Type(ty)) => {
                     argument_spans.push(ty.span);
@@ -610,6 +649,26 @@ impl Expander<'_> {
         definition.name = name.clone();
         let mut trace = self.active.clone();
         trace.push((call.name.clone(), span));
+        // A caller can unpack or invoke the result before we expand the body.
+        if let ReturnTypeRef::Value(ty) = &mut definition.return_type
+            && (tuples::contains_tuple(ty)
+                || matches!(
+                    ty.kind,
+                    TypeRefKind::Array { .. }
+                        | TypeRefKind::ArrayConstant { .. }
+                        | TypeRefKind::DynamicArray { .. }
+                        | TypeRefKind::Function { .. }
+                )
+                || (matches!(ty.kind, TypeRefKind::Applied(_))
+                    && substitutions
+                        .values()
+                        .any(|arg| matches!(arg, Argument::Type(t) if tuples::contains_tuple(t)))))
+        {
+            let previous = std::mem::replace(&mut self.substitutions, substitutions);
+            let result = self.ty(ty);
+            substitutions = std::mem::replace(&mut self.substitutions, previous);
+            result?;
+        }
         self.evidence
             .result(&name, &definition.return_type, &substitutions);
         self.pending.push_back(Pending {
@@ -624,6 +683,7 @@ impl Expander<'_> {
             TypeRefKind::Named(n)
                 if Type::from_name(n).is_some()
                     || self.callables.has(n)
+                    || self.tuples.has(n)
                     || self.type_origins.iter().any(|(name, _)| name == n)
                     || self.declared_types.contains_key(n.as_str()) =>
             {
@@ -644,22 +704,23 @@ impl Expander<'_> {
         for p in &mut d.parameters {
             self.binding(&p.name, p.name_span)?;
             self.ty(&mut p.type_ref)?;
-            if !self.templates.is_empty() || self.callables.active() {
-                self.evidence.bind(&p.name, Some(p.type_ref.clone()));
-            }
+            self.evidence.bind(&p.name, Some(p.type_ref.clone()));
         }
         if let ReturnTypeRef::Value(ty) = &mut d.return_type {
             self.ty(ty)?;
+            self.result_type = Some(ty.clone());
+            self.evidence
+                .result(&d.name, &d.return_type, &HashMap::new());
         }
         self.statements(&mut d.body)?;
+        self.result_type = None;
         self.evidence.scopes = saved;
         Ok(())
     }
     fn item(&mut self, item: &mut Item) -> Result<(), Diagnostic> {
         match item {
             Item::ConstantDefinition(d) => {
-                self.ty(&mut d.type_ref)?;
-                self.expr(&mut d.value)?;
+                self.expr_expected(&mut d.value, Some(&d.type_ref))?;
             }
             Item::TypeDefinition(d) => {
                 for field in d
@@ -669,7 +730,7 @@ impl Expander<'_> {
                 {
                     self.ty(&mut field.type_ref)?;
                     if let Some(value) = &mut field.default {
-                        self.expr(value)?;
+                        self.expr_expected(value, Some(&field.type_ref))?;
                     }
                 }
             }
@@ -684,26 +745,43 @@ impl Expander<'_> {
         }
         Ok(())
     }
-    fn statements(&mut self, body: &mut [Stmt]) -> Result<(), Diagnostic> {
+    fn statements(&mut self, body: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
         self.evidence.scopes.push(HashMap::new());
-        for s in body {
-            self.statement(s)?;
+        if body
+            .iter()
+            .any(|s| matches!(s.kind, StmtKind::TupleBinding { .. }))
+        {
+            let input = std::mem::take(body);
+            body.reserve(input.len());
+            for mut s in input {
+                if matches!(s.kind, StmtKind::TupleBinding { .. }) {
+                    body.extend(self.unpack(s)?);
+                } else {
+                    self.statement(&mut s)?;
+                    body.push(s);
+                }
+            }
+        } else {
+            for s in body {
+                self.statement(s)?;
+            }
         }
         self.evidence.scopes.pop();
         Ok(())
     }
-    fn match_arm(&mut self, arm: &mut MatchArm) -> Result<(), Diagnostic> {
+    fn match_arm(
+        &mut self,
+        arm: &mut MatchArm,
+        expected: Option<&TypeRef>,
+    ) -> Result<(), Diagnostic> {
         self.variant(&mut arm.variant, &mut arm.type_arguments, arm.variant_span)?;
         self.evidence.scopes.push(HashMap::new());
-        for field in &arm.fields {
-            self.binding(&field.binding, field.binding_span)?;
-            self.evidence.bind(&field.binding, None);
-        }
+        self.bind_arm_fields(arm)?;
         if let Some(guard) = &mut arm.guard {
             self.expr(guard)?;
         }
         if let Some(result) = &mut arm.result {
-            self.expr(result)?;
+            self.expr_expected(result, expected)?;
         }
         self.statements(&mut arm.body)?;
         self.evidence.scopes.pop();
@@ -715,6 +793,12 @@ impl Expander<'_> {
             StmtKind::Propagate { operator, .. } => {
                 return Err(crate::modules::invalid_propagation(*operator));
             }
+            StmtKind::TupleBinding { .. } => {
+                return Err(Diagnostic::new(
+                    "a tuple declaration needs a statement list",
+                    statement.span,
+                ));
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding {
                 name,
@@ -724,13 +808,16 @@ impl Expander<'_> {
             } => {
                 self.binding(name, statement.span)?;
                 self.spec(type_spec)?;
-                self.expr(value)?;
-                if !self.templates.is_empty() || self.callables.active() {
-                    let known = match type_spec {
-                        TypeSpec::Explicit(ty) => Some(ty.clone()),
-                        TypeSpec::Infer => self.evidence(value),
-                    };
-                    self.evidence.bind(name, known);
+                let expected = match type_spec {
+                    TypeSpec::Explicit(ty) => Some(&*ty),
+                    TypeSpec::Infer => None,
+                };
+                self.expr_expected(value, expected)?;
+                if let Some(known) = expected.cloned().or_else(|| self.evidence(value)) {
+                    self.evidence.bind(name, Some(known));
+                } else {
+                    let fallback = self.value_type(value)?;
+                    self.evidence.bind_default(name, fallback);
                 }
             }
             StmtKind::Assignment { target, value } => {
@@ -738,12 +825,19 @@ impl Expander<'_> {
                 for AssignmentProjection::Index { index, .. } in &mut target.projections {
                     self.expr(index)?;
                 }
-                self.expr(value)?;
+                let mut hint = self.evidence.local_type(&target.name);
+                for _ in &target.projections {
+                    hint = hint.and_then(tuples::element_type);
+                }
+                self.expr_expected(value, hint.as_ref())?;
             }
-            StmtKind::Print { value } | StmtKind::Call { value } => self.expr(value)?,
+            StmtKind::Print { value } | StmtKind::Call { value } | StmtKind::Defer { value } => {
+                self.expr(value)?
+            }
             StmtKind::Return { value } => {
                 if let Some(v) = value {
-                    self.expr(v)?;
+                    let result = self.result_type.clone();
+                    self.expr_expected(v, result.as_ref())?;
                 }
             }
             StmtKind::If {
@@ -791,22 +885,27 @@ impl Expander<'_> {
                     }
                 }
                 self.evidence.scopes.push(HashMap::new());
-                for b in index.iter().chain(std::iter::once(&*element)) {
-                    self.evidence.bind(
-                        &b.name,
-                        match &b.type_spec {
-                            TypeSpec::Explicit(t) => Some(t.clone()),
-                            TypeSpec::Infer => None,
-                        },
+                let element_ty = match &element.type_spec {
+                    TypeSpec::Explicit(t) => Some(t.clone()),
+                    TypeSpec::Infer => self.value_type(value)?.and_then(tuples::element_type),
+                };
+                if let Some(index) = index {
+                    self.evidence.bind_default(
+                        &index.name,
+                        Some(TypeRef {
+                            kind: TypeRefKind::Named("i64".into()),
+                            span: index.span,
+                        }),
                     );
                 }
+                self.evidence.bind(&element.name, element_ty);
                 self.statements(body)?;
                 self.evidence.scopes.pop();
             }
             StmtKind::Match { value, arms } => {
                 self.expr(value)?;
                 for arm in arms {
-                    self.match_arm(arm)?;
+                    self.match_arm(arm, None)?;
                 }
             }
             StmtKind::BindingElse {
@@ -816,7 +915,7 @@ impl Expander<'_> {
                 ..
             } => {
                 self.expr(value)?;
-                self.match_arm(arm)?;
+                self.match_arm(arm, None)?;
                 self.statements(otherwise)?;
             }
             StmtKind::Flush | StmtKind::Break | StmtKind::Continue => {}
@@ -824,6 +923,13 @@ impl Expander<'_> {
         Ok(())
     }
     fn expr(&mut self, expr: &mut Expr) -> Result<(), Diagnostic> {
+        self.expr_expected(expr, None)
+    }
+    fn expr_expected(
+        &mut self,
+        expr: &mut Expr,
+        expected: Option<&TypeRef>,
+    ) -> Result<(), Diagnostic> {
         resolve_wrapping(expr, |name| self.functions.contains_key(name))?;
         match &mut expr.kind {
             ExprKind::FunctionRef {
@@ -843,29 +949,41 @@ impl Expander<'_> {
                     self.expr(operand)?;
                 }
             }
+            ExprKind::Conditional {
+                condition,
+                then_value,
+                else_value,
+                ..
+            } => {
+                self.expr(condition)?;
+                self.expr_expected(then_value, expected)?;
+                let hint = if expected.is_none() && tuples::needs_context(else_value) {
+                    self.value_type(then_value)?
+                } else {
+                    None
+                };
+                self.expr_expected(else_value, expected.or(hint.as_ref()))?;
+            }
             ExprKind::Match { value, arms } => {
-                let mut statement = Stmt {
-                    kind: StmtKind::Match {
-                        value: *value.clone(),
-                        arms: arms.clone(),
-                    },
-                    span: expr.span,
-                };
-                self.statement(&mut statement)?;
-                let StmtKind::Match {
-                    value: new_value,
-                    arms: new_arms,
-                } = statement.kind
-                else {
-                    unreachable!()
-                };
-                **value = new_value;
-                *arms = new_arms;
+                self.expr(value)?;
+                if let Some((first, rest)) = arms.split_first_mut() {
+                    self.match_arm(first, expected)?;
+                    let hint = if expected.is_none()
+                        && rest.iter().any(|arm| {
+                            arm.result
+                                .as_ref()
+                                .is_some_and(|r| tuples::needs_context(r))
+                        }) {
+                        self.arm_type(first)?
+                    } else {
+                        None
+                    };
+                    for arm in rest {
+                        self.match_arm(arm, expected.or(hint.as_ref()))?;
+                    }
+                }
             }
             ExprKind::GenericCall(call) => {
-                for argument in &mut call.arguments {
-                    self.expr(argument)?;
-                }
                 if call.name == "array_repeat" {
                     let [GenericArgument::Type(ty)] = call.generic_arguments.as_mut_slice() else {
                         return Err(Diagnostic::new(
@@ -877,7 +995,15 @@ impl Expander<'_> {
                     self.array_length_uses
                         .extend(crate::array_lengths::resolve_type(self.source, ty)?);
                     self.types.push(ty.clone());
+                    for (idx, value) in call.arguments.iter_mut().enumerate() {
+                        self.expr_expected(value, (idx == 0).then_some(&*ty))?;
+                    }
                     return Ok(());
+                }
+                for (index, argument) in call.arguments.iter_mut().enumerate() {
+                    let hint =
+                        self.parameter_hint(&call.name, index, argument, &call.generic_arguments)?;
+                    self.expr_expected(argument, hint.as_ref())?;
                 }
                 let name = self.instantiate(call, expr.span, false)?;
                 expr.kind = ExprKind::Call {
@@ -909,6 +1035,10 @@ impl Expander<'_> {
                 base,
                 fields,
             } => {
+                if type_name == TUPLE {
+                    *type_name = self.tuple_literal(fields, expected, expr.span)?;
+                    return Ok(());
+                }
                 if type_name.contains("::") {
                     self.variant(type_name, type_arguments, *type_name_span)?;
                 } else if !type_arguments.is_empty() || self.generic_type(type_name).is_some() {
@@ -920,7 +1050,8 @@ impl Expander<'_> {
                     self.expr(base)?;
                 }
                 for field in fields {
-                    self.expr(&mut field.value)?;
+                    let hint = self.field_hint(type_name, &field.name, &field.value)?;
+                    self.expr_expected(&mut field.value, hint.as_ref())?;
                 }
             }
             ExprKind::Call {
@@ -928,8 +1059,17 @@ impl Expander<'_> {
                 name_span,
                 arguments,
             } => {
-                for arg in arguments.iter_mut() {
-                    self.expr(arg)?;
+                let optional_types = self.tuple_call_hints(name, arguments)?;
+                let mut element = None;
+                for (index, arg) in arguments.iter_mut().enumerate() {
+                    let hint = self.parameter_hint(name, index, arg, &optional_types)?;
+                    self.expr_expected(arg, hint.as_ref().or(element.as_ref()))?;
+                    if index == 0
+                        && matches!(name.as_str(), "array_append" | "array_try_push")
+                        && !self.functions.contains_key(name.as_str())
+                    {
+                        element = self.value_type(arg)?.and_then(tuples::element_type);
+                    }
                 }
                 if name == "invoke" && !self.functions.contains_key("invoke") {
                     let ty = arguments.first().and_then(|arg| self.evidence(arg));
@@ -952,12 +1092,44 @@ impl Expander<'_> {
                 }
             }
             ExprKind::Array(arguments) => {
-                for argument in arguments {
-                    self.expr(argument)?;
+                let element = match expected.map(|t| &t.kind) {
+                    Some(
+                        TypeRefKind::Array { element, .. }
+                        | TypeRefKind::ArrayConstant { element, .. }
+                        | TypeRefKind::DynamicArray { element },
+                    ) => Some(element.as_ref()),
+                    _ => None,
+                };
+                if let Some((first, rest)) = arguments.split_first_mut() {
+                    self.expr_expected(first, element)?;
+                    let hint = if element.is_none() && rest.iter().any(tuples::needs_context) {
+                        self.value_type(first)?
+                    } else {
+                        None
+                    };
+                    for argument in rest {
+                        self.expr_expected(argument, element.or(hint.as_ref()))?;
+                    }
                 }
             }
             ExprKind::Unary { value, .. } | ExprKind::FieldAccess { base: value, .. } => {
                 self.expr(value)?
+            }
+            ExprKind::Binary {
+                op: BinaryOp::Equal | BinaryOp::NotEqual,
+                left,
+                right,
+            } if tuples::needs_context(right) || tuples::needs_context(left) => {
+                // Only type information flows from the other operand. The HIR
+                // keeps source order even when the literal is on the left.
+                let (typed, literal) = if tuples::needs_context(right) {
+                    (left, right)
+                } else {
+                    (right, left)
+                };
+                self.expr(typed)?;
+                let hint = self.value_type(typed)?;
+                self.expr_expected(literal, hint.as_ref())?;
             }
             ExprKind::Binary { left, right, .. }
             | ExprKind::Logical { left, right, .. }

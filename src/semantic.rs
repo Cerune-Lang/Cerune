@@ -170,7 +170,10 @@ impl SemanticModel {
                 let arguments = applied
                     .arguments
                     .iter()
-                    .map(|ty| self.resolve_type_ref(ty).map(|ty| self.type_name(ty)))
+                    .map(|ty| {
+                        self.resolve_type_ref(ty)
+                            .map(|ty| self.specialization_key(&ty))
+                    })
                     .collect::<SemanticResult<Vec<_>>>()?;
                 let id = self
                     .type_instances
@@ -244,6 +247,19 @@ impl SemanticModel {
         Ok(ty)
     }
 
+    // Specializations use interned product names, even when diagnostics
+    // display the element types of a tuple.
+    fn specialization_key(&self, ty: &Type) -> String {
+        match ty {
+            Type::Named(id) => self.type_definition(*id).name.clone(),
+            Type::DynamicArray { element } => format!("[{}]", self.specialization_key(element)),
+            Type::Array { element, length } => {
+                format!("[{}; {length}]", self.specialization_key(element))
+            }
+            _ => self.type_name(ty.clone()),
+        }
+    }
+
     pub fn type_name(&self, ty: Type) -> String {
         match ty {
             Type::Bool => "bool".into(),
@@ -251,7 +267,20 @@ impl SemanticModel {
             Type::Integer(integer) => integer.name().into(),
             Type::F32 => "f32".into(),
             Type::F64 => "f64".into(),
-            Type::Named(id) => self.type_definition(id).name.clone(),
+            Type::Named(id) => {
+                let definition = self.type_definition(id);
+                if crate::ast::is_tuple_type(&definition.name) {
+                    let fields = definition
+                        .fields
+                        .iter()
+                        .map(|f| self.type_name(f.ty.clone()))
+                        .collect::<Vec<_>>();
+                    let comma = if fields.len() == 1 { "," } else { "" };
+                    format!("({}{comma})", fields.join(", "))
+                } else {
+                    definition.name.clone()
+                }
+            }
             Type::DynamicArray { element } => format!("[{}]", self.type_name(*element)),
             Type::Array { element, length } => {
                 format!("[{}; {length}]", self.type_name(*element))
@@ -287,6 +316,18 @@ pub fn analyze(program: &Program) -> SemanticResult<SemanticModel> {
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
     let mut model = analyze_lowered(&program).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
+    for definition in &model.type_definitions {
+        if ast::is_tuple_type(&definition.name) {
+            let arguments = definition
+                .fields
+                .iter()
+                .map(|field| model.specialization_key(&field.ty))
+                .collect();
+            model
+                .type_instances
+                .insert((ast::TUPLE.to_owned(), arguments), definition.id);
+        }
+    }
     for (name, origin) in lowered.type_origins {
         model
             .type_instances
@@ -889,6 +930,9 @@ fn check_statements(
             StmtKind::Propagate { operator, .. } => {
                 return Err(crate::modules::invalid_propagation(*operator));
             }
+            StmtKind::TupleBinding { .. } => {
+                unreachable!("tuple bindings expand before type checking")
+            }
             StmtKind::Block(body) => {
                 scopes.push(HashMap::new());
                 check_statements(body, scopes, loop_depth, return_type, model)?;
@@ -1103,7 +1147,7 @@ fn check_statements(
                 model.expr_type(value, bindings)?;
             }
 
-            StmtKind::Call { value } => {
+            StmtKind::Call { value } | StmtKind::Defer { value } => {
                 if let ExprKind::Binary {
                     op: BinaryOp::Wrapping(op),
                     ..
@@ -1138,6 +1182,25 @@ fn check_statements(
                 else {
                     unreachable!("parser only creates call statements from calls")
                 };
+                if matches!(statement.kind, StmtKind::Defer { .. }) {
+                    if matches!(name.as_str(), "array_try_push" | "array_reserve") {
+                        return Err(Diagnostic::new(
+                            format!(
+                                "defer saves argument values, but `{name}` needs a mutable array binding"
+                            ),
+                            *name_span,
+                        ));
+                    }
+                    if let Some(arg) = arguments
+                        .iter()
+                        .find(|arg| matches!(arg.kind, ExprKind::BorrowSlice(_)))
+                    {
+                        return Err(Diagnostic::new(
+                            "defer saves argument values until block exit; a borrowed slice lasts only for the call",
+                            arg.span,
+                        ));
+                    }
+                }
                 if let ReturnType::Value(ty) =
                     check_call(name, *name_span, arguments, bindings, model)?
                 {
@@ -1352,10 +1415,19 @@ fn type_of_expr_expected(
             condition,
             then_value,
             else_value,
+            syntax,
         } => {
-            if type_of_expr_expected(condition, bindings, Some(Type::Bool), model)? != Type::Bool {
+            let test = type_of_expr_expected(condition, bindings, Some(Type::Bool), model)?;
+            if test != Type::Bool {
                 return Err(Diagnostic::new(
-                    "match guard must have type bool",
+                    match syntax {
+                        crate::source::SelectionSyntax::Match => {
+                            "match guard must have type bool".into()
+                        }
+                        crate::source::SelectionSyntax::If => {
+                            format!("if condition must be bool, found {}", model.type_name(test))
+                        }
+                    },
                     condition.span,
                 ));
             }
@@ -1368,7 +1440,16 @@ fn type_of_expr_expected(
             )?;
             if ty != other {
                 return Err(Diagnostic::new(
-                    "match expression arms must have the same type",
+                    match syntax {
+                        crate::source::SelectionSyntax::Match => {
+                            "match expression arms must have the same type".into()
+                        }
+                        crate::source::SelectionSyntax::If => format!(
+                            "both branches must have the same type, expected {}, found {}",
+                            model.type_name(ty),
+                            model.type_name(other)
+                        ),
+                    },
                     else_value.span,
                 ));
             }
@@ -3018,6 +3099,31 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn deferred_calls_require_void_results_and_owned_arguments() {
+        for (source, message) in [
+            (
+                "fn result()->i64{return 1;} defer result();",
+                "result of function `result` must be used",
+            ),
+            (
+                "fn show(borrow a:[i64])->void{} a: = [1]; defer show(borrow a);",
+                "borrowed slice",
+            ),
+            (
+                "mut a:[i64]=array_copy([1]); defer array_reserve(a,2);",
+                "mutable array binding",
+            ),
+            (
+                "mut a:[i64]=array_copy([1]); defer array_try_push(a,2);",
+                "mutable array binding",
+            ),
+        ] {
+            let error = check(&parse(lex(source).unwrap()).unwrap()).unwrap_err();
+            assert!(error.message().contains(message), "{source}: {error:?}");
+        }
     }
 
     #[test]

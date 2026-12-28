@@ -1,4 +1,4 @@
-use super::{EXAMPLE, Reply, echo_exchange};
+use super::{EXAMPLE, REPLIES, Reply, echo_exchange, traced_echo_exchange};
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -59,17 +59,14 @@ fn wat_client_matches_the_interpreted_exchange() {
     let module = fs::read_to_string(&artifact).unwrap();
     assert_eq!(module.matches("(export ").count(), 1);
     assert!(module.contains("(export \"main\" (func $main))"));
-    for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
+    for reply in REPLIES {
         echo_exchange(&mut run(), reply);
     }
     assert_eq!(checked(run().arg("--")).stdout, b"Unregistered{}\n");
     emit(Path::new(EXAMPLE), &["--with-trace"]);
-    let trace = dir.path().join("tcp.jsonl");
-    echo_exchange(
-        run().arg("--trace").arg(&trace).arg("--trace-tcp"),
-        Reply::EarlyEof,
-    );
-    super::check_echo_trace(&trace, Reply::EarlyEof);
+    for reply in [Reply::Complete, Reply::MissingGreeting, Reply::EarlyEof] {
+        traced_echo_exchange(&mut run(), reply);
+    }
     // A UTF-8 name and a 17-byte payload both cross the eight-byte Wasm import chunks.
     let entry = dir.path().join("multiple-chunks.ceru");
     let name = "折り返し先";
@@ -259,7 +256,7 @@ fn native_release_runs_the_packaged_echo_and_checks_the_link_inputs() {
         );
         assert_eq!(digest(&moved.join("build").join(name)), hash);
         let executable = moved.join(released["entry"].as_str().unwrap());
-        for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
+        for reply in REPLIES {
             echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
         }
         // Keep the ar header and object types intact, but change a member's bytes.
@@ -524,7 +521,7 @@ void inspect_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, const void *config) 
         fs::write(&artifact, observed).unwrap();
     }
     let executable = link(&artifact, None);
-    for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
+    for reply in REPLIES {
         echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
     }
     assert_eq!(
@@ -598,16 +595,9 @@ void inspect_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, const void *config) 
         );
     }
     let executable = link(&artifact, (extension != "c").then_some(runtime.as_path()));
-    let trace = dir.path().join("events.jsonl");
-    echo_exchange(
-        Command::new(&executable)
-            .arg("--cerune-runtime-v1")
-            .arg("--trace")
-            .arg(&trace)
-            .arg("--trace-tcp"),
-        Reply::EarlyEof,
-    );
-    super::check_echo_trace(&trace, Reply::EarlyEof);
+    for reply in [Reply::Complete, Reply::MissingGreeting, Reply::EarlyEof] {
+        traced_echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
+    }
 
     // One entry parses file and TCP settings, initializes the subprocess context,
     // and hands the arguments after the delimiter to the Cerune program.
@@ -663,7 +653,7 @@ print(inspect(1,2,3,4,5,6,7,8));
                 .arg(&artifact),
         );
         let executable = link(&artifact, None);
-        for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
+        for reply in REPLIES {
             echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
         }
     }

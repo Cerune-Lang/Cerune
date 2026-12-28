@@ -137,6 +137,7 @@ fn lower_function(function: &cerune_ir::FunctionDefinition, strings: &mut Vec<St
     Function {
         declaration: function.span,
         id: function.id.0,
+        trace_conditions: crate::ir::traces_source_conditions(function.lowering),
         name: function.name.clone(),
         parameters,
         return_type,
@@ -421,11 +422,12 @@ impl Lowerer<'_> {
             }
 
             cerune_ir::StatementKind::If {
+                branch,
                 condition,
                 then_body,
                 else_body,
             } => {
-                let if_condition = Some((condition.id, condition.span));
+                let if_condition = branch.node(condition).map(|id| (id, condition.span));
                 let condition = self.lower_expr(condition);
                 let then_label = self.next_label();
                 let else_label = self.next_label();

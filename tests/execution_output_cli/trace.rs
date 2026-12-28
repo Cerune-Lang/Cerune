@@ -211,8 +211,82 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
     .unwrap();
     let implicit = dir.join("main.ceru");
     fs::write(&implicit, "fn main()->void { if true { print(7); } }").unwrap();
+    let protected = dir.join("protected.ceru");
+    fs::write(
+        &protected,
+        r#"import "std:runtime" as rt;
+           fn ready(n:i64)->bool {print(n);return n>0;}
+           fn pick(n:i64)->i64 {return if ready(n) {12/n} else {9/n};}
+           print(pick(4));
+           print(rt::attempt::<i64>(pick(0)));
+           print(rt::attempt::<i64>(if ready(3) {pick(3)} else {1/0}));
+           print(rt::attempt::<i64>(if 1/0>0 {3} else {4}));"#,
+    )
+    .unwrap();
+    let predicate_stop = dir.join("predicate-stop.ceru");
+    fs::write(
+        &predicate_stop,
+        r#"import "std:collections::search" as items;
+           fn test(n:i64)->bool { print(n); return 12/n > 6; }
+           values:[i64;3]=[2,0,1];
+           print(items::position_if(borrow values,fn test));"#,
+    )
+    .unwrap();
+    let cleanup_stop = dir.join("cleanup-stop.ceru");
+    fs::write(
+        &cleanup_stop,
+        "fn emit(n:i64)->void { print(n); }
+         fn close(n:i64)->void { print(10/n); }
+         fn read(n:i64)->i64 {
+             defer emit(9);
+             defer close(n);
+             print(7);
+             return n+1;
+         }
+         print(read(0));",
+    )
+    .unwrap();
+    let guard_stop = dir.join("tuple-guard-stop.ceru");
+    fs::write(
+        &guard_stop,
+        r#"enum Pair { Found { pair: (i64, i64) } }
+           fn load() -> Pair { print(17); return Pair::Found { pair: (1, 0) }; }
+           match load() {
+               Pair::Found { pair: (x, y) } if x / y > 0 => { print(18); },
+               Pair::Found { pair: _ } => { print(19); },
+           }"#,
+    )
+    .unwrap();
+    let tuple_stop = dir.join("tuple-stop.ceru");
+    fs::write(
+        &tuple_stop,
+        "fn mark(n:i64)->i64 { print(n); return n; }
+         (first, _, last): = (mark(1), mark(2) / 0, mark(3));
+         print(first + last);",
+    )
+    .unwrap();
+    let selection = dir.join("selection.ceru");
+    fs::write(
+        &selection,
+        "fn mark(n:i64)->i64 { print(n); return n; }
+         print(if mark(1) == 0 { 7/0 } else if mark(2) == 2 { mark(3) } else { 9 });
+         print(if false { 6/0 } else { 8/0 });",
+    )
+    .unwrap();
     let factorial = Path::new("examples/recursion/factorial.ceru");
     for (i, (src, extra, success)) in [
+        (protected.as_path(), &[][..], true),
+        (Path::new("examples/split_fields.ceru"), &[][..], true),
+        (Path::new("examples/line_sizes.ceru"), &[][..], true),
+        (Path::new("examples/first_alert.ceru"), &[][..], true),
+        (predicate_stop.as_path(), &[][..], false),
+        (cleanup_stop.as_path(), &[][..], false),
+        (Path::new("examples/scope_exit.ceru"), &[][..], true),
+        (guard_stop.as_path(), &[][..], false),
+        (tuple_stop.as_path(), &[][..], false),
+        (Path::new("examples/tuple_bindings.ceru"), &[][..], true),
+        (selection.as_path(), &[][..], false),
+        (Path::new("examples/value_selection.ceru"), &[][..], true),
         (factorial, &[][..], true),
         (factorial, &["--trace-event-limit", "2"][..], true),
         (factorial, &["--trace-byte-limit", "128"][..], true),
@@ -260,6 +334,15 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
         let hir = run("run", src, Some(&hir_path), &flags);
         assert_eq!(hir.status.success(), success, "{src:?}");
         let expected = fs::read(hir_path).unwrap();
+        if src == guard_stop {
+            assert_eq!(hir.stdout, b"17\n");
+            let history =
+                cerune_lang::runtime::trace::file::History::read(expected.as_slice()).unwrap();
+            assert_eq!(
+                history.records().last().unwrap().stop_code(),
+                Some("division-by-zero")
+            );
+        }
         let depth_flag = extra.starts_with(&["--call-depth-limit"]);
         if src == input || src == no_root {
             assert_eq!(hir.stdout, b"11\n");

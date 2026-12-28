@@ -37,35 +37,45 @@ pub(super) fn lower(program: &mut Program) -> Result<(), crate::diagnostic::Diag
         functions: Vec::new(),
     };
     lowerer.lower_attempts(program)?;
-    visit_program(
-        program,
-        &mut |expr| {
-            if matches!(
-                expr.kind,
-                ExprKind::Let { .. } | ExprKind::Conditional { .. }
-            ) {
-                expr.kind = lowerer.expression_function(expr.clone()).kind;
-            }
-            if let ExprKind::Binary { op, left, right } = &expr.kind
-                && matches!(
-                    left.ty,
-                    Type::Named(_) | Type::Array { .. } | Type::DynamicArray { .. }
-                )
-                && matches!(op, BinaryOp::Equal | BinaryOp::NotEqual)
-            {
-                let call = lowerer.equal(*left.clone(), *right.clone(), expr.span);
-                expr.kind = if *op == BinaryOp::Equal {
-                    call.kind
-                } else {
-                    ExprKind::Unary {
-                        op: UnaryOp::Not,
-                        value: Box::new(call),
-                    }
-                };
-            }
-        },
-        &mut |_| {},
-    );
+    let mut lower = |expr: &mut Expr| {
+        if matches!(
+            expr.kind,
+            ExprKind::Let { .. } | ExprKind::Conditional { .. }
+        ) {
+            expr.kind = lowerer.expression_function(expr.clone()).kind;
+        }
+        if let ExprKind::Binary { op, left, right } = &expr.kind
+            && matches!(
+                left.ty,
+                Type::Named(_) | Type::Array { .. } | Type::DynamicArray { .. }
+            )
+            && matches!(op, BinaryOp::Equal | BinaryOp::NotEqual)
+        {
+            let call = lowerer.equal(*left.clone(), *right.clone(), expr.span);
+            expr.kind = if *op == BinaryOp::Equal {
+                call.kind
+            } else {
+                ExprKind::Unary {
+                    op: UnaryOp::Not,
+                    value: Box::new(call),
+                }
+            };
+        }
+    };
+    // Executable expressions (including the compiler's temporary evaluation
+    // function) need helpers. Keep the original typed operators alongside
+    // frozen constants so image readers can check them as data. A match
+    // still uses the existing binding and selection helpers.
+    for c in &mut program.constant_definitions {
+        let mut has_match = false;
+        super::input::visit_expr(&c.initializer, &mut |e| {
+            has_match |= matches!(e.kind, ExprKind::Let { .. });
+        });
+        if has_match {
+            visit_expr(&mut c.initializer, &mut lower);
+        }
+    }
+    visit_executable(program, &mut lower, &mut |_| {});
     visit_program(program, &mut |_| {}, &mut |stmt| {
         if let StatementKind::Print { value } = &stmt.kind
             && matches!(
@@ -91,7 +101,7 @@ fn node_id_max(stmt: &Statement, binding: &mut usize) {
     }
 }
 
-// 定数の初期化式・既定値も、実行される式と同じ展開を受けます。
+// ID の収集などでは、定数の初期化式と確定値もたどります。
 pub(crate) fn visit_program(
     p: &mut Program,
     expr: &mut impl FnMut(&mut Expr),
@@ -101,6 +111,14 @@ pub(crate) fn visit_program(
         visit_expr(&mut c.initializer, expr);
         visit_expr(&mut c.value, expr);
     }
+    visit_executable(p, expr, stmt);
+}
+
+fn visit_executable(
+    p: &mut Program,
+    expr: &mut impl FnMut(&mut Expr),
+    stmt: &mut impl FnMut(&mut Statement),
+) {
     for t in &mut p.type_definitions {
         for f in &mut t.fields {
             if let Some(v) = &mut f.default {
@@ -172,6 +190,7 @@ pub(super) fn visit_body(
                 condition,
                 then_body,
                 else_body,
+                ..
             } => {
                 visit_expr(condition, f);
                 visit_body(then_body, f, s);
@@ -223,6 +242,7 @@ pub(super) fn visit_expr(expr: &mut Expr, f: &mut impl FnMut(&mut Expr)) {
             condition,
             then_value,
             else_value,
+            ..
         } => {
             visit_expr(condition, f);
             visit_expr(then_value, f);
@@ -396,6 +416,7 @@ impl Lowerer {
                 let separator = self.fragment(", ", span);
                 let separator = self.stmt(
                     StatementKind::If {
+                        branch: crate::ir::BranchOrigin::Condition,
                         condition: nonfirst,
                         then_body: vec![separator],
                         else_body: vec![],
@@ -459,6 +480,7 @@ impl Lowerer {
                         branch.extend(self.write_fields(type_id, &fields, &input, span));
                         body.push(self.stmt(
                             StatementKind::If {
+                                branch: crate::ir::BranchOrigin::Condition,
                                 condition,
                                 then_body: branch,
                                 else_body: vec![],
@@ -494,18 +516,24 @@ impl Lowerer {
         input: &Parameter,
         span: Span,
     ) -> Vec<Statement> {
-        let mut body = vec![self.fragment("{", span)];
+        let tuple = crate::ast::is_tuple_type(&self.types[type_id.0].name);
+        let mut body = vec![self.fragment(if tuple { "(" } else { "{" }, span)];
         for (i, field) in fields.iter().enumerate() {
             if i > 0 {
                 body.push(self.fragment(", ", span));
             }
-            let name = field.name.rsplit('$').next().unwrap();
-            body.push(self.fragment(&format!("{name}: "), span));
+            if !tuple {
+                let name = field.name.rsplit('$').next().unwrap();
+                body.push(self.fragment(&format!("{name}: "), span));
+            }
             let base = self.var(input, span);
             let value = self.field(base, type_id, field, span);
             body.push(self.write(value, span, false));
         }
-        body.push(self.fragment("}", span));
+        if tuple && fields.len() == 1 {
+            body.push(self.fragment(",", span));
+        }
+        body.push(self.fragment(if tuple { ")" } else { "}" }, span));
         body
     }
 }
@@ -586,6 +614,7 @@ impl Lowerer {
         let ret = self.ret(no, span);
         self.stmt(
             StatementKind::If {
+                branch: crate::ir::BranchOrigin::Condition,
                 condition,
                 then_body: vec![ret],
                 else_body: vec![],
@@ -731,6 +760,7 @@ impl Lowerer {
                         branch.push(self.ret(yes, span));
                         body.push(self.stmt(
                             StatementKind::If {
+                                branch: crate::ir::BranchOrigin::Condition,
                                 condition,
                                 then_body: branch,
                                 else_body: vec![],
@@ -791,11 +821,16 @@ impl Lowerer {
         };
         let (parameters, captures) = self.capture_parameters(&mut expr, bound);
         let id = FunctionId(self.base + self.functions.len());
-        let name = format!(
-            "$match_{}{}",
-            if bound.is_some() { "bind" } else { "select" },
-            id.0
-        );
+        let (prefix, lowering) = match &expr.kind {
+            ExprKind::Let { .. } => ("$match_bind", LoweringKind::MatchBinding),
+            ExprKind::Conditional {
+                syntax: crate::source::SelectionSyntax::If,
+                ..
+            } => ("$if_value", LoweringKind::IfValue),
+            ExprKind::Conditional { .. } => ("$match_select", LoweringKind::MatchSelect),
+            _ => unreachable!(),
+        };
+        let name = format!("{prefix}{}", id.0);
         let body = match expr.kind {
             ExprKind::Let {
                 binding,
@@ -820,11 +855,13 @@ impl Lowerer {
                 condition,
                 then_value,
                 else_value,
+                ..
             } => {
                 let yes = self.ret(*then_value, span);
                 let no = self.ret(*else_value, span);
                 vec![self.stmt(
                     StatementKind::If {
+                        branch: crate::ir::BranchOrigin::Condition,
                         condition: *condition,
                         then_body: vec![yes],
                         else_body: vec![no],
@@ -838,11 +875,7 @@ impl Lowerer {
         let arguments = self.capture_arguments(captures);
         self.functions.push(FunctionDefinition {
             external: None,
-            lowering: Some(if bound.is_some() {
-                LoweringKind::MatchBinding
-            } else {
-                LoweringKind::MatchSelect
-            }),
+            lowering: Some(lowering),
             generic_origin: None,
             id,
             name: name.clone(),

@@ -1,0 +1,28 @@
+import "std:option" as opt;
+
+// Return the first matching half-open range relative to the borrowed slice.
+// An empty needle matches at the start, even in an empty slice.
+pub fn find_range<T>(borrow items: [T], borrow needle: [T]) -> opt::Option<(i64, i64)> {
+    size: i64 = array_len(needle);
+    last: i64 = array_len(items) - size;
+    for (mut start: i64 = 0; start <= last; start = start + 1) {
+        mut matched: i64 = 0;
+        while matched < size && items[start + matched] == needle[matched] {
+            matched = matched + 1;
+        }
+        if matched == size {
+            return opt::Option::<(i64, i64)>::Some { value: (start, start + size) };
+        }
+    }
+    return opt::Option::<(i64, i64)>::None {};
+}
+
+// Evaluate the predicate once per visited item and stop at the first match.
+pub fn position_if<T>(borrow items: [T], matches: fn(T) -> bool) -> opt::Option<i64> {
+    for (index: i64, item: T in borrow items) {
+        if invoke(matches, item) {
+            return opt::Option::<i64>::Some { value: index };
+        }
+    }
+    return opt::Option::<i64>::None {};
+}

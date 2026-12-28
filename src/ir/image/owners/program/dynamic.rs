@@ -228,6 +228,7 @@ fn guarded_pushes(body: &[Statement], remaining: &Remaining<'_>) -> Check<i32> {
                 condition,
                 then_body,
                 else_body,
+                ..
             } => {
                 if let [copy @ .., open, init] = then_body.as_slice()
                     && let S::ArrayOpenSlot { value } = &open.kind

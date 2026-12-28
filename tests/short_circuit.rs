@@ -234,6 +234,10 @@ fn skipped_recursive_calls_do_not_consume_call_depth() {
     use std::num::NonZeroU32;
     for (source, expected) in [
         (
+            "fn cycle()->bool{return if true { true } else { cycle() };}print(cycle());",
+            "true\n",
+        ),
+        (
             "fn cycle()->bool{return true || cycle();}print(cycle());",
             "true\n",
         ),

@@ -17,6 +17,14 @@ fn replay(code: &str, expected: &str) -> (Json, Json) {
 }
 
 #[test]
+fn imported_float_constants_replay_with_the_existing_format() {
+    replay(
+        include_str!("../../../../examples/standard_constants.ceru"),
+        "30\nhalf turn\n480\n",
+    );
+}
+
+#[test]
 fn calibration_records_retain_defaults_updates_and_independent_copies() {
     replay(
         include_str!("../../../../examples/constants.ceru"),

@@ -727,7 +727,7 @@ fn emit_instruction(
             else_label,
         } => {
             if let (Some(rows), Some(site)) = (rows, if_condition)
-                && current.is_none_or(|f| module.source_functions[f.id])
+                && current.is_none_or(|f| f.trace_conditions)
             {
                 rows.branch(*site, &operand(*condition), then_label.0, output);
             }

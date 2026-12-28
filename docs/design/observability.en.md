@@ -35,7 +35,24 @@ Rust code that matches every `Event` variant needs an arm for `HostStop`. In JSO
 
 C, LLVM, QBE, WAT and Native also record `operation: "call"` and `code: "depth-limit"` at the rejected call. With a limit of one, `divide` stops as it tries to call `announce`. Only `divide` appears on the stack. Rust callers can read the operation and reason with `Record::stop_operation()` and `stop_code()`. Link traced LLVM, QBE and Native programs with the trace runtime C source emitted by the same compiler version. [Comparison tests](../../tests/execution_output_cli/trace.rs)
 
-The index in `trace.events()` gives the event order. Resolve function names using the same HIR's `FunctionId`. Implicit entry into main and fallthrough returns use the function declaration span with an absent NodeId. The trace omits entries, returns and branches inside compiler-generated helper functions.
+The index in `trace.events()` gives the event order. Resolve function names using the same HIR's `FunctionId`. Implicit entry into main and fallthrough returns use the function declaration span with an absent NodeId. The trace omits calls to and returns from compiler-generated helpers, as well as internal checks such as the test for division by zero.
+
+In development builds, `Branch` records the condition of a source `if` expression even inside `attempt`. Try [calling the same function two ways](https://github.com/Cerune-Lang/Cerune/issues/341#issuecomment-8161572654).
+
+```cerune
+import "std:runtime" as rt;
+
+fn pick(n: i64) -> i64 {
+    return if n == 0 { 4 } else { 9 };
+}
+
+print(pick(0));
+print(rt::attempt::<i64>(pick(1)));
+```
+
+The program prints `4` and then `Ok{value: 9}`. In the `--trace` output, find the two `branch` events pointing to `n == 0`. Their `taken` fields read `true` for the ordinary call and `false` for the call inside `attempt`.
+
+In `emit-ir`, match the number in `[source-condition=number]` to the `node` of the `branch` event. An `[attempt-check]` label marks a test added to detect or propagate failure. If evaluating a condition returns `Err` before producing a boolean, the trace retains the preceding events and omits that branch.
 
 When one more event occurs after reaching the limit, the prefix is retained and `trace.incomplete()` reports `EventLimit`. A trace allocation failure reports `AllocationFailed`. Program execution continues in both cases. The CLI saves the same events as [byte-limited JSON Lines](../reference/cli.en.md). MIR records the HIR condition at each `if` branch. SSA finds that condition through its original MIR block. Each executor records the decision it actually took. Loop tests and short-circuit jumps contribute no extra events. The VM reads the condition node attached to the bytecode jump and records the boolean popped from its stack. Generated C, LLVM IR, QBE IL, WAT and Native produce the same records. [Cross-route checks](https://github.com/Cerune-Lang/Cerune/issues/282)
 

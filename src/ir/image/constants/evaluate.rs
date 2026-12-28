@@ -13,10 +13,11 @@ pub(super) fn check(
     initializer: &Expr,
     frozen: &Expr,
     references: &mut Vec<(usize, Span)>,
+    records: &[records::Record],
 ) -> Result<(), &'static str> {
     inspect(initializer, references, false)?;
     let mut strings = StringHeap::new(DEFAULT_STRING_HEAP_LIMIT);
-    let value = evaluate(initializer, &mut strings)?;
+    let value = evaluate(initializer, &mut strings, records)?;
     if !agrees(&value, frozen) {
         return Err("constant value differs from its initializer");
     }
@@ -79,6 +80,16 @@ fn inspect(
             operand(left)?;
             operand(right)?;
         }
+        E::Conditional {
+            syntax: crate::source::SelectionSyntax::If,
+            condition,
+            then_value,
+            else_value,
+        } => {
+            operand(condition)?;
+            operand(then_value)?;
+            operand(else_value)?;
+        }
         // The compiler fills unused enum rows with one shared source range.
         E::Array(items) if generated => {
             for item in items {
@@ -111,9 +122,13 @@ fn inspect(
     Ok(())
 }
 
-fn evaluate(expr: &Expr, strings: &mut StringHeap) -> Result<V, &'static str> {
+fn evaluate(
+    expr: &Expr,
+    strings: &mut StringHeap,
+    records: &[records::Record],
+) -> Result<V, &'static str> {
     const INVALID: &str = "invalid constant operand";
-    let mut eval = |child: &Expr| evaluate(child, strings);
+    let mut eval = |child: &Expr| evaluate(child, strings, records);
     let result = match &expr.kind {
         E::Boolean(b) => V::Bool(*b),
         E::String(s) => V::String(s.clone().into()),
@@ -132,8 +147,24 @@ fn evaluate(expr: &Expr, strings: &mut StringHeap) -> Result<V, &'static str> {
         E::Unary { op, value } => {
             runtime::unary(*op, eval(value)?).map_err(|_| "invalid constant arithmetic")?
         }
+        E::Binary { op, left, right }
+            if matches!(op, BinaryOp::Equal | BinaryOp::NotEqual)
+                && matches!(left.ty, Type::Array { .. } | Type::Named(_)) =>
+        {
+            let same = equal(&eval(left)?, &eval(right)?, records)?;
+            V::Bool(if *op == BinaryOp::Equal { same } else { !same })
+        }
         E::Binary { op, left, right } => runtime::binary(*op, eval(left)?, eval(right)?)
             .map_err(|_| "invalid constant arithmetic")?,
+        E::Conditional {
+            syntax: crate::source::SelectionSyntax::If,
+            condition,
+            then_value,
+            else_value,
+        } => {
+            let test = eval(condition)?.boolean().map_err(|_| INVALID)?;
+            eval(if test { then_value } else { else_value })?
+        }
         E::Logical { op, left, right } => {
             let test = eval(left)?.boolean().map_err(|_| INVALID)?;
             match (op, test) {
@@ -261,6 +292,66 @@ fn evaluate(expr: &Expr, strings: &mut StringHeap) -> Result<V, &'static str> {
     };
     result.check(&expr.ty).map_err(|_| INVALID)?;
     Ok(result)
+}
+
+// Mirror aggregate equality lowering without invoking an image helper.
+// Compare scalars with runtime semantics, including NaN and signed zero.
+fn equal(left: &V, right: &V, records: &[records::Record]) -> Result<bool, &'static str> {
+    const INVALID: &str = "invalid constant comparison";
+    let (a, b, active) = match (left, right) {
+        (V::Array { values: a, .. }, V::Array { values: b, .. }) => (a.as_ref(), b.as_ref(), None),
+        (
+            V::Aggregate { type_id, fields: a },
+            V::Aggregate {
+                type_id: other,
+                fields: b,
+            },
+        ) => {
+            if type_id != other {
+                return Err(INVALID);
+            }
+            let def = records::get(records, type_id.0)?;
+            let active = if let Some(variants) = &def.variants {
+                let tag = |fields: &[V]| {
+                    let Some(V::Number(Number::Integer(n, IntegerType::I64))) = fields.first()
+                    else {
+                        return Err(INVALID);
+                    };
+                    usize::try_from(*n)
+                        .ok()
+                        .filter(|&i| i < variants.len())
+                        .ok_or(INVALID)
+                };
+                let index = tag(a)?;
+                if index != tag(b)? {
+                    return Ok(false);
+                }
+                Some((def, variants[index].as_str()))
+            } else {
+                None
+            };
+            (a.as_slice(), b.as_slice(), active)
+        }
+        _ => {
+            return runtime::binary(BinaryOp::Equal, left.clone(), right.clone())
+                .and_then(V::boolean)
+                .map_err(|_| INVALID);
+        }
+    };
+    if a.len() != b.len() {
+        return Err(INVALID);
+    }
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        if let Some((def, variant)) = active
+            && def.payload_variant(i) != Some(variant)
+        {
+            continue;
+        }
+        if !equal(x, y, records)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 // A frozen float preserves the sign of zero. The builder writes all NaNs as "nan".

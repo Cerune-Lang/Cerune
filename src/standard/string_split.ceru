@@ -1,0 +1,16 @@
+import "std:option" as opt;
+import "std:string" as str;
+
+// Both positions count bytes from the start of text. The match fits in [start, end).
+pub fn range(text: string, start: i64, end: i64, separator: string) -> opt::Option<(i64, i64)> {
+    at: i64 = str::find_in(text, start, end, separator)?;
+    return opt::Option::<(i64, i64)>::Some { value: (at, at + byte_len(separator)) };
+}
+
+// Keep later separators in the right field, including one immediately after the first.
+pub fn once(text: string, separator: string) -> opt::Option<(string, string)> {
+    (end, next): (i64, i64) = range(text, 0, byte_len(text), separator)?;
+    left: string = str::slice(text, 0, end)?;
+    right: string = str::slice(text, next, byte_len(text))?;
+    return opt::Option::<(string, string)>::Some { value: (left, right) };
+}

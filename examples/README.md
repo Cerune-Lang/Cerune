@@ -155,6 +155,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | DB のテーブル数 | [table_count.ceru](sqlite/app/table_count.ceru) | 登録アプリの計画で読取りの申告を確認し、起動時に選んだ DB のテーブル数を表示する。[名前で実行する手順](../docs/design/sqlite.ja.md#登録したアプリを名前で実行する) |
 | TCPで受け取った4バイトをSQLiteに保存 | [tcp_blob.ceru](sqlite/app/tcp_blob.ceru) | `peer` から届いたバイト列を `packets(payload BLOB)` に保存し、コミット後に同じ4バイトを返信する |
 | 保存前の形式検査 | [checked_packet.ceru](sqlite/app/checked_packet.ceru) | `Cerune.locked.toml` で `packet-store` を選び、末尾が CR・LF のときだけ保存する。[試し方](../docs/design/sqlite.ja.md#保存前に4バイトの末尾を検査する) |
+| タプル `(i64, u8)` | [tuple_bindings.ceru](tuple_bindings.ceru) | 開発版で `123` を10で割った商と末尾の数字の ASCII コードを受け取る。結果は `(12, 51)`。3桁を並べると `[49, 50, 51]` |
 | 固定長配列 `[T; N]` | [fixed_arrays.ceru](fixed_arrays.ceru)、[bubble_sort.ceru](bubble_sort.ceru) | 添字、要素の更新、コピー後の独立性 |
 | 構造体 `type Point { ... }` | [product-point.ceru](product-point.ceru)、[product_arrays.ceru](product_arrays.ceru) | フィールド・既定値と、構造体を要素にする配列 |
 | 入れ子の配列・構造体 | [function_values.ceru](function_values.ceru)、[u64_values.ceru](u64_values.ceru)、[string_lookup.ceru](string_lookup.ceru) | 数値や文字列を組み合わせ、関数へ値として渡す |
@@ -227,12 +228,17 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [short_circuit.ceru](short_circuit.ceru) | `&&`・`\|\|`で条件を組み合わせ、不要な割り算・配列参照・関数呼び出しを省略する |
 | [conditional.ceru](conditional.ceru) | `if` / `else`とscope |
 | [else_if.ceru](else_if.ceru) | `else if`の連鎖、上から順の条件判定、最後の`else`省略 |
+| [value_selection.ceru](value_selection.ceru) | 開発版の `if` 式で商と余りを選ぶ。容量が正のときだけ `divide` を呼ぶ |
+| [scope_exit.ceru](scope_exit.ceru) | 開発版で2件の予約を試す。2件目で `?` が失敗を返すとき、`defer` で1件目を解放する順序を見る |
 | [loop_control.ceru](loop_control.ceru) | `while`、`break`、`continue` |
 | [for_sum.ceru](for_sum.ceru) | `for`と開始文の再代入 |
 | [generic_functions.ceru](generic_functions.ceru) | 型・長さを指定して集計・コピーを共用。文字列・u64・構造体・直和型 |
 | [generic_pairs.ceru](generic_pairs.ceru) | 文字列の組の入れ替え、配列の組をコピーした後の更新 |
 | [generic_inference.ceru](generic_inference.ceru) | 型と配列長を引数から求め、明示指定した呼出しと比べる |
 | [generic_constraints.ceru](generic_constraints.ceru) | 整数の下位ビット、小数の半分、値を指定範囲に収める関数 |
+| [split_fields.ceru](split_fields.ceru) | 開発版で `tags=海::🌙::::A::` から名前と各項目のバイト数を取り出す。途中と末尾の空欄も数える |
+| [line_sizes.ceru](line_sizes.ceru) | 開発版で CRLF を検索し、改行の前後のバイト数を組にして返す |
+| [first_alert.ceru](first_alert.ceru) | 開発版で基準値を超える最初の測定値を探し、借りた範囲の先頭から数えた位置を返す |
 | [sample_window.ceru](sample_window.ceru) | 配列の一部を借りて合計・位置を調べ、初期値から数列を再現する |
 | [path_record.ceru](path_record.ceru) | NULを探し、UTF-8文字列を切り出してファイル名と拡張子を読む |
 | [generic_evaluation_order.ceru](generic_evaluation_order.ceru) | ジェネリック関数の転送、引数の評価順、短絡 |
@@ -320,6 +326,9 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `count_matching.ceru` | 偶数が4個、正の数が2個 |
 | `thresholds.ceru` | 18を超える値が4件、22を超える値が2件 |
 | `generic_constraints.ceru` | `100 → 1 → 1.5 → 0.25` |
+| `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
+| `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
+| `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |
 | `path_record.ceru` | `12 → src/星.ceru → none → 星.ceru → ceru → true → true → true` |
 | `generic_evaluation_order.ceru` | `評価順 → 配列 → 添字 → 2 → 末尾 → false → true`。「呼ばれない」は出ない |

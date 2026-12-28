@@ -1,0 +1,24 @@
+import "std:result" as result;
+
+fn reserve(id: i64, busy: i64) -> result::Result<i64, i64> {
+    if id == busy {
+        return result::Result::<i64, i64>::Err { error: id };
+    }
+    return result::Result::<i64, i64>::Ok { value: id };
+}
+
+fn release(id: i64) -> void {
+    print(id);
+}
+
+fn pair(busy: i64) -> result::Result<i64, i64> {
+    first: i64 = reserve(1, busy)?;
+    defer release(first);
+    second: i64 = reserve(2, busy)?;
+    defer release(second);
+    return result::Result::<i64, i64>::Ok { value: first + second };
+}
+
+print(pair(1));
+print(pair(2));
+print(pair(0));

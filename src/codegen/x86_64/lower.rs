@@ -74,7 +74,7 @@ pub fn lower_with_argument_limits(
             }
         }
         for (index, b) in f.blocks.iter().enumerate() {
-            if f.lowering.is_none()
+            if crate::ir::traces_source_conditions(f.lowering)
                 && let Some(site) = b.terminator.if_condition
             {
                 module

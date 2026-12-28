@@ -225,6 +225,7 @@ The development compiler uses the first matching row when a program needs any of
 | One-dimensional integer array constants or a fixed dimension with 65 to 128 entries | 52 | 46 |
 | Bundled modules totaling over 32 KiB | 51 | 45 |
 | Only the IR 35 JSON exceeds 1 MiB and fits in 2 MiB, as in the [packet reader](../design/owned-routes.en.md#decode-a-selected-range-of-bytes) | 55 | 30 (1 MiB limit) |
+| [`if` expression evaluated at runtime](../../examples/value_selection.ceru) (development compiler) | 62 | 55 |
 
 The compiler measures the IR and VM JSON independently. Above 2 MiB, IR 43 becomes IR 58 and VM 37 becomes VM 51. In the [Symnexa example](../design/owned-routes.en.md#when-ir-43-or-vm-37-exceeds-2-mib), only the IR exceeds 2 MiB, so the compiler writes IR 58 and VM 37.
 
@@ -232,7 +233,7 @@ When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds t
 
 Generated helpers can trigger IR 60 and VM 53 even for small sources. For example, a program using operations supported by IR 43 and VM 37 switches at 2,049 functions. See [function and ID limits](../design/owned-routes.en.md#when-function-counts-or-ids-grow).
 
-IR 47–54, 56–61 and VM 41–54 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a development compiler that reads the selected format for replay.
+IR 47–54, 56–62 and VM 41–55 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a development compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
@@ -240,7 +241,7 @@ To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved
 
 To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
 
-Development formats IR 48, 51–54, 56–57, 59–61 and VM 42, 45–50, 52–54 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
+Development formats IR 48, 51–54, 56–57, 59–62 and VM 42, 45–50, 52–55 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
 
 ## Run source from standard input
 

@@ -205,3 +205,142 @@ fn waiting_for_a_reply_gives_the_same_trace_on_each_route() {
         );
     }
 }
+
+#[test]
+fn scoped_receive_collects_before_disconnect_on_early_return_and_completion() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = std::path::Path::new(EXAMPLE).with_file_name("scoped_receive.ceru");
+    let config = dir.path().join("tcp.json");
+    let trace = dir.path().join("trace.jsonl");
+    let text = fs::read_to_string(&source).unwrap();
+    for (route, flags) in [
+        ("run", &[][..]),
+        ("run-mir", &[]),
+        ("run-mir", &["--ssa"]),
+        ("run-vm", &[]),
+    ] {
+        for (arg, complete, expected) in [
+            ("label", false, "cancelled\n0\nOk{}\nNone{}\n"),
+            (
+                "label=ports",
+                true,
+                "ports\nOk{}\n2\nOk{}\nSome{value: Ready{}}\n",
+            ),
+        ] {
+            for traced in [false, true] {
+                let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+                fs::write(
+                    &config,
+                    serde_json::json!({
+                        "schema": "cerune-tcp-config-v1",
+                        "endpoints": [{"name": "echo", "address": listener.local_addr().unwrap(),
+                            "send_bytes": 0, "receive_bytes": 2, "timeout_ms": 5000}]
+                    })
+                    .to_string(),
+                )
+                .unwrap();
+                let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
+                cmd.arg(route)
+                    .arg(&source)
+                    .args(flags)
+                    .arg("--tcp-config")
+                    .arg(&config);
+                if traced {
+                    cmd.arg("--trace").arg(&trace).arg("--trace-tcp");
+                }
+                cmd.args(["--", arg]);
+                let client = thread::spawn(move || cmd.output().unwrap());
+                // Keep the connection open until the client cancels or collects the greeting.
+                listener.set_nonblocking(true).unwrap();
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                let mut peer = loop {
+                    let finished = client.is_finished();
+                    match listener.accept() {
+                        Ok((socket, _)) => break socket,
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            if finished {
+                                panic!(
+                                    "{route} exited before connecting: {:?}",
+                                    client.join().unwrap()
+                                );
+                            }
+                            assert!(
+                                std::time::Instant::now() < deadline,
+                                "{route} never connected"
+                            );
+                            thread::sleep(Duration::from_millis(2));
+                        }
+                        Err(e) => panic!("accept: {e}"),
+                    }
+                };
+                peer.set_nonblocking(false).unwrap();
+                peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                if complete {
+                    peer.write_all(b"ok").unwrap();
+                }
+                let out = client.join().unwrap();
+                assert!(
+                    out.status.success(),
+                    "{route} {flags:?} {arg}: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                assert_eq!(
+                    out.stdout,
+                    expected.as_bytes(),
+                    "{route} {flags:?} {arg} trace={traced}"
+                );
+                assert_eq!(peer.read(&mut [0; 1]).unwrap(), 0);
+                assert_eq!(
+                    listener.accept().unwrap_err().kind(),
+                    std::io::ErrorKind::WouldBlock
+                );
+                if traced {
+                    check_scoped_trace(&text, &fs::read_to_string(&trace).unwrap(), complete);
+                    fs::remove_file(&trace).unwrap();
+                }
+            }
+        }
+    }
+}
+
+fn check_scoped_trace(source: &str, trace: &str, complete: bool) {
+    let events: Vec<_> = trace
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|row| row["event"] == "task" || row["event"] == "tcp")
+        .collect();
+    let mut operations = vec!["connect", "tcp.receive_exact"];
+    if complete {
+        operations.push("tcp.wait");
+    }
+    operations.extend([
+        "tcp.cancel",
+        "tcp.wait",
+        "tcp.status",
+        "receive_exact",
+        "tcp.take",
+        "disconnect",
+    ]);
+    assert_eq!(
+        events
+            .iter()
+            .map(|r| r["operation"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        operations
+    );
+    let start = &events[1];
+    let begin = start["start"].as_u64().unwrap() as usize;
+    let end = start["end"].as_u64().unwrap() as usize;
+    assert_eq!(&source[begin..end], r#"jobs::receive_exact("echo", 2u64)"#);
+    for event in events.iter().filter(|e| e["event"] == "task") {
+        for field in ["node", "file", "start", "end", "ticket"] {
+            assert_eq!(event[field], start[field]);
+        }
+        assert_eq!(event["discarded"], false);
+        assert_eq!(event["timed_out"], false);
+    }
+    let take = &events[events.len() - 2];
+    assert_eq!(take["state"], if complete { "Ready" } else { "Cancelled" });
+    assert_eq!(take["received"], if complete { 2 } else { 0 });
+    assert_eq!(events.last().unwrap()["status"], "Ok");
+}

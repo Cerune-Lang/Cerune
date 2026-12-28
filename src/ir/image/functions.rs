@@ -137,6 +137,27 @@ impl SourceRange {
         self.file == other.file && self.start <= other.start && other.end <= self.end
     }
 
+    // A tag test occupies its whole variant site. A user's condition is
+    // strictly inside the if expression, including for a nested else-if.
+    pub(super) fn check_selection(
+        &self,
+        condition: &Self,
+        visible: bool,
+    ) -> Result<(), &'static str> {
+        let valid = if visible {
+            self.file == condition.file
+                && self.start < condition.start
+                && condition.start < condition.end
+                && condition.end < self.end
+        } else {
+            self == condition
+        };
+        if !valid {
+            return Err("selection helper origin does not match branch kind");
+        }
+        Ok(())
+    }
+
     pub(super) fn encode(span: Span) -> Result<Self, &'static str> {
         Ok(Self {
             file: span
@@ -425,10 +446,10 @@ pub(super) fn check_helper_calls(calls: &[Vec<usize>]) -> Result<(), &'static st
 }
 
 pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'static str> {
-    use crate::ir::LoweringKind::{MatchBinding, MatchSelect};
+    use crate::ir::LoweringKind::{IfValue, MatchBinding, MatchSelect};
     let mut calls = vec![Vec::new(); program.function_definitions.len()];
     for f in &program.function_definitions {
-        if matches!(f.lowering, Some(MatchBinding | MatchSelect)) {
+        if matches!(f.lowering, Some(MatchBinding | MatchSelect | IfValue)) {
             if version < IR_VARIANTS {
                 return Err("match helper requires format 22");
             }
@@ -499,14 +520,23 @@ pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'sta
                         _ => arm_returns(ret),
                     }
                 }
-                (Some(MatchSelect), [branch]) => match &branch.kind {
+                (Some(MatchSelect | IfValue), [branch]) => match &branch.kind {
                     StatementKind::If {
+                        condition,
                         then_body,
                         else_body,
                         ..
-                    } => [then_body, else_body]
-                        .into_iter()
-                        .all(|arm| arm_returns(arm)),
+                    } => {
+                        if version >= IR_VALUE_SELECTION {
+                            SourceRange::encode(f.span)?.check_selection(
+                                &SourceRange::encode(condition.span)?,
+                                f.lowering == Some(IfValue),
+                            )?;
+                        }
+                        [then_body, else_body]
+                            .into_iter()
+                            .all(|arm| arm_returns(arm))
+                    }
                     _ => false,
                 },
                 _ => false,
@@ -526,6 +556,8 @@ pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'sta
                 &[],
                 &[],
             )?;
+        } else if f.lowering.is_none() && f.name.starts_with("$if_value") {
+            return Err("unmarked if expression helper");
         } else if f.lowering.is_none() && f.name.starts_with("$match_") {
             return Err("unmarked match helper");
         }

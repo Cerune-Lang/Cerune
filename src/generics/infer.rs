@@ -1,14 +1,21 @@
 //! Find evidence for omitted generic arguments before expanding a call.
 //! Ordinary semantic checking still validates every argument against the
 //! resulting signature, including literals whose type depends on context.
-use super::{Argument, Expander, type_key};
+use super::{Argument, Expander, callable::Signature, type_key};
 use crate::{ast::*, diagnostic::Diagnostic, source::Span};
 use std::collections::HashMap;
+
+// Only declared or otherwise decisive types participate in generic inference.
+// A default for an unsuffixed local can still type a later tuple element.
+pub(super) enum LocalType {
+    Known(TypeRef),
+    Default(TypeRef),
+}
 
 #[derive(Default)]
 pub(super) struct Evidence {
     // None masks an outer declaration when the inner type is not yet known.
-    pub scopes: Vec<HashMap<String, Option<TypeRef>>>,
+    pub scopes: Vec<HashMap<String, Option<LocalType>>>,
     pub applications: HashMap<String, (String, Vec<TypeRef>)>,
     pub constants: HashMap<String, TypeRef>,
     results: HashMap<String, TypeRef>,
@@ -16,7 +23,18 @@ pub(super) struct Evidence {
 impl Evidence {
     pub fn bind(&mut self, name: &str, ty: Option<TypeRef>) {
         if let Some(scope) = self.scopes.last_mut() {
-            scope.insert(name.to_owned(), ty);
+            scope.insert(name.to_owned(), ty.map(LocalType::Known));
+        }
+    }
+    pub fn bind_default(&mut self, name: &str, ty: Option<TypeRef>) {
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.insert(name.to_owned(), ty.map(LocalType::Default));
+        }
+    }
+    pub fn local_type(&self, name: &str) -> Option<TypeRef> {
+        match self.scopes.iter().rev().find_map(|s| s.get(name))? {
+            Some(LocalType::Known(t) | LocalType::Default(t)) => Some(t.clone()),
+            None => None,
         }
     }
     pub fn result(
@@ -25,9 +43,18 @@ impl Evidence {
         ret: &ReturnTypeRef,
         bindings: &HashMap<String, Argument>,
     ) {
-        if let ReturnTypeRef::Value(ty) = ret
-            && let TypeRefKind::Named(n) = &ty.kind
-        {
+        if let ReturnTypeRef::Value(ty) = ret {
+            let TypeRefKind::Named(n) = &ty.kind else {
+                if matches!(
+                    ty.kind,
+                    TypeRefKind::Array { .. }
+                        | TypeRefKind::ArrayConstant { .. }
+                        | TypeRefKind::DynamicArray { .. }
+                ) {
+                    self.results.insert(name.to_owned(), ty.clone());
+                }
+                return;
+            };
             let ty = match bindings.get(n) {
                 Some(Argument::Type(t)) => t,
                 Some(Argument::Length(_)) => return,
@@ -47,6 +74,10 @@ impl Expander<'_> {
             Some((name, args)) => (name.as_str(), args.as_slice()),
             None => (owner, &[][..]),
         };
+        if name == TUPLE {
+            let index: usize = field.strip_prefix('_')?.parse().ok()?;
+            return Some(args.get(index)?.kind.clone());
+        }
         let decl = self.declared_types.get(name)?;
         let mut ty = decl
             .fields
@@ -77,11 +108,15 @@ impl Expander<'_> {
             E::Variable(name) => {
                 let local = self.evidence.scopes.iter().rev().find_map(|s| s.get(name));
                 let ty = match local {
-                    Some(local) => local.as_ref()?,
+                    Some(Some(LocalType::Known(ty))) => ty,
+                    Some(_) => return None,
                     None => self.evidence.constants.get(name)?,
                 };
                 ty.kind.clone()
             }
+            // An expected type can come from the caller or a sibling argument.
+            // Within an if expression only the first arm can supply that type.
+            E::Conditional { then_value, .. } => self.evidence(then_value)?.kind,
             E::Logical { .. }
             | E::Boolean(_)
             | E::Unary {
@@ -148,6 +183,93 @@ impl Expander<'_> {
         Some(TypeRef { kind, span: e.span })
     }
 
+    // Look through tuple patterns before assigning defaults to bare integers.
+    // This pass only reads evidence. Ordinary inference still checks the
+    // expanded arguments, including disagreements between explicit suffixes.
+    pub(super) fn tuple_call_hints(
+        &self,
+        name: &str,
+        args: &[Expr],
+    ) -> Result<Vec<GenericArgument>, Diagnostic> {
+        let Some(f) = self.templates.get(name) else {
+            return Ok(vec![]);
+        };
+        if !args.iter().any(super::tuples::needs_context) {
+            return Ok(vec![]);
+        }
+        let mut candidates = Candidates {
+            parameters: &f.generic_parameters,
+            found: HashMap::new(),
+            callables: &self.callables,
+        };
+        let mut literals = HashMap::<&str, Vec<&Expr>>::new();
+        for (p, arg) in f.parameters.iter().zip(args) {
+            self.literal_evidence(&mut candidates, &p.type_ref, arg)?;
+            if let TypeRefKind::Named(n) = &p.type_ref.kind
+                && matches!(&arg.kind, ExprKind::Construct { type_name, .. } if type_name == TUPLE)
+            {
+                literals.entry(n).or_default().push(arg);
+            }
+        }
+        // A repeated T may denote the entire tuple. Use explicit types from
+        // either argument before falling back to each literal's defaults.
+        for (name, values) in literals {
+            if values.len() > 1
+                && !candidates.found.contains_key(name)
+                && let Some(ty) = self.shared_tuple_type(&values)
+            {
+                candidates
+                    .found
+                    .insert(name.to_owned(), GenericArgument::Type(ty));
+            }
+        }
+        Ok(f.generic_parameters
+            .iter()
+            .map(|p| candidates.found.remove(&p.name))
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default())
+    }
+
+    fn literal_evidence(
+        &self,
+        candidates: &mut Candidates<'_>,
+        pattern: &TypeRef,
+        arg: &Expr,
+    ) -> Result<(), Diagnostic> {
+        if let ExprKind::Construct {
+            type_name, fields, ..
+        } = &arg.kind
+            && type_name == TUPLE
+        {
+            if let TypeRefKind::Applied(a) = &pattern.kind
+                && a.name == TUPLE
+            {
+                for (p, item) in a.arguments.iter().zip(fields) {
+                    self.literal_evidence(candidates, p, &item.value)?;
+                }
+            }
+        } else if let ExprKind::FunctionRef { name, captured, .. } = &arg.kind
+            && matches!(pattern.kind, TypeRefKind::Function { .. })
+            && let Some(target) = self.functions.get(name.as_str())
+            && target.generic_parameters.is_empty()
+            && let Some(inputs) = target.parameters.get(*captured..)
+            && let Ok(signature) = Signature::new(
+                inputs.iter().map(|p| &p.type_ref),
+                &target.return_type,
+                arg.span,
+            )
+        {
+            candidates.callback(pattern, &signature, arg.span, &self.evidence)?;
+        } else if !super::tuples::needs_context(arg)
+            && let Some(mut known) = self.evidence(arg)
+            && !matches!(&known.kind, TypeRefKind::Named(n) if self.generic_type(n).is_some())
+        {
+            crate::array_lengths::resolve_type(self.source, &mut known)?;
+            candidates.collect(pattern, &known, arg.span, &self.evidence)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn infer_call(
         &self,
         name: &str,
@@ -164,6 +286,7 @@ impl Expander<'_> {
         let mut candidates = Candidates {
             parameters: &d.generic_parameters,
             found: HashMap::new(),
+            callables: &self.callables,
         };
         for (p, arg) in d.parameters.iter().zip(args) {
             if let Some(mut known) = self.evidence(arg) {
@@ -205,6 +328,7 @@ impl Expander<'_> {
 struct Candidates<'a> {
     parameters: &'a [GenericParameter],
     found: HashMap<String, GenericArgument>,
+    callables: &'a super::callable::Callables,
 }
 impl Candidates<'_> {
     fn record(&mut self, name: &str, arg: GenericArgument, span: Span) -> Result<(), Diagnostic> {
@@ -230,6 +354,34 @@ impl Candidates<'_> {
             }
         } else {
             self.found.insert(name.to_owned(), arg);
+        }
+        Ok(())
+    }
+
+    fn callback(
+        &mut self,
+        pattern: &TypeRef,
+        actual: &Signature,
+        span: Span,
+        env: &Evidence,
+    ) -> Result<(), Diagnostic> {
+        let TypeRefKind::Function { parameters, result } = &pattern.kind else {
+            return Ok(());
+        };
+        if parameters.len() != actual.inputs.len()
+            || matches!(result.as_ref(), ReturnTypeRef::Value(_)) != actual.output.is_some()
+        {
+            return Ok(());
+        }
+        let scalar = |name: &str| TypeRef {
+            kind: TypeRefKind::Named(name.to_owned()),
+            span,
+        };
+        for (parameter, input) in parameters.iter().zip(&actual.inputs) {
+            self.collect(parameter, &scalar(input), span, env)?;
+        }
+        if let (ReturnTypeRef::Value(ty), Some(output)) = (result.as_ref(), &actual.output) {
+            self.collect(ty, &scalar(output), span, env)?;
         }
         Ok(())
     }
@@ -265,6 +417,11 @@ impl Candidates<'_> {
             (K::Array { element, .. }, K::Array { element: t, .. })
             | (K::DynamicArray { element }, K::DynamicArray { element: t }) => {
                 self.collect(element, t, span, env)?
+            }
+            (K::Function { .. }, K::Named(n)) => {
+                if let Some(signature) = self.callables.lookup(n) {
+                    self.callback(pattern, signature, span, env)?;
+                }
             }
             (K::Applied(expected), K::Named(n)) => {
                 if let Some((template, arguments)) = env.applications.get(n)

@@ -532,6 +532,7 @@ impl<'a, 't> Machine<'a, 't> {
             }
             Task::Branch(s) => {
                 let S::If {
+                    branch,
                     then_body,
                     else_body,
                     condition,
@@ -541,16 +542,17 @@ impl<'a, 't> Machine<'a, 't> {
                 };
                 let yes = self.value()?.boolean()?;
                 if let Some(trace) = &mut self.trace
+                    && let Some(node) = branch.node(condition)
                     && self
                         .active
                         .last()
                         .and_then(|frame| frame.function)
-                        .is_none_or(|f| f.lowering.is_none())
+                        .is_none_or(|f| crate::ir::traces_source_conditions(f.lowering))
                 {
                     trace.record(Event::Branch {
                         taken: yes,
                         site: Site {
-                            node: Some(condition.id),
+                            node: Some(node),
                             span: condition.span,
                         },
                     });

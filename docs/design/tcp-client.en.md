@@ -30,7 +30,9 @@ For example, a call to `receive_exact(4)` that times out after `00 FF` returns t
 
 ## Calling TCP from Cerune
 
-Import `std:net::tcp` as `tcp` to use the five functions. Each returns a `tcp::Outcome` with `status`, the counts `requested` and `transferred`, an `eof` flag, and the received prefix in `bytes: [u8]`. If the peer finishes sending after two bytes, `tcp::receive_exact("echo", 4u64)` returns those bytes with `status = Ok`, `transferred = 2` and `eof = true`. A timeout returns `TimedOut` with the bytes already received. The caller can continue.
+Import `std:net::tcp` as `tcp` to connect, send, receive and disconnect. Each returns a `tcp::Outcome` with `status`, the counts `requested` and `transferred`, an `eof` flag, and the received prefix in `bytes: [u8]`. If the peer finishes sending after two bytes, `tcp::receive_exact("echo", 4u64)` returns those bytes with `status = Ok`, `transferred = 2` and `eof = true`. A timeout returns `TimedOut` with the bytes already received. The caller can continue.
+
+In the development version of [echo.ceru](../../examples/network/echo.ceru), `main` registers `defer close_echo();` as soon as `connect` returns `Ok`. Whether `main` reaches the end or returns early because the peer finished sending before the greeting, `close_echo` calls `tcp::disconnect("echo")` once and prints its status. A failed connection prints only the connection status.
 
 Pass the configuration above with `cerune run examples/network/echo.ceru --tcp-config tcp.json`. With no configuration, `connect` returns `Unregistered`. For a project, list `tcp-targets = ["echo"]` under the application in `Cerune.permissions.toml`. Pass the reviewed `--permissions-sha256` from `project plan` and the configuration file to `project run`. Only names listed by both the application and the operator are available.
 
@@ -44,7 +46,7 @@ cerune run examples/network/echo.ceru --tcp-config tcp.json --trace echo.jsonl -
 
 Each `tcp` event records a completed call in execution order (`seq`). The fields `node`, `file`, `start` and `end` identify the calling expression. The endpoint is its registration index or `null` for an unregistered name. The trace omits names, addresses and payloads.
 
-When the peer sends two reply bytes and ends its output, the example records:
+If the peer finishes sending before the greeting, the trace has three entries in order, `connect` → `receive` (zero bytes, `eof = true`) → `disconnect`. When the peer greets the client and echoes only two of its four bytes, the trace contains the following five entries.
 
 | Operation | Requested bytes | Transferred bytes | EOF |
 | --- | ---: | ---: | --- |

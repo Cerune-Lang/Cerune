@@ -26,7 +26,7 @@ match lookup("sky") {
 | Construction | `Enum::Variant { field: value }`; empty variants still require `{}` |
 | Payloads | Named, explicitly typed fields containing numbers, bools, strings, arrays, products, or sums |
 | Branching | `match` statements/expressions with `if` guards; each variant needs an unguarded arm; bind each field or discard it with `field: _` |
-| Bindings | Immutable copies scoped to the arm, not references into the subject |
+| Bindings | Immutable copies scoped to the arm. Development builds accept `value: (x, _)` to extract the [first tuple element](product-types.en.md) directly |
 | Values | Supported in variables, arguments, returns, arrays, products, and constants |
 | Modules | `pub enum` exposes all variants and fields; importers use `alias::Enum::Variant` |
 

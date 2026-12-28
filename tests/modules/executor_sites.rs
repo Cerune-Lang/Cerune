@@ -46,6 +46,11 @@ fn native_checks_executor_calls_before_requesting_or_opening_archives() {
     let w = Workspace::new();
     for (source, site, reason) in [
         (
+            "network/scoped_receive.ceru",
+            "scoped_receive.ceru:18:18",
+            "asynchronous tasks",
+        ),
+        (
             "network/async_echo.ceru",
             "async_echo.ceru:10:9",
             "asynchronous tasks",

@@ -180,6 +180,7 @@ impl Lowerer {
             let condition = self.bool(true, span);
             body.push(self.stmt(
                 StatementKind::If {
+                    branch: BranchOrigin::Check,
                     condition,
                     then_body: steps,
                     else_body: Vec::new(),
@@ -270,6 +271,7 @@ impl Lowerer {
             );
             body.push(self.stmt(
                 StatementKind::If {
+                    branch: BranchOrigin::Check,
                     condition,
                     then_body: guarded,
                     else_body: vec![check],

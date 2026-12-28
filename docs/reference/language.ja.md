@@ -33,7 +33,7 @@ match_statement := "match" expression "{" match_arm ("," match_arm)* ","? "}"
 match_arm   := variant_path "{" pattern_fields? "}" ("if" expression)? "=>" block
 match_expression := "match" expression "{" match_value_arm ("," match_value_arm)* ","? "}"
 match_value_arm := variant_path "{" pattern_fields? "}" ("if" expression)? "=>" expression
-pattern_fields := (IDENT ":" IDENT) ("," IDENT ":" IDENT)* ","?
+pattern_fields := IDENT ":" tuple_part ("," IDENT ":" tuple_part)* ","?
 
 constant_definition := "const" IDENT ":" type_ref "=" expression ";"
 
@@ -59,10 +59,12 @@ parameter   := IDENT ":" type_ref | "borrow" IDENT ":" dynamic_array_type
 return_type := type_ref | "void"
 
 statement   := binding
+             | tuple_binding
              | assignment
              | "print" "(" expression ")" ";"
              | "flush" "(" ")" ";"
              | function_call ";"
+             | "defer" function_call ";"
              | "return" expression? ";"
              | match_statement
              | if_statement
@@ -73,6 +75,9 @@ statement   := binding
              | "continue" ";"
 
 if_statement := "if" expression block ("else" (block | if_statement))?
+
+if_expression := "if" expression value_arm "else" (value_arm | if_expression)
+value_arm     := "{" expression "}"
 
 while_statement := "while" expression block
 
@@ -91,6 +96,11 @@ binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
              | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
 
+tuple_binding := "let"? "mut"? tuple_pattern ":" type_spec? "=" expression ";"
+              | "let"? "mut"? tuple_pattern ":" type_ref "=" expression "?" ";"
+tuple_pattern := "(" tuple_part "," (tuple_part ("," tuple_part)* ","?)? ")"
+tuple_part := IDENT | tuple_pattern
+
 binding_clause := "let"? "mut"? IDENT ":" type_spec? "=" expression
 
 assignment  := assignment_target "=" expression ";"
@@ -104,6 +114,8 @@ type_ref    := "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64"
              | "f32" | "f64" | "bool" | "string"
              | fixed_array_type | dynamic_array_type | path type_arguments?
              | "fn" "(" (type_ref ("," type_ref)* ","?)? ")" "->" return_type
+             | tuple_type
+tuple_type := "(" type_ref "," (type_ref ("," type_ref)* ","?)? ")"
 type_arguments := "<" type_ref ("," type_ref)* ","? ">"
 
 fixed_array_type := "[" type_ref ";" array_length "]"
@@ -137,7 +149,8 @@ unary       := ("-" | "!" | "~") unary
 
 postfix     := primary (("." IDENT) | ("[" expression "]"))*
 
-primary     := match_expression
+primary     := if_expression
+             | match_expression
              | "fn" path
              | "true"
              | ("i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64" | "f32" | "f64") "(" expression ","? ")"
@@ -153,6 +166,7 @@ primary     := match_expression
              | path "{" field_value ("," field_value)* ","? "}"
              | path "{" ".." expression ("," field_value)* ","? "}"
              | "(" expression ")"
+             | "(" expression "," (expression ("," expression)* ","?)? ")"
 
 arguments   := argument ("," argument)* ","?
 argument    := expression | borrowed_slice
@@ -295,6 +309,38 @@ NULや改行も数え、Unicodeの正規化はしません。Unicodeスカラー
 `byte_len`は組み込み操作名なので、同名の関数は定義できません。引数の数や型が違う場合、または結果を使わずに呼び出し文にした場合はソース位置付きで診断します。変数名と関数名の名前空間は従来どおり別です。関数の返却値、配列要素、フィールド、既定値にも適用できます。
 
 `byte_len(f())`でも`f()`を必ず一度評価します。短絡評価で実行されない右辺は評価しません。引数の評価が範囲外アクセスなどで失敗した場合、長さの取得前に停止します。
+
+## タプルと分解束縛（開発版）
+
+一つの計算から複数の値を受け取るときは、タプルにして返せます。[10進数の桁を取り出す例](../../examples/tuple_bindings.ceru)では、次に処理する整数と、最後の桁を表す ASCII コードを受け取ります。
+
+```cerune
+fn split_digit(n: i64) -> (i64, u8) {
+    q: = n / 10;
+    return (q, u8(48 + (n - q * 10)));
+}
+
+(q, digit): = split_digit(123);
+print((q, digit));
+```
+
+この例の出力は `(12, 51)` です。入力には 0 以上の整数を使います。桁の値を計算してから 48 を足すので、最大の `i64` でも加算が範囲に収まります。
+
+| 書き方 | 意味 |
+| --- | --- |
+| `(n)`、`(n,)` | 前者は括弧で囲んだ式、後者は要素が1個のタプル。型も `(i64,)` と書く |
+| `(a, (_, b)): = value;` | 入れ子をたどって新しい名前を付ける。`_` は名前を付けずに値を受け取る |
+| `let mut (x, y): (u8, bool) = (3, true);` | `x` と `y` の両方に再代入できる。`let` は省略可能。通常の宣言と同じく `:` を使う |
+| `pair._0`、`pair._1` | 先頭、2番目の要素を読む。必要な値が複数あるときは分解して名前を付けられる |
+| `Some { value: (key, _) }` | `match` や `binding-else` で選択肢を確かめ、先頭だけを `key` に受け取る。型名を含む書き方は[文字列を分割する例](../../examples/split_fields.ceru)を参照 |
+
+タプルの型は要素の個数、順番、型で決まります。名前付きの `type` は同じ型の要素を持っていても、宣言した型名で識別します。型を明記した場合は、要素ごとにその型を使って式を検査します。同じ型のタプル同士を `==` と `!=` で比較できます。
+
+分解する式を一度評価します。タプルを作るときは `_` に対応する要素も含めて左から順に評価し、途中で停止するとその位置で評価を終えます。停止前の出力と停止位置を記録できます。分解の各段で、要素の個数と入れ子が合うことをコンパイル時に確認します。一つの宣言に同じ名前を二度書くとエラーです。既存の変数を更新するときは `x = value;` のように代入先を一つ指定します。
+
+[改行を探す例](../../examples/line_sizes.ceru)では、`(end, next): (i64, i64) = items::find_range(borrow data, borrow newline)?;` と書きます。`?` を使うときは成功時の型を明記します。`std:option` の `Some` なら改行の先頭と直後の位置を受け取り、`None` なら分解する前に関数から `None` を返します。`std:result` では `Ok` の値を分解し、`Err` なら同じ型のエラーをそのまま返します。
+
+取り出した配列を更新しても元の値は保たれます。借りた区間を返したいときは `array_copy` で保存用の配列を作ります。[変換後の命令と保存方法](../design/product-types.ja.md)も参照してください。
 
 ## 名前付きproduct type
 
@@ -528,7 +574,7 @@ match value {
 }
 ```
 
-`match`は文・式に使えます。対象を一度だけ評価してコピーし、ソース順に分岐を調べます。パターンの後に`if 条件`を付けると、タグが一致した場合だけ`bool`の条件を評価し、偽なら次へ進みます。各選択肢にガードなし分岐が必要で、その後に同じ選択肢の分岐は書けません。選んだ本文・結果だけを評価します。各フィールドは`field: binding`で不変なローカル値として取り出すか`field: _`で捨てます。構築式を対象へ直接書くときは括弧で囲みます。構築のフィールドはソース順に評価します。コピー後の再代入は他の値に影響しません。
+`match`は文・式に使えます。対象を一度だけ評価してコピーし、ソース順に分岐を調べます。パターンの後に`if 条件`を付けると、タグが一致した場合だけ`bool`の条件を評価し、偽なら次へ進みます。各選択肢にガードなし分岐が必要で、その後に同じ選択肢の分岐は書けません。選んだ本文・結果だけを評価します。フィールドの値は `field: name` で受け取り、タプルなら `field: (a, b)` で各要素に名前を付けられます。各名前は分岐内で使える不変の値です。使わない値には `_` を書けます。構築式を対象へ直接書くときは括弧で囲みます。構築のフィールドはソース順に評価します。コピー後の再代入は他の値に影響しません。
 
 `enum`・`match`は予約語です。`pub enum`は全選択肢とフィールドを公開し、import側では`alias::Enum::Variant`を使います。enumのフィールドには既定値を書けません。再帰的な値型、直接フィールド参照、構造体更新式、全体ワイルドカード、入れ子パターンは未対応です。全体の表示・等値比較は[複合値の規則](../design/aggregate-values.ja.md)に従います。`return`・`break`・`continue`は通常の関数・ループへ作用します。実行時停止の捕捉は行いません。[設計と表現](../design/sum-types.ja.md)、[example](../../examples/sum_lookup.ceru)を参照してください。
 
@@ -579,7 +625,7 @@ print(SESSION_MINUTES);
 
 時間の換算には負の差も扱える `i64` を使います。`monotonic_ns()` から求めた `u64` の差をミリ秒に直す例は `elapsed / u64(units::NANOSECONDS_PER_MILLISECOND)` です。日付や時差の扱いはアプリが決めます。
 
-[IR・VM ファイルに保存](../design/owned-routes.ja.md)する場合は、上の例のような整数定数を使えます。保存時は読み込んだ定数宣言をすべて検査します。`std:num::float::limits` と `std:math::constants` は浮動小数点数の宣言を含むため、通常の実行で利用できますが、現時点では保存の対象外です。
+[IR・VM ファイルに保存](../design/owned-routes.ja.md)するときは、読み込んだ定数宣言をすべて検査します。開発版では整数と浮動小数点数の両方を保存できます。[秒針の角度を計算する例](../../examples/standard_constants.ceru)は `std:num::float::limits` のビット数と `std:math::constants` の円周率を使い、読込み後にも `30`、`half turn`、`480` の順に表示します。
 
 ## モジュールと公開範囲
 
@@ -748,6 +794,8 @@ print(first::<string, 2>(["日本語", "予備"]));
 
 `T`は型、`const N: i64`は正の配列長です。`first(["日本語", "予備"])` では要素から `T = string`、個数から `N = 2` が決まります。フィールドを渡すときも、宣言から分かる型と配列長を使います。推論に必要な情報が足りないときは `::<...>` へ宣言順に全引数を書きます。型は既存の具体型、長さは正の整数リテラル・整数定数名・外側の長さ仮引数を使い、長さは本文でi64値としても参照できます。型仮引数への数値変換は`convert<T>(value)`です。`pub fn`や`alias::first::<string, COUNT>(values)`にも対応します。
 
+同じ `T` を取る二つの引数に `(1u8, true)` と `(2, false)` を渡すと、同じ位置の要素を照合して `T = (u8, bool)` と決まります。関数値を渡す場合も、`fn(T) -> U` に `fn(u8) -> bool` が対応すれば、`T = u8`、`U = bool` です。クロージャが取り込んだ変数は、呼出し時の引数の個数と型に含めずに照合します。
+
 関数・`type`・`enum` の型仮引数には、`T: Integer`（整数8種）、`T: Float`（`f32` と `f64`）、`T: Number`（両方）を指定できます。[数値の型制約の例](../../examples/generic_constraints.ceru)では、コンパイル時に明示指定と推論に同じ条件を適用します。
 
 同じ型・長さは一つの通常関数へ具体化します。本文は使われた具体型ごとに検査し、未使用テンプレートの本文全体の型検査は保証しません。短絡で実行されない呼び出しも型検査します。値引数の評価順・コピー・停止規則は通常の関数と同じです。同じ具体化への再帰は既存の関数を再利用します。`enum` にも型引数を指定できます。[型引数を持つ enum](../design/sum-types.ja.md#型引数を持つ-enum) に書き方を示します。`type Pair<T> { first: T, second: T }` の値は `Pair::<string> { first: "空", second: "海" }` と書きます。[配列の組とコピーの例](../../examples/generic_pairs.ceru) も参照してください。[推論と明示指定の比較](../../examples/generic_inference.ceru)では両方の呼出しが同じ関数を使います。詳細な制限と観測形式は[設計](../design/generic-functions.ja.md)、実行例は[generic_functions.ceru](../../examples/generic_functions.ceru)にあります。
@@ -809,7 +857,7 @@ Cerune IRでは、最初の初期化と再代入を別の文として保持し�
 
 ## 条件分岐、繰り返し、ブロックスコープ
 
-`if`は`bool`の条件に従って文を実行します。`else`は省略できます。`else if`を連続して書くこともでき、最初に条件が真になった分岐だけを実行します。内部的には`else`内の入れ子の`if`として扱います。 長い連鎖は入れ子の`if`として構文ネスト上限にも数えられ、超過した場合はコンパイルエラーになります。
+**実行する文を選ぶとき**は `if` 文を使います。条件は `bool` で、最後の `else` は省略できます。`else if` を続けると、上から順に条件を評価し、最初に真になった分岐の文を実行します。`else if` は `else` の中に `if` を書いた場合と同じく、入れ子の深さに数えます。
 
 ```cerune
 if value < 10 {
@@ -829,7 +877,22 @@ if value < 0 {
 }
 ```
 
-条件が`bool`でなければ型検査エラーになります。`if`は現在、値を作る式ではありません。
+**値を選ぶとき**は、開発版の `if` 式を使えます。各 `{ }` に式を一つ書き、最後に `else` を置きます。セミコロンは宣言の末尾に付けます。
+
+```cerune
+amount: = 17;
+capacity: = 0;
+boxes: = if capacity > 0 { amount / capacity } else { 0 };
+print(boxes);
+```
+
+条件を一度評価し、選んだ側の式だけを実行します。ここでは `0` を表示します。`else if` を続ける場合も、最初に真になったところで条件の評価を終えます。`if a { 1 } else if b { 2 } else { 3 } + 10` は、選んだ値に `10` を足します。
+
+型検査では、すべての条件に `bool` を求め、選択肢の型がすべて一致することを確認します。代入先や引数などから期待する型が分かる場合は、その型で各式を調べます。型を推論するときは、最初の選択肢の型を後続の式にも使います。例えば `if a { 1u8 } else { 2 }` の結果は `u8` です。`2i64` を書くと型の違いをその位置で報告します。
+
+`if` 式は選んだ値をその場で使います。宣言の末尾に付ける [`?`](../design/error-handling.ja.md) は、`Result` の `Err` や `Option` の `None` を呼出し元に返します。
+
+[商と余りを返す例](../../examples/value_selection.ceru)で `cerune emit-ir examples/value_selection.ceru` を実行すると、`lower if-value` に元の `if` 式のファイル番号とバイト範囲が表示されます。[実行記録](../design/observability.ja.md)の `Branch` は実際に調べた条件の位置と真偽を示します。選んだ式で停止すると、原因になった演算の位置と、停止までの出力を確認できます。
 
 `while`は条件が`true`である間、本文を繰り返します。条件は本文を実行する前に毎回評価されるため、最初から`false`なら本文は一度も実行されません。
 
@@ -893,6 +956,36 @@ print(value);           // i64のvalue
 ```
 
 Cerune IRは各束縛へ決定的なIDを付け、同じ名前でもどの宣言を参照したか区別します。構造化された`if`、`while`、`for`、`break`、`continue`はCerune IRに残ります。`for`は初期化、条件、本文、更新を別々に保持します。Bytecodeと各バックエンドIRへのlowering時に、構造化されたループは条件、本文、必要な更新、終了の経路へ変換されます。`break`と`continue`は、対象ループ内の正しい経路へのジャンプへ変換されます。
+
+### ブロックを抜けるときに関数を呼ぶ（開発版）
+
+`defer show(n);` に到達すると、引数を左から一度ずつ評価して値を保存します。同じブロックで登録した呼出しは、ブロックを抜けるときに登録の逆順で一度ずつ実行します。
+
+```cerune
+fn show(n: i64) -> void {
+    print(n);
+}
+
+fn count() -> i64 {
+    mut n: i64 = 1;
+    defer show(n);
+    n = 2;
+    defer show(n);
+    return n + 1;
+}
+
+print(count());
+```
+
+最初の登録で `1`、次の登録で `2` を保存します。`return` は先に `n + 1` を評価して戻り値を `3` に決めます。その後で `show(2)`、`show(1)` が実行され、最後に呼出し元が `3` を表示します。
+
+- ブロックの末尾に達したときと、`return` や `?` で関数から戻るときは、抜けるブロックの内側から順に実行します。トップレベルの登録はプログラムの末尾で実行します。
+- ループの本文では、反復ごとに呼出しを登録します。`break` と `continue` では、そのとき抜けるブロックの呼出しだけを実行します。`for` の `continue` では、更新文より先に実行します。
+- 実行時停止が起きると、その位置で処理が終わります。登録した関数の途中で停止した場合も同じです。
+
+`defer` の後には、値で引数を受け取る `void` 関数の呼出しを書きます。借用した区間を残すには `array_copy` でコピーを作ります。`defer(x);` は従来どおり `defer` という名前の関数をその場で呼びます。
+
+資源を誰が解放するか、非同期処理をどう取り消すかは、利用する API の規則に従います。[実行順と資源の解放](../design/scope-exit.ja.md)
 
 ## 型
 

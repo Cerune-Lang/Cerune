@@ -43,6 +43,7 @@ pub struct Function {
     /// 暗黙のmain呼出しと関数末尾の復帰が指す宣言位置。
     pub declaration: crate::source::Span,
     pub source_function: bool,
+    pub trace_conditions: bool,
     pub temporaries: Vec<Type>,
     pub id: usize,
     pub name: String,
@@ -145,6 +146,7 @@ pub enum Statement {
         value: Option<Expr>,
     },
     If {
+        if_condition: Option<Origin>,
         condition: Expr,
         then_body: Vec<Statement>,
         else_body: Vec<Statement>,

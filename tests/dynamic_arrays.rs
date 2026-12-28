@@ -57,6 +57,42 @@ fn compare(source: &str, limit: u64) -> Result<String, ir_executor::ExecutionErr
     native_arrays::compare(&program, &direct);
     direct
 }
+#[test]
+fn tuple_payload_discards_skip_two_array_copies() {
+    let direct = r#"enum Choice { Hit { pair: ([i64], i64) } }
+        source: Choice = Choice::Hit { pair: (array_copy([5, 6]), 7) };
+        print(1);
+        match source { Choice::Hit { pair: (_, n) } => { print(n); }, }"#;
+    let named = direct
+        .replace("(_, n)", "pair")
+        .replace("print(n);", "(_, n): = pair; print(n);");
+    // Each array holds two i64s. Both forms keep the source and the subject.
+    // The two-step form also stores the whole payload and its unpacking temporary.
+    for (src, required) in [(direct, 32), (named.as_str(), 64)] {
+        assert_eq!(compare(src, required).unwrap(), "1\n7\n");
+        failure(src, required - 1, "allocation-limit-exceeded", "1\n");
+    }
+}
+
+#[test]
+fn deferred_call_and_return_transfer_the_saved_array_once() {
+    let src = r#"fn show(v:[i64])->void { print(v); }
+        fn get(early:bool)->[i64] {
+            defer show(array_copy([1]));
+            if early { return array_copy([2]); }
+            return array_copy([3]);
+        }
+        print(get(true));
+        print(get(false));"#;
+    assert_eq!(compare(src, 16).unwrap(), "[1]\n[2]\n[1]\n[3]\n");
+    failure(src, 15, "allocation-limit-exceeded", "");
+
+    let capture = "fn show(v:[i64])->void {print(v);} defer show(array_copy([7]));";
+    assert_eq!(compare(capture, 8).unwrap(), "[7]\n");
+    let result = "fn done()->void{print(3);} fn get()->[i64]{defer done();return array_copy([7]);} print(get());";
+    assert_eq!(compare(result, 8).unwrap(), "3\n[7]\n");
+}
+
 fn success(source: &str, expected: &str) {
     assert_eq!(
         compare(source, ir::DEFAULT_ARRAY_HEAP_LIMIT).unwrap(),
@@ -1141,6 +1177,36 @@ fn append_rejects_wrong_types_arity_and_unused_results() {
     ] {
         assert!(compile_to_ir(source).is_err(), "{source}");
     }
+}
+
+#[test]
+fn a_failed_second_choice_releases_the_first_array_before_the_next_call() {
+    let source = r#"import "std:result" as r;
+fn fetch(i:i64) -> r::Result<[u8],i64> {
+    print(i);
+    return r::Result::<[u8],i64>::Ok{value:array_copy([u8(i),9u8])};
+}
+fn sum(skip:bool) -> r::Result<i64,i64> {
+    mut a:[u8]=fetch(1)?;
+    b:[u8]=if skip { r::Result::<[u8],i64>::Err{error:55} } else { fetch(2) }?;
+    a[1]=55;
+    return r::Result::<i64,i64>::Ok{value:i64(a[1])+i64(b[1])};
+}
+print(sum(true));
+print(sum(false));"#;
+    let expected = "1\nErr{error: 55}\n1\n2\nOk{value: 64}\n";
+    // Two arrays, each with a subject, a pattern binding and a local copy.
+    assert_eq!(compare(source, 96).unwrap(), expected);
+    let error = compare(source, 95).unwrap_err();
+    assert_eq!(error.output(), "1\nErr{error: 55}\n1\n2\n");
+    assert_eq!(
+        error.runtime_failure().unwrap().code.name(),
+        "allocation-limit-exceeded"
+    );
+    assert_eq!(
+        error.origin().unwrap().span.start(),
+        source.rfind('?').unwrap()
+    );
 }
 
 #[test]

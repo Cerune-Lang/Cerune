@@ -49,6 +49,7 @@ fn examples_have_deterministic_lir_and_machine_generation() {
             for target in TARGETS {
                 let result = x86_64::lower_mir(p, target);
                 if file.ends_with("network/async_echo.ceru")
+                    || file.ends_with("network/scoped_receive.ceru")
                     || file.ends_with("process_execution/async_registered.ceru")
                 {
                     let error = result.unwrap_err();

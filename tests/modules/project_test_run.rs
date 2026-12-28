@@ -226,6 +226,85 @@ fn main() -> void { print("桜\0\r\n"); print(math::divide(0)); }"#,
 }
 
 #[test]
+fn propagated_error_and_runtime_stop_require_distinct_expectations() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    let source = r#"import "std:env" as env;
+import "std:result" as r;
+
+fn check(n: i64) -> r::Result<i64, i64> {
+    if n == 0 { return r::Result::<i64, i64>::Err { error: n }; }
+    return r::Result::<i64, i64>::Ok { value: n };
+}
+
+fn divide(n: i64) -> r::Result<i64, i64> {
+    d: i64 = check(n)?;
+    return r::Result::<i64, i64>::Ok { value: 7 / d };
+}
+
+fn main() -> void {
+    print(divide(0));
+    if env::arg_count() == 1 {
+        print(7 / 0);
+    }
+}"#;
+    w.put("src/main.ceru", source);
+    let routes = super::project_routes();
+    let scenarios = [
+        ("returned", false, false),
+        ("stopped", true, true),
+        ("unexpected_stop", true, false),
+        ("missing_stop", false, true),
+    ];
+    let mut cases = String::new();
+    for (name, divide, expect_stop) in scenarios {
+        let args = if divide { r#"["divide"]"# } else { "[]" };
+        let expectation = if expect_stop {
+            r#"termination="runtime-stop"
+stop={family="runtime-v1",code="division-by-zero",source="src/main.ceru",line=17,column=15}"#
+        } else {
+            r#"termination="normal""#
+        };
+        cases.push_str(&format!(
+            r#"[tests.{name}]
+target="product"
+routes={routes:?}
+args={args}
+[tests.{name}.expect]
+stdout="Err{{error: 0}}\n"
+{expectation}
+"#
+        ));
+    }
+    let out = run(&w, &cases, ".");
+    assert!(!out.status.success());
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    for (name, divide, expect_stop) in scenarios {
+        let test = &report["tests"][name];
+        let matches = divide == expect_stop;
+        assert_eq!(test["passed"], matches);
+        let runs = test["runs"].as_array().unwrap();
+        assert_eq!(runs.len(), routes.len());
+        for run in runs {
+            let t = &run["result"];
+            assert_eq!(t["status"], if matches { "PASS" } else { "FAIL" }, "{run}");
+            assert_eq!(t["stdout_bytes"], "Err{error: 0}\n".len());
+            assert!(t["first_difference"].is_null());
+            if divide {
+                assert_eq!(t["termination"], "runtime-stop");
+                assert_eq!(t["stop"]["code"], "division-by-zero");
+                let start = source.find("7 / 0").unwrap();
+                assert_eq!(t["stop_origin"]["byte_start"], start);
+                assert_eq!(t["stop_origin"]["byte_end"], start + "7 / 0".len());
+            } else {
+                assert_eq!(t["termination"], "normal");
+                assert!(t["stop"].is_null() && t["stop_origin"].is_null());
+            }
+        }
+    }
+}
+
+#[test]
 fn input_stop_points_to_the_bundled_module_and_single_file_columns_count_characters() {
     let w = Workspace::new();
     w.put("Cerune.toml", PROJECT);

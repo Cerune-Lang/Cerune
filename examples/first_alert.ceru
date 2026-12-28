@@ -1,0 +1,12 @@
+import "std:collections::search" as items;
+
+fn over(limit: i64) -> fn(i64) -> bool {
+    return fn [limit: i64](sample: i64) -> bool {
+        return sample > limit;
+    };
+}
+
+readings: [i64; 5] = [17, 19, 23, 20, 26];
+print(items::position_if(borrow readings, over(18)));
+print(items::position_if(borrow readings[1 .. 5], over(22)));
+print(items::position_if(borrow readings, over(26)));

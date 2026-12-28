@@ -41,6 +41,10 @@ The parser produces `TypeSpec::Infer` for either spelling. The token after an om
 2. Compare the [example](../../examples/formatting/infer.ceru), its explicit counterpart and each formatting policy across HIR, MIR, SSA, VM, C, LLVM, QBE, WAT, ASM and Object.
 3. Check invalid positions, type errors, stop reasons, prior output, diagnostic locations in each source, comment preservation and the result of formatting twice with the same settings.
 
-## Related proposals
+## Choosing an initial value
 
-Cerune supports the [`else if` statement](../../examples/else_if.ceru) discussed in [#105](https://github.com/Cerune-Lang/Cerune/issues/105). A conditional expression that selects a value remains a proposal.
+Alongside the [`else if` statement](../../examples/else_if.ceru) discussed in [#105](https://github.com/Cerune-Lang/Cerune/issues/105), development builds support an [`if` expression](../../examples/value_selection.ceru) as an initializer. In `count: = if ready { 1u8 } else { 0 };`, the first branch gives both `count` and `0` the type `u8`, just as it would with `count: infer =`.
+
+An expression uses the same `if` and `else if` as a statement. Reading the conditions in order shows which value wins. The alternative `?:` would need an additional rule for grouping nested expressions. A trailing `?` signals a possible early return to the caller.
+
+In `if ready { 1 } else { 2u8 }` with no expected type, the first arm defaults to `i64` and the type checker reports a mismatch at `2u8`. This also applies inside a tuple. Writing `count: u8 = if ready { 1 } else { 2u8 };` supplies `u8` for both arms.

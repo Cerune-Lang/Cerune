@@ -14,12 +14,12 @@ print(first::<string, COUNT>(["日本語", "予備"]));
 
 | Parameter or argument | Meaning |
 | --- | --- |
-| `T` | Type parameter accepting numbers, bool, string, named types, or fixed arrays |
+| `T` | Type parameter for types such as numbers, `bool`, `string`, tuples, named types, fixed arrays and dynamic arrays |
 | `const N: i64` | Positive length parameter usable in `[T; N]` and as an i64 value in the body |
 | `::<string, COUNT>` | Supply every argument in declaration order; lengths accept unsuffixed positive integer literals, integer constant names, or enclosing length parameters |
 | `pub fn` | Ordinary function visibility; call with `alias::first::<T, N>(values)` |
 
-Type parameter defaults, user-defined traits and first-class functions remain open. Cerune supports [generic enums](sum-types.en.md) and [recursive calls](recursion.en.md). Lengths range from 1 to i64's maximum; using them in arrays also applies existing storage limits. Compute arbitrary length expressions in named constants rather than directly in generic arguments.
+Type parameter defaults and user-defined traits remain open. Cerune supports [generic enums](sum-types.en.md) and [recursive calls](recursion.en.md). Lengths range from 1 to i64's maximum; using them in arrays also applies existing storage limits. Compute arbitrary length expressions in named constants rather than directly in generic arguments.
 
 ## Infer function arguments from values
 
@@ -36,12 +36,35 @@ packet: [u8; 3] ──→ count(packet) ──→ match [T; N] ──→ T = u8,
 | [`count(borrow rows[i].values)`](../../examples/dynamic_arrays/indexed_slice.ceru) | For a `Row` with `values: [i64]`, the parameter `borrow values: [T]` gives `T = i64`. The index runs once at runtime. |
 | `first(names)` | Matching `Pair<string>` against `Pair<T>` gives `T = string` |
 | `keep(first(names))` | The inner call resolves to `string` before Cerune checks the outer one |
+| `pick((1, true), (2u8, false))` | For two parameters of the same type `T`, matching corresponding elements gives `1` the type `u8`. The same rule applies to nested tuples. |
 | `keep(7)` | The number alone needs a type. Write e.g. `keep::<u8>(7)` |
 | `same(1u8, 2i64)` | If both parameters require the same `T`, the error points at the second argument and shows both types |
 
-Cerune first collects available types and lengths from the arguments. It can use strings, booleans, numeric suffixes, conversions, typed names, arrays, instantiated types and calls returning a single resolved type name. For example, passing `[7, 8]` to `[u8; N]` determines `N = 2`. Given `type Cell<T> { values: [T] }`, Cerune reads the `values` field of `Cell<u8>` as `[u8]`. If the only clue is the destination type, an arithmetic expression, or a field declared directly with a type like `Pair<T>` or a function type, supply all arguments in declaration order with `::<...>`.
+Cerune first collects available types and lengths from the arguments. It can use strings, booleans, numeric suffixes, conversions, typed names, arrays, instantiated types and calls returning a single resolved type name. For example, passing `[7, 8]` to `[u8; N]` determines `N = 2`. Given `type Cell<T> { values: [T] }`, Cerune reads the `values` field of `Cell<u8>` as `[u8]`. If the only clue is the destination type, an arithmetic expression, or a field declared directly with a type like `Pair<T>`, a tuple type or a function type, supply all arguments in declaration order with `::<...>`.
 
 Run `cerune emit-ir examples/generic_inference.ceru`. For each inferred type or length, the `inferred` line gives the file and byte range of the first contributing argument. Rust callers constructing `ast::GenericUse` set its new `inferred` field to `true` for inference and `false` for explicit arguments. The corresponding `argument_spans` refer to the value arguments or to the explicitly supplied types and lengths.
+
+## Infer input and result types from a function value (development)
+
+```cerune
+fn apply<T, U>(f: fn(T) -> U, x: T) -> U { return invoke(f, x); }
+fn positive(n: u8) -> bool { return n > 0u8; }
+print(apply(fn positive, 7));
+```
+
+The signature of `fn positive` gives `T = u8` and `U = bool`. The function `apply` passes `7` to `positive` as a `u8` and returns `true`. Storing the function in a variable gives the same result. Function values accept numbers, `bool` and `string` as inputs and results. A callback of type `fn() -> T` can supply `T` from its result alone. For `fn(T) -> void`, the input determines `T`.
+
+In the [sensor example](../../examples/first_alert.ceru), `over(18)` returns a function that remembers a threshold. The only argument `position_if` passes is the reading. Changing the threshold preserves the signature `fn(i64) -> bool`.
+
+The [loop and predicate tests](../../tests/support/generic_callbacks.rs) compare both the readings visited and the results.
+
+| Slice and condition | Readings visited in order | Index in the slice |
+| --- | --- | --- |
+| First above 18 in the full slice | 17, 19 | 1 |
+| Start at the second reading and look for a value above 22 | 19, 23 | 1 |
+| First above 26 in the full slice | 17, 19, 23, 20, 26 | No match |
+
+The predicate runs nine times in total. With `cerune run examples/first_alert.ceru --call-depth-limit 1`, execution stops at the `invoke` inside `position_if`. A limit of two allows all three searches to finish. Only the two active source functions count toward this limit. The compiler also generates a helper to select which predicate to call.
 
 ## Require a numeric type
 

@@ -93,6 +93,7 @@ pub(crate) fn visit_body(
                 condition,
                 then_body,
                 else_body,
+                ..
             } => {
                 visit_expr(condition, f);
                 visit_body(then_body, f, s);
@@ -128,6 +129,7 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut impl FnMut(&Expr)) {
             condition,
             then_value,
             else_value,
+            ..
         } => {
             visit_expr(condition, f);
             visit_expr(then_value, f);

@@ -10,10 +10,10 @@ pub(super) struct Callables {
     calls: Vec<(String, Span)>,
 }
 
-struct Signature {
+pub(super) struct Signature {
     span: Span,
-    inputs: Vec<String>,
-    output: Option<String>,
+    pub(super) inputs: Vec<String>,
+    pub(super) output: Option<String>,
     targets: BTreeMap<String, Target>,
 }
 
@@ -46,8 +46,8 @@ impl Callables {
         self.signatures.contains_key(name)
     }
 
-    pub(super) fn active(&self) -> bool {
-        !self.signatures.is_empty()
+    pub(super) fn lookup(&self, name: &str) -> Option<&Signature> {
+        self.signatures.get(name)
     }
 
     pub(super) fn signature<'a>(
@@ -56,24 +56,13 @@ impl Callables {
         result: &ReturnTypeRef,
         span: Span,
     ) -> Result<String, Diagnostic> {
-        let inputs = parameters.map(scalar).collect::<Result<Vec<_>, _>>()?;
-        let output = match result {
-            ReturnTypeRef::Void(_) => None,
-            ReturnTypeRef::Value(ty) => Some(scalar(ty)?),
-        };
+        let signature = Signature::new(parameters, result, span)?;
         let name = format!(
             "$fn_{}_to_{}",
-            inputs.join("_"),
-            output.as_deref().unwrap_or("void")
+            signature.inputs.join("_"),
+            signature.output.as_deref().unwrap_or("void")
         );
-        self.signatures
-            .entry(name.clone())
-            .or_insert_with(|| Signature {
-                span,
-                inputs,
-                output,
-                targets: BTreeMap::new(),
-            });
+        self.signatures.entry(name.clone()).or_insert(signature);
         Ok(name)
     }
 
@@ -254,6 +243,26 @@ fn dispatch_name(id: usize) -> String {
 }
 
 impl Signature {
+    // A tuple literal may need its sibling callback's input type before
+    // expansion. Reading the signature must not register a dispatch target.
+    pub(super) fn new<'a>(
+        parameters: impl Iterator<Item = &'a TypeRef>,
+        result: &ReturnTypeRef,
+        span: Span,
+    ) -> Result<Self, Diagnostic> {
+        let inputs = parameters.map(scalar).collect::<Result<Vec<_>, _>>()?;
+        let output = match result {
+            ReturnTypeRef::Void(_) => None,
+            ReturnTypeRef::Value(ty) => Some(scalar(ty)?),
+        };
+        Ok(Self {
+            span,
+            inputs,
+            output,
+            targets: BTreeMap::new(),
+        })
+    }
+
     fn dispatch(&self, id: usize, key: &str, span: Span) -> FunctionDefinition {
         let parameters: Vec<_> = std::iter::once(key)
             .chain(self.inputs.iter().map(String::as_str))
@@ -280,8 +289,7 @@ impl Signature {
                     fields.push(PatternField {
                         name: capture.name.clone(),
                         name_span: capture.name_span,
-                        binding: capture.name.clone(),
-                        binding_span: capture.name_span,
+                        binding: TuplePatternItem::Name(capture.name.clone(), capture.name_span),
                     });
                     arguments.push(Expr {
                         kind: ExprKind::Variable(capture.name.clone()),

@@ -862,6 +862,7 @@ impl Frame<'_> {
                     condition,
                     then_body,
                     else_body,
+                    ..
                 } => {
                     self.expr(state, condition)?;
                     let mut other = state.clone();

@@ -163,6 +163,7 @@ pub fn emit(program: &Program) -> String {
                 super::LoweringKind::StopCapture => "stop-capture",
                 super::LoweringKind::FunctionDispatch => "function-dispatch",
                 super::LoweringKind::MatchSelect => "match-selection",
+                super::LoweringKind::IfValue => "if-value",
                 super::LoweringKind::OwnershipExpression => "ownership-expression",
                 super::LoweringKind::OwnershipRetain => "ownership-retain",
                 super::LoweringKind::OwnershipRelease => "ownership-release",
@@ -445,12 +446,20 @@ fn emit_statement(statement: &Statement, indent: usize, program: &Program, outpu
             writeln!(output).unwrap();
         }
         StatementKind::If {
+            branch,
             condition,
             then_body,
             else_body,
         } => {
             write!(output, "{prefix}{node}if.bool ").unwrap();
             emit_expr(condition, program, output);
+            match branch {
+                super::BranchOrigin::Condition => {}
+                super::BranchOrigin::Protected(id) => {
+                    write!(output, " [source-condition={}]", id.0).unwrap()
+                }
+                super::BranchOrigin::Check => output.push_str(" [attempt-check]"),
+            }
             writeln!(output, " {{").unwrap();
             for statement in then_body {
                 emit_statement(statement, indent + 1, program, output);
@@ -581,8 +590,12 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             condition,
             then_value,
             else_value,
+            syntax,
         } => {
-            output.push_str("match-select ");
+            output.push_str(match syntax {
+                crate::source::SelectionSyntax::If => "if-value ",
+                crate::source::SelectionSyntax::Match => "match-select ",
+            });
             emit_expr(condition, program, output);
             output.push_str(" then ");
             emit_expr(then_value, program, output);

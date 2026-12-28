@@ -31,6 +31,7 @@ impl Builder<'_> {
                         condition,
                         then_value,
                         else_value,
+                        ..
                     } => {
                         pending.push(else_value);
                         pending.push(then_value);
@@ -187,7 +188,7 @@ impl Builder<'_> {
                 statements: Vec::new(),
             };
             super::super::aggregates::lower(&mut program)?;
-            super::super::ownership::lower(&mut program);
+            super::super::ownership::lower(&mut program, Default::default());
             let bytecode = crate::bytecode::lower(&program)?;
             let evaluated = crate::vm::evaluate_constant(&bytecode).map_err(|error| {
                 let function_id = error.function_id().unwrap_or(0);

@@ -2168,7 +2168,7 @@ fn execute_until_event(
                 if let Some(trace) = &mut input.trace
                     && let Some(node) = instruction.if_condition
                     && let InstructionOrigin::Source { span, .. } = instruction.origin
-                    && !matches!(frame, Frame::Function(id) if program.functions[id].lowering.is_some())
+                    && !matches!(frame, Frame::Function(id) if !crate::ir::traces_source_conditions(program.functions[id].lowering))
                 {
                     trace.record(Event::Branch {
                         taken: condition,

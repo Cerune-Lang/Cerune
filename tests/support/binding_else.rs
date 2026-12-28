@@ -321,7 +321,9 @@ fn only_a_variant_pattern_can_introduce_binding_else() {
     let StmtKind::BindingElse { arm, .. } = &body[7].kind else {
         panic!("missing binding-else")
     };
-    assert_eq!(arm.fields[0].binding, "k");
+    assert!(
+        matches!(&arm.fields[0].binding, cerune_lang::ast::TuplePatternItem::Name(name, _) if name == "k")
+    );
     assert_eq!(arm.body.len(), 1);
     assert!(matches!(arm.body[0].kind, StmtKind::Print { .. }));
     for bad in [

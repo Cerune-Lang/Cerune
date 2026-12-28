@@ -1,6 +1,6 @@
 # Let the caller handle rejected input
 
-[日本語](error-handling.ja.md) · [Runnable example](../../examples/modules/port.ceru) · [Sum types](sum-types.en.md) · [Runtime diagnostics](runtime-diagnostics.en.md)
+[日本語](error-handling.ja.md) · [Runnable example](../../examples/modules/port.ceru) · [Sum types](sum-types.en.md) · [Runtime diagnostics](runtime-diagnostics.en.md) · [Release resources on early returns](scope-exit.en.md)
 
 Suppose a configuration file contains five port numbers. The second line contains a letter and the next two numbers are out of range. The reader can report each problem and still use the final port.
 
@@ -18,6 +18,12 @@ Input                   decimal          port              Output
 ```
 
 The example supplies five strings in the source. The `decimal` function maps the `ParseI64` returned by `std:num` into a `Result<i64, PortError>`. The `port` function converts a number to `u16` only when it is between 1 and 65535.
+
+## What does the caller need?
+
+A search can find a match at offset zero. [`Option<T>`](../../src/standard/option.ceru) uses `Some { value: 0 }` for that match and `None` for an unsuccessful search. When the next step depends on why the operation failed, the caller can inspect the `E` in [`Result<T, E>`](../../src/standard/result.ceru), as in the port example.
+
+Both types are ordinary [enums](sum-types.en.md) exported by standard modules. The existing type checker verifies that a `match` covers every variant. Callers can keep using functions that return their own types. For example, `parse_i64` identifies problems with the number, while `port` checks the range of a port number. TCP callers also need the bytes received before an interruption, so `Outcome` carries both status and data.
 
 ## How `?` branches
 
@@ -44,6 +50,8 @@ decimal(text) ─┬─ Err  → return Err from port with the same PortError
 | `Option<U>` | `Option<T>` | `T` | `None` |
 
 Write the success type explicitly in a declaration such as `n: i64 = decimal(text)?;`. Both `let` and `mut` work here. Assignments, arguments and `for` initializers take ordinary expressions. Use explicit `match` arms to change the error type or handle a failure within the same function.
+
+The [CRLF search](../../examples/line_sizes.ceru) uses the same order in `(end, next): (i64, i64) = items::find_range(borrow data, borrow newline)?;`. A match supplies two positions for the length calculation. A miss returns `None` before unpacking. On either return, any calls registered with `defer` run before control goes back to the caller.
 
 The declarations in `std:option` and `std:result` determine type identity, including when imported under different aliases. On success, the compiler copies the pattern value into the declared variable. Array updates, allocation limits and cleanup order at block exit follow the same rules as writing the equivalent `match` and declaration by hand.
 
@@ -110,6 +118,19 @@ Before retrying, check what the first operation completed. Module names below om
 | [SQLite](sqlite.en.md) with `db::run` | Check `transaction`, `failure` and `rollback_failure`. Exceeding the heap limit while converting rows to Cerune values rolls back the update and stops execution. |
 | [C functions](c-ffi.en.md) with `ffi` | Dynamic `call` and `call_bytes` return `PermissionDenied` for a denied target. The latter also returns `called`, `processed`, `release_called` and `release_code`. A static `extern "C"` call stops on the same denial. |
 
+### When creating a file stops midway
+
+The UTF-8 bytes of `港` are `E6 B8 AF`. Suppose the connection acknowledges one byte and then the operation fails. The current `write_new` stops execution. The [file-v1 record](file-io.en.md) helps the person running the program decide what to check next.
+
+| Record | What to check before using the file again |
+| --- | --- |
+| `created=yes`, `transferred=1`, `progress=known` | The [partial write test](../../tests/file_io/partial_write.rs) leaves `E6` in the file. A second attempt to create the same file stops with `already-exists`. |
+| `transferred=1`, `progress=unknown` | In the [WAT test](../../tests/file_io/wat.rs), the host reports an invalid count for the remaining bytes. The file can contain one or three bytes. Inspect the contents before choosing where to resume. |
+| `cleanup=failed` | When both writing and closing fail, the write failure remains the primary reason. When only closing fails, the reason is `close-failed`. |
+| `permission-denied` | Check the permissions for the file name. The runtime checks them before opening the file. |
+
+[Issue #677](https://github.com/Cerune-Lang/Cerune/issues/677) considers how a future API could let the program continue after a partial write. The caller would need to know whether the file was created, how many bytes were acknowledged, how reliable that count is, and how closing went. These cases inform the choice of failures to return as values in [#342](https://github.com/Cerune-Lang/Cerune/issues/342) and who releases resources in [#672](https://github.com/Cerune-Lang/Cerune/issues/672).
+
 ## Use the same NUL search in two applications
 
 The `find` function in `std:bytes` counts byte offsets from the start of the borrowed slice. Searching for NUL gives `Some { value: 0 }` if the first byte is NUL and `None` if the slice contains no NUL. Each caller decides how to use that result.
@@ -124,3 +145,7 @@ Run `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow
 ## Inspect the transformation
 
 Run `cerune emit-ir examples/modules/port.ceru` and find the branch and early return in `port`. Both point to the `?` token. A failure while evaluating the initializer still points to the original operation. The [tests](../../tests/support/propagate.rs) compare the explicit and abbreviated functions and check the reason, location and preceding output when an operation divides by zero.
+
+In development builds, the [trace](observability.en.md) for `rt::attempt::<i64>(if ready { 9 / n } else { 4 })` records the location and value of `ready`. If `ready` is true and `n` is zero, the `Err` points to `9 / n`. The trace omits the internal divisor check, leaving one `Branch` event. [Branch and failure location tests](../../tests/support/value_selection.rs)
+
+The [project test](../../tests/modules/project_test_run.rs) compares a program that prints a value propagated by `?` and exits normally with a run that evaluates `7 / 0` after printing the same value. Both print one line, `Err{error: 0}`. The first expects `normal`. The second expects `runtime-stop` with the reason and location of the division. Swapping the expectations gives `FAIL` in both cases even though the output matches.

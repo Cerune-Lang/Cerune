@@ -8,7 +8,12 @@ pub(super) fn prepare<'b>(
     if !body.iter().any(|s| {
         matches!(
             s.kind,
-            StmtKind::BindingElse { .. } | StmtKind::Propagate { .. }
+            StmtKind::BindingElse { .. }
+                | StmtKind::Propagate { .. }
+                | StmtKind::TupleBinding {
+                    operator: Some(_),
+                    ..
+                }
         )
     }) {
         return Ok(());
@@ -44,11 +49,14 @@ fn check_names<'a, 'b: 'a>(
             StmtKind::Binding { name, .. } | StmtKind::Propagate { name, .. } => {
                 add(name, stmt.span)?
             }
+            StmtKind::TupleBinding { pattern, .. } => {
+                for (name, at) in pattern.bindings() {
+                    add(name, at)?;
+                }
+            }
             StmtKind::BindingElse { arm, .. } => {
-                for f in &arm.fields {
-                    if f.binding != "_" {
-                        add(&f.binding, f.binding_span)?;
-                    }
+                for (name, at) in arm.bindings() {
+                    add(name, at)?;
                 }
             }
             _ => {}

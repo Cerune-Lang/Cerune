@@ -32,6 +32,9 @@ impl<'a> Expander<'a> {
         arguments: &mut [TypeRef],
         span: Span,
     ) -> Result<String, Diagnostic> {
+        if name == TUPLE {
+            return self.tuple_type(arguments, span);
+        }
         let definition = self
             .generic_type(name)
             .ok_or_else(|| Diagnostic::new(format!("{name} is not a generic type"), span))?;

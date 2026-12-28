@@ -7,12 +7,20 @@ mod closures;
 mod constraints;
 #[path = "support/function_refs.rs"]
 mod function_refs;
+#[path = "support/generic_callbacks.rs"]
+mod generic_callbacks;
 #[path = "support/generic_cases.rs"]
 mod generic_cases;
 #[path = "support/generic_inference.rs"]
 mod inference;
 #[path = "support/propagate.rs"]
 mod propagate;
+#[path = "support/scope_exit.rs"]
+mod scope_exit;
+#[path = "support/tuple_bindings.rs"]
+mod tuple_bindings;
+#[path = "support/value_selection.rs"]
+mod value_selection;
 
 #[test]
 fn examples_preserve_values_copies_and_evaluation_order() {

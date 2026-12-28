@@ -97,6 +97,73 @@ fn zero_length_unsuccessful_search_and_checked_arithmetic() {
 }
 
 #[test]
+fn searches_stop_at_the_first_match_and_need_no_array_copies() {
+    let limit = &["--array-heap-limit", "0"];
+    check(
+        include_str!("../../examples/line_sizes.ceru"),
+        "Some{value: (3, 3)}\nSome{value: (0, 3)}\nNone{}\n",
+        limit,
+    );
+    check(
+        include_str!("../../examples/first_alert.ceru"),
+        "Some{value: 1}\nSome{value: 1}\nNone{}\n",
+        limit,
+    );
+    check(
+        r#"import "std:collections::search" as items;
+        fn hit(n:u8)->bool {print(n);return n>1u8;}
+        data:[u8;3]=[1,2,3];
+        print(items::position_if(borrow data[1..1],fn hit));
+        print(items::position_if(borrow data,fn hit));"#,
+        "None{}\n1\n2\nSome{value: 1}\n",
+        limit,
+    );
+}
+
+#[test]
+fn find_range_reports_the_first_match_relative_to_each_borrowed_slice() {
+    check(
+        r#"import "std:collections::search" as items;
+        data: [u8; 8] = [255, 0, 0, 0, 13, 10, 0, 0];
+        print(items::find_range(borrow data[1..1], borrow data[7..7]));
+        print(items::find_range(borrow data[1..1], borrow data[1..2]));
+        print(items::find_range(borrow data, borrow data[7..7]));
+        print(items::find_range(borrow data, borrow data[1..3]));
+        print(items::find_range(borrow data, borrow data[2..5]));
+        print(items::find_range(borrow data[1..6], borrow data[4..6]));
+        print(items::find_range(borrow data[1..5], borrow data[4..6]));
+        print(items::find_range(borrow data, borrow data));
+        print(items::find_range(borrow data[1..2], borrow data[1..3]));
+        values: [(i64, bool); 3] = [(5, false), (5, true), (5, false)];
+        print(items::find_range(borrow values, borrow values[1..3]));
+        numbers: [f64; 3] = [0.0, -0.0, 0.0 / 0.0];
+        print(items::find_range(borrow numbers, borrow numbers[1..2]));
+        print(items::find_range(borrow numbers, borrow numbers[2..3]));
+        "#,
+        concat!(
+            "Some{value: (0, 0)}\nNone{}\nSome{value: (0, 0)}\n",
+            "Some{value: (1, 3)}\nSome{value: (2, 5)}\nSome{value: (3, 5)}\n",
+            "None{}\nSome{value: (0, 8)}\nNone{}\n",
+            "Some{value: (1, 3)}\nSome{value: (0, 1)}\nNone{}\n",
+        ),
+        &["--array-heap-limit", "0"],
+    );
+}
+
+#[test]
+fn find_range_compares_nested_dynamic_arrays_without_copying_rows() {
+    // Only the three input rows fit. Copying an element during search would fail.
+    check(
+        r#"import "std:collections::search" as items;
+        rows: [[i64]; 3] = [array_copy([1]), array_copy([2]), array_copy([1])];
+        print(items::find_range(borrow rows, borrow rows[1..3]));
+        "#,
+        "Some{value: (1, 3)}\n",
+        &["--array-heap-limit", "24"],
+    );
+}
+
+#[test]
 fn integer_square_roots_and_seeded_steps_match_independent_values() {
     use std::fmt::Write;
     let mut src = String::from("import \"std:math\" as m;import \"std:random\" as r;\n");
@@ -155,6 +222,66 @@ fn string_range_example_reports_absolute_field_offsets() {
         include_str!("../../examples/string_range.ceru"),
         "4\n21\n",
         &["--string-heap-limit", "0", "--array-heap-limit", "0"],
+    );
+}
+
+#[test]
+fn split_range_finds_complete_separators_without_copying_fields() {
+    check(
+        r#"import "std:string::split" as split;
+        text: string = "海\0\r\n🌙";
+        print(split::range(text, 3, 6, "\r\n"));
+        print(split::range(text, 3, 5, "\r\n"));
+        print(split::range(text, 0, 4, "\0"));
+        print(split::range(text, 6, 10, "🌙"));
+        print(split::range(text, 6, 6, ""));
+        print(split::range("", 0, 0, ""));
+        print(split::range(text, 1, 10, ""));
+        print(split::range(text, 0, 7, "海"));
+        print(split::range(text, -1, 0, ""));
+        print(split::range(text, 6, 3, ""));
+        print(split::range(text, 0, 11, ""));
+        print(split::range("ababa", 0, 5, "aba"));
+        print(split::range("ababa", 1, 5, "aba"));"#,
+        concat!(
+            "Some{value: (4, 6)}\nNone{}\nSome{value: (3, 4)}\nSome{value: (6, 10)}\n",
+            "Some{value: (6, 6)}\nSome{value: (0, 0)}\n",
+            "None{}\nNone{}\nNone{}\nNone{}\nNone{}\n",
+            "Some{value: (0, 3)}\nSome{value: (2, 5)}\n",
+        ),
+        &["--string-heap-limit", "0", "--array-heap-limit", "0"],
+    );
+}
+
+#[test]
+fn split_once_keeps_the_remaining_text_and_empty_fields() {
+    check(
+        include_str!("../../examples/split_fields.ceru"),
+        "tags\n3\n4\n0\n1\n0\n",
+        &[],
+    );
+    check(
+        r#"import "std:option" as opt;
+        import "std:string::split" as split;
+        fn fields(text: string, separator: string) -> void {
+            match split::once(text, separator) {
+                opt::Option::<(string, string)>::Some { value: (left, right) } => {
+                    print(left);
+                    print(right);
+                },
+                opt::Option::<(string, string)>::None {} => { print("missing"); },
+            }
+        }
+        fields("海\0🌙\r\nA\0B", "🌙");
+        fields("ababa", "aba");
+        fields("e\u{301}", "é");
+        fields("e\u{301}", "\u{301}");
+        fields("::A::", "::");
+        fields("猫", "");
+        fields("", "");
+        fields("", ":");"#,
+        "海\0\n\r\nA\0B\n\nba\nmissing\ne\n\n\nA::\n\n猫\n\n\nmissing\n",
+        &[],
     );
 }
 

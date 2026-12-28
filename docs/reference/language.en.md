@@ -33,7 +33,7 @@ match_statement := "match" expression "{" match_arm ("," match_arm)* ","? "}"
 match_arm   := variant_path "{" pattern_fields? "}" ("if" expression)? "=>" block
 match_expression := "match" expression "{" match_value_arm ("," match_value_arm)* ","? "}"
 match_value_arm := variant_path "{" pattern_fields? "}" ("if" expression)? "=>" expression
-pattern_fields := (IDENT ":" IDENT) ("," IDENT ":" IDENT)* ","?
+pattern_fields := IDENT ":" tuple_part ("," IDENT ":" tuple_part)* ","?
 
 constant_definition := "const" IDENT ":" type_ref "=" expression ";"
 
@@ -59,10 +59,12 @@ parameter   := IDENT ":" type_ref | "borrow" IDENT ":" dynamic_array_type
 return_type := type_ref | "void"
 
 statement   := binding
+             | tuple_binding
              | assignment
              | "print" "(" expression ")" ";"
              | "flush" "(" ")" ";"
              | function_call ";"
+             | "defer" function_call ";"
              | "return" expression? ";"
              | match_statement
              | if_statement
@@ -73,6 +75,9 @@ statement   := binding
              | "continue" ";"
 
 if_statement := "if" expression block ("else" (block | if_statement))?
+
+if_expression := "if" expression value_arm "else" (value_arm | if_expression)
+value_arm     := "{" expression "}"
 
 while_statement := "while" expression block
 
@@ -91,6 +96,11 @@ binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
              | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
 
+tuple_binding := "let"? "mut"? tuple_pattern ":" type_spec? "=" expression ";"
+              | "let"? "mut"? tuple_pattern ":" type_ref "=" expression "?" ";"
+tuple_pattern := "(" tuple_part "," (tuple_part ("," tuple_part)* ","?)? ")"
+tuple_part := IDENT | tuple_pattern
+
 binding_clause := "let"? "mut"? IDENT ":" type_spec? "=" expression
 
 assignment  := assignment_target "=" expression ";"
@@ -104,6 +114,8 @@ type_ref    := "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64"
              | "f32" | "f64" | "bool" | "string"
              | fixed_array_type | dynamic_array_type | path type_arguments?
              | "fn" "(" (type_ref ("," type_ref)* ","?)? ")" "->" return_type
+             | tuple_type
+tuple_type := "(" type_ref "," (type_ref ("," type_ref)* ","?)? ")"
 type_arguments := "<" type_ref ("," type_ref)* ","? ">"
 
 fixed_array_type := "[" type_ref ";" array_length "]"
@@ -137,7 +149,8 @@ unary       := ("-" | "!" | "~") unary
 
 postfix     := primary (("." IDENT) | ("[" expression "]"))*
 
-primary     := match_expression
+primary     := if_expression
+             | match_expression
              | "fn" path
              | "true"
              | ("i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "u64" | "f32" | "f64") "(" expression ","? ")"
@@ -153,6 +166,7 @@ primary     := match_expression
              | path "{" field_value ("," field_value)* ","? "}"
              | path "{" ".." expression ("," field_value)* ","? "}"
              | "(" expression ")"
+             | "(" expression "," (expression ("," expression)* ","?)? ")"
 
 arguments   := argument ("," argument)* ","?
 argument    := expression | borrowed_slice
@@ -295,6 +309,38 @@ NUL and line endings count as data. No Unicode normalization occurs. This does n
 `byte_len` is reserved as a built-in operation name: defining a function with that name is rejected. Wrong argument counts/types and discarding its result in a call statement produce source-located diagnostics. Variable and function namespaces remain separate. The operation accepts function results, array elements, fields, and defaults.
 
 `byte_len(f())` evaluates `f()` exactly once. Short-circuited operands remain unevaluated. If evaluating the argument fails, for example through an out-of-bounds access, execution stops before reading the length.
+
+## Tuples and destructuring declarations (development compiler)
+
+A function can return several values in a tuple. The [decimal digit example](../../examples/tuple_bindings.ceru) returns the remaining integer and the ASCII code of the last digit.
+
+```cerune
+fn split_digit(n: i64) -> (i64, u8) {
+    q: = n / 10;
+    return (q, u8(48 + (n - q * 10)));
+}
+
+(q, digit): = split_digit(123);
+print((q, digit));
+```
+
+This prints `(12, 51)`. Use nonnegative inputs. Computing the digit before adding 48 keeps the addition in range even for the largest `i64`.
+
+| Notation | Meaning |
+| --- | --- |
+| `(n)`, `(n,)` | The first groups an expression. The second constructs a single-element tuple whose type also needs a comma, such as `(i64,)` |
+| `(a, (_, b)): = value;` | Bind names in a nested tuple. The underscore discards the corresponding value |
+| `let mut (x, y): (u8, bool) = (3, true);` | Both names accept reassignment. The optional `let` and the required colon follow the usual declaration syntax |
+| `pair._0`, `pair._1` | Read the first or second element. Destructuring gives names to several elements at once |
+| `Some { value: (key, _) }` | In a `match` or `binding-else` pattern, take just the first element as `key` when the variant is `Some`. See [splitting fields](../../examples/split_fields.ceru) for the full variant path |
+
+Tuples with the same number of elements in the same order and of the same types have the same type. Named products retain the identity of their declaration even when their fields have the same types. An explicit tuple type supplies the expected type of each element. Tuples of the same type support `==` and `!=`.
+
+A destructuring declaration evaluates its right-hand side once. Tuple construction evaluates elements from left to right, including discarded elements. A stop prevents evaluation of the remaining elements and subsequent statements. The prior output and stop site remain observable. The compiler checks arity at each level and rejects duplicate names in a declaration. To update existing variables, use one target per assignment, such as `x = value;`.
+
+The [line break example](../../examples/line_sizes.ceru) uses `(end, next): (i64, i64) = items::find_range(borrow data, borrow newline)?;`. A binding with `?` requires an explicit success type. For `std:option`, `Some` supplies the positions at the start of the line break and immediately after it. On `None`, the function returns `None` before unpacking the tuple. For `std:result`, the binding unpacks the value in `Ok` or returns `Err` with the same error value and type.
+
+Updating an extracted array preserves the original value. Use `array_copy` to return an owned copy of a borrowed slice. See [lowering and saved programs](../design/product-types.en.md).
 
 ## Named product types
 
@@ -528,7 +574,7 @@ match value {
 }
 ```
 
-`match` supports statements and expressions. Evaluate and copy the subject once, then try arms in source order. An optional `if condition` after a pattern evaluates its `bool` condition only for a matching tag; false continues to the next arm. Every variant requires an unguarded arm, after which another arm for that variant is unreachable. Evaluate only the selected body/result. Bind each field as an immutable local with `field: binding` or discard it with `field: _`. Parenthesize constructors used directly as subjects. Constructor fields evaluate in source order; reassigning a copy does not alter other values.
+`match` supports statements and expressions. Evaluate and copy the subject once, then try arms in source order. An optional `if condition` after a pattern evaluates its `bool` condition only for a matching tag; false continues to the next arm. Every variant requires an unguarded arm, after which another arm for that variant is unreachable. Evaluate only the selected body/result. Use `field: name` for a whole field, `field: (a, b)` for its tuple elements or `_` for any unused value. Each name is immutable and local to the arm. Parenthesize constructors used directly as subjects. Constructor fields evaluate in source order; reassigning a copy does not alter other values.
 
 `enum` and `match` are keywords. `pub enum` exports all variants and fields; importers use `alias::Enum::Variant`. Enum payload defaults, recursive value types, direct field access, product updates, whole-arm wildcards, and nested patterns are unsupported. Whole-enum display/equality follow the [aggregate rules](../design/aggregate-values.en.md). Return, break, and continue retain their ordinary function/loop targets. Match does not catch runtime stops. See the [design and representation](../design/sum-types.en.md) and [example](../../examples/sum_lookup.ceru).
 
@@ -579,7 +625,7 @@ Single files and projects use the same `pub const` declarations. The compiler ev
 
 Time conversions use `i64` to support signed differences. For a `u64` difference between two `monotonic_ns()` readings, use `elapsed / u64(units::NANOSECONDS_PER_MILLISECOND)` to get milliseconds. The application chooses its calendar and time zone rules.
 
-[Saved IR and VM images](../design/owned-routes.en.md) can use integer constants such as the one in the example. Saving checks every imported constant declaration. Both `std:num::float::limits` and `std:math::constants` contain floating-point declarations, which currently support normal execution but not image creation.
+Saving an [IR or VM image](../design/owned-routes.en.md) checks every imported constant declaration. Development builds can save both integer and floating-point constants. The [second hand example](../../examples/standard_constants.ceru) uses the bit width from `std:num::float::limits` and π from `std:math::constants`. Replaying the image prints `30`, `half turn` and `480` in that order.
 
 ## Modules and visibility
 
@@ -748,6 +794,8 @@ print(first::<string, 2>(["日本語", "予備"]));
 
 `T` is a type parameter and `const N: i64` is a positive length parameter. In `first(["日本語", "予備"])`, the elements give `T = string` and their count gives `N = 2`. Field access can also supply the declared type and array length. When the values leave a parameter unresolved, supply every argument in declaration order using `::<...>`. Types are existing concrete types; lengths are positive integer literals, integer constant names, or enclosing length parameters. A length parameter is also an i64 body value. Convert to a type parameter with `convert<T>(value)`. `pub fn` and `alias::first::<string, COUNT>(values)` are supported.
 
+Given `(1u8, true)` and `(2, false)` for two parameters of the same type `T`, Cerune matches corresponding elements to infer `T = (u8, bool)`. A function value of type `fn(u8) -> bool` passed to `fn(T) -> U` supplies both `T = u8` and `U = bool`. For closures, only parameters supplied at invocation count towards the signature.
+
 A type parameter on a function, record or enum can specify `T: Integer` (eight integer types), `T: Float` (`f32` and `f64`), or `T: Number` (all ten). The same compile-time check applies to explicit and inferred types. See the [numeric constraints example](../../examples/generic_constraints.ceru).
 
 Equal resolved types/lengths share one ordinary function instance. Bodies are checked for each used concrete type; unused templates do not guarantee complete body type checking. Calls skipped by short-circuiting are still checked. Value-argument order, copying, and failure rules remain those of ordinary functions. Recursive calls reuse the same specialization. Enum declarations can also take explicit type arguments. See [generic enums](../design/sum-types.en.md#generic-enums). For `type Pair<T> { first: T, second: T }`, construct a value with `Pair::<string> { first: "空", second: "海" }`. See [pairs of arrays and copies](../../examples/generic_pairs.ceru). Compare [inferred and explicit calls](../../examples/generic_inference.ceru) to the same instance. See the [design](../design/generic-functions.en.md) for limits and observation formats and [generic_functions.ceru](../../examples/generic_functions.ceru) for a runnable example.
@@ -809,7 +857,7 @@ Cerune IR preserves initialization and reassignment as different statements. Byt
 
 ## Conditionals, loops, and block scope
 
-`if` executes statements according to a `bool` condition. The `else` block is optional. An `else if` chain evaluates conditions in order and executes only the first matching branch. It is represented internally as nested `if` statements in the `else` branch. Because this is a nested AST, long chains count toward the syntax nesting limit and are rejected with a diagnostic if it is exceeded.
+**To choose which statements to run**, use an `if` statement. The condition must be `bool`. The final `else` is optional. An `else if` chain checks conditions in order and executes the first matching branch. Each `else if` counts toward the nesting limit just like an `if` inside an `else` block.
 
 ```cerune
 if value < 10 {
@@ -829,7 +877,22 @@ if value < 0 {
 }
 ```
 
-A condition that is not `bool` is a type-checking error. An `if` is currently a statement and does not produce a value.
+**To choose a value**, use an `if` expression in development builds. Write one expression inside each pair of braces and include a final `else`. Place the semicolon at the end of the declaration.
+
+```cerune
+amount: = 17;
+capacity: = 0;
+boxes: = if capacity > 0 { amount / capacity } else { 0 };
+print(boxes);
+```
+
+Cerune evaluates the condition once and runs only the selected expression. This example prints `0`. An `else if` chain stops testing conditions at the first true one. In `if a { 1 } else if b { 2 } else { 3 } + 10`, the addition applies to the selected value.
+
+The compiler checks every condition for `bool` and every branch for the same result type. When an assignment, parameter or other context supplies an expected type, Cerune checks each branch against that type. Otherwise the first branch supplies the expected type for the rest. For example, `if a { 1u8 } else { 2 }` yields a `u8`. Writing `2i64` instead produces a type error at that literal.
+
+An `if` expression supplies a value where it appears. A trailing [`?`](../design/error-handling.en.md) in a declaration returns an `Err` from a `Result` or a `None` from an `Option` to the caller.
+
+Run `cerune emit-ir examples/value_selection.ceru` on the [quotient and remainder example](../../examples/value_selection.ceru). The `lower if-value` annotation identifies the source file and byte range of the original `if` expression. Each `Branch` in the [execution trace](../design/observability.en.md) gives the location and outcome of a condition that ran. If the selected expression stops, you can inspect the failing operation’s location and the output produced up to that point.
 
 `while` repeats its body while its condition is `true`. The condition is evaluated before the body on every iteration, so a condition that starts as `false` executes the body zero times.
 
@@ -893,6 +956,36 @@ print(value);           // the i64 value
 ```
 
 Cerune IR assigns deterministic IDs to bindings so references remain unambiguous when names are reused. Structured `if`, `while`, `for`, `break`, and `continue` statements remain visible in Cerune IR. A `for` keeps its initializer, condition, body, and update as distinct parts. During lowering into Bytecode and backend IRs, structured loops become condition, body, update when applicable, and exit paths. `break` and `continue` become jumps to the correct path of their target loop.
+
+### Calling a function on block exit (development compiler)
+
+When execution reaches `defer show(n);`, Cerune evaluates each argument once, from left to right, and saves its value. On block exit, Cerune runs each registered call once, most recent first.
+
+```cerune
+fn show(n: i64) -> void {
+    print(n);
+}
+
+fn count() -> i64 {
+    mut n: i64 = 1;
+    defer show(n);
+    n = 2;
+    defer show(n);
+    return n + 1;
+}
+
+print(count());
+```
+
+The first call saves `1` and the second saves `2`. The `return` statement first evaluates `n + 1` to obtain the return value `3`. Then `show(2)` and `show(1)` run. Finally, the caller prints `3`.
+
+- When a block ends or a function returns via `return` or `?`, calls run for the blocks being exited, innermost first. Top-level calls registered with `defer` run at the end of the program.
+- Each loop iteration registers its own calls. `break` and `continue` run only the calls for the blocks they exit. In a `for` loop, `continue` runs them before the update.
+- A runtime stop ends execution immediately. This also applies to a stop inside a deferred call.
+
+Use a `void` function with by-value arguments. To keep a borrowed slice, make a copy with `array_copy`. The spelling `defer(x);` still calls a function named `defer` immediately.
+
+Follow the API's rules for who owns a resource and how to cancel an asynchronous operation. See [execution order and resource release](../design/scope-exit.en.md).
 
 ## Types
 

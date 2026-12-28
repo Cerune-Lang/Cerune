@@ -37,7 +37,7 @@ cargo test --locked --lib modules::compatibility
 | --- | --- |
 | `num::limits`、`num::float::limits`、`math::constants`、`time::units`、`bytes::units`、`ascii` | [定数の型と値](../reference/language.ja.md#標準モジュールの定数)を調べ、必要な単位に換算します。 |
 | `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
-| `bytes`、`string`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
+| `bytes`、`string`、`string::split`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
 | `bytes::read_le` と `encode_u16_le`・`encode_u32_le`・`encode_u64_le` | 読取りは範囲不足で `None`。書き出す値は固定長配列。[ELF の読取りとファイルへの保存](../../examples/files/README.md) |
 | `num`、`num::float`、`option`、`result`、`runtime`、`test` | 数値の形式と範囲、値の不在、計算の誤差を戻り値で調べます。[失敗の扱い](error-handling.ja.md)に従って呼出し元へ返せます。[attempt](runtime-diagnostics.ja.md) の対象式で停止前に確定した変更は残ります。 |
 | `random`、`time` | `next_u31` には前の結果を渡します。[経過時間の比較](../../experiments/timing/README.md)では `monotonic_ns` に同じナノ秒列を用意します。 |
@@ -47,6 +47,34 @@ cargo test --locked --lib modules::compatibility
 | `net::tcp`、`net::tcp::server`、`net::https` | 接続先と待受け先を登録します。[TCP](tcp-client.ja.md) では残った受信データと転送量を確認します。[TLS と HTTPS](secure-clients.ja.md) は `tls` を有効にし、テスト用応答で照合します。 |
 | `task` と、実行器のみの `process::task`、`net::tcp::task` | `task` は受付番号と状態の型を提供します。[非同期呼出し](async-io.ja.md)では取消を要求した後も結果を回収し、完了した送受信量を確認します。 |
 | `ffi`（実行器のみ） | [C 関数](c-ffi.ja.md)の名前と型を登録します。実行者が `--ffi-config` を指定します。[登録アプリ](../../examples/ffi/README.md)では `ffi-targets` の申告と `--permissions-sha256` の照合も必要です。 |
+
+## 借りた範囲から探す（開発版）
+
+`import "std:collections::search" as items;` を使います。どちらの関数も、渡した範囲の先頭を 0 と数えます。
+
+| 探すもの | 関数と結果 |
+| --- | --- |
+| [連続したバイト列](../../examples/line_sizes.ceru) | `items::find_range(borrow data, borrow newline)` は最初に一致した範囲の先頭と直後を `Option<(i64, i64)>` で返します。`sky` と `sea` の間に CRLF があれば `(3, 5)`、CR だけで終われば `None` です。 |
+| [基準値を超える測定値](../../examples/first_alert.ceru) | `items::position_if(borrow readings, over(18))` は判定関数が初めて `true` を返した位置を `Option<i64>` で返します。先頭から一つずつ判定し、一致したところで呼出しを終えます。空なら呼出しは 0 回です。 |
+
+`find_range` は要素の `==` を使います。空の列は空の入力でも `(0, 0)` に一致します。同じ検索を繰り返すときは、空の一致で次に調べる位置を決めてください。長さ n の列から長さ m の列を探すとき、比較は最大 `(n - m + 1) × m` 回です（m ≤ n）。入れ子の配列では要素同士の比較にも時間がかかります。
+
+`position_if` には数値・真偽値・文字列を一つ取る `fn(T) -> bool` を渡せます。[実行試験](../../tests/modules/values.rs)では両方の例を配列用の上限 0 バイトで実行します。実際に呼ぶ関数の処理にも、通常と同じ呼出し深さや確保量の上限が適用されます。
+
+[改行の例](../../examples/line_sizes.ceru)は IR と VM の両形式で保存できます。判定関数を渡す例の保存は [#734](https://github.com/Cerune-Lang/Cerune/issues/734) で追跡中です。読込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、検索の二つの関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。
+
+## 文字列を区切る（開発版）
+
+`import "std:string::split" as split;` で[二つの関数](../../src/standard/string_split.ceru)を使えます。[実行例](../../examples/split_fields.ceru)では `tags=海::🌙::::A::` を最初の `=` で区切り、右側を `::` ごとに読みます。各項目は順に 3、4、0、1、0 バイトです。
+
+| 呼出し | 見つかったときの値 |
+| --- | --- |
+| `split::once(text, separator)` | `Option<(string, string)>` で最初の区切りの前後を返します。二つ目以降の区切りは右側に残ります。空の区切りなら `("", text)` です。 |
+| `split::range(text, start, end, separator)` | `[start, end)` に収まる最初の区切りの先頭と直後を `Option<(i64, i64)>` で返します。どちらも元の文字列の先頭から数えたバイト位置です。 |
+
+両方とも区切りが見つからなければ `None` です。`range` は `0 ≤ start ≤ end ≤ byte_len(text)` を満たし、両端が Unicode スカラー値の先頭か文字列の末尾にあるときに検索します。それ以外は `None` です。空の区切りは `(start, start)` に一致するので、実行例ではループに入る前に空かどうかを確認します。
+
+照合は UTF-8 のバイト列どおりです。NUL・CR・LF も区切りに使えます。`e` と結合アクセントの間でも区切れます。`range` は文字列用と配列用の上限がともに 0 バイトでも動きます。`once` は `std:string` の `slice` を使い、空と全文以外の切り出しには一時配列と新しい文字列の領域を使います。上限を超えた場合はそこで実行が止まります。
 
 ## 共通の定数を選ぶ
 

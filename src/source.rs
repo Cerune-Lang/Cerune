@@ -1,3 +1,10 @@
+/// Which source construct requested a value selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionSyntax {
+    If,
+    Match,
+}
+
 /// 変換の意味とは別に、ソース上で選ばれた書式を保持します。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConversionSyntax {

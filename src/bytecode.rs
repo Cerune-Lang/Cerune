@@ -760,6 +760,7 @@ impl Compiler {
             }
 
             StatementKind::If {
+                branch,
                 condition,
                 then_body,
                 else_body,
@@ -772,7 +773,7 @@ impl Compiler {
                     condition.span,
                 );
 
-                self.instructions[false_jump].if_condition = Some(condition.id);
+                self.instructions[false_jump].if_condition = branch.node(condition);
 
                 let then_terminates = self.emit_statements(then_body);
 

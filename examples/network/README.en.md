@@ -2,7 +2,7 @@
 
 [日本語](README.md)
 
-[echo.ceru](echo.ceru) connects to the registered peer named `echo`. The peer sends a greeting, waits for the client's four bytes, then echoes them.
+[echo.ceru](echo.ceru) connects to `echo` and sends four bytes after receiving a greeting. The example uses `defer close_echo();` in development builds to schedule a disconnect only after a successful connection. Even if the client returns early because the greeting never arrived, the last line shows the disconnect status.
 
 ```text
 server → 2A          → receive("echo", 100) returns one byte
@@ -31,6 +31,16 @@ cerune project test --manifest examples/network/Cerune.toml --tests examples/net
 ## Work while waiting for a reply
 
 [async_echo.ceru](async_echo.ceru) calls `wait` to wait for completion and `poll` to collect the result. In a GUI, use `poll` once per timer event. [Tickets, cancellation and tracing](../../docs/design/async-io.en.md)
+
+### What if a setting is missing during a receive?
+
+[scoped_receive.ceru](scoped_receive.ceru) reads a display label while waiting for a greeting. With a development build, register a peer that sends two bytes as `echo` and run the following command.
+
+```sh
+cerune run examples/network/scoped_receive.ceru --tcp-config tcp.json -- label=ports
+```
+
+With `label=ports`, the client prints `ports` and the receive result. If it reads just `label` before the greeting arrives, `?` returns early, triggering cancellation and printing the number of bytes already received. Both paths collect the result before disconnecting. Run `cargo test --test tcp_client scoped_receive` to try both with local peers. [Cleanup order](../../docs/design/scope-exit.en.md)
 
 ## TLS clients and HTTPS GET
 

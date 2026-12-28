@@ -6,7 +6,7 @@
 
 The optional `let` prefix marks ordinary declarations, `for` initializers and each index and element binding. Place it before `mut` when present. In development builds, `fmt --let show` formats `for (i:, v: in a)` as `for (let i:, let v: in a)`. It preserves the colons and the [choice to write or omit `infer`](infer-omission.en.md).
 
-`else if` evaluates conditions in the same order as a nested `if` inside `else`. Formatting retains `else if`. Conditional expressions remain a proposal.
+`fmt` preserves `else if`. In development builds, it keeps each expression inside its braces on the same line, as in `x: = if ready { 1 } else { 0 };`. The `--let show` option adds `let` at the start of this declaration. See the [example](../../examples/value_selection.ceru).
 
 `let` is contextual, not reserved: at a binding position it is a prefix only when followed by an identifier or `mut`. Existing identifiers in `let: i64 = 1;`, `let(...)` and `let = ...` remain valid; `let let: i64 = 1;` is valid too. Update clauses, constants, parameters and fields do not accept the prefix.
 

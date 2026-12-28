@@ -319,7 +319,9 @@ impl Resolver<'_> {
                 }
             }
             TypeRefKind::Applied(applied) => {
-                applied.name = self.name(&applied.name, ty.span, Kind::Type, public)?;
+                if applied.name != crate::ast::TUPLE {
+                    applied.name = self.name(&applied.name, ty.span, Kind::Type, public)?;
+                }
                 for ty in &mut applied.arguments {
                     self.ty(ty, public)?;
                 }
@@ -389,10 +391,8 @@ impl Resolver<'_> {
             "{}::{variant}",
             self.name(name, arm.variant_span, Kind::Type, false)?
         );
-        for field in &arm.fields {
-            if field.binding != "_" {
-                self.binding(&field.binding, field.binding_span)?;
-            }
+        for (name, span) in arm.bindings() {
+            self.binding(name, span)?;
         }
         if let Some(guard) = &mut arm.guard {
             self.expr(guard)?;
@@ -437,6 +437,26 @@ impl Resolver<'_> {
                 self.match_arm(arm)?;
                 self.statements(otherwise)?;
             }
+            StmtKind::TupleBinding {
+                pattern,
+                operator,
+                type_spec,
+                value,
+                ..
+            } => {
+                if let Some(at) = operator
+                    && self.target.is_none()
+                {
+                    return Err(crate::modules::invalid_propagation(*at));
+                }
+                for (name, span) in pattern.bindings() {
+                    self.binding(name, span)?;
+                }
+                if let TypeSpec::Explicit(ty) = type_spec {
+                    self.ty(ty, false)?;
+                }
+                self.expr(value)?;
+            }
             StmtKind::Binding {
                 name,
                 type_spec,
@@ -464,7 +484,9 @@ impl Resolver<'_> {
                 }
                 self.expr(value)?;
             }
-            StmtKind::Print { value } | StmtKind::Call { value } => self.expr(value)?,
+            StmtKind::Print { value } | StmtKind::Call { value } | StmtKind::Defer { value } => {
+                self.expr(value)?
+            }
             StmtKind::Return { value } => {
                 if let Some(value) = value {
                     self.expr(value)?;
@@ -535,6 +557,16 @@ impl Resolver<'_> {
                 for operand in slice.operands_mut() {
                     self.expr(operand)?;
                 }
+            }
+            ExprKind::Conditional {
+                condition,
+                then_value,
+                else_value,
+                ..
+            } => {
+                self.expr(condition)?;
+                self.expr(then_value)?;
+                self.expr(else_value)?;
             }
             ExprKind::Match { value, arms } => {
                 let mut statement = Stmt {
@@ -663,7 +695,9 @@ impl Resolver<'_> {
                 for ty in type_arguments {
                     self.ty(ty, false)?;
                 }
-                *type_name = self.constructor_name(type_name, *type_name_span)?;
+                if type_name != crate::ast::TUPLE {
+                    *type_name = self.constructor_name(type_name, *type_name_span)?;
+                }
                 if let Some(base) = base {
                     self.expr(base)?;
                 }

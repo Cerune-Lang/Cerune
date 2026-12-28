@@ -66,6 +66,15 @@ pub enum TypeRefKind {
     },
 }
 
+/// The parser uses the same internal name for tuple types and values.
+pub(crate) const TUPLE: &str = "$tuple";
+
+pub(crate) fn is_tuple_type(name: &str) -> bool {
+    name.strip_prefix("$tuple_")
+        .and_then(|id| id.parse::<usize>().ok())
+        .is_some()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppliedType {
     pub name: String,
@@ -249,8 +258,17 @@ pub struct MatchArm {
 pub struct PatternField {
     pub name: String,
     pub name_span: Span,
-    pub binding: String,
-    pub binding_span: Span,
+    pub binding: TuplePatternItem,
+}
+
+impl MatchArm {
+    pub(crate) fn bindings(&self) -> Vec<(&str, Span)> {
+        let mut names = Vec::new();
+        for field in &self.fields {
+            field.binding.collect_names(&mut names);
+        }
+        names
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -276,7 +294,58 @@ pub enum IterationMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TuplePattern {
+    pub span: Span,
+    pub items: Vec<TuplePatternItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TuplePatternItem {
+    Name(String, Span),
+    Tuple(TuplePattern),
+}
+
+impl TuplePattern {
+    pub(crate) fn bindings(&self) -> Vec<(&str, Span)> {
+        let mut names = Vec::new();
+        for item in &self.items {
+            item.collect_names(&mut names);
+        }
+        names
+    }
+}
+
+impl TuplePatternItem {
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Name(_, span) => *span,
+            Self::Tuple(pattern) => pattern.span,
+        }
+    }
+
+    fn collect_names<'a>(&'a self, names: &mut Vec<(&'a str, Span)>) {
+        match self {
+            Self::Name(name, span) if name != "_" => names.push((name, *span)),
+            Self::Name(..) => {}
+            Self::Tuple(pattern) => {
+                for item in &pattern.items {
+                    item.collect_names(names);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StmtKind {
+    TupleBinding {
+        mutable: bool,
+        pattern: Box<TuplePattern>,
+        /// The optional question mark returns the failure before unpacking.
+        operator: Option<Span>,
+        type_spec: TypeSpec,
+        value: Expr,
+    },
     /// A variant pattern binds its fields for the remaining statements in arm.body.
     /// The optional prefix is recorded in SourceSyntax.
     BindingElse {
@@ -323,6 +392,10 @@ pub enum StmtKind {
         value: Expr,
     },
     Call {
+        value: Expr,
+    },
+    /// Evaluate the arguments now and call the function on block exit.
+    Defer {
         value: Expr,
     },
     Return {
@@ -375,6 +448,33 @@ pub struct Expr {
 }
 
 impl Expr {
+    pub(crate) fn tuple_element(&self, i: usize, span: Span) -> Expr {
+        // All projections that extract a leaf originate at that leaf's name.
+        let mut path = self.clone();
+        let mut part_expr = &mut path;
+        loop {
+            part_expr.span = span;
+            let ExprKind::FieldAccess {
+                base,
+                field_name_span,
+                ..
+            } = &mut part_expr.kind
+            else {
+                break;
+            };
+            *field_name_span = span;
+            part_expr = base;
+        }
+        Expr {
+            span,
+            kind: ExprKind::FieldAccess {
+                base: Box::new(path),
+                field_name: format!("_{i}"),
+                field_name_span: span,
+            },
+        }
+    }
+
     /// The binding kept live while reading a path such as `rows[i].values`.
     pub(crate) fn borrow_root(&self) -> &Self {
         let mut root = self;
@@ -452,6 +552,7 @@ pub enum ExprKind {
         body: Box<Expr>,
     },
     Conditional {
+        syntax: crate::source::SelectionSyntax,
         condition: Box<Expr>,
         then_value: Box<Expr>,
         else_value: Box<Expr>,

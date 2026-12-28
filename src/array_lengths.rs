@@ -262,7 +262,7 @@ impl Resolver<'_> {
                     }
                     let previous = self.local_names.len();
                     self.local_names
-                        .extend(arm.fields.iter().map(|f| f.binding.clone()));
+                        .extend(arm.bindings().into_iter().map(|(name, _)| name.to_owned()));
                     if let Some(guard) = &mut arm.guard {
                         self.constant_expr(guard, budget, depth + 1)?;
                     }
@@ -284,6 +284,7 @@ impl Resolver<'_> {
                 condition,
                 then_value,
                 else_value,
+                ..
             } => {
                 self.constant_expr(condition, budget, depth + 1)?;
                 self.constant_expr(then_value, budget, depth + 1)?;
@@ -449,6 +450,9 @@ impl Resolver<'_> {
             StmtKind::Propagate { operator, .. } => {
                 return Err(crate::modules::invalid_propagation(*operator));
             }
+            StmtKind::TupleBinding { .. } => {
+                unreachable!("tuple bindings expand before type checking")
+            }
             StmtKind::Block(body) => self.statements(body)?,
             StmtKind::Binding {
                 type_spec, value, ..
@@ -462,7 +466,9 @@ impl Resolver<'_> {
                 }
                 self.expr(value)?;
             }
-            StmtKind::Print { value } | StmtKind::Call { value } => self.expr(value)?,
+            StmtKind::Print { value } | StmtKind::Call { value } | StmtKind::Defer { value } => {
+                self.expr(value)?
+            }
             StmtKind::Return { value } => {
                 if let Some(v) = value {
                     self.expr(v)?;
@@ -537,6 +543,16 @@ impl Resolver<'_> {
                 for operand in slice.operands_mut() {
                     self.expr(operand)?;
                 }
+            }
+            ExprKind::Conditional {
+                condition,
+                then_value,
+                else_value,
+                ..
+            } => {
+                self.expr(condition)?;
+                self.expr(then_value)?;
+                self.expr(else_value)?;
             }
             ExprKind::Match { value, arms } => {
                 let mut statement = Stmt {

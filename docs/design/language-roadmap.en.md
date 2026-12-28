@@ -19,6 +19,19 @@
 
 In v0.10.0 inspect [Waves pixels and transfer times](gpu-rendering.en.md) and [cancellation during Git queries and TCP transfers](async-io.en.md). In v0.11.0 [generate WGSL for array computations](compute.en.md) and compare results with CPU execution. The [two films](https://cerune.hokutaka.dev/en/examples/gallery/#one-star) remain in the gallery.
 
+## Comparing ways to express a computation
+
+[Issue #694](https://github.com/Cerune-Lang/Cerune/issues/694) guides language development. A loop can test a threshold directly or [call a predicate](../../examples/thresholds.ceru). Try both with the same data and call limit. The counts agree when there is room for the extra call. A tighter limit reveals exactly which call stops.
+
+| Priority | What to compare | Applications to try next |
+| --- | --- | --- |
+| Returning and unpacking values (#673) | Compare the [tuple example](../../examples/tuple_bindings.ceru) with named products. Count evaluations and test whether extracted arrays are independent. | From [matched positions](../../examples/line_sizes.ceru) (#671) to [split fields](../../examples/split_fields.ceru) (#675). Compare a reader that only needs line offsets with one that needs both strings. |
+| Selecting a value (#105) | Follow the order of conditions and the chosen arm in an `if` statement and expression. | Computations in constants (#678) |
+| Returning a failure (#341) | Compare `match` and `?` in a [port parser](../../examples/modules/port.ceru). Check the value, stopping expression and prior output. | Partial reads and writes (#677) |
+| Releasing resources (#672) | In the [reservation example](scope-exit.en.md), fail the second acquisition. Check the first release and the capacity available on the next call. | Cancelling tasks (#676), OS handles (#669) |
+
+Give each example an explanation and independent expected results (#699, #700). For the same source across routes, check values, external effects in order, stop reason and source location. For different formulations, trace the corresponding operations and explain differences in generated instructions, copies, allocation and elapsed time (#103, #133, #268).
+
 ## What the next kit should support
 
 1. **Try the operation in a project that uses it.** Exercise [generic records](../../examples/generic_pairs.ceru) and [function values](../../examples/thresholds.ceru). Read a Sashimi object with Symnexa and trace Ribuné instructions to source expressions. Check the permitted targets and results in the [saved Paletta application](owned-routes.en.md#run-a-child-process-from-a-saved-application), then read the same record in Luve.

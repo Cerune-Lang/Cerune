@@ -1,5 +1,7 @@
 mod bindings;
 mod limits;
+mod selection;
+mod tuples;
 pub use limits::{MAX_EXPRESSION_DEPTH, MAX_SYNTAX_NESTING};
 
 use crate::ast::{
@@ -51,7 +53,7 @@ pub fn parse(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
 /// Source spelling of a binding; not part of its execution semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BindingSyntax {
-    /// Starts at the optional let, mut, binding name or variant path.
+    /// Starts at the optional let, mut, binding name, tuple pattern or variant path.
     pub start: Span,
     pub let_span: Option<Span>,
 }
@@ -369,12 +371,11 @@ impl Parser {
         while !matches!(self.peek().kind, TokenKind::RightBrace) {
             let (name, name_span) = self.expect_identifier()?;
             self.expect_simple(TokenKind::Colon)?;
-            let (binding, binding_span) = self.expect_identifier()?;
+            let binding = self.tuple_pattern_item()?;
             fields.push(crate::ast::PatternField {
                 name,
                 name_span,
                 binding,
-                binding_span,
             });
             if !matches!(self.peek().kind, TokenKind::Comma) {
                 break;
@@ -443,7 +444,7 @@ impl Parser {
                 (Vec::new(), Some(Box::new(value)), end)
             } else {
                 let (body, end) =
-                    self.parse_block_with(arm.fields.iter().map(|f| f.binding.as_str()))?;
+                    self.parse_block_with(arm.bindings().into_iter().map(|(name, _)| name))?;
                 (body, None, end)
             };
             arm.guard = guard;
@@ -839,8 +840,9 @@ impl Parser {
         }
         match &self.peek().kind {
             TokenKind::Match => self.parse_match(),
-            TokenKind::Mut => self.parse_binding(),
-            TokenKind::Identifier(_) => match &self.peek_next().kind {
+            TokenKind::Mut | TokenKind::LeftParen => self.parse_binding(),
+            TokenKind::Identifier(name) => match &self.peek_next().kind {
+                TokenKind::Identifier(_) if name == "defer" => self.parse_call_statement(true),
                 TokenKind::Colon => self.parse_binding(),
                 TokenKind::ColonColon => {
                     // A qualified name may introduce a call or a variant pattern.
@@ -849,11 +851,11 @@ impl Parser {
                     }) {
                         self.parse_binding_else()
                     } else {
-                        self.parse_call_statement()
+                        self.parse_call_statement(false)
                     }
                 }
                 TokenKind::Equal | TokenKind::LeftBracket => self.parse_assignment(),
-                TokenKind::LeftParen => self.parse_call_statement(),
+                TokenKind::LeftParen => self.parse_call_statement(false),
                 TokenKind::Dot => Err(Diagnostic::new(
                     "fields cannot be assigned directly; construct a new value and reassign the whole mutable binding",
                     self.peek_next().span,
@@ -886,10 +888,11 @@ impl Parser {
 
     fn has_let_prefix(&self) -> bool {
         matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "let")
-            && matches!(
-                self.peek_next().kind,
-                TokenKind::Identifier(_) | TokenKind::Mut
-            )
+            && match self.peek_next().kind {
+                TokenKind::Identifier(_) | TokenKind::Mut => true,
+                TokenKind::LeftParen => self.let_before_tuple(),
+                _ => false,
+            }
     }
 
     fn binding_start(&mut self) -> usize {
@@ -903,6 +906,20 @@ impl Parser {
         start.start()
     }
 
+    fn propagation_operator(&mut self, ty: &TypeSpec) -> ParseResult<Option<Span>> {
+        if self.peek().kind != TokenKind::Question {
+            return Ok(None);
+        }
+        let operator = self.advance().span;
+        if matches!(ty, TypeSpec::Infer) {
+            return Err(Diagnostic::new(
+                "a binding with ? requires the explicit success type",
+                operator,
+            ));
+        }
+        Ok(Some(operator))
+    }
+
     fn parse_binding(&mut self) -> ParseResult<Stmt> {
         let start = self.binding_start();
         let mutable = matches!(&self.peek().kind, TokenKind::Mut);
@@ -910,6 +927,9 @@ impl Parser {
             self.advance();
         }
 
+        if self.peek().kind == TokenKind::LeftParen {
+            return self.parse_tuple_binding(start, mutable);
+        }
         let token = self.advance().clone();
 
         let name = match token.kind {
@@ -926,13 +946,9 @@ impl Parser {
         let type_spec = self.parse_type_spec()?;
         self.expect_simple(TokenKind::Equal)?;
         let value = self.parse_expression()?;
-        let kind = if self.peek().kind == TokenKind::Question {
-            let operator = self.advance().span;
+        let kind = if let Some(operator) = self.propagation_operator(&type_spec)? {
             let TypeSpec::Explicit(ty) = type_spec else {
-                return Err(Diagnostic::new(
-                    "a binding with ? requires the explicit success type",
-                    operator,
-                ));
+                unreachable!("the operator requires an explicit type");
             };
             StmtKind::Propagate {
                 mutable,
@@ -1083,6 +1099,9 @@ impl Parser {
     }
 
     fn parse_type_inner(&mut self) -> ParseResult<TypeRef> {
+        if self.peek().kind == TokenKind::LeftParen {
+            return self.parse_tuple_type();
+        }
         if matches!(self.peek().kind, TokenKind::Fn) {
             let start = self.advance().span.start();
             self.expect_simple(TokenKind::LeftParen)?;
@@ -1194,19 +1213,27 @@ impl Parser {
         })
     }
 
-    fn parse_call_statement(&mut self) -> ParseResult<Stmt> {
+    fn parse_call_statement(&mut self, deferred: bool) -> ParseResult<Stmt> {
+        let start = self.peek().span.start();
+        if deferred {
+            self.advance();
+        }
         let value = self.parse_expression()?;
         let semicolon = self.expect_simple(TokenKind::Semicolon)?;
-        let span = self.span(value.span.start(), semicolon.end());
         if !matches!(value.kind, ExprKind::Call { .. } | ExprKind::GenericCall(_)) {
             return Err(Diagnostic::new(
                 "only a function call can be used as an expression statement",
                 value.span,
             ));
         }
+        let kind = if deferred {
+            StmtKind::Defer { value }
+        } else {
+            StmtKind::Call { value }
+        };
         Ok(Stmt {
-            kind: StmtKind::Call { value },
-            span,
+            kind,
+            span: self.span(start, semicolon.end()),
         })
     }
 
@@ -1803,6 +1830,9 @@ impl Parser {
     }
 
     fn parse_primary(&mut self) -> ParseResult<Expr> {
+        if matches!(self.peek().kind, TokenKind::If) {
+            return self.parse_if_expression();
+        }
         if matches!(self.peek().kind, TokenKind::Match) {
             let (start, value, arms, end) = self.parse_match_parts(true)?;
             return Ok(Expr {
@@ -1903,6 +1933,9 @@ impl Parser {
 
             TokenKind::LeftParen => {
                 let expr = self.parse_expression()?;
+                if self.peek().kind == TokenKind::Comma {
+                    return self.parse_tuple_value(span.start(), expr);
+                }
                 let closing_span = self.expect_simple(TokenKind::RightParen)?;
                 let span = self.span(span.start(), closing_span.end());
 
@@ -2283,6 +2316,38 @@ mod tests {
     use crate::source::Span;
 
     use super::{MAX_SYNTAX_NESTING, parse};
+
+    #[test]
+    fn defer_prefix_is_contextual_and_keeps_the_call_span() {
+        let source = "defer jobs::finish(1);";
+        let program = parse(lex(source).unwrap()).unwrap();
+        let statement = program.statement(0);
+        let StmtKind::Defer { value } = &statement.kind else {
+            panic!("expected deferred call");
+        };
+        assert_eq!(statement.span, Span::new(0, source.len()));
+        assert_eq!(value.span, Span::new(6, source.len() - 1));
+
+        let ordinary = "mut defer:i64=0; defer=1; defer(2); defer::finish(3);";
+        let program = parse(lex(ordinary).unwrap()).unwrap();
+        assert!(matches!(
+            program.statement(0).kind,
+            StmtKind::Binding { .. }
+        ));
+        assert!(matches!(
+            program.statement(1).kind,
+            StmtKind::Assignment { .. }
+        ));
+        for index in [2, 3] {
+            assert!(matches!(
+                program.statement(index).kind,
+                StmtKind::Call { .. }
+            ));
+        }
+        for invalid in ["defer value;", "defer f() + 1;", "defer f()"] {
+            assert!(parse(lex(invalid).unwrap()).is_err(), "{invalid}");
+        }
+    }
 
     #[test]
     fn parses_binding() {

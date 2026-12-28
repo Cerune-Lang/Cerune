@@ -358,14 +358,15 @@ impl<'a> Builder<'a> {
                 self.current = self.new_block(derived(o, "after-return"));
             }
             S::If {
+                branch,
                 condition,
                 then_body,
                 else_body,
             } => {
-                let site = SourceOrigin {
-                    node_id: condition.id,
+                let site = branch.node(condition).map(|node_id| SourceOrigin {
+                    node_id,
                     span: condition.span,
-                };
+                });
                 let condition = self.expr(condition)?;
                 let then_block = self.new_block(derived(o, "if-then"));
                 let else_block = self.new_block(derived(o, "if-else"));
@@ -377,7 +378,7 @@ impl<'a> Builder<'a> {
                         else_block,
                     },
                     o,
-                    Some(site),
+                    site,
                 );
                 self.current = then_block;
                 self.statements(then_body)?;

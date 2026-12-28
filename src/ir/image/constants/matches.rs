@@ -274,6 +274,7 @@ pub(in crate::ir::image) fn ir(
                 condition,
                 then_body,
                 else_body,
+                ..
             } = &branch.kind
             else {
                 return None;

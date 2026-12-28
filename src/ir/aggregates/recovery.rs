@@ -173,6 +173,7 @@ impl Lowerer {
             | ExprKind::Constant { .. } => {
                 return Ok(value);
             }
+            ExprKind::Conditional { .. } => return self.protected_choice(value, capture, body),
             ExprKind::Index { .. } => return self.protected_index(value, capture, body),
             ExprKind::ArrayLength { value: array } => {
                 let array = self.protected_array(*array, capture, body)?;
@@ -415,6 +416,7 @@ impl Lowerer {
         let ret = self.ret(error, span);
         body.push(self.stmt(
             StatementKind::If {
+                branch: BranchOrigin::Check,
                 condition,
                 then_body: vec![ret],
                 else_body: vec![],
