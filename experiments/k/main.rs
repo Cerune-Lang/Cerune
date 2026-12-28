@@ -126,6 +126,7 @@ fn statement(stmt: &Statement, param: ir::BindingId) -> Result<String, String> {
             condition,
             then_body,
             else_body,
+            ..
         } => Ok(format!(
             "when({}, {}, {}, {})",
             site(condition.id, condition.span),

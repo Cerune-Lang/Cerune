@@ -135,6 +135,7 @@ impl Lowerer {
         let condition = self.var(&fits);
         out.push(self.stmt(
             StatementKind::If {
+                branch: crate::ir::BranchOrigin::Condition,
                 condition,
                 then_body: write,
                 else_body: vec![],
@@ -407,6 +408,7 @@ impl Lowerer {
                         self.binary(Type::Bool, BinaryOp::Equal, tag_value, expected, span);
                     branches.push(self.stmt(
                         StatementKind::If {
+                            branch: crate::ir::BranchOrigin::Condition,
                             condition,
                             then_body: body,
                             else_body: vec![],

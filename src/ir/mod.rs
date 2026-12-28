@@ -165,7 +165,10 @@ pub enum LoweringKind {
 /// Source conditions are observable even when a helper returns the chosen value.
 /// Other helpers branch on implementation details such as enum tags and ownership.
 pub(crate) fn traces_source_conditions(lowering: Option<LoweringKind>) -> bool {
-    matches!(lowering, None | Some(LoweringKind::IfValue))
+    matches!(
+        lowering,
+        None | Some(LoweringKind::IfValue | LoweringKind::StopCapture)
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +203,25 @@ pub struct FieldDefinition {
 /// ソース上の名前がどの束縛を指すかを一意に識別します。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BindingId(pub usize);
+
+/// The condition may become a temporary read when `attempt` inserts checks.
+/// Keep its original node for the branch event. An internal check has no event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BranchOrigin {
+    Condition,
+    Protected(NodeId),
+    Check,
+}
+
+impl BranchOrigin {
+    pub(crate) fn node(self, condition: &Expr) -> Option<NodeId> {
+        match self {
+            Self::Condition => Some(condition.id),
+            Self::Protected(id) => Some(id),
+            Self::Check => None,
+        }
+    }
+}
 
 /// Cerune IRの文と、その文が由来するソース範囲を表します。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -283,6 +305,7 @@ pub enum StatementKind {
         value: Option<Expr>,
     },
     If {
+        branch: BranchOrigin,
         condition: Expr,
         then_body: Vec<Statement>,
         else_body: Vec<Statement>,

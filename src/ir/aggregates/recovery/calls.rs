@@ -213,10 +213,12 @@ impl Lowerer {
                     self.lower_statement_value(value, capture, body)?;
                 }
                 S::If {
+                    branch,
                     condition,
                     then_body,
                     else_body,
                 } => {
+                    *branch = BranchOrigin::Protected(condition.id);
                     self.lower_statement_value(condition, capture, body)?;
                     self.lower_protected_body(then_body, capture)?;
                     self.lower_protected_body(else_body, capture)?;
@@ -283,6 +285,7 @@ impl Lowerer {
         let ret = self.ret(forwarded, span);
         body.push(self.stmt(
             StatementKind::If {
+                branch: BranchOrigin::Check,
                 condition: failed,
                 then_body: vec![ret],
                 else_body: vec![],

@@ -416,6 +416,7 @@ impl Lowerer {
         let ret = self.ret(error, span);
         body.push(self.stmt(
             StatementKind::If {
+                branch: BranchOrigin::Check,
                 condition,
                 then_body: vec![ret],
                 else_body: vec![],

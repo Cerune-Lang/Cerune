@@ -172,6 +172,7 @@ pub(super) fn visit_body(
                 condition,
                 then_body,
                 else_body,
+                ..
             } => {
                 visit_expr(condition, f);
                 visit_body(then_body, f, s);
@@ -397,6 +398,7 @@ impl Lowerer {
                 let separator = self.fragment(", ", span);
                 let separator = self.stmt(
                     StatementKind::If {
+                        branch: crate::ir::BranchOrigin::Condition,
                         condition: nonfirst,
                         then_body: vec![separator],
                         else_body: vec![],
@@ -460,6 +462,7 @@ impl Lowerer {
                         branch.extend(self.write_fields(type_id, &fields, &input, span));
                         body.push(self.stmt(
                             StatementKind::If {
+                                branch: crate::ir::BranchOrigin::Condition,
                                 condition,
                                 then_body: branch,
                                 else_body: vec![],
@@ -587,6 +590,7 @@ impl Lowerer {
         let ret = self.ret(no, span);
         self.stmt(
             StatementKind::If {
+                branch: crate::ir::BranchOrigin::Condition,
                 condition,
                 then_body: vec![ret],
                 else_body: vec![],
@@ -732,6 +736,7 @@ impl Lowerer {
                         branch.push(self.ret(yes, span));
                         body.push(self.stmt(
                             StatementKind::If {
+                                branch: crate::ir::BranchOrigin::Condition,
                                 condition,
                                 then_body: branch,
                                 else_body: vec![],
@@ -832,6 +837,7 @@ impl Lowerer {
                 let no = self.ret(*else_value, span);
                 vec![self.stmt(
                     StatementKind::If {
+                        branch: crate::ir::BranchOrigin::Condition,
                         condition: *condition,
                         then_body: vec![yes],
                         else_body: vec![no],

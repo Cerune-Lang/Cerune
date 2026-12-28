@@ -74,6 +74,7 @@ fn statements(body: &[Statement]) -> Result<String, String> {
                 condition,
                 then_body,
                 else_body,
+                ..
             } => {
                 let (left, right) = less_operands(condition)?;
                 Ok(format!(

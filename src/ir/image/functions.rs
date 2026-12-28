@@ -525,6 +525,7 @@ pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'sta
                         condition,
                         then_body,
                         else_body,
+                        ..
                     } => {
                         if version >= IR_VALUE_SELECTION {
                             SourceRange::encode(f.span)?.check_selection(

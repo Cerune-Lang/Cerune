@@ -70,6 +70,7 @@ impl Lowerer {
                     };
                     preceding.push(self.stmt(
                         StatementKind::If {
+                            branch: BranchOrigin::Check,
                             condition,
                             then_body,
                             else_body,
@@ -104,10 +105,14 @@ impl Lowerer {
             mut condition,
             then_value,
             else_value,
-            ..
+            syntax,
         } = value.kind
         else {
             unreachable!()
+        };
+        let branch = match syntax {
+            crate::source::SelectionSyntax::If => BranchOrigin::Protected(condition.id),
+            crate::source::SelectionSyntax::Match => BranchOrigin::Check,
         };
         self.lower_statement_value(&mut condition, capture, preceding)?;
         let zero = self.expr(value.ty.clone(), scalar_zero(&value.ty), value.span);
@@ -122,6 +127,7 @@ impl Lowerer {
         let else_body = arm(*else_value)?;
         preceding.push(self.stmt(
             StatementKind::If {
+                branch,
                 condition: *condition,
                 then_body,
                 else_body,
@@ -150,6 +156,7 @@ impl Lowerer {
             let exit = self.stmt(StatementKind::Break, span);
             prefix.push(self.stmt(
                 StatementKind::If {
+                    branch: BranchOrigin::Check,
                     condition: test,
                     then_body: vec![],
                     else_body: vec![exit],
@@ -182,6 +189,7 @@ impl Lowerer {
         let condition = self.var(&armed, span);
         Ok(vec![self.stmt(
             StatementKind::If {
+                branch: BranchOrigin::Check,
                 condition,
                 then_body: steps,
                 else_body: vec![],

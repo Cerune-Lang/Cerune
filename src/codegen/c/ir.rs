@@ -146,6 +146,7 @@ pub enum Statement {
         value: Option<Expr>,
     },
     If {
+        if_condition: Option<Origin>,
         condition: Expr,
         then_body: Vec<Statement>,
         else_body: Vec<Statement>,

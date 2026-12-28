@@ -50,6 +50,7 @@ fn body(statements: &[Statement], parameter: ir::BindingId) -> Result<String, St
             condition: c,
             then_body,
             else_body,
+            ..
         } => Ok(format!(
             "(.choose {} {} {})",
             condition(c, parameter)?,

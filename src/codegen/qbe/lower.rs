@@ -463,11 +463,15 @@ impl Lowerer<'_> {
             }
 
             cerune_ir::StatementKind::If {
+                branch,
                 condition,
                 then_body,
                 else_body,
             } => {
-                let if_condition = Some(FailureOrigin::from(condition));
+                let if_condition = branch.node(condition).map(|node| FailureOrigin {
+                    node,
+                    span: condition.span,
+                });
                 let condition = self.lower_scalar_expr(condition);
                 let then_label = self.next_label();
                 let else_label = self.next_label();

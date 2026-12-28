@@ -546,6 +546,7 @@ impl<'a> Builder<'a> {
                 let else_body = self.with_scope(|builder| builder.build_statements(else_body))?;
 
                 StatementKind::If {
+                    branch: crate::ir::BranchOrigin::Condition,
                     condition,
                     then_body,
                     else_body,

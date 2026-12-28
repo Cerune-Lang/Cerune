@@ -95,6 +95,7 @@ impl Copies {
                             condition,
                             then_body,
                             else_body,
+                            ..
                         } = &arm.kind
                         else {
                             return Err("missing enum copy branch");

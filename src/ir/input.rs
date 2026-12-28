@@ -93,6 +93,7 @@ pub(crate) fn visit_body(
                 condition,
                 then_body,
                 else_body,
+                ..
             } => {
                 visit_expr(condition, f);
                 visit_body(then_body, f, s);

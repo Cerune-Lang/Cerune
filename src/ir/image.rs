@@ -1238,6 +1238,7 @@ fn encode_statement(
             condition,
             then_body,
             else_body,
+            ..
         } => Operation::If {
             condition: encode_value(condition)?,
             then_body: encode_body(layout, then_body)?,
@@ -2331,6 +2332,7 @@ impl<'a> Decoder<'a> {
                     return Err("if requires format 5");
                 }
                 StatementKind::If {
+                    branch: crate::ir::BranchOrigin::Condition,
                     condition: self.typed_value(condition, Scalar::Bool)?,
                     then_body: self.branch(then_body, result)?,
                     else_body: self.branch(else_body, result)?,

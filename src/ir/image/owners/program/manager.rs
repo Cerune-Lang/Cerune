@@ -43,6 +43,7 @@ pub(super) fn check(
                 condition,
                 then_body,
                 else_body,
+                ..
             } = &s.kind
             else {
                 return Err("expected a tag test in enum manager");
@@ -77,6 +78,7 @@ pub(super) fn check(
                 condition,
                 then_body,
                 else_body,
+                ..
             } = &action.kind
             else {
                 return Err("missing last owner test");

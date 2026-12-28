@@ -446,12 +446,20 @@ fn emit_statement(statement: &Statement, indent: usize, program: &Program, outpu
             writeln!(output).unwrap();
         }
         StatementKind::If {
+            branch,
             condition,
             then_body,
             else_body,
         } => {
             write!(output, "{prefix}{node}if.bool ").unwrap();
             emit_expr(condition, program, output);
+            match branch {
+                super::BranchOrigin::Condition => {}
+                super::BranchOrigin::Protected(id) => {
+                    write!(output, " [source-condition={}]", id.0).unwrap()
+                }
+                super::BranchOrigin::Check => output.push_str(" [attempt-check]"),
+            }
             writeln!(output, " {{").unwrap();
             for statement in then_body {
                 emit_statement(statement, indent + 1, program, output);

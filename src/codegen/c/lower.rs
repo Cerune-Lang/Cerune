@@ -350,10 +350,15 @@ fn lower_statement(statement: &cerune_ir::Statement) -> Statement {
         },
 
         cerune_ir::StatementKind::If {
+            branch,
             condition,
             then_body,
             else_body,
         } => Statement::If {
+            if_condition: branch.node(condition).map(|node_id| super::ir::Origin {
+                node_id,
+                span: condition.span,
+            }),
             condition: lower_expr(condition),
             then_body: then_body.iter().map(lower_statement).collect(),
             else_body: else_body.iter().map(lower_statement).collect(),
@@ -868,6 +873,7 @@ fn collect_array_types(program: &cerune_ir::Program) -> Vec<Type> {
                 condition,
                 then_body,
                 else_body,
+                ..
             } => {
                 visit_expr(condition, types);
                 for statement in then_body.iter().chain(else_body) {

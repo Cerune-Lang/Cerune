@@ -569,6 +569,7 @@ impl LoweringContext<'_> {
             }
 
             cerune_ir::StatementKind::If {
+                branch,
                 condition,
                 then_body,
                 else_body,
@@ -581,8 +582,8 @@ impl LoweringContext<'_> {
                 self.lower_statements(then_body, &mut then_instructions);
                 self.lower_statements(else_body, &mut else_instructions);
                 instructions.push(Instruction::If {
-                    condition: Some(Origin {
-                        node_id: condition.id,
+                    condition: branch.node(condition).map(|node_id| Origin {
+                        node_id,
                         span: condition.span,
                     }),
                     then_instructions,

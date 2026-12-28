@@ -74,6 +74,7 @@ impl Lowerer {
                     )?;
                     checks.push(self.stmt(
                         StatementKind::If {
+                            branch: BranchOrigin::Check,
                             condition: infinite,
                             then_body: vec![],
                             else_body: finite,
@@ -87,6 +88,7 @@ impl Lowerer {
             let condition = self.var(flag, span);
             body.push(self.stmt(
                 StatementKind::If {
+                    branch: BranchOrigin::Check,
                     condition,
                     then_body: checks,
                     else_body: vec![],
@@ -258,6 +260,7 @@ impl Lowerer {
         let set = self.set_slot(&bias, fixed);
         body.push(self.stmt(
             StatementKind::If {
+                branch: BranchOrigin::Check,
                 condition,
                 then_body: vec![set],
                 else_body: vec![],

@@ -739,20 +739,24 @@ fn emit_statement(
         }
 
         Statement::If {
+            if_condition,
             condition,
             then_body,
             else_body,
         } => {
             output.push_str(&prefix);
             output.push_str("if ");
-            if module.trace && function.is_none_or(|f| f.trace_conditions) {
+            if module.trace
+                && function.is_none_or(|f| f.trace_conditions)
+                && let Some(site) = if_condition
+            {
                 output.push_str("(cerune_trace_branch(");
                 emit_expr(condition, module, output);
                 write!(
                     output,
                     ", {}, {}))",
-                    super::trace::branch(condition.origin, true),
-                    super::trace::branch(condition.origin, false)
+                    super::trace::branch(*site, true),
+                    super::trace::branch(*site, false)
                 )
                 .unwrap();
             } else {
@@ -1671,6 +1675,7 @@ impl RuntimeSupport {
                 condition,
                 then_body,
                 else_body,
+                ..
             } => {
                 self.include_expr(condition);
                 for statement in then_body.iter().chain(else_body) {
@@ -2018,6 +2023,7 @@ fn statement_uses_bool(statement: &Statement) -> bool {
             condition,
             then_body,
             else_body,
+            ..
         } => {
             condition.ty == Type::Bool
                 || then_body.iter().any(statement_uses_bool)

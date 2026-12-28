@@ -139,6 +139,7 @@ fn string_statement(statement: &Statement) -> Option<Span> {
             condition,
             then_body,
             else_body,
+            ..
         } => string_expr(condition)
             .or_else(|| string_statements(then_body))
             .or_else(|| string_statements(else_body)),

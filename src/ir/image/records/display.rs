@@ -156,6 +156,7 @@ pub(in crate::ir::image) fn check_display(
                     condition,
                     then_body,
                     else_body,
+                    ..
                 },
             ) if else_body.is_empty()
                 && condition_tag(program, records, condition) == Some((parameter, record, tag)) =>

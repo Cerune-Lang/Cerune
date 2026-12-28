@@ -335,6 +335,7 @@ impl Lowerer {
                         cleanup.push(self.stmt(StatementKind::ArrayFree { value }, span));
                         b.push(self.stmt(
                             StatementKind::If {
+                                branch: crate::ir::BranchOrigin::Condition,
                                 condition,
                                 then_body: cleanup,
                                 else_body: vec![],
@@ -435,6 +436,7 @@ impl Lowerer {
                             self.manage_fields(&p, type_id, fields, retain, &mut branch);
                             b.push(self.stmt(
                                 StatementKind::If {
+                                    branch: crate::ir::BranchOrigin::Condition,
                                     condition,
                                     then_body: branch,
                                     else_body: vec![],
@@ -698,6 +700,7 @@ impl Lowerer {
             ));
             body.push(self.stmt(
                 StatementKind::If {
+                    branch: crate::ir::BranchOrigin::Condition,
                     condition,
                     then_body: branch,
                     else_body: vec![],
@@ -1030,6 +1033,7 @@ impl Lowerer {
                 condition,
                 then_body,
                 else_body,
+                ..
             } => {
                 *condition = self.wrap(condition.clone());
                 *then_body = self.body(std::mem::take(then_body));

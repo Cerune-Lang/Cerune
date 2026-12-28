@@ -86,6 +86,7 @@ fn statements(body: &mut [Statement], temporaries: &mut Vec<Type>, counted: &[bo
                 condition,
                 then_body,
                 else_body,
+                ..
             } => {
                 expression(condition, temporaries, counted);
                 statements(then_body, temporaries, counted);
