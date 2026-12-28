@@ -13,19 +13,20 @@ Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
-## Issue #81 proposals versus current behavior
+## Available operations and proposals
 
-The following records responsibilities and the implementation status of each operation.
+The [follow-up list for #81](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-8161266396) links to use cases and tests for each proposal.
 
 | Operation | Role and status |
 | --- | --- |
 | `run`/`run-ir`, `run-mir` (including `--ssa`), `run-vm` | Implemented; independent executors evaluate the selected representation |
 | `emit-*`/`observe` | Implemented; generate/save representations. observe itself does not execute |
-| `show` | Unimplemented proposal: display Cerune semantics in a human-facing notation, distinct from generating actual Rust or other code |
-| `run --via` | Unimplemented proposal: additional backend plus external tools. Distinguish missing tools, generation/build/launch failures, timeout, and language stops |
+| `show` | Proposal [#730](https://github.com/Cerune-Lang/Cerune/issues/730) would display types, evaluation order and stop conditions in a readable notation. |
+| `run --via` | Proposal [#731](https://github.com/Cerune-Lang/Cerune/issues/731) would run generated output with an external tool and report the failing step or a language stop. |
+| Backend registration | Proposal [#732](https://github.com/Cerune-Lang/Cerune/issues/732) would list registered targets, available operations and required tools. |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
-| IR/VM `build`, `inspect-image` (development), `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Distribution with `release` is planned. |
+| IR/VM `build`, `inspect-image` (development), `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. [#729](https://github.com/Cerune-Lang/Cerune/issues/729) covers source inclusion and compatible versions for distribution. |
 
 Ownership of a route depends on Cerune managing conditions, artifacts, compatibility, failures, and execution, not on the absence of external tools. **Owned, implemented, available in this environment, buildable for the target, and executable here are separate states.** Route and artifact kind are also distinct.
 
@@ -91,7 +92,7 @@ The initial Native completed artifact is an **executable**, linked by the explic
 
 ## Running external tools and checking results
 
-C, LLVM, QBE and WAT are currently emit-only. Users run the generated output with external tools. Cerune's development tests check **whether the output preserves IR semantics**. [#81](https://github.com/Cerune-Lang/Cerune/issues/81) considers adding `run --via` for routes with defined environments, artifacts, invocation and failure handling.
+C, LLVM, QBE and WAT are currently emit-only. Users run the generated output with external tools. Cerune's development tests check **whether the output preserves IR semantics**. [#731](https://github.com/Cerune-Lang/Cerune/issues/731) considers adding `run --via` for routes with defined environments, artifacts, invocation and failure handling.
 
 The [Lean and K experiments](lean-k-verification.en.md) invoke external tools through verification scripts. The proposed `emit-lean` and `emit-k` commands would save definitions and terms for those checks.
 
@@ -143,28 +144,30 @@ Matching source digests establish which names and source texts the image contain
 
 ### Supported programs
 
-| Item | v0.12.0 |
+The [v0.12.0 table](https://github.com/Cerune-Lang/Cerune/blob/v0.12.0/docs/design/owned-routes.en.md#supported-programs) covers formats through IR 26 and VM 21. That release accepts integer literals as constant initializers and allows up to 64 elements per fixed dimension, 16 KiB of source in total and 128 KiB of JSON. Use the development compiler for examples that import standard modules.
+
+| Item | What the development compiler can save and replay |
 | --- | --- |
 | Entry | One file with top-level statements or a parameterless `fn main() -> void`. Registered applications start at `main`. Rust callers can also load a file containing only functions. |
 | Numbers | Signed and unsigned 8-, 16-, 32- and 64-bit integers, `f32` and `f64`. Same-type operands support arithmetic and comparison. Signed integers and floats support unary `-`. |
 | Integer operations | Remainder `%`, bitwise `~`, `&`, `\|`, `^`, shifts `<<` and `>>`, `wrapping_add`, `wrapping_sub` and `wrapping_mul`. |
 | Integer conversions | `u32(x)` and `convert<u32>(x)` stop at the conversion with `integer-conversion-out-of-range` if the value exceeds the target range. |
-| Conversions involving floats (development compiler) | Exact conversions such as `f32(x)` and `convert<f32>(x)`, and explicit rounding such as `round_ties_even<i32>(x)`. Includes the conversions used by `std:num::float` to parse decimal numbers. |
+| Conversions involving floats | Exact conversions such as `f32(x)` and `convert<f32>(x)`, and explicit rounding such as `round_ties_even<i32>(x)`. Includes the conversions used by `std:num::float` to parse decimal numbers. |
 | Booleans | `bool` supports negation `!` and comparisons `==` and `!=`. |
 | Short-circuit evaluation | `&&` evaluates the right operand only when the left is `true`. For `\|\|`, the left must be `false`. |
 | Strings | Literals, variables, function arguments and results, `concat`, `print`, `==`, `!=`, `byte_len`, byte indexing and UTF-8 decoding through `std:string`. |
-| Fixed arrays | Each fixed dimension has 1 to 64 entries, up to 128 with the development compiler. Elements can be numbers, booleans, strings including concatenation results, or records. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
+| Fixed arrays | Each fixed dimension has 1 to 128 entries. Elements can be numbers, booleans, strings including concatenation results, or records. Supports reading and writing elements, `array_len`, copying, passing arguments and returning arrays. |
 | Dynamic arrays | Arrays of numbers, booleans, strings or records. A record can itself contain dynamic arrays. Read and write elements, pass and return arrays, and use `array_len`, `array_copy`, `array_copy_range`, `array_append`, `array_capacity`, `array_reserve` and `array_try_push`. |
 | Read-only slices | Pass all or part of an array with `borrow`. Keep selected elements with `array_copy`. |
 | Statements | Declarations, reassignment, `print`, `if`, `while`, three-clause `for`, `break`, `continue`, calls and `return`. Functions return one of the values above or `void`. |
-| I/O | Read lines and arguments. Read and create files with `std:fs` for text or `std:fs::bytes` for bytes. Run a child synchronously with `std:process::run`. Development builds support `std:process::task` for asynchronous work and `std:process::session` for startup notifications. Supply connections and arguments at run time. |
+| I/O | Read lines and arguments. Read and create files with `std:fs` for text or `std:fs::bytes` for bytes. Run a child synchronously with `std:process::run`. Use `std:process::task` for asynchronous work and `std:process::session` for startup notifications. Supply connections and arguments at run time. |
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit. |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
-| `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums |
+| `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums. The compiler can copy enum values with a `[string; 2]` payload of string literals. |
 | Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. The development compiler allows up to 192 KiB of user sources for [multi-file apps](#save-a-multi-file-application) and up to 32 KiB per bundled module, 64 KiB combined. The [format](#which-format-stores-65-print-statements) sets a JSON limit of up to 8 MiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
-| Constants | Integer literals, references to integer constants, conversions between integers, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. The development compiler also saves one-dimensional integer array literals, `array_len` of a named array constant simple `match` expressions on enums, booleans, strings, floats, fixed arrays, records and enum values. |
-| Current limits | Float conversions in constant initializers, constant expressions computing a string length or calling `array_len` directly on a literal such as `array_len([1, 2])`, copying dynamic rows inside two fixed dimensions such as `[[[i64]; 1]; 1]`, and enum variants with a direct fixed array of strings. |
+| Constants | Integer literals, references to integer constants, conversions between integers, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. It also saves booleans, strings, floats, fixed arrays, records and enum values. Initializers can use simple `match` expressions on enums, `f64(5)`, `byte_len("ab")` and `array_len` on a named array constant or a literal such as `array_len([1, 2])`. |
+| Current limits | [#728](https://github.com/Cerune-Lang/Cerune/issues/728) covers comparing entire arrays or records in constant initializers, copying dynamic rows inside two fixed dimensions and placing a `concat` result in a `[string; 2]` enum field. [#733](https://github.com/Cerune-Lang/Cerune/issues/733) covers network, database and C calls. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) covers function dispatch and `attempt`. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
 ### Compare aggregate values in a saved program

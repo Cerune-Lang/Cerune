@@ -1,8 +1,8 @@
-# Issue 一覧と次の作業（2026-12-27）
+# Issue 一覧と次の作業（2026-12-29）
 
 [English](issue-triage.en.md) · [ロードマップ](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-2026-12-27 時点で進行中の 40 件と、完了した #131・#610・#646・#657・#674 の検証結果を掲載しています。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
+各 Issue で使える機能、試験結果、次に試す例を掲載しています。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
 
 | Issue | 状況 | 更新案 |
 | --- | --- | --- |
@@ -15,7 +15,9 @@
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | 一部実装。標準 API と失敗 | [件数を保存する例](../../examples/files/count_report.ceru)で入力の不備、保存後のゼロ除算、既存ファイルへの保存を比較した。[操作ごとの判断表](error-handling.ja.md)を基に、部分書込みを値で知らせる API に必要な情報と利用例を検討する。 |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 一部実装。プロジェクト、テスト、CLI | [依存固定・権限・テスト行列・配布計画](project-core.ja.md)を使える。[更新試験](v1-readiness.ja.md)では C 関数を追加した後に古い承認値での起動を拒むことも検査する。 |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | 継続。外部操作と記録 | [TLS と HTTPS](secure-clients.ja.md)は手元のテスト応答で照合する。取消後の回収と、受信した本文が記録に混じらないことを継続して検査する。 |
-| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | 一部実装。保存と再実行 | 開発版で8リポジトリの登録アプリ21本すべてを IR・VM の両方で保存できた。[保存形式ごとの実行例と残る検証](#保存したアプリで確かめたこと)に、Ribuné の容量の測定結果を掲載。 |
+| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | 完了。実行・生成・配布の役割 | [30本の登録アプリを保存して読み込んだ結果](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-8135173199)と[保存形式ごとの例](#保存したアプリで確かめたこと)を参照。 |
+| [#728](https://github.com/Cerune-Lang/Cerune/issues/728) [#729](https://github.com/Cerune-Lang/Cerune/issues/729) [#733](https://github.com/Cerune-Lang/Cerune/issues/733) [#734](https://github.com/Cerune-Lang/Cerune/issues/734) | IR・VM の保存と配布 | 配列のコピーと定数式は #728、配布するソースと対応版は #729、通信・DB・外部 C 関数は #733、呼出し先の選択と `attempt` は #734 で検証する。 |
+| [#730](https://github.com/Cerune-Lang/Cerune/issues/730) [#731](https://github.com/Cerune-Lang/Cerune/issues/731) [#732](https://github.com/Cerune-Lang/Cerune/issues/732) | 操作の提案 | [操作ごとの使い方と検討状況](owned-routes.ja.md)を参照。`show` で型や評価順を読み、`run --via` で指定した外部ツールを使う案と、生成先を登録して一覧にする案を検討する。 |
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 公開済み | [項目 4 の実機確認](language-roadmap.ja.md)が残る。IME の候補選択、複数画面、Retina、WSLg の結果を記録する。 |
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | OS とのコピーと貼付け | [現在の入力処理](gui.ja.md)では、Native は同じウィンドウ内でコピーできる。#255 は貼付けの要求と失敗時の選択範囲、#256 は表示先ごとの権限と取消を調べる。 |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | WAT の i32/f64 公開を起点に、追加型・CLI・Tarot の再現例を個別に検証する。 |
@@ -71,7 +73,7 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 - **行のコピー**　[2行の配列](../../experiments/images/rows.ceru)で元の行だけを書き換え、[31バイトと32バイトでの出力と停止位置](owned-routes.ja.md#長さの異なる行をまとめてコピーする)を確かめられます。
 - **受信データのコピー**　[受信データの例](../../experiments/images/packets.ceru)では、元の配列の先頭を `Missing` に置き換えても、コピー先の `Data` から 6 を読めます。[実行試験](../../src/ir/image/tests/enum_arrays.rs)で保存前後の値とメモリの確保・保持・解放の回数を照合します。
 
-**次に確かめること**　[容量と未対応命令](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063)、固定長配列を二段重ねた場合の行のコピー、配布時に含めるソースを検討します。
+[保存時に止まる例](https://github.com/Cerune-Lang/Cerune/issues/728#issuecomment-8161292636)では、同じ型でも配列の要素を文字列リテラルで作るか、`concat` で作るかによって保存結果が変わります。両方の例で通常実行と再実行を比べます。
 
 ## 0.x で確かめる順序
 

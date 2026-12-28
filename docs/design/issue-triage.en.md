@@ -1,8 +1,8 @@
-# Issue inventory and next steps, 2026-12-27
+# Issue inventory and next steps, 2026-12-29
 
 [日本語](issue-triage.ja.md) · [Roadmap](language-roadmap.en.md) · [Live list](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-The tables cover the 40 issues open on 2026-12-27 and the results for closed issues #131, #610, #646, #657 and #674. Use the [priorities and route table](v1-readiness.en.md) to select tests for each 0.x candidate. For completed work, link the PR, commit, tests and user documentation.
+The tables list available features, test results and examples to try next. Use the [priorities and route table](v1-readiness.en.md) to select tests for each 0.x candidate. For completed work, link the PR, commit, tests and user documentation.
 
 | Issue | Status | Suggested update |
 | --- | --- | --- |
@@ -15,7 +15,9 @@ The tables cover the 40 issues open on 2026-12-27 and the results for closed iss
 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) [#342](https://github.com/Cerune-Lang/Cerune/issues/342) | Partial. Standard APIs and failures | The [count report](../../examples/files/count_report.ceru) compares rejected input, division by zero after saving and an existing destination. Use the [operation guide](error-handling.en.md) to evaluate use cases and information needed to return a partial write as a value. |
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | Partial. Projects, tests and CLI | [Locks, permissions, test matrices and distribution plans](project-core.en.md) are available. The [upgrade checks](v1-readiness.en.md) also verify that an old approval expires when the app requests a C function. |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | Continue. Effects and records | Compare [TLS and HTTPS](secure-clients.en.md) with local fixtures. Keep checking collection after cancellation and the exclusion of payloads from traces. |
-| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | Partial. Saving and replay | The development compiler saved all 21 applications tested across eight repositories as both IR and VM. See [examples by format and next checks](#replaying-saved-applications), including the Ribuné measurements. |
+| [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | Closed. Execution, generation and distribution | See [save and load results for 30 registered applications](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-8135173199) and [examples by format](#replaying-saved-applications). |
+| [#728](https://github.com/Cerune-Lang/Cerune/issues/728) [#729](https://github.com/Cerune-Lang/Cerune/issues/729) [#733](https://github.com/Cerune-Lang/Cerune/issues/733) [#734](https://github.com/Cerune-Lang/Cerune/issues/734) | Saving and distributing IR and VM programs | Test array copies and constants in #728, source inclusion and compatible versions in #729, network, database and C calls in #733, and function dispatch and `attempt` in #734. |
+| [#730](https://github.com/Cerune-Lang/Cerune/issues/730) [#731](https://github.com/Cerune-Lang/Cerune/issues/731) [#732](https://github.com/Cerune-Lang/Cerune/issues/732) | Proposals | Explore `show` for reading types and evaluation order, `run --via` for invoking an external tool, and registration for listing available backends. See [current operations and proposals](owned-routes.en.md). |
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 released | [Item 4 on physical devices](language-roadmap.en.md) remains open. Record IME candidate selection, multiple displays, Retina and WSLg. |
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | System clipboard | [Native editing](gui.en.md) supports copying within one window. Track the paste request and selection after failure in #255, permissions and cancellation by host in #256. |
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | Partial. Web and Native | Start with WAT i32/f64 exports. Test additional types, CLI support and Tarot reproductions independently. |
@@ -71,7 +73,7 @@ The development command `inspect-image` lists [sources, limits and I/O instructi
 - **Row copies** in the [two-row example](../../experiments/images/rows.ceru) preserve the original values after an edit. Compare [output and stop sites at 31 and 32 bytes](owned-routes.en.md#copy-rows-whose-lengths-can-vary).
 - **Packet copies** keep the byte 6 in `Data` after the [packet example](../../experiments/images/packets.ceru) replaces the original first element with `Missing`. The [tests](../../src/ir/image/tests/enum_arrays.rs) compare the values and counts of allocations, retains, releases and frees before and after saving.
 
-**Next checks** cover [size limits and missing operations](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7906148063), copying rows through two fixed dimensions, and choosing which sources to distribute.
+The [save failures](https://github.com/Cerune-Lang/Cerune/issues/728#issuecomment-8161292636) include two arrays of the same type. Saving works with string literals and stops when `concat` supplies an element. Compare source execution and replay for both cases.
 
 ## Order of checks for 0.x
 
