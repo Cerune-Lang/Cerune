@@ -188,18 +188,41 @@ fn all_runnable_examples_match_hir_mir_and_vm() {
     let mut all = vec![];
     files(&root.join("examples"), &mut all);
     all.sort();
-    let mut count = 0;
-    for file in all {
-        if file.parent() == Some(root.join("examples/source_files").as_path()) {
-            continue;
+    let sources = root.join("examples/source_files");
+    all.retain(|file| file.parent() != Some(sources.as_path()));
+
+    // Take one path at a time so the long animation examples can run together.
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    let pending = std::sync::Mutex::new(all.iter());
+    let first_failure = std::sync::Mutex::new(None);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let Some(file) = pending.lock().unwrap().next() else {
+                        break;
+                    };
+                    let example = file.strip_prefix(root).unwrap().display();
+                    eprintln!("SSA comparison: {example}");
+                    let started = std::time::Instant::now();
+                    let result = std::panic::catch_unwind(|| {
+                        compare(&example_compilation::load(file).to_ir().unwrap());
+                    });
+                    if let Err(error) = result {
+                        eprintln!("SSA failed: {example} {:?}", started.elapsed());
+                        first_failure.lock().unwrap().get_or_insert(error);
+                    } else {
+                        eprintln!("SSA elapsed: {example} {:?}", started.elapsed());
+                    }
+                }
+            });
         }
-        let example = file.strip_prefix(root).unwrap().display();
-        eprintln!("SSA comparison: {example}");
-        let started = std::time::Instant::now();
-        compare(&example_compilation::load(&file).to_ir().unwrap());
-        eprintln!("SSA elapsed: {example} {:?}", started.elapsed());
-        count += 1;
+    });
+    // Finish checking the other examples, then propagate the original panic.
+    if let Some(error) = first_failure.into_inner().unwrap() {
+        std::panic::resume_unwind(error);
     }
+    let count = all.len();
     eprintln!("compared {count} runnable examples");
     assert!(count >= 115, "coverage: {count}");
 }

@@ -48,6 +48,16 @@ node --test scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.
 
 GUI の変更は Linux のブラウザ用ホスト・Weston・X11、Windows の画素バッファ、macOS の非表示の AppKit ウィンドウで確認します。[アーカイブの試験](../distribution/compiler/README.md)では、展開した GUI で Studio の操作を再生します。
 
+## SSA の作例ごとの実行時間を調べる
+
+`ssa-replay` では [実行できる作例](../../tests/ssa_executor.rs) を並行して比較します。同時に扱う件数は Rust が見積もった並列数と 4 のうち小さい方です。見積もりが得られないときは 1 件ずつ処理します。各作例の中では HIR・MIR・SSA・VM の順に実行結果を照合します。
+
+同じ作例名で `SSA comparison`（開始）と `SSA elapsed`（成功）または `SSA failed`（失敗）を照合すると、処理にかかった時間が分かります。失敗した場合も残りの作例を調べてから、最初の失敗を報告します。手元では次のコマンドでログを確認できます。
+
+```sh
+cargo test --locked --features sqlite --test ssa_executor all_runnable_examples_match_hir_mir_and_vm -- --nocapture
+```
+
 ## Windows でリンクが時間切れになったとき
 
 [Windows の Native 試験](https://github.com/Cerune-Lang/Cerune/actions/runs/49829896347/job/153534752516)では、4 件が最初のリンクで 30 秒を超えました。いずれも生成プログラムの起動前です。
