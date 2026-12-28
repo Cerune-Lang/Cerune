@@ -30,12 +30,83 @@ pub(super) struct Signature {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 struct SavedParameter {
+    #[serde(skip)]
+    ordered: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     borrow: Option<SourceRange>,
     binding: Binding,
     span: SourceRange,
+}
+
+pub(super) const PARAMETER_FIELDS: &str = "borrow,id,name,ty,span";
+
+impl SavedFunction {
+    pub(super) fn order_parameters(&mut self) {
+        for parameter in &mut self.signature.parameters {
+            parameter.ordered = true;
+        }
+    }
+
+    pub(super) fn check_parameters(&mut self, ordered: bool) -> Result<(), &'static str> {
+        for parameter in &mut self.signature.parameters {
+            if parameter.ordered != ordered {
+                return Err("invalid parameter layout");
+            }
+            parameter.ordered = false;
+        }
+        Ok(())
+    }
+}
+
+impl Serialize for SavedParameter {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if !self.ordered {
+            return SavedParameter::serialize(self, s);
+        }
+        let range = |r: &SourceRange| [r.file, r.start, r.end];
+        let b = &self.binding;
+        (
+            self.borrow.as_ref().map(range),
+            b.id,
+            &b.name,
+            b.ty,
+            range(&self.span),
+        )
+            .serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for SavedParameter {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{
+            MapAccess, SeqAccess, Visitor,
+            value::{MapAccessDeserializer, SeqAccessDeserializer},
+        };
+        struct ParameterVisitor;
+        impl<'de> Visitor<'de> for ParameterVisitor {
+            type Value = SavedParameter;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a function parameter")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                SavedParameter::deserialize(MapAccessDeserializer::new(map))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+                let (borrow, id, name, ty, span): (Option<[u32; 3]>, _, _, _, _) =
+                    Deserialize::deserialize(SeqAccessDeserializer::new(seq))?;
+                let range = |[file, start, end]: [u32; 3]| SourceRange { file, start, end };
+                Ok(SavedParameter {
+                    ordered: true,
+                    borrow: borrow.map(range),
+                    binding: Binding { id, name, ty },
+                    span: range(span),
+                })
+            }
+        }
+        d.deserialize_any(ParameterVisitor)
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +222,7 @@ impl SavedFunction {
         let mut parameters = Vec::new();
         for p in &f.parameters {
             parameters.push(SavedParameter {
+                ordered: false,
                 borrow: p.borrow.map(SourceRange::encode).transpose()?,
                 binding: Binding::encode(p.id, &p.name, &p.ty)?,
                 span: SourceRange::encode(p.span)?,

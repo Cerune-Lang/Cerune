@@ -214,8 +214,16 @@ const VM_PROCESS_SESSIONS: u16 = 52;
 // image. The serialized byte limit and per-function VM limits stay unchanged.
 const IR_EXPANDED_IDS: u16 = 60;
 const VM_EXPANDED_IDS: u16 = 53;
-const MAX_IR_FORMAT: u16 = IR_EXPANDED_IDS;
-const MAX_VM_FORMAT: u16 = VM_EXPANDED_IDS;
+// Keep the expanded ID ranges and share repeated field names across rows.
+const IR_ORDERED_PARAMETERS: u16 = 61;
+const VM_ORDERED_SLOTS: u16 = 54;
+const MAX_IR_FORMAT: u16 = IR_ORDERED_PARAMETERS;
+const MAX_VM_FORMAT: u16 = VM_ORDERED_SLOTS;
+
+// A missing header means named records. An explicit header must be a string.
+fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -224,6 +232,12 @@ struct Image {
     semantics_version: u16,
     #[serde(default, skip_serializing_if = "NodeLayout::named")]
     node_fields: NodeLayout,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_fields"
+    )]
+    parameter_fields: Option<String>,
     #[serde(default = "first_registered")]
     source_id: usize,
     source_name: String,
@@ -1358,6 +1372,7 @@ fn encode(
         };
     Ok(Image {
         node_fields: layout,
+        parameter_fields: None,
         format_version: if let Some((IR_MULTI_FILE, _)) = format {
             project_ir_version(program, ids)
         } else if let Some((ir @ IR_PROCESS.., _)) = format {
@@ -2555,6 +2570,15 @@ fn encode_checked(
         image.format_version = IR_WIDE;
         bytes = serialize(&image)?;
     }
+    if image.format_version == IR_EXPANDED_IDS && bytes.len() > MAX_BYTES {
+        drop(bytes);
+        image.format_version = IR_ORDERED_PARAMETERS;
+        image.parameter_fields = Some(functions::PARAMETER_FIELDS.into());
+        for function in &mut image.functions {
+            function.order_parameters();
+        }
+        bytes = serialize(&image)?;
+    }
     drop(image);
     let checked = decode_ir(&bytes)?;
     if checked.program() != program {
@@ -2645,12 +2669,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
 // Count the typed representation without allocating another copy of the image.
 // JSON whitespace, escaped characters and alternate spellings of numbers
 // cannot turn a small program into one that requires the larger byte budget.
-fn check_dense_size(
-    image: &impl Serialize,
-    input_bytes: usize,
-    smaller_limit: usize,
-    larger_limit: usize,
-) -> Result<(), &'static str> {
+fn encoded_size(image: &impl Serialize) -> Result<usize, &'static str> {
     struct Count(usize);
     impl std::io::Write for Count {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
@@ -2661,15 +2680,25 @@ fn check_dense_size(
             Ok(())
         }
     }
+    let mut size = Count(0);
+    serde_json::to_writer(&mut size, image).map_err(|_| "invalid project image")?;
+    Ok(size.0)
+}
+
+fn check_dense_size(
+    image: &impl Serialize,
+    input_bytes: usize,
+    smaller_limit: usize,
+    larger_limit: usize,
+) -> Result<(), &'static str> {
     if input_bytes <= smaller_limit {
         return Err("image fits the smaller project format");
     }
-    let mut size = Count(0);
-    serde_json::to_writer(&mut size, image).map_err(|_| "invalid project image")?;
-    if size.0 <= smaller_limit {
+    let size = encoded_size(image)?;
+    if size <= smaller_limit {
         return Err("image fits the smaller project format");
     }
-    if size.0 > larger_limit {
+    if size > larger_limit {
         return Err("image too large");
     }
     Ok(())
@@ -2707,7 +2736,20 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     })?;
     let mut image: Image = serde_json::from_slice(bytes).map_err(|_| "invalid image")?;
     let format_version = image.format_version;
-    if matches!(format_version, IR_DENSE_PROJECT | IR_DENSE_BINDINGS) {
+    let ordered = format_version == IR_ORDERED_PARAMETERS;
+    if image.parameter_fields.take().as_deref() != ordered.then_some(functions::PARAMETER_FIELDS) {
+        return Err("invalid parameter fields");
+    }
+    for function in &mut image.functions {
+        function.check_parameters(ordered)?;
+    }
+    if ordered {
+        // Count the original named encoding without allocating a second image.
+        image.format_version = IR_EXPANDED_IDS;
+        if encoded_size(&image)? <= MAX_BYTES {
+            return Err("image fits the named parameter format");
+        }
+    } else if matches!(format_version, IR_DENSE_PROJECT | IR_DENSE_BINDINGS) {
         check_dense_size(&image, bytes.len(), COMPACT_BYTES, MAX_BYTES)?;
         image.format_version = if format_version == IR_DENSE_PROJECT {
             IR_MULTI_FILE
