@@ -2,7 +2,7 @@
 
 [日本語](README.md)
 
-[echo.ceru](echo.ceru) connects to the registered peer named `echo`. The peer sends a greeting, waits for the client's four bytes, then echoes them.
+[echo.ceru](echo.ceru) connects to `echo` and sends four bytes after receiving a greeting. The example uses `defer close_echo();` in development builds to schedule a disconnect only after a successful connection. Even if the client returns early because the greeting never arrived, the last line shows the disconnect status.
 
 ```text
 server → 2A          → receive("echo", 100) returns one byte

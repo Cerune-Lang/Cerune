@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-[echo.ceru](echo.ceru) は、`echo` という名前で接続し、相手の挨拶を受け取ってから4バイトを送り返す例です。
+[echo.ceru](echo.ceru) は、`echo` に接続して挨拶を受け取ると、4バイトを送ります。開発版の `defer close_echo();` で、接続に成功したときだけ切断を予約します。挨拶が届かず `return` した場合も、最後の行に切断結果が表示されます。
 
 ```text
 試験用サーバー → 2A          → receive("echo", 100) が1バイト返す

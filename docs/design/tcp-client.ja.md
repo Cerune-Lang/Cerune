@@ -30,7 +30,9 @@
 
 ## Cerune から使う
 
-`import "std:net::tcp" as tcp;` で5つの関数を読み込みます。各関数が返す `tcp::Outcome` には、`status`、要求数 `requested`、転送数 `transferred`、相手の送信終了を表す `eof`、受信済みの配列 `bytes: [u8]` が入ります。たとえば `tcp::receive_exact("echo", 4u64)` は、2バイトで相手が送信を終えた場合、`status = Ok`、`transferred = 2`、`eof = true` とその2バイトを返します。時間切れなら `status = TimedOut` で、呼出し元が処理を続けられます。
+`import "std:net::tcp" as tcp;` で接続、送信、受信、切断の関数を使えます。各関数が返す `tcp::Outcome` には、`status`、要求数 `requested`、転送数 `transferred`、相手の送信終了を表す `eof`、受信済みの配列 `bytes: [u8]` が入ります。たとえば `tcp::receive_exact("echo", 4u64)` は、2バイトで相手が送信を終えた場合、`status = Ok`、`transferred = 2`、`eof = true` とその2バイトを返します。時間切れなら `status = TimedOut` で、呼出し元が処理を続けられます。
+
+開発版の [echo.ceru](../../examples/network/echo.ceru) は、`connect` が `Ok` を返した直後に `defer close_echo();` を登録します。`main` の末尾に着いたときも、挨拶を受け取る前に相手の送信が終わって `return` したときも、`close_echo` が `tcp::disconnect("echo")` を1回呼び、切断結果を表示します。接続に失敗したときは接続結果だけを表示します。
 
 `cerune run examples/network/echo.ceru --tcp-config tcp.json` で上記の設定を渡します。設定を省略すると `connect` は `Unregistered` を返します。プロジェクトでは `Cerune.permissions.toml` のアプリ欄に `tcp-targets = ["echo"]` を書き、`project plan` で確認した `--permissions-sha256` と設定ファイルを `project run` に渡します。アプリの一覧と設定ファイルの両方に載る名前を使用できます。
 
@@ -44,7 +46,7 @@ cerune run examples/network/echo.ceru --tcp-config tcp.json --trace echo.jsonl -
 
 `event = "tcp"` の行が接続・送受信・切断・待受けの各呼出しに対応します。`seq` は実行順、`node`・`file`・`start`・`end` は呼び出した式の位置です。`endpoint` には設定上の登録番号が入り、未登録なら `null` になります。通信先の名前・アドレス・本文は記録から省きます。
 
-たとえば相手が2バイト送って送信を終えると、上の例では次の順に読めます。
+挨拶の前に相手が送信を終えると、記録は `connect` → `receive`（0バイト、`eof = true`）→ `disconnect` の3件です。挨拶の後に4バイトを送り、そのうち2バイトが返ってから相手が送信を終えると、次の5件が残ります。
 
 | `operation` | 要求バイト数 | 転送バイト数 | `eof` |
 | --- | ---: | ---: | --- |

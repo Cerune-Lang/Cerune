@@ -65,7 +65,7 @@ fn tasks_match_sync_including_incomplete_reads() {
         ("run-mir", &["--ssa"]),
         ("run-vm", &[]),
     ] {
-        for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
+        for reply in REPLIES {
             echo_exchange(
                 Command::new(env!("CARGO_BIN_EXE_cerune"))
                     .args([route, source])
@@ -84,7 +84,7 @@ fn example_uses_first_read_then_exact_and_keeps_a_short_eof_prefix() {
         ("run-mir", &["--ssa"]),
         ("run-vm", &[]),
     ] {
-        for reply in [Reply::Complete, Reply::EarlyEof, Reply::Timeout] {
+        for reply in REPLIES {
             echo_exchange(
                 Command::new(env!("CARGO_BIN_EXE_cerune"))
                     .args([command, EXAMPLE])
@@ -98,9 +98,17 @@ fn example_uses_first_read_then_exact_and_keeps_a_short_eof_prefix() {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reply {
     Complete,
+    MissingGreeting,
     EarlyEof,
     Timeout,
 }
+
+const REPLIES: [Reply; 4] = [
+    Reply::Complete,
+    Reply::MissingGreeting,
+    Reply::EarlyEof,
+    Reply::Timeout,
+];
 
 fn echo_exchange(command: &mut Command, reply: Reply) {
     let dir = tempfile::tempdir().unwrap();
@@ -121,6 +129,12 @@ fn echo_exchange(command: &mut Command, reply: Reply) {
         socket
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
+        if reply == Reply::MissingGreeting {
+            // The client returns before sending any data. Only a clean EOF is valid.
+            socket.shutdown(Shutdown::Write).unwrap();
+            assert_eq!(socket.read(&mut [0; 1]).unwrap(), 0);
+            return;
+        }
         socket.write_all(&[42]).unwrap();
         let mut data = [0; 4];
         socket.read_exact(&mut data).unwrap();
@@ -147,6 +161,7 @@ fn echo_exchange(command: &mut Command, reply: Reply) {
     );
     let expected = match reply {
         Reply::Complete => "[42]\n[0, 255, 13, 10]\n4\nfalse\nOk{}\n",
+        Reply::MissingGreeting => "[]\nmissing greeting\nOk{}\n",
         Reply::EarlyEof => "[42]\n[0, 255]\n2\ntrue\nOk{}\n",
         Reply::Timeout => "[42]\n[0, 255]\n2\nfalse\nTimedOut{}\nOk{}\n",
     };
@@ -158,9 +173,12 @@ fn echo_exchange(command: &mut Command, reply: Reply) {
     peer.join().unwrap();
 }
 
-fn check_echo_trace(path: &std::path::Path, reply: Reply) {
+fn traced_echo_exchange(command: &mut Command, reply: Reply) {
     use cerune_lang::bytecode::{InstructionKind, InstructionOrigin};
     use serde_json::{Value, json};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("echo.jsonl");
+    echo_exchange(command.arg("--trace").arg(&path).arg("--trace-tcp"), reply);
     let text = fs::read_to_string(path).unwrap();
     let rows: Vec<Value> = text
         .lines()
@@ -177,11 +195,13 @@ fn check_echo_trace(path: &std::path::Path, reply: Reply) {
         .collect();
     let program = cerune_lang::modules::load(std::path::Path::new(EXAMPLE)).unwrap();
     let bytecode = cerune_lang::bytecode::lower(&program.to_ir().unwrap()).unwrap();
-    let expected = [
-        ("connect", 0, 0, false, "Ok"),
-        ("receive", 100, 1, false, "Ok"),
-        ("send", 4, 4, false, "Ok"),
-        (
+    let mut expected = vec![("connect", 0, 0, false, "Ok")];
+    if reply == Reply::MissingGreeting {
+        expected.push(("receive", 100, 0, true, "Ok"));
+    } else {
+        expected.push(("receive", 100, 1, false, "Ok"));
+        expected.push(("send", 4, 4, false, "Ok"));
+        expected.push((
             "receive_exact",
             4,
             if reply == Reply::Complete { 4 } else { 2 },
@@ -191,9 +211,9 @@ fn check_echo_trace(path: &std::path::Path, reply: Reply) {
             } else {
                 "Ok"
             },
-        ),
-        ("disconnect", 0, 0, false, "Ok"),
-    ];
+        ));
+    }
+    expected.push(("disconnect", 0, 0, false, "Ok"));
     assert_eq!(tcp.len(), expected.len(), "{text}");
     for ((index, row), (operation, requested, transferred, eof, status)) in
         tcp.into_iter().zip(expected)
@@ -233,16 +253,14 @@ fn traces_each_completed_tcp_operation_at_the_call_in_the_example() {
         ("run-mir", &["--ssa"]),
         ("run-vm", &[]),
     ] {
-        let dir = tempfile::tempdir().unwrap();
-        let trace = dir.path().join("echo.jsonl");
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
-        cmd.args([command, EXAMPLE])
-            .args(options)
-            .arg("--trace")
-            .arg(&trace)
-            .arg("--trace-tcp");
-        echo_exchange(&mut cmd, Reply::Timeout);
-        check_echo_trace(&trace, Reply::Timeout);
+        for reply in [Reply::Complete, Reply::MissingGreeting, Reply::Timeout] {
+            traced_echo_exchange(
+                Command::new(env!("CARGO_BIN_EXE_cerune"))
+                    .args([command, EXAMPLE])
+                    .args(options),
+                reply,
+            );
+        }
     }
 }
 
@@ -272,12 +290,17 @@ fn tcp_trace_is_opt_in_and_its_limits_preserve_the_exchange() {
     assert!(out.status.success());
     assert_eq!(out.stdout, b"Unregistered{}\n");
     let text = fs::read_to_string(missing).unwrap();
-    let row = text
+    let mut tcp = text
         .lines()
         .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
-        .find(|r| r["event"] == "tcp")
-        .unwrap();
+        .filter(|r| r["event"] == "tcp");
+    let row = tcp.next().unwrap();
+    assert_eq!(row["operation"], "connect");
     assert_eq!(row["status"], "Unregistered");
+    assert!(
+        tcp.next().is_none(),
+        "a failed connect must not schedule disconnect"
+    );
     assert!(row["endpoint"].is_null());
     let limited = temp.path().join("capped.jsonl");
     echo_exchange(
