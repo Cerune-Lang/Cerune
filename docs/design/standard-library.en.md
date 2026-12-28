@@ -48,6 +48,21 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 | `task`, plus `process::task` and `net::tcp::task` (the latter two are executors only) | `task` supplies ticket and state types. Collect [asynchronous results](async-io.en.md) even after requesting cancellation and check completed transfers. |
 | `ffi` (executors only) | Register [C functions](c-ffi.en.md) by name and signature. The operator supplies `--ffi-config`. [Registered applications](../../examples/ffi/README.en.md) also use `ffi-targets` with `--permissions-sha256`. |
 
+## Searching a borrowed slice (development compiler)
+
+Use `import "std:collections::search" as items;`. Both functions count from zero at the start of the supplied slice.
+
+| What to find | Call and result |
+| --- | --- |
+| [A sequence of bytes](../../examples/line_sizes.ceru) | `items::find_range(borrow data, borrow newline)` returns the first match as `Option<(i64, i64)>`. The pair gives the start and exclusive end. CRLF between `sky` and `sea` gives `(3, 5)`. A trailing CR alone gives `None`. |
+| [A reading above a threshold](../../examples/first_alert.ceru) | `items::position_if(borrow readings, over(18))` returns the first index that passes the predicate as `Option<i64>`. It calls the predicate once per visited item in order, stopping at the first match. An empty slice makes zero calls. |
+
+`find_range` uses element equality (`==`). An empty needle matches at `(0, 0)` even on empty input. When searching repeatedly, choose how to advance after an empty match. Searching n items for m items takes at most `(n - m + 1) × m` element comparisons when m ≤ n. Each comparison can take longer for nested arrays.
+
+`position_if` accepts a `fn(T) -> bool` predicate on a number, boolean or string. The [execution tests](../../tests/modules/values.rs) run both examples with a zero-byte array heap limit. Ordinary call depth and allocation limits also apply inside the predicate.
+
+The [CRLF example](../../examples/line_sizes.ceru) can be saved as either IR or VM. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) tracks saving calls through predicates. The loader compares the saved standard module source with the compiler's bundled text. The new functions live in [`std:collections::search`](../../src/standard/collections_search.ceru) so existing images that import `std:collections` retain their original module text.
+
 ## Choosing shared constants
 
 Cordette schedules reminders in minutes. Whitebase displays nanosecond measurements in milliseconds or microseconds. Both need fixed ratios, so [`std:time::units`](../../src/standard/time_units.ceru) provides them without reading a clock. Each app chooses its own scheduling cutoff or display rules.

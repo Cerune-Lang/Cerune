@@ -48,6 +48,21 @@ cargo test --locked --lib modules::compatibility
 | `task` と、実行器のみの `process::task`、`net::tcp::task` | `task` は受付番号と状態の型を提供します。[非同期呼出し](async-io.ja.md)では取消を要求した後も結果を回収し、完了した送受信量を確認します。 |
 | `ffi`（実行器のみ） | [C 関数](c-ffi.ja.md)の名前と型を登録します。実行者が `--ffi-config` を指定します。[登録アプリ](../../examples/ffi/README.md)では `ffi-targets` の申告と `--permissions-sha256` の照合も必要です。 |
 
+## 借りた範囲から探す（開発版）
+
+`import "std:collections::search" as items;` を使います。どちらの関数も、渡した範囲の先頭を 0 と数えます。
+
+| 探すもの | 関数と結果 |
+| --- | --- |
+| [連続したバイト列](../../examples/line_sizes.ceru) | `items::find_range(borrow data, borrow newline)` は最初に一致した範囲の先頭と直後を `Option<(i64, i64)>` で返します。`sky` と `sea` の間に CRLF があれば `(3, 5)`、CR だけで終われば `None` です。 |
+| [基準値を超える測定値](../../examples/first_alert.ceru) | `items::position_if(borrow readings, over(18))` は判定関数が初めて `true` を返した位置を `Option<i64>` で返します。先頭から一つずつ判定し、一致したところで呼出しを終えます。空なら呼出しは 0 回です。 |
+
+`find_range` は要素の `==` を使います。空の列は空の入力でも `(0, 0)` に一致します。同じ検索を繰り返すときは、空の一致で次に調べる位置を決めてください。長さ n の列から長さ m の列を探すとき、比較は最大 `(n - m + 1) × m` 回です（m ≤ n）。入れ子の配列では要素同士の比較にも時間がかかります。
+
+`position_if` には数値・真偽値・文字列を一つ取る `fn(T) -> bool` を渡せます。[実行試験](../../tests/modules/values.rs)では両方の例を配列用の上限 0 バイトで実行します。実際に呼ぶ関数の処理にも、通常と同じ呼出し深さや確保量の上限が適用されます。
+
+[改行の例](../../examples/line_sizes.ceru)は IR と VM の両形式で保存できます。判定関数を渡す例の保存は [#734](https://github.com/Cerune-Lang/Cerune/issues/734) で追跡中です。読込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、検索の二つの関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。
+
 ## 共通の定数を選ぶ
 
 Cordette の予約画面は時刻を分で扱い、Whitebase は計測したナノ秒をミリ秒やマイクロ秒で表示します。どちらも時間の換算に使う倍率は一定です。そこで [`std:time::units`](../../src/standard/time_units.ceru) に倍率を置き、時計を読まずに利用できるようにしました。予約できる最終日や、単位を切り替える表示ルールは各アプリが決めます。

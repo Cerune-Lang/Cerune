@@ -25,7 +25,7 @@ In v0.10.0 inspect [Waves pixels and transfer times](gpu-rendering.en.md) and [c
 
 | Priority | What to compare | Applications to try next |
 | --- | --- | --- |
-| Returning and unpacking values (#673) | Compare the [tuple example](../../examples/tuple_bindings.ceru) with named products. Count evaluations and test whether extracted arrays are independent. | Search results and positions (#671), splitting text (#675) |
+| Returning and unpacking values (#673) | Compare the [tuple example](../../examples/tuple_bindings.ceru) with named products. Count evaluations and test whether extracted arrays are independent. | Use [the start and exclusive end of a match](../../examples/line_sizes.ceru) (#671) to study text splitting (#675) |
 | Selecting a value (#105) | Follow the order of conditions and the chosen arm in an `if` statement and expression. | Computations in constants (#678) |
 | Returning a failure (#341) | Compare `match` and `?` in a [port parser](../../examples/modules/port.ceru). Check the value, stopping expression and prior output. | Partial reads and writes (#677) |
 | Releasing resources (#672) | In the [reservation example](scope-exit.en.md), fail the second acquisition. Check the first release and the capacity available on the next call. | Cancelling tasks (#676), OS handles (#669) |

@@ -97,6 +97,7 @@ binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
              | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
 
 tuple_binding := "let"? "mut"? tuple_pattern ":" type_spec? "=" expression ";"
+              | "let"? "mut"? tuple_pattern ":" type_ref "=" expression "?" ";"
 tuple_pattern := "(" tuple_part "," (tuple_part ("," tuple_part)* ","?)? ")"
 tuple_part := IDENT | tuple_pattern
 
@@ -335,6 +336,8 @@ print((q, digit));
 タプルの型は要素の個数、順番、型で決まります。名前付きの `type` は同じ型の要素を持っていても、宣言した型名で識別します。型を明記した場合は、要素ごとにその型を使って式を検査します。同じ型のタプル同士を `==` と `!=` で比較できます。
 
 分解する式を一度評価します。タプルを作るときは `_` に対応する要素も含めて左から順に評価し、途中で停止するとその位置で評価を終えます。停止前の出力と停止位置を記録できます。分解の各段で、要素の個数と入れ子が合うことをコンパイル時に確認します。一つの宣言に同じ名前を二度書くとエラーです。既存の変数を更新するときは `x = value;` のように代入先を一つ指定します。
+
+[改行を探す例](../../examples/line_sizes.ceru)では、`(end, next): (i64, i64) = items::find_range(borrow data, borrow newline)?;` と書きます。`?` を使うときは成功時の型を明記します。`std:option` の `Some` なら改行の先頭と直後の位置を受け取り、`None` なら分解する前に関数から `None` を返します。`std:result` では `Ok` の値を分解し、`Err` なら同じ型のエラーをそのまま返します。
 
 取り出した配列を更新しても元の値は保たれます。借りた区間を返したいときは `array_copy` で保存用の配列を作ります。列挙値の場合は `match` または `binding-else` で選択肢を確かめてから、中のタプルを分解できます。[変換後の命令と保存方法](../design/product-types.ja.md)も参照してください。
 
@@ -789,6 +792,8 @@ print(first::<string, 2>(["日本語", "予備"]));
 ```
 
 `T`は型、`const N: i64`は正の配列長です。`first(["日本語", "予備"])` では要素から `T = string`、個数から `N = 2` が決まります。フィールドを渡すときも、宣言から分かる型と配列長を使います。推論に必要な情報が足りないときは `::<...>` へ宣言順に全引数を書きます。型は既存の具体型、長さは正の整数リテラル・整数定数名・外側の長さ仮引数を使い、長さは本文でi64値としても参照できます。型仮引数への数値変換は`convert<T>(value)`です。`pub fn`や`alias::first::<string, COUNT>(values)`にも対応します。
+
+同じ `T` を取る二つの引数に `(1u8, true)` と `(2, false)` を渡すと、同じ位置の要素を照合して `T = (u8, bool)` と決まります。関数値を渡す場合も、`fn(T) -> U` に `fn(u8) -> bool` が対応すれば、`T = u8`、`U = bool` です。クロージャが取り込んだ変数は、呼出し時の引数の個数と型に含めずに照合します。
 
 関数・`type`・`enum` の型仮引数には、`T: Integer`（整数8種）、`T: Float`（`f32` と `f64`）、`T: Number`（両方）を指定できます。[数値の型制約の例](../../examples/generic_constraints.ceru)では、コンパイル時に明示指定と推論に同じ条件を適用します。
 

@@ -97,6 +97,7 @@ binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
              | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
 
 tuple_binding := "let"? "mut"? tuple_pattern ":" type_spec? "=" expression ";"
+              | "let"? "mut"? tuple_pattern ":" type_ref "=" expression "?" ";"
 tuple_pattern := "(" tuple_part "," (tuple_part ("," tuple_part)* ","?)? ")"
 tuple_part := IDENT | tuple_pattern
 
@@ -335,6 +336,8 @@ This prints `(12, 51)`. Use nonnegative inputs. Computing the digit before addin
 Tuples with the same number of elements in the same order and of the same types have the same type. Named products retain the identity of their declaration even when their fields have the same types. An explicit tuple type supplies the expected type of each element. Tuples of the same type support `==` and `!=`.
 
 A destructuring declaration evaluates its right-hand side once. Tuple construction evaluates elements from left to right, including discarded elements. A stop prevents evaluation of the remaining elements and subsequent statements. The prior output and stop site remain observable. The compiler checks arity at each level and rejects duplicate names in a declaration. To update existing variables, use one target per assignment, such as `x = value;`.
+
+The [line break example](../../examples/line_sizes.ceru) uses `(end, next): (i64, i64) = items::find_range(borrow data, borrow newline)?;`. A binding with `?` requires an explicit success type. For `std:option`, `Some` supplies the positions at the start of the line break and immediately after it. On `None`, the function returns `None` before unpacking the tuple. For `std:result`, the binding unpacks the value in `Ok` or returns `Err` with the same error value and type.
 
 Updating an extracted array preserves the original value. Use `array_copy` to return an owned copy of a borrowed slice. When a variant holds a tuple, use `match` or `binding-else` to select the variant and then destructure its payload. See [lowering and saved programs](../design/product-types.en.md).
 
@@ -789,6 +792,8 @@ print(first::<string, 2>(["日本語", "予備"]));
 ```
 
 `T` is a type parameter and `const N: i64` is a positive length parameter. In `first(["日本語", "予備"])`, the elements give `T = string` and their count gives `N = 2`. Field access can also supply the declared type and array length. When the values leave a parameter unresolved, supply every argument in declaration order using `::<...>`. Types are existing concrete types; lengths are positive integer literals, integer constant names, or enclosing length parameters. A length parameter is also an i64 body value. Convert to a type parameter with `convert<T>(value)`. `pub fn` and `alias::first::<string, COUNT>(values)` are supported.
+
+Given `(1u8, true)` and `(2, false)` for two parameters of the same type `T`, Cerune matches corresponding elements to infer `T = (u8, bool)`. A function value of type `fn(u8) -> bool` passed to `fn(T) -> U` supplies both `T = u8` and `U = bool`. For closures, only parameters supplied at invocation count towards the signature.
 
 A type parameter on a function, record or enum can specify `T: Integer` (eight integer types), `T: Float` (`f32` and `f64`), or `T: Number` (all ten). The same compile-time check applies to explicit and inferred types. See the [numeric constraints example](../../examples/generic_constraints.ceru).
 

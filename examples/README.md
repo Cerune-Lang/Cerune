@@ -236,6 +236,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [generic_pairs.ceru](generic_pairs.ceru) | 文字列の組の入れ替え、配列の組をコピーした後の更新 |
 | [generic_inference.ceru](generic_inference.ceru) | 型と配列長を引数から求め、明示指定した呼出しと比べる |
 | [generic_constraints.ceru](generic_constraints.ceru) | 整数の下位ビット、小数の半分、値を指定範囲に収める関数 |
+| [line_sizes.ceru](line_sizes.ceru) | 開発版で CRLF を検索し、改行の前後のバイト数を組にして返す |
+| [first_alert.ceru](first_alert.ceru) | 開発版で基準値を超える最初の測定値を探し、借りた範囲の先頭から数えた位置を返す |
 | [sample_window.ceru](sample_window.ceru) | 配列の一部を借りて合計・位置を調べ、初期値から数列を再現する |
 | [path_record.ceru](path_record.ceru) | NULを探し、UTF-8文字列を切り出してファイル名と拡張子を読む |
 | [generic_evaluation_order.ceru](generic_evaluation_order.ceru) | ジェネリック関数の転送、引数の評価順、短絡 |
@@ -323,6 +325,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `count_matching.ceru` | 偶数が4個、正の数が2個 |
 | `thresholds.ceru` | 18を超える値が4件、22を超える値が2件 |
 | `generic_constraints.ceru` | `100 → 1 → 1.5 → 0.25` |
+| `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
+| `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |
 | `path_record.ceru` | `12 → src/星.ceru → none → 星.ceru → ceru → true → true → true` |
 | `generic_evaluation_order.ceru` | `評価順 → 配列 → 添字 → 2 → 末尾 → false → true`。「呼ばれない」は出ない |
