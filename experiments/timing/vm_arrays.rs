@@ -4,20 +4,66 @@ use cerune_lang::{bytecode, compile_to_ir, ir_executor, vm};
 #[cfg(count_allocs)]
 mod allocations;
 
+fn measure(case: &str, source: &str, expected: &str) {
+    let hir = compile_to_ir(source).unwrap();
+    assert_eq!(ir_executor::run(&hir).unwrap(), expected);
+    let program = bytecode::lower(&hir).unwrap();
+    let run = || vm::run(&program).unwrap();
+    for _ in 0..3 {
+        assert_eq!(run(), expected);
+    }
+    for _ in 0..10 {
+        #[cfg(count_allocs)]
+        {
+            let (result, calls, bytes, peak) = allocations::measure(run);
+            assert_eq!(result, expected);
+            println!("{case} {calls} {bytes} {peak}");
+        }
+        #[cfg(not(count_allocs))]
+        {
+            let start = std::time::Instant::now();
+            let result = run();
+            let ns = start.elapsed().as_nanos();
+            assert_eq!(result, expected);
+            println!("{case} {ns}");
+        }
+    }
+}
+
 fn main() {
-    for (case, source, expected) in [
-        (
-            "read",
+    // The same 10,000 iterations visit an alternating pair for every array length.
+    // Keeping a second binding in the write case also checks copy independence.
+    for length in [2, 64, 1024] {
+        let init = vec!["2, 5"; length / 2].join(", ");
+        let read = format!(
             r#"
-            values: [i64; 2] = [2, 5];
+            values: [i64; {length}] = [{init}];
             mut sum: i64 = 0;
-            for (mut i: i64 = 0; i < 10000; i = i + 1) {
+            for (mut i: i64 = 0; i < 10000; i = i + 1) {{
                 sum = sum + values[i % array_len(values)];
-            }
+            }}
             print(sum);
-        "#,
-            "35000\n",
-        ),
+        "#
+        );
+        let case = if length == 2 {
+            "read".to_owned()
+        } else {
+            format!("read{length}")
+        };
+        measure(&case, &read, "35000\n");
+        let write = format!(
+            r#"
+            mut values: [i64; {length}] = [{init}];
+            saved: = values;
+            for (mut i: i64 = 0; i < 10000; i = i + 1) {{
+                values[i % {length}] = i;
+            }}
+            print(values[9999 % {length}] - saved[9999 % {length}]);
+        "#
+        );
+        measure(&format!("write{length}"), &write, "9994\n");
+    }
+    for (case, source, expected) in [
         (
             "nested",
             r#"
@@ -42,28 +88,6 @@ fn main() {
             "9999\n",
         ),
     ] {
-        let hir = compile_to_ir(source).unwrap();
-        assert_eq!(ir_executor::run(&hir).unwrap(), expected);
-        let program = bytecode::lower(&hir).unwrap();
-        let run = || vm::run(&program).unwrap();
-        for _ in 0..3 {
-            assert_eq!(run(), expected);
-        }
-        for _ in 0..10 {
-            #[cfg(count_allocs)]
-            {
-                let (result, calls, bytes, _) = allocations::measure(run);
-                assert_eq!(result, expected);
-                println!("{case} {calls} {bytes}");
-            }
-            #[cfg(not(count_allocs))]
-            {
-                let start = std::time::Instant::now();
-                let result = run();
-                let ns = start.elapsed().as_nanos();
-                assert_eq!(result, expected);
-                println!("{case} {ns}");
-            }
-        }
+        measure(case, source, expected);
     }
 }
