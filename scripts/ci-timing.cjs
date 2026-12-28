@@ -11,11 +11,20 @@ function fetchRun(id, allAttempts = false) {
     const api = (...args) => JSON.parse(execFileSync('gh', ['api', ...args],
         {encoding: 'utf8', maxBuffer: 32 * 1024 * 1024}));
     const run = api(url);
-    const query = allAttempts ? 'filter=all&per_page=100' : 'per_page=100';
-    const pages = api('--paginate', '--slurp', url + '/jobs?' + query);
-    run.jobs = pages.flatMap(page => page.jobs);
-    assert.equal(run.jobs.length, pages[0].total_count, 'incomplete job list');
+    // Large histories include every step in every attempt. For run 52335559770
+    // pages of 100 returned HTTP 502, but 25 returned all 112 records.
+    const query = allAttempts ? 'filter=all&per_page=25' : 'per_page=100';
+    run.jobs = collectJobs(api('--paginate', '--slurp', url + '/jobs?' + query));
     return run;
+}
+
+function collectJobs(pages) {
+    const total = pages[0]?.total_count;
+    const jobs = pages.flatMap(page => page.jobs);
+    assert.equal(jobs.length, total, 'incomplete job list');
+    assert(pages.every(p => p.total_count === total), 'job count changed during collection');
+    assert.equal(new Set(jobs.map(j => j.id)).size, total, 'duplicate job across pages');
+    return jobs;
 }
 
 function seconds(start, end) {
@@ -97,4 +106,4 @@ if (require.main === module) {
         : compare(...ids.map(id => fetchRun(id)));
     console.log(JSON.stringify(result, null, 2));
 }
-module.exports = {summarize, compare, queueReport};
+module.exports = {summarize, compare, queueReport, collectJobs};

@@ -102,6 +102,8 @@ GitHub CLI で Cerune の Actions を読める環境で、通常 CI や Release 
 node scripts/ci-timing.cjs --queue 52319424936
 ```
 
+`--queue` は 1 回の要求で最大 25 件を読みます。[4 回の試行がある例](https://github.com/Cerune-Lang/Cerune/actions/runs/52335559770)では 100 件ずつの取得で HTTP 502 が返り、25 件ずつで全 112 件を確認できました。途中で総件数が変わった場合や、欠落・ジョブ ID の重複がある場合はエラーを表示します。
+
 JSON の `jobs` で、同じジョブ名の初回と再試行を `attempt` ごとに追えます。`runnerReported` は GitHub に実行機名が記録されているかを示します。割当て待ちでもジョブの開始時刻が作成時刻と同じになることがあるため、`elapsedSeconds` は作成から次の時点までを秒で示します。
 
 | `until` | 計測を終える時点 |

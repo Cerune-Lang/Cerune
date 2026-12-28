@@ -102,6 +102,8 @@ With GitHub CLI access to Cerune Actions, supply a CI or Release run ID.
 node scripts/ci-timing.cjs --queue 52319424936
 ```
 
+`--queue` requests up to 25 jobs per page. For [a run with four attempts](https://github.com/Cerune-Lang/Cerune/actions/runs/52335559770), pages of 100 returned HTTP 502 while pages of 25 returned all 112 jobs. The command reports an error if the total changes during collection, records are missing or job IDs repeat.
+
 In the JSON `jobs` list, match a job name across retries by `attempt`. The `runnerReported` flag indicates whether GitHub recorded a runner name. GitHub can show identical job creation and start times while a job is still queued. The `elapsedSeconds` field measures from job creation to the point indicated by `until`.
 
 | `until` | End of measurement |

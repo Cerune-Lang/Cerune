@@ -2,7 +2,19 @@
 
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const {compare, summarize, queueReport} = require('./ci-timing.cjs');
+const {compare, summarize, queueReport, collectJobs} = require('./ci-timing.cjs');
+
+test('a queue history covers every job once even when the last page is short', () => {
+    const jobs = Array.from({length: 112}, (_, i) => ({id: i + 1, run_attempt: Math.floor(i / 28) + 1}));
+    const pages = [0, 25, 50, 75, 100].map(i => ({total_count: jobs.length, jobs: jobs.slice(i, i + 25)}));
+    assert.deepEqual(collectJobs(pages), jobs);
+    assert.throws(() => collectJobs(pages.slice(0, 4)), /incomplete/);
+    pages[4].total_count++;
+    assert.throws(() => collectJobs(pages), /count changed/);
+    pages[4].total_count--;
+    pages[4].jobs[0] = pages[3].jobs.at(-1);
+    assert.throws(() => collectJobs(pages), /duplicate/);
+});
 
 function sample() {
     const at = s => new Date(1000 * s).toISOString();
