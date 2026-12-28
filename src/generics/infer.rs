@@ -1,7 +1,7 @@
 //! Find evidence for omitted generic arguments before expanding a call.
 //! Ordinary semantic checking still validates every argument against the
 //! resulting signature, including literals whose type depends on context.
-use super::{Argument, Expander, type_key};
+use super::{Argument, Expander, callable::Signature, type_key};
 use crate::{ast::*, diagnostic::Diagnostic, source::Span};
 use std::collections::HashMap;
 
@@ -206,9 +206,28 @@ impl Expander<'_> {
         let mut candidates = Candidates {
             parameters: &f.generic_parameters,
             found: HashMap::new(),
+            callables: &self.callables,
         };
+        let mut literals = HashMap::<&str, Vec<&Expr>>::new();
         for (p, arg) in f.parameters.iter().zip(args) {
             self.literal_evidence(&mut candidates, &p.type_ref, arg)?;
+            if let TypeRefKind::Named(n) = &p.type_ref.kind
+                && matches!(&arg.kind, ExprKind::Construct { type_name, .. } if type_name == TUPLE)
+            {
+                literals.entry(n).or_default().push(arg);
+            }
+        }
+        // A repeated T may denote the entire tuple. Use explicit types from
+        // either argument before falling back to each literal's defaults.
+        for (name, values) in literals {
+            if values.len() > 1
+                && !candidates.found.contains_key(name)
+                && let Some(ty) = self.shared_tuple_type(&values)
+            {
+                candidates
+                    .found
+                    .insert(name.to_owned(), GenericArgument::Type(ty));
+            }
         }
         Ok(f.generic_parameters
             .iter()
@@ -235,6 +254,18 @@ impl Expander<'_> {
                     self.literal_evidence(candidates, p, &item.value)?;
                 }
             }
+        } else if let ExprKind::FunctionRef { name, captured, .. } = &arg.kind
+            && matches!(pattern.kind, TypeRefKind::Function { .. })
+            && let Some(target) = self.functions.get(name.as_str())
+            && target.generic_parameters.is_empty()
+            && let Some(inputs) = target.parameters.get(*captured..)
+            && let Ok(signature) = Signature::new(
+                inputs.iter().map(|p| &p.type_ref),
+                &target.return_type,
+                arg.span,
+            )
+        {
+            candidates.callback(pattern, &signature, arg.span, &self.evidence)?;
         } else if !super::tuples::needs_context(arg)
             && let Some(mut known) = self.evidence(arg)
             && !matches!(&known.kind, TypeRefKind::Named(n) if self.generic_type(n).is_some())
@@ -261,6 +292,7 @@ impl Expander<'_> {
         let mut candidates = Candidates {
             parameters: &d.generic_parameters,
             found: HashMap::new(),
+            callables: &self.callables,
         };
         for (p, arg) in d.parameters.iter().zip(args) {
             if let Some(mut known) = self.evidence(arg) {
@@ -302,6 +334,7 @@ impl Expander<'_> {
 struct Candidates<'a> {
     parameters: &'a [GenericParameter],
     found: HashMap<String, GenericArgument>,
+    callables: &'a super::callable::Callables,
 }
 impl Candidates<'_> {
     fn record(&mut self, name: &str, arg: GenericArgument, span: Span) -> Result<(), Diagnostic> {
@@ -327,6 +360,34 @@ impl Candidates<'_> {
             }
         } else {
             self.found.insert(name.to_owned(), arg);
+        }
+        Ok(())
+    }
+
+    fn callback(
+        &mut self,
+        pattern: &TypeRef,
+        actual: &Signature,
+        span: Span,
+        env: &Evidence,
+    ) -> Result<(), Diagnostic> {
+        let TypeRefKind::Function { parameters, result } = &pattern.kind else {
+            return Ok(());
+        };
+        if parameters.len() != actual.inputs.len()
+            || matches!(result.as_ref(), ReturnTypeRef::Value(_)) != actual.output.is_some()
+        {
+            return Ok(());
+        }
+        let scalar = |name: &str| TypeRef {
+            kind: TypeRefKind::Named(name.to_owned()),
+            span,
+        };
+        for (parameter, input) in parameters.iter().zip(&actual.inputs) {
+            self.collect(parameter, &scalar(input), span, env)?;
+        }
+        if let (ReturnTypeRef::Value(ty), Some(output)) = (result.as_ref(), &actual.output) {
+            self.collect(ty, &scalar(output), span, env)?;
         }
         Ok(())
     }
@@ -362,6 +423,11 @@ impl Candidates<'_> {
             (K::Array { element, .. }, K::Array { element: t, .. })
             | (K::DynamicArray { element }, K::DynamicArray { element: t }) => {
                 self.collect(element, t, span, env)?
+            }
+            (K::Function { .. }, K::Named(n)) => {
+                if let Some(signature) = self.callables.lookup(n) {
+                    self.callback(pattern, signature, span, env)?;
+                }
             }
             (K::Applied(expected), K::Named(n)) => {
                 if let Some((template, arguments)) = env.applications.get(n)

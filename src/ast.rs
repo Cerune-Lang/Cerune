@@ -301,6 +301,8 @@ pub enum StmtKind {
     TupleBinding {
         mutable: bool,
         pattern: Box<TuplePattern>,
+        /// The optional question mark returns the failure before unpacking.
+        operator: Option<Span>,
         type_spec: TypeSpec,
         value: Expr,
     },

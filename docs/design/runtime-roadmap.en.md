@@ -18,7 +18,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Draw | `draw`, `draw::space`, `draw::batch`, `gui`, `gui::drag` | Replay [frames and input](gui.en.md) and compare pixels on one display. |
 | Use constants | `num::limits`, `num::float::limits`, `math::constants`, `time::units`, `bytes::units`, `ascii` | Check the type and value of [one hour and thirty minutes expressed in minutes](../reference/language.en.md#standard-module-constants) without a clock connection. |
 | Read and write bytes | `bytes` | Find the first match or check either end of a borrowed range. [Read and encode little-endian integers](../../examples/files/little_endian_fields.ceru). |
-| Work with numbers | `math`, `collections`, `random` | Sum a [sample window](../../examples/sample_window.ceru) and replay a sequence. |
+| Work with numbers | `math`, `collections`, `collections::search`, `random` | Sum a [sample window](../../examples/sample_window.ceru) and replay a sequence. |
 | Inspect names | `path` | Read a file name and extension from [a text record](../../examples/path_record.ceru). |
 | Measure time | `time` | [Time a batch](../../experiments/timing/README.en.md) or replay a sequence of readings. |
 | Check a value | `test` | [Check a midpoint](../../examples/modules/checks.ceru) and report a missed tolerance. |

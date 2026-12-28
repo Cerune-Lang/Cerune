@@ -158,7 +158,6 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
     let mut functions = HashMap::new();
     let mut evidence = infer::Evidence::default();
     evidence.scopes.push(HashMap::new());
-    let mut callables = callable::Callables::default();
     let globals: HashSet<_> = program
         .items
         .iter()
@@ -203,18 +202,6 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
                 ));
             }
             if d.generic_parameters.is_empty() {
-                if let ReturnTypeRef::Value(TypeRef {
-                    kind: TypeRefKind::Function { parameters, result },
-                    span,
-                }) = &d.return_type
-                {
-                    let key = callables.signature(parameters.iter(), result, *span)?;
-                    let ty = ReturnTypeRef::Value(TypeRef {
-                        kind: TypeRefKind::Named(key),
-                        span: *span,
-                    });
-                    evidence.result(&d.name, &ty, &HashMap::new());
-                }
                 continue;
             }
             if matches!(
@@ -250,19 +237,10 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             templates.insert(d.name.clone(), d.clone());
         }
     }
-    if !templates.is_empty() {
-        for item in &program.items {
-            if let Item::FunctionDefinition(d) = item
-                && d.generic_parameters.is_empty()
-            {
-                evidence.result(&d.name, &d.return_type, &HashMap::new());
-            }
-        }
-    }
     let mut expander = Expander {
         tuples: tuples::Tuples::default(),
         result_type: None,
-        callables,
+        callables: callable::Callables::default(),
         functions,
         evidence,
         source: program,
@@ -285,9 +263,17 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
         Item::TypeDefinition(d) => d.generic_parameters.is_empty(),
         _ => true,
     });
-    // Constants are visible throughout the module, including in functions
-    // and script statements placed before the declaration.
+    // Forward calls need the same concrete type as calls after the definition.
+    // Resolve nested tuples and callbacks before comparing inferred arguments.
     for item in &mut output.items {
+        if let Item::FunctionDefinition(d) = item
+            && let ReturnTypeRef::Value(ty) = &mut d.return_type
+        {
+            expander.ty(ty)?;
+            expander
+                .evidence
+                .result(&d.name, &d.return_type, &HashMap::new());
+        }
         if let Item::ConstantDefinition(c) = item {
             expander.ty(&mut c.type_ref)?;
             expander
@@ -476,6 +462,13 @@ impl Expander<'_> {
     fn ty(&mut self, ty: &mut TypeRef) -> Result<(), Diagnostic> {
         match &mut ty.kind {
             TypeRefKind::Function { parameters, result } => {
+                // Check the concrete callback signature, including a generic result.
+                for input in parameters.iter_mut() {
+                    self.ty(input)?;
+                }
+                if let ReturnTypeRef::Value(output) = result.as_mut() {
+                    self.ty(output)?;
+                }
                 ty.kind = TypeRefKind::Named(self.callables.signature(
                     parameters.iter(),
                     result,
@@ -656,7 +649,7 @@ impl Expander<'_> {
         definition.name = name.clone();
         let mut trace = self.active.clone();
         trace.push((call.name.clone(), span));
-        // A caller can unpack the result before this function's body is expanded.
+        // A caller can unpack or invoke the result before we expand the body.
         if let ReturnTypeRef::Value(ty) = &mut definition.return_type
             && (tuples::contains_tuple(ty)
                 || matches!(
@@ -664,6 +657,7 @@ impl Expander<'_> {
                     TypeRefKind::Array { .. }
                         | TypeRefKind::ArrayConstant { .. }
                         | TypeRefKind::DynamicArray { .. }
+                        | TypeRefKind::Function { .. }
                 )
                 || (matches!(ty.kind, TypeRefKind::Applied(_))
                     && substitutions

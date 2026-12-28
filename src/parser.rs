@@ -907,6 +907,20 @@ impl Parser {
         start.start()
     }
 
+    fn propagation_operator(&mut self, ty: &TypeSpec) -> ParseResult<Option<Span>> {
+        if self.peek().kind != TokenKind::Question {
+            return Ok(None);
+        }
+        let operator = self.advance().span;
+        if matches!(ty, TypeSpec::Infer) {
+            return Err(Diagnostic::new(
+                "a binding with ? requires the explicit success type",
+                operator,
+            ));
+        }
+        Ok(Some(operator))
+    }
+
     fn parse_binding(&mut self) -> ParseResult<Stmt> {
         let start = self.binding_start();
         let mutable = matches!(&self.peek().kind, TokenKind::Mut);
@@ -933,13 +947,9 @@ impl Parser {
         let type_spec = self.parse_type_spec()?;
         self.expect_simple(TokenKind::Equal)?;
         let value = self.parse_expression()?;
-        let kind = if self.peek().kind == TokenKind::Question {
-            let operator = self.advance().span;
+        let kind = if let Some(operator) = self.propagation_operator(&type_spec)? {
             let TypeSpec::Explicit(ty) = type_spec else {
-                return Err(Diagnostic::new(
-                    "a binding with ? requires the explicit success type",
-                    operator,
-                ));
+                unreachable!("the operator requires an explicit type");
             };
             StmtKind::Propagate {
                 mutable,

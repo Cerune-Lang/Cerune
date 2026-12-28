@@ -8,7 +8,12 @@ pub(super) fn prepare<'b>(
     if !body.iter().any(|s| {
         matches!(
             s.kind,
-            StmtKind::BindingElse { .. } | StmtKind::Propagate { .. }
+            StmtKind::BindingElse { .. }
+                | StmtKind::Propagate { .. }
+                | StmtKind::TupleBinding {
+                    operator: Some(_),
+                    ..
+                }
         )
     }) {
         return Ok(());

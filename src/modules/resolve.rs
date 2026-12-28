@@ -453,10 +453,16 @@ impl Resolver<'_> {
             }
             StmtKind::TupleBinding {
                 pattern,
+                operator,
                 type_spec,
                 value,
                 ..
             } => {
+                if let Some(at) = operator
+                    && self.target.is_none()
+                {
+                    return Err(crate::modules::invalid_propagation(*at));
+                }
                 self.tuple_pattern(pattern)?;
                 if let TypeSpec::Explicit(ty) = type_spec {
                     self.ty(ty, false)?;

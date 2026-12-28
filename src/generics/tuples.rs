@@ -306,6 +306,58 @@ impl Expander<'_> {
         ty
     }
 
+    // Each column of a tuple literal supplies independent type evidence.
+    // Inspect the source only. The actual arguments expand once in source order.
+    pub(super) fn shared_tuple_type(&self, values: &[&Expr]) -> Option<TypeRef> {
+        for expr in values {
+            if !needs_context(expr)
+                && let Some(ty) = self.evidence(expr)
+                && !matches!(&ty.kind, TypeRefKind::Named(n) if self.generic_type(n).is_some())
+            {
+                return Some(ty);
+            }
+        }
+        let mut rows = Vec::new();
+        for expr in values {
+            if let ExprKind::Construct {
+                type_name, fields, ..
+            } = &expr.kind
+                && type_name == TUPLE
+            {
+                rows.push(fields);
+            }
+        }
+        if rows.is_empty() {
+            // Only this column lacks a hint. Keep the suffixes in other
+            // columns, even when this column uses the numeric default.
+            let mut first = *values.first()?;
+            while let ExprKind::Unary { value, .. } = &first.kind {
+                first = value;
+            }
+            return match first.kind {
+                ExprKind::Integer(_) => Some(named("i64", first.span)),
+                ExprKind::Float { .. } => Some(named("f64", first.span)),
+                _ => None,
+            };
+        }
+        let width = rows[0].len();
+        if rows.iter().any(|row| row.len() != width) {
+            return None;
+        }
+        let mut arguments = Vec::with_capacity(width);
+        for index in 0..width {
+            let column = rows.iter().map(|row| &row[index].value).collect::<Vec<_>>();
+            arguments.push(self.shared_tuple_type(&column)?);
+        }
+        Some(TypeRef {
+            kind: TypeRefKind::Applied(Box::new(AppliedType {
+                name: TUPLE.into(),
+                arguments,
+            })),
+            span: values[0].span,
+        })
+    }
+
     pub(super) fn parameter_hint(
         &mut self,
         name: &str,
@@ -415,12 +467,16 @@ impl Expander<'_> {
         let StmtKind::TupleBinding {
             mutable,
             pattern,
+            operator,
             mut type_spec,
             mut value,
         } = s.kind
         else {
             unreachable!()
         };
+        if let Some(at) = operator {
+            return Err(crate::modules::invalid_propagation(at));
+        }
         self.spec(&mut type_spec)?;
         let explicit = match &type_spec {
             TypeSpec::Explicit(t) => Some(t),

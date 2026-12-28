@@ -287,3 +287,55 @@ fn generic_parameters_use_typed_tuple_elements_before_literal_defaults() {
         .is_err()
     );
 }
+
+#[test]
+fn same_type_parameters_share_evidence_across_tuple_columns() {
+    compare(
+        r#"fn pick<T>(a:T,b:T)->T{return b;}
+        fn mark(n:u8)->u8{print(n);return n;}
+        print(pick((1u8,true),(2,false)));
+        print(pick((1,true),(2u8,false)));
+        print(pick((1u8,(true,2)),(3,(false,4u16))));
+        print(pick((mark(5),1),(mark(6),2u16)));
+        print(pick((1,2),(3,4)));
+        print(pick((1u8,100),(2,101)));
+        print(pick((1u8,(2,3)),(2,(3,4))));
+        print(pick((1,-2.25),(2u8,3.5)));"#,
+        "(2, false)\n(2, false)\n(3, (false, 4))\n5\n6\n(6, 2)\n(3, 4)\n(2, 101)\n(2, (3, 4))\n(2, 3.5)\n",
+    );
+    for pair in [
+        "(1u8,true),(256,false)",
+        "(1u8,true),(2i64,false)",
+        "(1u8,true),(2u8,3)",
+        "(1u8,true),(2u8,)",
+    ] {
+        let src = format!("fn pick<T>(a:T,b:T)->T{{return b;}}print(pick({pair}));");
+        assert!(compile_to_ir(&src).is_err(), "{src}");
+    }
+}
+
+#[test]
+fn forward_results_match_the_same_types_after_the_definition() {
+    let declarations = r#"
+        fn row()->[(u8,bool);2]{return [(1,true),(2,false)];}
+        fn pair()->(u8,bool){return (3,true);}
+        fn pick<T>(p:T,q:T)->T{return q;}
+    "#;
+    let calls = r#"print(pick(row(),row())); (n,_):=pick(pair(),pair()); print(n);"#;
+    for source in [
+        format!("{declarations}{calls}"),
+        format!("{calls}{declarations}"),
+    ] {
+        compare(&source, "[(1, true), (2, false)]\n3\n");
+    }
+    let mismatch = r#"
+        fn large(x:u8)->bool{return true;}
+        fn check<T>(x:T,f:fn(T)->bool)->bool{return invoke(f,x);}
+        print(check(row()[0],fn large));
+    "#;
+    let err = compile_to_ir(&format!("{mismatch}{declarations}")).unwrap_err();
+    assert!(
+        err.message().contains("conflicting arguments for T"),
+        "{err:?}"
+    );
+}

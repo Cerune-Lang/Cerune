@@ -309,3 +309,72 @@ fn success_arms_preserve_the_iteration_scope() {
         assert_eq!(err.message(), format!("duplicate binding `{name}`"));
     }
 }
+
+#[test]
+fn tuple_propagation_evaluates_once_and_cleans_up_on_both_branches() {
+    let src = r#"import "std:result" as r;
+fn done()->void {print("cleanup");}
+fn read(ok:bool)->r::Result<(i64,(u8,bool)),i64>{
+    print("read");
+    if !ok {return r::Result::<(i64,(u8,bool)),i64>::Err{error:9};}
+    return r::Result::<(i64,(u8,bool)),i64>::Ok{value:(2,(7u8,true))};
+}
+fn handle(ok:bool)->r::Result<i64,i64>{
+    defer done();
+    mut (a,(_,b)):(i64,(u8,bool))=read(ok)?;
+    if b {a=a+1;}
+    print(a);
+    return r::Result::<i64,i64>::Ok{value:a};
+}
+print(handle(true));
+print(handle(false));"#;
+    let expected = "read\n3\ncleanup\nOk{value: 3}\nread\ncleanup\nErr{error: 9}\n";
+    super::value_selection::compare(src, expected);
+    for style in [
+        format::LetStyle::Preserve,
+        format::LetStyle::Show,
+        format::LetStyle::Hide,
+    ] {
+        let printed = format::format(src, style).unwrap();
+        assert!(printed.contains("read(ok)?;"));
+        assert_eq!(format::format(&printed, style).unwrap(), printed);
+        assert_eq!(run_vm(&printed).unwrap(), expected);
+    }
+    let ir = compile_to_ir(src).unwrap();
+    let q = src.find('?').unwrap();
+    let code = bytecode::lower(&ir).unwrap();
+    assert!(
+        code.functions
+            .iter()
+            .flat_map(|f| &f.instructions)
+            .any(|i| {
+                matches!(i.origin, bytecode::InstructionOrigin::Source { span, .. }
+            if (span.start(), span.end()) == (q, q+1))
+            })
+    );
+}
+
+#[test]
+fn tuple_propagation_requires_an_explicit_matching_payload_and_fresh_names() {
+    for binding in [
+        "(a,b): =v?;",
+        "(a,a):(i64,bool)=v?;",
+        "a:i64=0; (a,b):(i64,bool)=v?;",
+        "(a,b,c):(i64,bool)=v?;",
+        "(a,b):(bool,i64)=v?;",
+        "(a,b):(i64,bool)=(1,true)?;",
+    ] {
+        let src = format!(
+            r#"import "std:option" as o;
+            fn test(v:o::Option<(i64,bool)>)->o::Option<(i64,bool)>{{ {binding} return v; }}"#
+        );
+        assert!(compile_to_ir(&src).is_err(), "{binding}");
+    }
+    for src in [
+        r#"import "std:option" as o; (a,b):(i64,bool)=o::Option::<(i64,bool)>::None{}?;"#,
+        r#"import "std:result" as r; fn test(v:r::Result<(i64,bool),u8>)->r::Result<i64,i64>{
+            (a,b):(i64,bool)=v?;return r::Result::<i64,i64>::Ok{value:a};}"#,
+    ] {
+        assert!(compile_to_ir(src).is_err(), "{src}");
+    }
+}

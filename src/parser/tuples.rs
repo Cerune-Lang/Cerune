@@ -118,11 +118,13 @@ impl Parser {
         let type_spec = self.parse_type_spec()?;
         self.expect_simple(TokenKind::Equal)?;
         let value = self.parse_expression()?;
+        let operator = self.propagation_operator(&type_spec)?;
         let end = self.expect_simple(TokenKind::Semicolon)?.end();
         Ok(Stmt {
             kind: StmtKind::TupleBinding {
                 mutable,
                 pattern,
+                operator,
                 type_spec,
                 value,
             },
@@ -144,6 +146,7 @@ mod tests {
         let StmtKind::TupleBinding {
             mutable: true,
             pattern,
+            operator: None,
             type_spec: TypeSpec::Explicit(ty),
             value,
         } = &p.statement(0).kind

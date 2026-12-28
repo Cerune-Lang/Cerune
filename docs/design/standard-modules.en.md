@@ -11,7 +11,7 @@ The compiler recognizes these exact import names.
 | Lines and arguments | `std:io`, `std:env` |
 | [Numeric limits, math constants, fixed units and ASCII](../reference/language.en.md#standard-module-constants) | `std:num::limits`, `std:num::float::limits`, `std:math::constants`, `std:time::units`, `std:bytes::units`, `std:ascii` |
 | Numbers, strings and bytes | `std:num`, `std:num::float`, `std:string`, `std:bytes` |
-| Collections, math and pseudorandom sequences | `std:collections`, `std:math`, `std:random` |
+| Collections, math and pseudorandom sequences | `std:collections`, `std:collections::search`, `std:math`, `std:random` |
 | Path strings | `std:path` |
 | Values and failures | `std:option`, `std:result`, `std:runtime` |
 | Files | `std:fs`, `std:fs::bytes` |
