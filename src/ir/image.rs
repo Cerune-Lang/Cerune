@@ -223,8 +223,11 @@ const VM_VALUE_SELECTION: u16 = 55;
 // Tuple records use positional initializers and their own display fragments.
 const IR_TUPLES: u16 = 63;
 const VM_TUPLES: u16 = 56;
-const MAX_IR_FORMAT: u16 = IR_TUPLES;
-const MAX_VM_FORMAT: u16 = VM_TUPLES;
+// Typed selection and aggregate comparison in constant declarations.
+const IR_CONSTANT_OPERATIONS: u16 = 64;
+const VM_CONSTANT_OPERATIONS: u16 = 57;
+const MAX_IR_FORMAT: u16 = IR_CONSTANT_OPERATIONS;
+const MAX_VM_FORMAT: u16 = VM_CONSTANT_OPERATIONS;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -821,6 +824,11 @@ enum Value {
     },
     Index(Box<[Node<Value>; 2]>),
     Length(Box<Node<Value>>),
+    ConstantIf(Box<[Node<Value>; 3]>),
+    ConstantEqual {
+        negate: bool,
+        operands: Box<[Node<Value>; 2]>,
+    },
     Binary {
         #[serde(with = "Operator")]
         operator: BinaryOp,
@@ -1088,6 +1096,25 @@ fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static 
             ty: Scalar::from_ir(&left.ty)?,
             operands: Box::new([encode_value(left)?, encode_value(right)?]),
         },
+        ExprKind::Conditional {
+            syntax: crate::source::SelectionSyntax::If,
+            condition,
+            then_value,
+            else_value,
+        } => Value::ConstantIf(Box::new([
+            encode_value(condition)?,
+            encode_value(then_value)?,
+            encode_value(else_value)?,
+        ])),
+        ExprKind::Binary { op, left, right }
+            if matches!(op, BinaryOp::Equal | BinaryOp::NotEqual)
+                && matches!(left.ty, Type::Array { .. } | Type::Named(_)) =>
+        {
+            Value::ConstantEqual {
+                negate: *op == BinaryOp::NotEqual,
+                operands: Box::new([encode_value(left)?, encode_value(right)?]),
+            }
+        }
         ExprKind::Binary { op, left, right } => Value::Binary {
             operator: *op,
             ty: Scalar::from_ir(&left.ty)?,
@@ -1431,6 +1458,8 @@ fn encode(
 
 struct Decoder<'a> {
     format_version: u16,
+    // Only the shared constant reader can enable these two data operations.
+    constant_operations: bool,
     source: &'a SourceFile,
     sources: &'a SourceMap,
     default_scope: Option<Span>,
@@ -1474,6 +1503,7 @@ impl<'a> Decoder<'a> {
             signatures: &[],
             constants,
             format_version,
+            constant_operations: false,
             source,
             sources,
             ids,
@@ -1764,6 +1794,47 @@ impl<'a> Decoder<'a> {
                 let value = Box::new(self.value(*value)?);
                 ValueType::from_ir(&value.ty)?.element()?;
                 (I64, ExprKind::ArrayLength { value })
+            }
+            Value::ConstantIf(_) | Value::ConstantEqual { .. } if !self.constant_operations => {
+                return Err("expected a checked constant declaration");
+            }
+            Value::ConstantIf(values) => {
+                let [test, yes, no] = *values;
+                let condition = Box::new(self.typed_value(test, Scalar::Bool)?);
+                let then_value = Box::new(self.value(yes)?);
+                let else_value = Box::new(self.value(no)?);
+                if then_value.ty != else_value.ty {
+                    return Err("constant branches have different types");
+                }
+                (
+                    then_value.ty.clone(),
+                    ExprKind::Conditional {
+                        syntax: crate::source::SelectionSyntax::If,
+                        condition,
+                        then_value,
+                        else_value,
+                    },
+                )
+            }
+            Value::ConstantEqual { negate, operands } => {
+                let [a, b] = *operands;
+                let left = Box::new(self.value(a)?);
+                let right = Box::new(self.value(b)?);
+                if left.ty != right.ty || !matches!(left.ty, Type::Array { .. } | Type::Named(_)) {
+                    return Err("expected matching constant aggregate types");
+                }
+                (
+                    Type::Bool,
+                    ExprKind::Binary {
+                        op: if negate {
+                            BinaryOp::NotEqual
+                        } else {
+                            BinaryOp::Equal
+                        },
+                        left,
+                        right,
+                    },
+                )
             }
             Value::Binary { .. } | Value::Not(_) | Value::BitNot { .. }
                 if self.format_version < 11 =>

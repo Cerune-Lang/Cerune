@@ -37,35 +37,45 @@ pub(super) fn lower(program: &mut Program) -> Result<(), crate::diagnostic::Diag
         functions: Vec::new(),
     };
     lowerer.lower_attempts(program)?;
-    visit_program(
-        program,
-        &mut |expr| {
-            if matches!(
-                expr.kind,
-                ExprKind::Let { .. } | ExprKind::Conditional { .. }
-            ) {
-                expr.kind = lowerer.expression_function(expr.clone()).kind;
-            }
-            if let ExprKind::Binary { op, left, right } = &expr.kind
-                && matches!(
-                    left.ty,
-                    Type::Named(_) | Type::Array { .. } | Type::DynamicArray { .. }
-                )
-                && matches!(op, BinaryOp::Equal | BinaryOp::NotEqual)
-            {
-                let call = lowerer.equal(*left.clone(), *right.clone(), expr.span);
-                expr.kind = if *op == BinaryOp::Equal {
-                    call.kind
-                } else {
-                    ExprKind::Unary {
-                        op: UnaryOp::Not,
-                        value: Box::new(call),
-                    }
-                };
-            }
-        },
-        &mut |_| {},
-    );
+    let mut lower = |expr: &mut Expr| {
+        if matches!(
+            expr.kind,
+            ExprKind::Let { .. } | ExprKind::Conditional { .. }
+        ) {
+            expr.kind = lowerer.expression_function(expr.clone()).kind;
+        }
+        if let ExprKind::Binary { op, left, right } = &expr.kind
+            && matches!(
+                left.ty,
+                Type::Named(_) | Type::Array { .. } | Type::DynamicArray { .. }
+            )
+            && matches!(op, BinaryOp::Equal | BinaryOp::NotEqual)
+        {
+            let call = lowerer.equal(*left.clone(), *right.clone(), expr.span);
+            expr.kind = if *op == BinaryOp::Equal {
+                call.kind
+            } else {
+                ExprKind::Unary {
+                    op: UnaryOp::Not,
+                    value: Box::new(call),
+                }
+            };
+        }
+    };
+    // Executable expressions (including the compiler's temporary evaluation
+    // function) need helpers. Keep the original typed operators alongside
+    // frozen constants so image readers can check them as data. A match
+    // still uses the existing binding and selection helpers.
+    for c in &mut program.constant_definitions {
+        let mut has_match = false;
+        super::input::visit_expr(&c.initializer, &mut |e| {
+            has_match |= matches!(e.kind, ExprKind::Let { .. });
+        });
+        if has_match {
+            visit_expr(&mut c.initializer, &mut lower);
+        }
+    }
+    visit_executable(program, &mut lower, &mut |_| {});
     visit_program(program, &mut |_| {}, &mut |stmt| {
         if let StatementKind::Print { value } = &stmt.kind
             && matches!(
@@ -91,7 +101,7 @@ fn node_id_max(stmt: &Statement, binding: &mut usize) {
     }
 }
 
-// 定数の初期化式・既定値も、実行される式と同じ展開を受けます。
+// ID の収集などでは、定数の初期化式と確定値もたどります。
 pub(crate) fn visit_program(
     p: &mut Program,
     expr: &mut impl FnMut(&mut Expr),
@@ -101,6 +111,14 @@ pub(crate) fn visit_program(
         visit_expr(&mut c.initializer, expr);
         visit_expr(&mut c.value, expr);
     }
+    visit_executable(p, expr, stmt);
+}
+
+fn visit_executable(
+    p: &mut Program,
+    expr: &mut impl FnMut(&mut Expr),
+    stmt: &mut impl FnMut(&mut Statement),
+) {
     for t in &mut p.type_definitions {
         for f in &mut t.fields {
             if let Some(v) = &mut f.default {

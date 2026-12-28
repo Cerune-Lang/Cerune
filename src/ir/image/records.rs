@@ -346,6 +346,7 @@ pub(super) enum Data {
     Clock,
     ProcessSessions,
     ValueSelection,
+    ConstantOperations,
 }
 
 impl Data {
@@ -354,6 +355,9 @@ impl Data {
         entry: &str,
         imports: &[sources::ImportedFile],
     ) -> Self {
+        if constants.iter().any(|c| c.checked_expression.is_some()) {
+            return Self::ConstantOperations;
+        }
         if constants.iter().any(constants::Declaration::needs_data) {
             return Self::TypedConstants;
         }
@@ -437,7 +441,7 @@ impl Data {
         records: &[Record],
         owned: impl FnOnce() -> bool,
     ) -> Option<(u16, u16)> {
-        if records.iter().any(Record::is_tuple) {
+        if self < Self::ConstantOperations && records.iter().any(Record::is_tuple) {
             return Some((IR_TUPLES, VM_TUPLES));
         }
         if self < Self::BundledAllowance && has_enum_arrays(records) {
@@ -468,6 +472,7 @@ impl Data {
             Self::Clock => Some((IR_CLOCK, VM_CLOCK)),
             Self::ProcessSessions => Some((IR_PROCESS_SESSIONS, VM_PROCESS_SESSIONS)),
             Self::ValueSelection => Some((IR_VALUE_SELECTION, VM_VALUE_SELECTION)),
+            Self::ConstantOperations => Some((IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
             Self::ConstantMatches => Some((IR_CONSTANT_MATCHES, VM_CONSTANT_MATCHES)),
             Self::NumericConversions => Some((IR_NUMERIC_CONVERSIONS, VM_NUMERIC_CONVERSIONS)),

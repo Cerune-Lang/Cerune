@@ -59,6 +59,13 @@ pub(super) struct Declaration {
         deserialize_with = "present"
     )]
     expression: Option<Box<Node<Value>>>,
+    // The field identifies the minimum reader before decoding nested operands.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub(super) checked_expression: Option<Box<Node<Value>>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -150,6 +157,22 @@ fn literal(layout: NodeLayout, expr: &Expr) -> Result<Node<Integer>, &'static st
     )
 }
 
+fn requires_checked_expression(initializer: &Expr) -> bool {
+    let mut found = false;
+    crate::ir::input::visit_expr(initializer, &mut |e| {
+        found |= match &e.kind {
+            ExprKind::Conditional { .. } => true,
+            ExprKind::Binary {
+                op: BinaryOp::Equal | BinaryOp::NotEqual,
+                left,
+                ..
+            } => matches!(left.ty, Type::Array { .. } | Type::Named(_)),
+            _ => false,
+        };
+    });
+    found
+}
+
 pub(super) fn encode(
     layout: NodeLayout,
     program: &Program,
@@ -163,6 +186,11 @@ pub(super) fn encode(
             (Some(literal(layout, &c.initializer)?), None)
         } else {
             (None, Some(Box::new(encode_expr(layout, &c.initializer)?)))
+        };
+        let (expression, checked_expression) = if requires_checked_expression(&c.initializer) {
+            (None, expression)
+        } else {
+            (expression, None)
         };
         let (value, array_value, frozen) = match &c.value.kind {
             _ if frozen::typed(&c.ty) => {
@@ -186,6 +214,7 @@ pub(super) fn encode(
             span: SourceRange::encode(c.span)?,
             initializer,
             expression,
+            checked_expression,
             value,
             array_value,
             frozen,
@@ -305,10 +334,11 @@ pub(super) fn restore(
         }
         // A use can precede its declaration. First register all frozen
         // values, then resolve the expressions against that complete table.
-        let initializer = match (c.initializer, c.expression) {
-            (Some(n), None) => decode_literal(n, source, ids, version)?,
-            (None, Some(n)) => {
-                expressions.push((constants.len(), source, *n));
+        let checked = c.checked_expression.is_some();
+        let initializer = match (c.initializer, c.expression, c.checked_expression) {
+            (Some(n), None, None) => decode_literal(n, source, ids, version)?,
+            (None, Some(n), None) | (None, None, Some(n)) => {
+                expressions.push((constants.len(), source, *n, checked));
                 value.clone()
             }
             _ => return Err("expected exactly one constant initializer"),
@@ -332,25 +362,20 @@ pub(super) fn restore(
             array_length_uses,
         });
     }
-    if let Some(&(_, first, _)) = expressions.first() {
+    if let Some(&(_, first, _, _)) = expressions.first() {
         let mut decoder = Decoder::new(version, sources, first, &constants, std::mem::take(ids));
         decoder.records = records;
         decoder.layouts = layouts;
         decoder.remaining_constant_bytes = remaining_bytes;
         let mut decoded = Vec::new();
-        for (index, source, node) in expressions {
+        for (index, source, node, checked) in expressions {
             decoder.source = source;
+            decoder.constant_operations = checked && version >= IR_CONSTANT_OPERATIONS;
             // Match initializers point to generated helpers. Both loaders
             // check those references once their function tables are available.
             let expr = if let Value::Call(call) = &node.op
                 && version >= IR_CONSTANT_MATCHES
             {
-                if call.name.starts_with("$if_value") {
-                    return Err("conditional expression in a constant initializer is unsupported");
-                }
-                if call.name.starts_with("$equal") {
-                    return Err("aggregate comparison in a constant initializer is unsupported");
-                }
                 let (id, span) = check_node(&node, source, &mut decoder.ids, version)?;
                 if !call.arguments.is_empty()
                     || call.result != Some(Scalar::I64.into())
@@ -373,6 +398,9 @@ pub(super) fn restore(
             };
             if matches!(expr.kind, ExprKind::Integer(_)) {
                 return Err("expected a computed constant initializer");
+            }
+            if requires_checked_expression(&expr) != checked {
+                return Err("incorrect constant expression encoding");
             }
             decoded.push((index, expr));
         }
@@ -410,7 +438,7 @@ pub(super) fn check_initializers(
                     return Err("constant value differs from its match");
                 }
             }
-            _ => evaluate::check(&c.initializer, &c.value, &mut references)?,
+            _ => evaluate::check(&c.initializer, &c.value, &mut references, records)?,
         }
         dependencies.push(references);
     }

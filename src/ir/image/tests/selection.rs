@@ -204,18 +204,98 @@ fn selections_keep_expanded_ids_and_source_limits() {
 }
 
 #[test]
-fn a_selection_in_a_constant_cannot_impersonate_a_match() {
-    let source = "const X:i64=if true { 3 } else { 0 }; print(X);";
-    let (ast, sources) = crate::modules::parse_inline_with_sources("<memory>", source).unwrap();
-    let program = crate::ir::builder::build(&ast).unwrap();
-    let limit = NonZeroU32::new(3).unwrap();
-    for result in [
-        save_ir_with_sources(&program, &sources, limit),
-        save_vm_with_sources(&program, &sources, limit),
+fn constant_operations_keep_typed_operands_and_only_compute_the_chosen_values() {
+    for (code, output) in [
+        (
+            include_str!("../../../../examples/aggregate_comparison.ceru"),
+            "左\n右\ntrue\n保存\nfalse\ntrue\ntrue\n",
+        ),
+        ("const X:i64=if true { 3 } else { 1/0 }; print(X);", "3\n"),
+        (
+            "const T:bool=[1,2]==[1,2]; const U:bool=[1,2]!=[1,3];
+          const C:bool=T || [1/0]==[0]; print(T);print(U);print(C);",
+            "true\ntrue\ntrue\n",
+        ),
+        (
+            "const T:bool=[-0.0]==[0.0]; const U:bool=[0.0/0.0]==[0.0/0.0]; print(T);print(U);",
+            "true\nfalse\n",
+        ),
+        (
+            r#"type P{n:i64,s:string} const T:bool=P{n:1,s:"桜"}==P{n:1,s:"桜"};
+           const U:bool=P{n:2,s:"桜"}==P{n:1,s:"桜"}; print(T);print(U);"#,
+            "true\nfalse\n",
+        ),
+        (
+            "enum E{A{v:i64},B} const T:bool=E::A{v:1}==E::A{v:1};
+           const U:bool=E::A{v:0}==E::B{}; print(T);print(U);",
+            "true\nfalse\n",
+        ),
+        ("const T:bool=(1,true)==(1,true);print(T);", "true\n"),
+        (
+            "const A:[i64;2]=if B { [3,4] } else { [1,2] };
+          const B:bool=[1]==[2];print(A);",
+            "[1, 2]\n",
+        ),
     ] {
-        assert_eq!(
-            result.unwrap_err(),
-            "conditional expression in a constant initializer is unsupported"
+        replay(
+            code,
+            output,
+            (IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS),
+        );
+    }
+}
+
+#[test]
+fn check_skipped_operands_and_frozen_results_before_running_either_image() {
+    let (ir, vm) = images(
+        "const A:bool=if [1]==[1] {true} else {B};
+        const B:bool=false; print(A);",
+    );
+    assert_eq!(ir["constants"], vm["constants"]);
+    // Retyping the unchecked operand as a self-reference is invalid even
+    // when neither the selected branch nor the frozen result would change.
+    for (image, header, older) in [
+        (&ir, "/format_version", IR_TUPLES),
+        (&vm, "/vm_format_version", VM_TUPLES),
+    ] {
+        let init = &image["constants"][0]["checked_expression"];
+        let mut swapped = image["constants"][0].clone();
+        swapped
+            .as_object_mut()
+            .unwrap()
+            .remove("checked_expression");
+        swapped["expression"] = init.clone();
+        reject_edits(
+            image,
+            &[
+                (header, json!(older)),
+                ("/constants/0", swapped),
+                ("/constants/0/frozen/4/bool", json!(false)),
+                (
+                    "/constants/0/checked_expression/4/constant_if/0/4/constant_equal/negate",
+                    json!(true),
+                ),
+                (
+                    "/constants/0/checked_expression/4/constant_if/0/4/constant_equal/operands/1/4",
+                    json!({"i64":1}),
+                ),
+                (
+                    "/constants/0/checked_expression/4/constant_if/2/4",
+                    json!({"i64":1}),
+                ),
+                (
+                    "/constants/0/checked_expression/4/constant_if/2/2",
+                    json!(0),
+                ),
+                (
+                    "/constants/0/checked_expression/4/constant_if/2/4/data_constant/constant",
+                    json!(0),
+                ),
+                (
+                    "/constants/0/checked_expression/4/constant_if/2/4/data_constant/constant",
+                    json!(99),
+                ),
+            ],
         );
     }
 }

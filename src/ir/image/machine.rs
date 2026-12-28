@@ -281,6 +281,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_CONSTANT_OPERATIONS => super::IR_CONSTANT_OPERATIONS,
         super::VM_TUPLES => super::IR_TUPLES,
         super::VM_VALUE_SELECTION => super::IR_VALUE_SELECTION,
         super::VM_EXPANDED_IDS.. => super::IR_EXPANDED_IDS,
