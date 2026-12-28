@@ -15,18 +15,21 @@ mod validate;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScalarType {
     I32,
+    F32,
     F64,
 }
 impl ScalarType {
     pub fn name(self) -> &'static str {
         match self {
             Self::I32 => "i32",
+            Self::F32 => "f32",
             Self::F64 => "f64",
         }
     }
     pub fn internal_wat_type(self) -> &'static str {
         match self {
             Self::I32 => "i64",
+            Self::F32 => "f32",
             Self::F64 => "f64",
         }
     }
@@ -41,9 +44,10 @@ impl ScalarType {
     fn from_ir(ty: &ir::Type, span: Span) -> Result<Self, Diagnostic> {
         match ty {
             ir::Type::Integer(IntegerType::I32) => Ok(Self::I32),
+            ir::Type::F32 => Ok(Self::F32),
             ir::Type::F64 => Ok(Self::F64),
             _ => Err(Diagnostic::new(
-                "WAT library exports require i32 or f64 values",
+                "WAT library exports require i32, f32 or f64 values",
                 span,
             )),
         }

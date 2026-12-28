@@ -31,11 +31,12 @@ fn library_matches_the_api_and_only_records_source_text_on_request() {
         &input,
         "// source-note\nimport \"helper.ceru\" as h;
         pub fn scale(n:i32)->i32{return h::twice(n);}
-        pub fn echo(x:f64)->f64{return x;}",
+        pub fn echo(x:f64)->f64{return x;}
+        pub fn single(x:f32)->f32{return x;}",
     )
     .unwrap();
     let source = modules::load(&input).unwrap();
-    let library = wat::emit_library(&source, &["echo", "scale"]).unwrap();
+    let library = wat::emit_library(&source, &["echo", "scale", "single"]).unwrap();
     let program = library.program();
     let common = [
         ("library.wat", library.wat().to_owned()),
@@ -59,6 +60,8 @@ fn library_matches_the_api_and_only_records_source_text_on_request() {
             "echo",
             "--export",
             "scale",
+            "--export",
+            "single",
         ];
         if include {
             args.push("--include-sources");

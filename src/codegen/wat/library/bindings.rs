@@ -49,9 +49,9 @@ export class CeruneHostError extends Error {
   });
 }
 export interface AbiType {
-  readonly cerune: 'i32' | 'f64';
-  readonly wasm: 'i32' | 'f64';
-  readonly internal: 'i64' | 'f64';
+  readonly cerune: 'i32' | 'f32' | 'f64';
+  readonly wasm: 'i32' | 'f32' | 'f64';
+  readonly internal: 'i64' | 'f32' | 'f64';
 }
 export interface ExportDescriptor {
   readonly name: string;
@@ -104,8 +104,12 @@ function runtimeFailure(diagnostic) {
 }
 
 function valid(value, type) {
-  return typeof value === 'number' && (type === 'f64' ||
-    (Number.isInteger(value) && value >= -2147483648 && value <= 2147483647 && !Object.is(value, -0)));
+  if (typeof value !== 'number') return false;
+  if (type === 'f64') return true;
+  // The caller chooses whether to round. Object.is preserves signed zero and accepts NaN.
+  if (type === 'f32') return Object.is(value, Math.fround(value));
+  return type === 'i32' && Number.isInteger(value) &&
+    value >= -2147483648 && value <= 2147483647 && !Object.is(value, -0);
 }
 
 export async function createLibrary(bytes) {

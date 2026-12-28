@@ -53,18 +53,23 @@ println!("{}", library.export_manifest());
 
 宣言情報を変える公開setterはありません。既存の公開ASTを利用者が変更し、元の関数名・位置・generic情報との対応が崩れた場合は診断します。生成物が保持するIRと公開一覧も読み取り専用です。
 
-## 初版の受入範囲
+## 公開できる関数と型
+
+v0.12.0 の Rust API は `i32` と `f64` を公開できます。開発版では `emit-wat-library` と Rust API の両方で `f32` も選べます。
 
 | 項目 | 契約 |
 | --- | --- |
 | 公開関数 | 入口モジュールのpub関数を1個以上、重複せず明示指定。private、存在しない名前、依存先の直接指定は拒否 |
-| 公開型 | 引数・結果はi32/f64。引数ゼロも可。void結果、他の公開型は未対応 |
+| 公開型 | 引数は0個以上、結果は1個。各値に `i32`、`f32`、`f64` を指定できる |
 | i32 ABI | 外側はWasm i32、内部は既存のi64。wrapperで符号拡張し、結果をi32へ戻す |
+| f32 ABI | 公開関数の引数・結果と内部の計算に Wasm の `f32` を使い、[演算ごとに丸める](float-rounding.ja.md) |
 | f64 ABI | Wasm f64。NaN、Infinity、負のゼロを既存の算術と同様に扱う |
 | 本文 | bool・各整数・f32/f64、局所更新、条件、反復、通常の関数呼出し、数値変換、スカラー定数 |
 | ライブラリ全体 | 未使用の関数と依存先も検査。型宣言、generic宣言、複合値、I/O、所有・確保操作は初版で拒否 |
 | 初期化 | トップレベル実行文と入口のmainを拒否。start節や合成mainを生成しない |
 | 観測 | 元IR、通常WAT、wrapper付きWATを分けて取得。未使用関数の削除や暗黙の最適化は行わない |
+
+`exports.json` は引き続き `cerune-wat-library-v1` です。`f32` では `cerune`、`wasm`、`internal` の3項目がすべて `"f32"` になります。従来の2型の記録は同じです。対応する型を確認するときは各引数と結果の記録を読みます。
 
 依存先のpub関数を使う場合も、入口に通常の関数を書いて明示的に呼び出します。[library.ceru](../../examples/host_calls/library.ceru)がその例です。pubだけで自動的にWasm exportにはなりません。
 
@@ -86,4 +91,4 @@ cargo test --test modules --test wat_output
 cargo run --quiet -- run examples/host_calls/library_demo.ceru
 ```
 
-通常例の出力は11、10、42です。テストは同名の依存先関数と公開範囲、未使用関数のI/O、未対応型、古くなった宣言情報、通常IR/WATの保持を確認します。Nodeとwabtが利用可能なら、i32/f64の反復呼出しと既知の期待値、VMとのf64結果・依存先での停止記録を比較します。CIのWindows/Linux/macOSのWAT検証ではツールを必須にしています。
+通常例の出力は11、10、42です。テストは同名の依存先関数と公開範囲、未使用関数の I/O、未対応型、宣言と AST の対応、通常の IR と WAT の保持を確認します。Node と WABT を使う試験では、反復呼出しの結果を期待値と比べ、`f32`・`f64` の結果と依存先での停止記録を VM と照合します。Windows・Linux・macOS の WAT 検証では両ツールを使います。
