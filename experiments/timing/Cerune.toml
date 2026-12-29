@@ -22,6 +22,10 @@ entry = "copy_swaps.ceru"
 kind = "application"
 entry = "packet_samples.ceru"
 
+[targets.packet-sizes]
+kind = "application"
+entry = "packet_sizes.ceru"
+
 [targets.packet-flags]
 kind = "application"
 entry = "packet_flags.ceru"

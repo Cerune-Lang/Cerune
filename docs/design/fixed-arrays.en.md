@@ -102,7 +102,15 @@ For element assignment, indices are evaluated one at a time from left to right a
 | Backend IR | Recursive types, placement, copies, each bounds check, element-address calculation, and load, store, or aggregate copy |
 | Artifact | Backend-specific array representation and executable bounds checks |
 
-Length remains explicit type information instead of being inferred from hidden runtime metadata. Every stage can therefore answer how many elements it is handling.
+The type carries the length. For example, `[i64; 4]` has four elements at every stage.
+
+### Reading a table of numbers
+
+The [packet benchmark](../../experiments/timing/packet_sizes.ceru) reads a string from the command line. Its `from_table` function only reads four integers. The development [compiler](../../src/ir/ownership.rs) checks a function's parameters, return type, intermediate values and operations. If the calculation uses only numbers, booleans and read-only local fixed arrays of those values, it can omit helpers for retaining and releasing references.
+
+Run `cerune emit-ir experiments/timing/packet_sizes.ceru` and look for `from_table`. The `add.i64` that updates the sum contains an `index` expression. The [regression test](../../src/ir/image/tests/fixed.rs) checks that the index function runs once and that an invalid index stops at the failing expression with all prior output intact. A second test fills a table with a concatenated string and checks that the next call can use the same memory allowance.
+
+Replaying a saved file preserves the recorded instruction IDs. Rebuilding with a different number of helpers can change generated `NodeId` values. Compare source locations, operation order and values across compiler builds.
 
 ## Backend representation
 
@@ -117,11 +125,11 @@ Length remains explicit type information instead of being inferred from hidden r
 
 QBE, WebAssembly, and Windows x86-64 currently reserve 8-byte units even for 4-byte scalar values. A product or array element uses the storage required by the complete value as its stride. This simple, observable layout is a backend-lowering choice, not part of the Cerune type meaning.
 
-## Security boundary
+## Information visible to observers
 
-Observable array types, lengths, binding IDs, instruction numbers, and memory addresses do not grant authority to modify a running array. Observation remains separate from external interference.
+The read-only observation API exposes array types, lengths, binding IDs, instruction numbers and memory addresses. An out-of-range index stops the program before it can read or write that element.
 
-Bounds checks stop execution before an invalid memory access. Arrays do not, however, hide secrets. Elements may be visible in artifacts and observations. The current language specification provides no mechanism for hiding secret values.
+Artifacts and observations can contain array values. Use shareable inputs for tests you plan to publish.
 
 ## Iteration
 

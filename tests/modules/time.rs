@@ -147,6 +147,46 @@ fn live_clock_and_replayed_measurements() {
 }
 
 #[test]
+fn packet_sizes_replay_both_orders_and_stop_at_the_last_read() {
+    let source = include_str!("../../experiments/timing/packet_sizes.ceru");
+    let header = "bytes per batch [table, compute]\n[1280, 1280]\nns per batch [table, compute]\n";
+    // The first interval alternates between 1 and 2 ns. Output stays in table, compute order.
+    let ticks = "0,1,3,3,5,6,6,7,9,9,11,12,12,13,15,15,17,18,18,19,21,21,23,24,24,25,27,27,29,30";
+    let equal = ["0"; 30].join(",");
+    let short = ticks.rsplit_once(',').unwrap().0;
+    let call = "time::monotonic_ns()";
+    let start = source.rfind(call).unwrap();
+    let location = format!("file=1 bytes={start}..{}", start + call.len());
+
+    let w = Workspace::new();
+    for (cmd, entry, flags) in clock_runs(&w, source)
+        .filter(|(cmd, _, flags)| *cmd != "run-ir" && !flags.contains(&"--pass"))
+    {
+        let run = |clock: &str| {
+            let mut args = flags.to_vec();
+            args.extend(["--clock-samples-ns", clock]);
+            args.extend(["--diagnostic-format", "runtime-v1"]);
+            w.cli(cmd, entry, &args)
+        };
+        for (clock, pair) in [(ticks, "[1, 2]\n"), (equal.as_str(), "[0, 0]\n")] {
+            let out = run(clock);
+            assert!(out.status.success(), "{cmd} {flags:?}: {out:?}");
+            let expected = format!("{header}{}", pair.repeat(10));
+            assert_eq!(out.stdout, expected.as_bytes(), "{cmd} {flags:?}");
+        }
+        let out = run(short);
+        assert!(!out.status.success(), "{cmd} {flags:?}: {out:?}");
+        let prior = format!("{header}{}", "[1, 2]\n".repeat(9));
+        assert_eq!(out.stdout, prior.as_bytes(), "{cmd} {flags:?}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            err.contains("code=clock-samples-exhausted ") && err.contains(&location),
+            "{cmd} {flags:?}: {err}"
+        );
+    }
+}
+
+#[test]
 fn invalid_samples_fail_before_execution() {
     let w = Workspace::new();
     let long = "0,".repeat(10000) + "0";

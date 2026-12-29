@@ -1,5 +1,13 @@
 schema = 1
 
+[tests.sizes]
+target = "packet-sizes"
+args = ["check"]
+routes = ["hir", "mir", "ssa", "ssa-sccp-v1", "vm"]
+[tests.sizes.expect]
+termination = "normal"
+stdout = "[1280, 1280]\n"
+
 [tests.flags]
 target = "packet-flags"
 args = ["check"]

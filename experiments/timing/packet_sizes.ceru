@@ -1,0 +1,92 @@
+import "std:time" as time;
+import "std:env" as env;
+
+const HEADER: i64 = 2;
+const BLOCK: i64 = 4;
+
+const fn block_count(full: i64, has_remainder: bool) -> i64 {
+    return if has_remainder { full + 1 } else { full };
+}
+
+const fn packet_size(payload: i64) -> i64 {
+    total: i64 = HEADER + payload;
+    blocks: i64 = block_count(total / BLOCK, total % BLOCK != 0);
+    return blocks * BLOCK;
+}
+
+const TABLE: [i64; 4] = [packet_size(0), packet_size(1), packet_size(2), packet_size(3)];
+
+// Each path visits payload lengths 0, 1, 2, 3 exactly 64 times.
+fn from_table() -> i64 {
+    sizes: [i64; 4] = TABLE;
+    mut total: i64 = 0;
+    for (mut i: i64 = 0; i < 256; i = i + 1) {
+        payload: i64 = i % 4;
+        total = total + sizes[payload];
+    }
+    return total;
+}
+
+fn from_function() -> i64 {
+    mut total: i64 = 0;
+    for (mut i: i64 = 0; i < 256; i = i + 1) {
+        payload: i64 = i % 4;
+        total = total + packet_size(payload);
+    }
+    return total;
+}
+
+fn batch(lookup: bool) -> i64 {
+    return if lookup { from_table() } else { from_function() };
+}
+
+fn main() -> void {
+    if TABLE != [4, 4, 4, 8] {
+        print("table mismatch");
+        return;
+    }
+    match env::arg(0) {
+        env::Argument::Value { text: mode } => {
+            if mode == "check" {
+                print([from_table(), from_function()]);
+                return;
+            }
+            print("usage: packet-sizes [check]");
+            return;
+        },
+        env::Argument::Missing {} => {},
+    }
+    for (mut i: i64 = 0; i < 3; i = i + 1) {
+        table: = batch(true);
+        compute: = batch(false);
+        if table != 1280 || compute != 1280 {
+            print("warmup mismatch");
+            return;
+        }
+        if i == 2 {
+            print("bytes per batch [table, compute]");
+            print([table, compute]);
+        }
+    }
+
+    print("ns per batch [table, compute]");
+    for (mut i: i64 = 0; i < 10; i = i + 1) {
+        table_first: = i % 2 == 0;
+        table_second: = !table_first;
+        start: = time::monotonic_ns();
+        first: = batch(table_first);
+        middle: = time::monotonic_ns();
+        second: = batch(table_second);
+        finish: = time::monotonic_ns();
+
+        if first != 1280 || second != 1280 {
+            print("result mismatch");
+            return;
+        }
+        if table_first {
+            print([middle - start, finish - middle]);
+        } else {
+            print([finish - middle, middle - start]);
+        }
+    }
+}

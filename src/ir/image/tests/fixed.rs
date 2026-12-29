@@ -4,6 +4,71 @@ use serde_json::json;
 const WRITTEN: &str = "mut a:[i64;2]=[3,4];a[1]=8;print(a[1]);";
 
 #[test]
+fn read_only_local_table_keeps_index_effects_and_the_first_stop_in_both_images() {
+    let source = r#"
+        const fn inc(n:i64)->i64 { return n + 1; }
+        const TABLE:[i64;2] = [inc(3),inc(4)];
+        fn mark(n:i64)->i64 { print(n); return n; }
+        fn lookup(i:i64)->i64 {
+            sizes:[i64;2] = TABLE;
+            return mark(9) + sizes[mark(i)] + mark(7);
+        }
+        print(lookup(1));
+        print(lookup(2));"#;
+
+    // Allocating elsewhere should leave the entire lookup function, including
+    // source nodes and operand order, identical to the one without a heap.
+    let (plain, _) = save(source);
+    let reference = load_ir(&plain[..]).unwrap();
+    let (ir, vm) = save(&format!(r#"{source} print(concat("a","b"));"#));
+    let ir = load_ir(&ir[..]).unwrap();
+    let vm = load_vm(&vm[..]).unwrap();
+    let lookup = reference
+        .program()
+        .function_definitions
+        .iter()
+        .find(|f| f.name == "lookup")
+        .unwrap();
+    assert_eq!(&ir.program().function_definitions[lookup.id.0], lookup);
+    assert_eq!(ir.program().constant_definitions, vm.constants());
+
+    let (_, expected) = ir_executor::run_with_trace(reference.program(), 32);
+    let (outcome, trace) = ir_executor::run_with_trace(ir.program(), 32);
+    assert_eq!(trace.incomplete(), None);
+    assert_eq!(trace.events(), expected.events());
+    let error = outcome.unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(
+        stop.code,
+        crate::runtime::FailureCode::ArrayIndexOutOfBounds
+    );
+    assert_eq!(
+        &source[stop.span.start()..stop.span.end()],
+        "sizes[mark(i)]"
+    );
+    assert_eq!(error.output(), "9\n1\n7\n21\n9\n2\n");
+    let machine = crate::run_bytecode(vm.program()).unwrap_err();
+    assert_eq!(machine.runtime_failure(), Some(stop));
+    assert_eq!(machine.vm_error().output(), error.output());
+}
+
+#[test]
+fn string_table_releases_its_elements_between_calls() {
+    let mut ir = crate::compile_to_ir(
+        r#"fn length()->i64 {
+            words:[string;1]=[concat("a","b")];
+            return byte_len(words[0]);
+        }
+        print(length()); print(length());"#,
+    )
+    .unwrap();
+    ir.string_heap_limit = 2;
+    let vm = crate::bytecode::lower(&ir).unwrap();
+    assert_eq!(ir_executor::run(&ir).unwrap(), "2\n2\n");
+    assert_eq!(crate::run_bytecode(&vm).unwrap(), "2\n2\n");
+}
+
+#[test]
 fn array_shapes_and_indices_must_agree_before_execution() {
     let (ir, vm) = images(WRITTEN);
     assert_eq!(ir["format_version"], 12);
