@@ -1,5 +1,6 @@
 use super::*;
 use crate::ir::{FunctionDefinition, FunctionId, Parameter, ReturnType};
+mod dispatch;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -460,10 +461,32 @@ pub(super) fn check_helper_calls(calls: &[Vec<usize>]) -> Result<(), &'static st
     Ok(())
 }
 
-pub(super) fn check_helpers(program: &Program, version: u16) -> Result<(), &'static str> {
-    use crate::ir::LoweringKind::{IfValue, MatchBinding, MatchSelect};
-    let mut calls = vec![Vec::new(); program.function_definitions.len()];
-    for f in &program.function_definitions {
+pub(super) fn check_helpers(
+    program: &Program,
+    version: u16,
+    records: &[records::Record],
+) -> Result<(), &'static str> {
+    use crate::ir::LoweringKind::{FunctionDispatch, IfValue, MatchBinding, MatchSelect};
+    let functions = &program.function_definitions;
+    let ownership_expanded = version >= IR_NAMED_DISPATCH
+        && functions
+            .iter()
+            .any(|f| f.lowering == Some(crate::ir::LoweringKind::OwnershipExpression));
+    let mut calls = vec![Vec::new(); functions.len()];
+    let mut site = 0;
+    for f in functions {
+        if f.lowering == Some(FunctionDispatch) {
+            if version < IR_NAMED_DISPATCH {
+                return Err("named function dispatch requires IR format 70");
+            }
+            if f.name != crate::generics::dispatch_name(site) {
+                return Err("unexpected invoke site number");
+            }
+            site += 1;
+            dispatch::check(f, functions, records, ownership_expanded)?;
+        } else if f.name.starts_with("$invoke_") {
+            return Err("unmarked function dispatch");
+        }
         if matches!(f.lowering, Some(MatchBinding | MatchSelect | IfValue)) {
             if version < IR_VARIANTS {
                 return Err("match helper requires format 22");

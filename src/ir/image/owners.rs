@@ -10,6 +10,7 @@ pub(super) use program::verify;
 #[serde(rename_all = "snake_case")]
 pub(super) enum Helper {
     Expression,
+    Dispatch,
     MatchBinding,
     MatchSelect,
     IfValue,
@@ -51,9 +52,7 @@ impl Helper {
             Some(LoweringKind::OwnershipRetain) => Some(Self::Retain),
             Some(LoweringKind::OwnershipRelease) => Some(Self::Release),
             Some(LoweringKind::SliceView) => Some(Self::SliceView),
-            Some(LoweringKind::FunctionDispatch) => {
-                return Err("images do not support function dispatch");
-            }
+            Some(LoweringKind::FunctionDispatch) => Some(Self::Dispatch),
             Some(LoweringKind::StopCapture) => return Err("images do not support stop capture"),
             Some(LoweringKind::AggregateEquality) => Some(Self::Equality),
         })
@@ -61,6 +60,7 @@ impl Helper {
 
     pub fn kind(self) -> LoweringKind {
         match self {
+            Self::Dispatch => LoweringKind::FunctionDispatch,
             Self::SliceView => LoweringKind::SliceView,
             Self::Equality => LoweringKind::AggregateEquality,
             Self::Display => LoweringKind::AggregateDisplay,
@@ -91,6 +91,9 @@ impl Helper {
                 Ok(())
             };
         };
+        if kind == Self::Dispatch {
+            return dispatch_signature(params, result).map(|_| ());
+        }
         let branch = match kind {
             Self::MatchBinding => Some("$match_bind"),
             Self::MatchSelect => Some("$match_select"),
@@ -155,6 +158,65 @@ impl Helper {
             _ => Err("invalid ownership signature"),
         }
     }
+}
+
+fn dispatch_signature(
+    params: &[ValueType],
+    result: Option<ValueType>,
+) -> Result<(usize, ValueType), &'static str> {
+    let [ValueType::Record { record }, ..] = params else {
+        return Err("expected a function value as the first dispatch parameter");
+    };
+    Ok((
+        *record,
+        result.ok_or("saved function values must return a value")?,
+    ))
+}
+
+// Check both readers against the same type name produced by the frontend.
+// A single tag with no payload forwards every argument to one named function.
+pub(super) fn check_dispatch(
+    params: &[ValueType],
+    result: Option<ValueType>,
+    records: &[records::Record],
+    target: &str,
+) -> Result<(), &'static str> {
+    let (id, result) = dispatch_signature(params, result)?;
+    let named = |i: usize| records.get(i).ok_or("missing dispatch type");
+    let tag = named(id)?;
+    if !tag.field_types().eq([ValueType::from(Scalar::I64)])
+        || !matches!(tag.variants.as_deref(), Some([key]) if key == target)
+    {
+        return Err("expected one named function without captures");
+    }
+
+    // Repeated type IDs can refer to a long record name. Bound the expanded
+    // signature by the saved name before building it.
+    let mut remaining = tag.name().len();
+    let mut type_name = |ty: ValueType| {
+        let part: &str = match ty {
+            ValueType::Scalar(s) => s.into(),
+            ValueType::Record { record } => named(record)?.name(),
+            _ => return Err("unsupported type in function value"),
+        };
+        if part.starts_with("$fn_") {
+            return Err("unexpected nested function value");
+        }
+        remaining = remaining
+            .checked_sub(part.len())
+            .ok_or("invalid function value signature")?;
+        Ok(part)
+    };
+    let output = type_name(result)?;
+    let inputs = params[1..]
+        .iter()
+        .copied()
+        .map(type_name)
+        .collect::<Result<Vec<_>, _>>()?;
+    if tag.name() != crate::generics::signature_name(inputs.into_iter(), Some(output)) {
+        return Err("invalid function value signature");
+    }
+    Ok(())
 }
 
 // A borrowed source parameter always travels with its half-open window.

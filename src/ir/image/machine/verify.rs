@@ -11,6 +11,7 @@ mod constant_matches;
 pub(super) use constant_matches::constant_match;
 mod copies;
 mod defaults;
+mod dispatch;
 mod display;
 mod dynamic;
 mod frozen;
@@ -70,7 +71,9 @@ pub(super) fn program(
     {
         return Err("too many functions".into());
     }
+    let mut ownership_lowered = false;
     for f in &image.functions {
+        ownership_lowered |= f.helper == Some(Helper::Expression);
         validate_name(&f.name)?;
         if let Some(result) = f.result {
             result.check_record(&image.records)?;
@@ -151,6 +154,7 @@ pub(super) fn program(
     };
     let mut calls = vec![Vec::new(); image.functions.len()];
     let mut nodes = HashSet::new();
+    let mut site = 0;
     for (id, f) in image.functions.iter().enumerate() {
         if f.helper.is_some() {
             calls[id] = f
@@ -175,6 +179,8 @@ pub(super) fn program(
             return Err("unmarked equality helper".into());
         } else if f.helper.is_none() && f.name.starts_with("$if_value") {
             return Err("unmarked if expression helper".into());
+        } else if f.helper != Some(Helper::Dispatch) && f.name.starts_with("$invoke_") {
+            return Err("unmarked dispatch helper".into());
         } else if f.helper.is_none() && f.name.starts_with("$match_") {
             return Err("unmarked match helper".into());
         }
@@ -190,6 +196,13 @@ pub(super) fn program(
                     .iter()
                     .map(|s| (s.name.as_str(), s.ty, s.borrowed)),
             )?;
+            if f.helper == Some(Helper::Dispatch) {
+                if f.name != crate::generics::dispatch_name(site) {
+                    return Err("unexpected invoke site number".into());
+                }
+                site += 1;
+                dispatch::check(f, &types, image, ownership_lowered)?;
+            }
         }
         if f.helper == Some(Helper::SliceView) {
             check_slice(f, image)?;

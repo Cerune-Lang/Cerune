@@ -236,8 +236,10 @@ const IR_RECORD_FUNCTIONS: u16 = 68;
 const VM_RECORD_FUNCTIONS: u16 = 61;
 const IR_ENUM_FUNCTIONS: u16 = 69;
 const VM_ENUM_FUNCTIONS: u16 = 62;
-const MAX_IR_FORMAT: u16 = IR_ENUM_FUNCTIONS;
-const MAX_VM_FORMAT: u16 = VM_ENUM_FUNCTIONS;
+const IR_NAMED_DISPATCH: u16 = 70;
+const VM_NAMED_DISPATCH: u16 = 63;
+const MAX_IR_FORMAT: u16 = IR_NAMED_DISPATCH;
+const MAX_VM_FORMAT: u16 = VM_NAMED_DISPATCH;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -673,7 +675,8 @@ fn operation_requirements(program: &Program) -> (u16, bool, bool) {
                 | super::LoweringKind::AggregateEquality
                 | super::LoweringKind::MatchBinding
                 | super::LoweringKind::MatchSelect
-                | super::LoweringKind::IfValue,
+                | super::LoweringKind::IfValue
+                | super::LoweringKind::FunctionDispatch,
             ) => 12,
             Some(_) => 13,
             None => 6,
@@ -3013,7 +3016,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     for f in &mut program.function_definitions {
         f.generic_origin = origins.remove(&f.name);
     }
-    functions::check_helpers(&program, image.format_version)?;
+    functions::check_helpers(&program, image.format_version, &image.records)?;
     if format == Some(IR_PROCESS_SESSIONS)
         || (image.format_version >= IR_EXPANDED_IDS && process::has_session_wrapper(&sources))
     {

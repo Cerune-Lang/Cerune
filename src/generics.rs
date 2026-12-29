@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 mod callable;
+pub(crate) use callable::{dispatch_name, signature_name};
 mod infer;
 mod tuples;
 mod types;

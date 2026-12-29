@@ -78,6 +78,10 @@ pub(super) fn temporary(name: &str) -> bool {
 }
 
 impl Record {
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
     fn is_tuple(&self) -> bool {
         crate::ast::is_tuple_type(&self.name)
     }
@@ -387,6 +391,7 @@ pub(super) enum Data {
     TextFunctions,
     RecordFunctions,
     EnumFunctions,
+    NamedDispatch,
 }
 
 impl Data {
@@ -540,6 +545,7 @@ impl Data {
             Self::TextFunctions => Some((IR_TEXT_FUNCTIONS, VM_TEXT_FUNCTIONS)),
             Self::RecordFunctions => Some((IR_RECORD_FUNCTIONS, VM_RECORD_FUNCTIONS)),
             Self::EnumFunctions => Some((IR_ENUM_FUNCTIONS, VM_ENUM_FUNCTIONS)),
+            Self::NamedDispatch => Some((IR_NAMED_DISPATCH, VM_NAMED_DISPATCH)),
             Self::ConstantFunctions => Some((IR_CONSTANT_FUNCTIONS, VM_CONSTANT_FUNCTIONS)),
             Self::ConstantOperations => Some((IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
@@ -600,7 +606,28 @@ pub(super) fn program_arrays(
     use crate::ir::LoweringKind;
     let mut required = Data::Basic;
     for f in &program.function_definitions {
-        if f.lowering == Some(LoweringKind::IfValue) {
+        if f.lowering == Some(LoweringKind::FunctionDispatch) {
+            // Explain unsupported source programs before encoding their generated
+            // variants. Both writers take this path, including save_vm_from.
+            let Some(Type::Named(id)) = f.parameters.first().map(|p| &p.ty) else {
+                return Err("missing dispatch signature");
+            };
+            let signature = program
+                .type_definitions
+                .get(id.0)
+                .ok_or("unknown dispatch signature")?;
+            match signature.variants.as_deref() {
+                Some([name]) if name.contains('$') || signature.fields.len() != 1 => {
+                    return Err("images require a named function without captures for invoke");
+                }
+                Some([_]) => {}
+                _ => return Err("images require one invoke target per function signature"),
+            }
+            if !matches!(f.return_type, crate::ir::ReturnType::Value(_)) {
+                return Err("saved function values must return a value");
+            }
+            required = required.max(Data::NamedDispatch);
+        } else if f.lowering == Some(LoweringKind::IfValue) {
             required = required.max(Data::ValueSelection);
         } else if f.lowering == Some(LoweringKind::AggregateEquality) {
             required = required.max(Data::Equality);
