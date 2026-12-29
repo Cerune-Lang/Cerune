@@ -5,6 +5,59 @@ use cerune_lang::{
 };
 
 #[test]
+fn host_operations_use_the_callers_even_without_a_depth_limit() {
+    let source = r#"import "std:process::task" as jobs;
+        import "std:ffi" as ffi;
+        print(jobs::wait(41u64));
+        print(jobs::wait(42u64));
+        print(jobs::poll(41u64));
+        args: = [ffi::Value::U8 { value: 1u8 }];
+        print(ffi::call("test", borrow args).status);
+        data: = [1u8];
+        print(ffi::call_bytes("test", borrow data, 8u64).status);"#;
+    let program = compile_to_ir(source).unwrap();
+    let expected = ir_executor::run(&program).unwrap();
+    let (result, trace) = ir_executor::run_with_trace(&program, 128);
+    assert_eq!(result.unwrap(), expected);
+    assert_eq!(trace.incomplete(), None);
+    let actions: Vec<_> = trace
+        .events()
+        .iter()
+        .filter_map(|event| {
+            let (node_id, span) = match event {
+                Event::Task(report) => {
+                    assert_eq!(report.action, Some(report.origin));
+                    (report.origin.node_id, report.origin.span)
+                }
+                Event::Ffi(report) => (report.origin.node_id, report.origin.span),
+                Event::FfiBytes(report) => (report.origin.node_id, report.origin.span),
+                _ => return None,
+            };
+            assert!(
+                trace
+                    .events()
+                    .iter()
+                    .any(|event| matches!(event, Event::Call { site, .. }
+                if site.node == Some(node_id) && site.span == span))
+            );
+            Some((span.start(), span.end()))
+        })
+        .collect();
+    let spans = [
+        "jobs::wait(41u64)",
+        "jobs::wait(42u64)",
+        "jobs::poll(41u64)",
+        r#"ffi::call("test", borrow args)"#,
+        r#"ffi::call_bytes("test", borrow data, 8u64)"#,
+    ]
+    .map(|expr| {
+        let start = source.find(expr).unwrap();
+        (start, start + expr.len())
+    });
+    assert_eq!(actions, spans);
+}
+
+#[test]
 fn recursive_example_records_the_executed_path() {
     let source = include_str!("../../examples/recursion/factorial.ceru");
     let program = compile_to_ir(source).unwrap();

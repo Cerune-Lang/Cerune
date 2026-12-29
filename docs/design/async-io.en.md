@@ -33,7 +33,7 @@ Keep the item and ticket from the time of submission. If the user changes select
 
 ## Wait when there is no other work
 
-The [command-line example](../../examples/network/async_echo.ceru) needs the next reply before it can continue. Repeating `poll` uses CPU time and records many identical `Pending` states. In development builds `std:process::task` and `std:net::tcp::task` provide `wait(id: u64) -> task::State`.
+The [command-line example](../../examples/network/async_echo.ceru) needs the next reply before it can continue. Repeating `poll` uses CPU time and records many identical `Pending` states. `std:process::task` and `std:net::tcp::task` provide `wait(id: u64) -> task::State`.
 
 ```text
 ticket → wait(id) → Ready     → poll(id) → collect the result once

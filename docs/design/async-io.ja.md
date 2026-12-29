@@ -33,7 +33,7 @@
 
 ## すぐに次の操作がないとき
 
-[コマンド行の例](../../examples/network/async_echo.ceru)では、応答が届くまで入力を受け付ける必要がありません。ここで `poll` を繰り返すと、通信を待つ間にも CPU を使い、同じ `Pending` が何度も記録されます。開発版では `std:process::task` と `std:net::tcp::task` の `wait(id: u64) -> task::State` で処理の終了を待てます。
+[コマンド行の例](../../examples/network/async_echo.ceru)では、応答が届くまで入力を受け付ける必要がありません。ここで `poll` を繰り返すと、通信を待つ間にも CPU を使い、同じ `Pending` が何度も記録されます。`std:process::task` と `std:net::tcp::task` の `wait(id: u64) -> task::State` で処理の終了を待てます。
 
 ```text
 受付番号を取得 → wait(id) → Ready     → poll(id) → 結果を一度受け取る
