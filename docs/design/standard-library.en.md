@@ -48,6 +48,16 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 | `task`, plus `process::task`, `process::session` and `net::tcp::task` (the latter three require an executor) | `task` supplies ticket and state types. Collect [asynchronous results](async-io.en.md) even after requesting cancellation and check completed transfers. Use `process::session` to close the child’s input and collect its exit status. |
 | `ffi` (executors only) | Register [C functions](c-ffi.en.md) by name and signature. The operator supplies `--ffi-config`. [Registered applications](../../examples/ffi/README.en.md) also use `ffi-targets` with `--permissions-sha256`. |
 
+## When to stop searching
+
+These examples use `std:collections` in Cerune 0.12.0. The measurements apply to the inputs in each row ([#671](https://github.com/Cerune-Lang/Cerune/issues/671), [#699](https://github.com/Cerune-Lang/Cerune/issues/699)).
+
+| What to find | Search and result |
+| --- | --- |
+| [The first 日 in Nerune](https://github.com/Cerune-Lang/Nerune/blob/ced9918ba12e1c62de559e85b57c3de874696ad0/examples/bpe_priority.ceru) | For `A日A日`, calling `position` to find 262 in the token sequence `[69, 262, 69, 262]` returns `Some{value: 1}`. |
+| [A merge rule in Nerune](https://github.com/Cerune-Lang/Nerune/blob/ced9918ba12e1c62de559e85b57c3de874696ad0/src/tokenizer.ceru#L160-L182) | A prototype that repeatedly called `position` to find the left token ran more slowly on the VM for 32 consecutive copies of `A`. Checking rules directly in priority order and stopping at the first applicable rule reduced pair-to-rule comparisons for `A日A日` from 60 in a full scan to 26. |
+| [A JSON field in Paletta](https://github.com/Cerune-Lang/Paletta/blob/f0372824b8ecdc2be2c4a39b1e737abb58a0643d/docs/json.en.md) | `member` borrows the names for `position` and the values for `get` at the matching index. Avoiding both array copies lowered the minimum array heap limit for processing all four input lines from 256 B to 208 B on HIR, MIR, SSA and VM on Windows x64. |
+
 ## Searching a borrowed slice (development compiler)
 
 Use [`std:collections::ordered`](ordered-lookup.en.md) to find a run of equal keys in a sorted integer slice with `equal_range`. To read a key from a field in a string, pass its start and end byte offsets to [`std:num::range`](integer-parsing.en.md).
@@ -92,6 +102,25 @@ The [standard constants](../reference/language.en.md#standard-module-constants) 
 `std:num::limits` contains only integer constants so programs using integer limits can be saved as IR and VM images. To use [floating-point limits](../../src/standard/num_float_limits.ceru), import `std:num::float::limits`.
 
 Rebuild [saved IR and VM images](owned-routes.en.md) containing the previous `std:num` from source. The loader checks embedded modules against the bundled sources, and the earlier module body no longer matches.
+
+## Where to implement a change
+
+Try the [stock example](../../examples/lookup_field.ceru) with the development compiler from the repository root.
+
+```sh
+cerune run examples/lookup_field.ceru --array-heap-limit 0 --string-heap-limit 0
+cerune emit-ir examples/lookup_field.ceru
+```
+
+| Goal | What determines the behavior |
+| --- | --- |
+| Continue after a malformed warehouse number | The application's `match` chooses what to print and whether to continue. It could also end the report early. |
+| Parse numbers and find rows with the same key | Bundled Cerune functions parse and search. Use `emit-ir` to inspect their comparisons and loops. |
+| Evaluate arguments and borrow a slice | The [language reference](../reference/language.en.md) defines the rules. Compare the output order of functions computing arguments and the location of an invalid slice across routes. |
+| Limit memory for arrays and strings | The caller sets limits at startup. The executor checks them on allocation. This example runs with both limits set to 0 B. |
+| Check results and failures | [Standard output, diagnostics and traces](runtime-diagnostics.en.md) show printed values, the failing expression and recorded operations. |
+
+For [HTTPS](secure-clients.en.md), choose `tls` at build time to include client support. At launch, specify the permitted destinations. [#742](https://github.com/Cerune-Lang/Cerune/issues/742) discusses how applications might write to standard error and how users could choose log details at runtime.
 
 ## Deciding what to publish
 

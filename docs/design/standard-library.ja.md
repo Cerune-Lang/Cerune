@@ -48,6 +48,16 @@ cargo test --locked --lib modules::compatibility
 | `task` と、実行器のみの `process::task`、`process::session`、`net::tcp::task` | `task` は受付番号と状態の型を提供します。[非同期呼出し](async-io.ja.md)では取消を要求した後も結果を回収し、完了した送受信量を確認します。`process::session` では標準入力を閉じて子プロセスの終了結果を受け取れます。 |
 | `ffi`（実行器のみ） | [C 関数](c-ffi.ja.md)の名前と型を登録します。実行者が `--ffi-config` を指定します。[登録アプリ](../../examples/ffi/README.md)では `ffi-targets` の申告と `--permissions-sha256` の照合も必要です。 |
 
+## どこで探索を終えるか
+
+Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に示した入力での結果です（[#671](https://github.com/Cerune-Lang/Cerune/issues/671)・[#699](https://github.com/Cerune-Lang/Cerune/issues/699)）。
+
+| 探すもの | 探し方と結果 |
+| --- | --- |
+| [Nerune の最初の「日」](https://github.com/Cerune-Lang/Nerune/blob/ced9918ba12e1c62de559e85b57c3de874696ad0/examples/bpe_priority.ceru) | `A日A日` のトークン列 `[69, 262, 69, 262]` から `position` で 262 を探すと `Some{value: 1}` を返します。 |
+| [Nerune の結合規則](https://github.com/Cerune-Lang/Nerune/blob/ced9918ba12e1c62de559e85b57c3de874696ad0/src/tokenizer.ceru#L160-L182) | 左の候補を探すたびに `position` を呼ぶ試作は、`A` が 32 個続く入力で VM の実行時間が延びました。規則を優先順に直接調べ、使える規則で探索を終えると、`A日A日` で隣接する組と規則を照合した回数は全件走査の 60 回から 26 回に減りました。 |
+| [Paletta の JSON 項目](https://github.com/Cerune-Lang/Paletta/blob/f0372824b8ecdc2be2c4a39b1e737abb58a0643d/docs/json.ja.md) | `member` は名前の配列を借りて `position` で位置を求め、値の配列を借りて `get` で読みます。配列のコピーを省くと、4 行の入力を最後まで処理できる最小の配列ヒープ上限が Windows x64 の HIR・MIR・SSA・VM で 256 B から 208 B に下がりました。 |
+
 ## 借りた範囲から探す（開発版）
 
 昇順の整数列から同じ値をまとめて探すときは、[`std:collections::ordered`](ordered-lookup.ja.md) の `equal_range` を使います。文字列の一部から検索キーを読むときは、[`std:num::range`](integer-parsing.ja.md) に開始位置と終了位置をバイト単位で渡せます。
@@ -92,6 +102,25 @@ Cordette の予約画面は時刻を分で扱い、Whitebase は計測したナ�
 `std:num::limits` には整数定数だけを置き、整数の範囲を使うプログラムを IR・VM ファイルに保存できるようにしました。[浮動小数点数の範囲](../../src/standard/num_float_limits.ceru)を使う場合は `std:num::float::limits` を指定します。
 
 以前の `std:num` を含む [IR・VM の保存ファイル](owned-routes.ja.md)は、読込み時の同梱ソースとの照合で不一致になるため、元のソースから作り直してください。
+
+## 処理をどこに書くか
+
+[入出庫を集計する例](../../examples/lookup_field.ceru)を使うと、プログラムのどこを変えれば何が変わるかを試せます。開発版でリポジトリのルートから実行してください。
+
+```sh
+cerune run examples/lookup_field.ceru --array-heap-limit 0 --string-heap-limit 0
+cerune emit-ir examples/lookup_field.ceru
+```
+
+| 目的 | この例の担当 |
+| --- | --- |
+| 読めない番号に出会ったら次へ進む | アプリの `match` が出力と次の操作を選びます。エラー時に集計を打ち切る方針にも変更できます。 |
+| 整数を読み、同じ番号の行を集める | 同梱の Cerune 関数が読取りと探索を行います。`emit-ir` で比較と反復をたどれます。 |
+| 引数を渡す順序や、借りた範囲の扱いを決める | [言語仕様](../reference/language.ja.md)に従います。引数を計算する関数が `print` する順や、範囲を超えたときの停止位置を各経路で比べられます。 |
+| 計算に使える容量を決める | 実行者が起動時に上限を指定し、実行器が確保時に検査します。上の例は配列と文字列の追加確保がともに 0 B で完走します。 |
+| 結果と停止理由を調べる | [標準出力・診断・記録](runtime-diagnostics.ja.md)で、アプリが表示した値、計算が止まった位置、そこまでの操作を確認します。 |
+
+[HTTPS の例](secure-clients.ja.md)では、ビルド時に `tls` を有効にして接続処理を組み込みます。どの接続先を許可するかは起動時に指定します。[#742](https://github.com/Cerune-Lang/Cerune/issues/742) ではアプリから標準エラーへ書く方法や、実行設定で選べるログの項目を検討しています。
 
 ## 公開する API を決める
 
