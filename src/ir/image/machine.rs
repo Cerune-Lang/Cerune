@@ -1614,10 +1614,22 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let mut functions = Vec::new();
     for f in image.functions {
         if image.vm_format_version >= super::VM_CONSTANT_FUNCTIONS {
-            declarations.push((
-                f.is_const,
-                f.body.constant_uses.iter().map(|&(_, id, _)| id).collect(),
-            ));
+            let mut calls = Vec::new();
+            let mut valid = !f.body.slots.iter().any(|s| s.borrowed);
+            for step in &f.body.instructions {
+                match step.op {
+                    Op::Call { function, .. } => calls.push(function),
+                    // These lose their source operation during decoding.
+                    Op::Borrow(_) | Op::StringIndex => valid = false,
+                    _ => {}
+                }
+            }
+            declarations.push(constants::calls::Declaration {
+                marked: f.is_const,
+                constants: f.body.constant_uses.iter().map(|&(_, id, _)| id).collect(),
+                calls,
+                valid,
+            });
         }
         let source = f
             .declaration

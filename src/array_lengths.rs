@@ -51,7 +51,7 @@ fn resolver(program: &Program) -> Resolver<'_> {
         source: program,
         constant_names,
         declarations,
-        functions: HashSet::new(),
+        functions: HashMap::new(),
         local_names: Vec::new(),
         constants: HashMap::new(),
         types: HashMap::new(),
@@ -65,7 +65,7 @@ struct Resolver<'a> {
     source: &'a Program,
     constant_names: HashSet<&'a str>,
     declarations: HashMap<&'a str, &'a FunctionDefinition>,
-    functions: HashSet<&'a str>,
+    functions: HashMap<&'a str, FunctionDefinition>,
     local_names: Vec<String>,
     constants: HashMap<String, ConstantDefinition>,
     types: HashMap<String, TypeDefinition>,
@@ -106,8 +106,10 @@ impl Resolver<'_> {
                         items.push(Item::ConstantDefinition(d.clone()));
                     }
                 }
-                Item::FunctionDefinition(f) if self.functions.contains(f.name.as_str()) => {
-                    items.push(Item::FunctionDefinition(f.clone()));
+                Item::FunctionDefinition(f) => {
+                    if let Some(function) = self.functions.get(f.name.as_str()) {
+                        items.push(Item::FunctionDefinition(function.clone()));
+                    }
                 }
                 Item::TypeDefinition(d) => {
                     if let Some(d) = self.types.get(&d.name) {
@@ -178,7 +180,7 @@ impl Resolver<'_> {
 
     // 定数関数の引数とローカル変数は定数名と重複できないため、宣言された定数だけをたどります。
     fn include_const_fn(&mut self, name: &str, span: Span) -> Result<bool, Diagnostic> {
-        if self.functions.contains(name) {
+        if self.functions.contains_key(name) {
             return Ok(true);
         }
         let Some(&function) = self.declarations.get(name) else {
@@ -209,9 +211,9 @@ impl Resolver<'_> {
                 ExprKind::Call {
                     name, arguments, ..
                 } => {
-                    if !self.include_const_fn(name, expr.span)? {
+                    if name != "array_len" && !self.include_const_fn(name, expr.span)? {
                         return Err(Diagnostic::new(
-                            "const fn can only call another const fn",
+                            "const fn can only call another const fn or array_len",
                             expr.span,
                         ));
                     }
@@ -231,22 +233,32 @@ impl Resolver<'_> {
                     crate::ir::builder::check_const_scalar(target)?;
                     pending.push(value);
                 }
+                ExprKind::Array(values) => pending.extend(values.iter().rev()),
                 ExprKind::Unary { value, .. } => pending.push(value),
-                ExprKind::Binary { left, right, .. } | ExprKind::Logical { left, right, .. } => {
+                ExprKind::Binary { left, right, .. }
+                | ExprKind::Logical { left, right, .. }
+                | ExprKind::Index {
+                    base: left,
+                    index: right,
+                } => {
                     pending.push(right);
                     pending.push(left);
                 }
                 ExprKind::Boolean(_) | ExprKind::Integer(_) | ExprKind::Float { .. } => {}
                 _ => {
                     return Err(Diagnostic::new(
-                        "const fn expressions require numbers or bool",
+                        "const fn expressions require numbers or bool or fixed arrays of these values",
                         expr.span,
                     ));
                 }
             }
         }
+        // 引数、戻り値、ローカル変数の型も長さの計算に必要です。
+        // 関数名をスタックに残したまま解決し、型を経由する循環も検出します。
+        let mut resolved = function.clone();
+        self.function(&mut resolved)?;
         self.stack.pop();
-        self.functions.insert(&function.name);
+        self.functions.insert(&function.name, resolved);
         Ok(true)
     }
 
@@ -293,7 +305,8 @@ impl Resolver<'_> {
             TypeRefKind::ArrayConstant { element, constant } => {
                 self.ty(element, dependencies)?;
                 let length = self.length(&constant.name, constant.span)?;
-                if !dependencies {
+                // ソースの型を処理したときにだけ、長さの使用位置を記録します。
+                if !dependencies && self.stack.is_empty() {
                     self.uses.push(LengthUse {
                         length,
                         name: constant.name.clone(),
@@ -499,18 +512,19 @@ impl Resolver<'_> {
                     }
                 }
             }
-            Item::FunctionDefinition(d) => {
-                for p in &mut d.parameters {
-                    self.ty(&mut p.type_ref, false)?;
-                }
-                if let ReturnTypeRef::Value(ty) = &mut d.return_type {
-                    self.ty(ty, false)?;
-                }
-                self.statements(&mut d.body)?;
-            }
+            Item::FunctionDefinition(d) => self.function(d)?,
             Item::Statement(s) => self.statement(s)?,
         }
         Ok(())
+    }
+    fn function(&mut self, function: &mut FunctionDefinition) -> Result<(), Diagnostic> {
+        for parameter in &mut function.parameters {
+            self.ty(&mut parameter.type_ref, false)?;
+        }
+        if let ReturnTypeRef::Value(ty) = &mut function.return_type {
+            self.ty(ty, false)?;
+        }
+        self.statements(&mut function.body)
     }
     fn spec(&mut self, spec: &mut TypeSpec) -> Result<(), Diagnostic> {
         if let TypeSpec::Explicit(ty) = spec {

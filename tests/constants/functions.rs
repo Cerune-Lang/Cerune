@@ -31,6 +31,155 @@ fn selected_paths_and_numeric_precision_match_runtime_calls() {
 }
 
 #[test]
+fn fixed_arrays_keep_independent_values_across_calls_and_element_writes() {
+    let source = r#"
+        const UPDATED: [[u8; 2]; 2] = edit(ORIGINAL, mask(true));
+        const ORIGINAL: [[u8; 2]; 2] = [[1, 2], [3, 4]];
+        const SAME: bool = unchanged(ORIGINAL) && !unchanged(UPDATED);
+        const fn mask(first: bool) -> [bool; 2] {
+            return if first { [true, false] } else { [false, true] };
+        }
+        const fn edit(input: [[u8; 2]; 2], selected: [bool; 2]) -> [[u8; 2]; 2] {
+            mut rows: infer = input;
+            mut row: [u8; 2] = [0, 0];
+            row = rows[1];
+            for (mut i: i64 = 0; i < array_len(row); i = i + 1) {
+                if selected[i] { row[i] = row[i] + 5; }
+            }
+            rows[0] = row;
+            rows[1][1] = input[0][0];
+            return rows;
+        }
+        const fn unchanged(data: [[u8; 2]; 2]) -> bool {
+            return data == ORIGINAL && data != [[0, 0], [0, 0]];
+        }
+        print(ORIGINAL);
+        print(UPDATED);
+        print(SAME);
+        print(UPDATED == edit(ORIGINAL, mask(true)));
+        print(edit(ORIGINAL, mask(false)));
+        print(ORIGINAL);
+    "#;
+    compile(source).unwrap();
+    assert_eq!(
+        run_vm(source).unwrap(),
+        "[[1, 2], [3, 4]]\n[[8, 4], [3, 1]]\ntrue\ntrue\n[[3, 9], [3, 1]]\n[[1, 2], [3, 4]]\n"
+    );
+}
+
+#[test]
+fn const_fn_for_in_reads_the_initial_values_and_keeps_loop_control() {
+    let source = r#"
+        const ADJUSTED: [i64; 3] = adjust([1, 2, 3]);
+        const SUM: i64 = sum([[1, 2, 3], [4, 5, 6]]);
+        const fn adjust(input: [i64; 3]) -> [i64; 3] {
+            mut values: infer = input;
+            for (i: i64, mut n: infer in values) {
+                if i == 0 { values[1] = 99; }
+                n = n + 10;
+                values[i] = n;
+            }
+            return values;
+        }
+        const fn sum(rows: [[i64; 3]; 2]) -> i64 {
+            mut total: i64 = 0;
+            for (row: [i64; 3] in rows) {
+                for (n: infer in adjust(row)) {
+                    if n == 12 { continue; }
+                    if n == 15 { break; }
+                    total = total + n;
+                }
+            }
+            return total;
+        }
+        print(ADJUSTED);
+        print(SUM);
+        print(ADJUSTED == adjust([1, 2, 3]));
+        print(SUM == sum([[1, 2, 3], [4, 5, 6]]));
+    "#;
+    compile(source).unwrap();
+    assert_eq!(run_vm(source).unwrap(), "[11, 12, 13]\n38\ntrue\ntrue\n");
+}
+
+#[test]
+fn const_fn_array_limit_counts_rows_and_scalars_in_each_value() {
+    let exact = "const fn f(x:[[i64;1];50000])->[[i64;1];50000]{return x;}";
+    compile(exact).unwrap();
+    compile_to_ir(exact).unwrap();
+    let ordinary = "fn f(x:[[i64;1];50001])->[[i64;1];50001]{return x;}";
+    compile(ordinary).unwrap();
+    compile_to_ir(ordinary).unwrap();
+
+    for (source, site) in [
+        (
+            "const fn f(x:[[i64;1];50001])->i64{return 1;}",
+            "[[i64;1];50001]",
+        ),
+        (
+            "const fn f(x:[bool;50000])->[[bool;50000];2]{return [x,x];}",
+            "[[bool;50000];2]",
+        ),
+        (
+            "const fn f(x:[u8;50000])->i64{if false {a:infer=[x,x];} return 0;}",
+            "[x,x]",
+        ),
+        (
+            "const fn f(x:[f32;25000])->i64{a:infer=[x,x]; return array_len([a,a]);}",
+            "[a,a]",
+        ),
+    ] {
+        for error in [
+            compile(source).unwrap_err(),
+            compile_to_ir(source).unwrap_err(),
+        ] {
+            assert!(
+                error.message().contains("100000 elements"),
+                "{source}: {error:?}"
+            );
+            let span = error.primary_span().unwrap();
+            assert_eq!(&source[span.start()..span.end()], site, "{source}");
+        }
+    }
+}
+
+#[test]
+fn fixed_array_reads_and_writes_check_only_the_selected_path_at_evaluation() {
+    for (operation, reason, site) in [
+        ("return a[i];", "array-index-out-of-bounds", "a[i]"),
+        (
+            "a[i] = 1 / 0; return 0;",
+            "array-index-out-of-bounds",
+            "[i]",
+        ),
+        ("return array_len([1 / 0]);", "division-by-zero", "1 / 0"),
+        (
+            "for (n: infer in [1, 1 / 0]) { break; } return 1;",
+            "division-by-zero",
+            "1 / 0",
+        ),
+    ] {
+        let function = format!(
+            "const fn access(i:i64)->i64 {{ mut a:infer=[7]; if i == 0 {{ return a[0]; }} {operation} }}"
+        );
+        let safe = format!("{function} const OK:i64=access(0); print(OK);");
+        assert_eq!(run_vm(&safe).unwrap(), "7\n");
+        let source = format!("{function} const BAD:i64=access(1);");
+        let error = compile_to_ir(&source).unwrap_err();
+        let span = error.primary_span().unwrap();
+        assert_eq!(&source[span.start()..span.end()], site, "{source}");
+        assert!(error.message().contains(reason), "{error:?}");
+        assert!(error.message().contains("access"), "{error:?}");
+        let runtime = format!("{function} print(access(1));");
+        let Err(RunError::Execution(error)) = run_vm(&runtime) else {
+            panic!("expected a runtime failure in {site}");
+        };
+        let failure = error.runtime_failure().unwrap();
+        assert_eq!(failure.span, span);
+        assert_eq!(failure.code.name(), reason);
+    }
+}
+
+#[test]
 fn skipped_branches_and_unused_functions_are_still_checked() {
     for (source, reason, expression) in [
         (
@@ -59,6 +208,76 @@ fn skipped_branches_and_unused_functions_are_still_checked() {
             "false",
         ),
         (
+            "fn index()->i64{return 0;} const fn f()->i64{mut a:infer=[[1]]; if false {a[0][index()]=2;} return 0;}",
+            "only call another const fn",
+            "index()",
+        ),
+        (
+            "const N:i64=f(); const fn f()->i64{mut a:infer=[1]; if false {a[N]=2;} return 0;}",
+            "cyclic constant",
+            "N",
+        ),
+        (
+            "const fn f()->bool{return true || array_len([f()]) == 1;}",
+            "cyclic constant",
+            "f()",
+        ),
+        (
+            "const fn f(x:[i64;1])->i64{x[0]=2; return x[0];}",
+            "immutable binding",
+            "x",
+        ),
+        (
+            "const fn f(x:[string;2])->i64{return array_len(x);}",
+            "numeric or bool",
+            "string",
+        ),
+        (
+            "const fn f(x:[i64])->i64{return array_len(x);}",
+            "numeric or bool",
+            "[i64]",
+        ),
+        (
+            r#"const WORDS:[string;1]=["x"]; const fn f()->i64{return array_len(WORDS);}"#,
+            "const fn expressions",
+            "WORDS",
+        ),
+        (
+            "const fn f()->i64{return array_len(array_copy([1]));}",
+            "only call another const fn",
+            "array_copy([1])",
+        ),
+        (
+            "const fn f(x:[i64;2])->i64{return x[0];} const BAD:i64=f([1]);",
+            "array length mismatch",
+            "[1]",
+        ),
+        (
+            "fn plain()->[i64;1]{return [1];} const fn f()->i64{if false {for (n:infer in plain()) {}} return 0;}",
+            "only call another const fn",
+            "plain()",
+        ),
+        (
+            "const fn f()->i64{if false {for (n:infer in [1]) {return f();}} return 0;}",
+            "cyclic constant",
+            "f()",
+        ),
+        (
+            r#"const fn f()->i64{if false {for (s:string in ["x"]) {}} return 0;}"#,
+            "numeric or bool",
+            "string",
+        ),
+        (
+            "const fn f(a:[i64;1])->i64{for (n:infer in borrow a) {} return 0;}",
+            "fixed array passed by value",
+            "for (n:infer in borrow a)",
+        ),
+        (
+            "const fn f()->i64{for (n:infer in array_copy([1])) {} return 0;}",
+            "only call another const fn",
+            "array_copy([1])",
+        ),
+        (
             "const fn f(s: string) -> i64 { return 1; }",
             "numeric or bool",
             "string",
@@ -78,6 +297,37 @@ fn skipped_branches_and_unused_functions_are_still_checked() {
             assert_eq!(&source[span.start()..span.end()], expression, "{source}");
         }
     }
+}
+
+#[test]
+fn nested_row_writes_count_the_path_even_after_a_copy_becomes_unique() {
+    let row = vec!["0"; 98].join(",");
+    // Each assignment can copy 2 rows and 98 scalar slots. Only the first
+    // one actually has to unshare the inner row in the current VM.
+    let body = format!(
+        "const fn fill(n:i64)->i64 {{
+            row:[i64;98]=[{row}];
+            mut a:infer=[row,row];
+            for (mut i:i64=0; i<n; i=i+1) {{ a[0][0] = i; }}
+            return a[0][0] + a[1][0];
+        }}"
+    );
+    let source = format!("{body} const N:i64=fill(1000); print(N); print(fill(1001));");
+    assert_eq!(run_vm(&source).unwrap(), "999\n1000\n");
+    let failing = source.replace("N:i64=fill(1000)", "N:i64=fill(1001)");
+    let error = compile_to_ir(&failing).unwrap_err();
+    assert!(
+        error
+            .message()
+            .contains("constant array updates exceed 100000 element slots"),
+        "{error:?}"
+    );
+    assert!(error.message().contains("in fill"), "{error:?}");
+    let span = error.primary_span().unwrap();
+    assert_eq!(
+        failing[span.start()..span.end()].trim_end_matches(';'),
+        "a[0][0] = i"
+    );
 }
 
 #[test]

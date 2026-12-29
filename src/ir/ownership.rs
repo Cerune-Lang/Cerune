@@ -23,12 +23,50 @@ fn creates_owner(kind: &ExprKind) -> bool {
     )
 }
 
+// A const fn is evaluated once with just its callees, then lowered again in
+// the complete program. The same array operations must survive both passes,
+// even if an unrelated function or the initializer allocates strings.
+fn constant_bodies(program: &Program, compiled: usize) -> HashSet<FunctionId> {
+    let functions = &program.function_definitions;
+    let mut pending: Vec<_> = functions.iter().filter(|f| f.is_const).collect();
+    let mut bodies = HashSet::new();
+    while let Some(f) = pending.pop() {
+        if !bodies.insert(f.id) {
+            continue;
+        }
+        super::visit_body(
+            &f.body,
+            &mut |e| {
+                if let ExprKind::Call { function_id, .. } = &e.kind
+                    && let Some(i) = function_id.0.checked_sub(compiled)
+                    && let Some(callee) = functions.get(i)
+                    && matches!(
+                        callee.lowering,
+                        Some(LoweringKind::IfValue | LoweringKind::AggregateEquality)
+                    )
+                {
+                    pending.push(callee);
+                }
+            },
+            &mut |_| {},
+        );
+    }
+    bodies
+}
+
 // Check every intermediate value. A boolean comparison can consume two strings,
 // and even a parameter that is never read may need to be released at return.
-fn can_skip_ownership(f: &FunctionDefinition) -> bool {
-    let scalar = |ty: &Type| matches!(ty, Type::Integer(_) | Type::Bool | Type::F32 | Type::F64);
-    if !f.parameters.iter().all(|p| scalar(&p.ty))
-        || matches!(&f.return_type, ReturnType::Value(ty) if !scalar(ty))
+fn can_skip_ownership(f: &FunctionDefinition, in_constant: bool) -> bool {
+    let plain = |mut ty: &Type| {
+        if in_constant {
+            while let Type::Array { element, .. } = ty {
+                ty = element;
+            }
+        }
+        matches!(ty, Type::Integer(_) | Type::Bool | Type::F32 | Type::F64)
+    };
+    if !f.parameters.iter().all(|p| plain(&p.ty))
+        || matches!(&f.return_type, ReturnType::Value(ty) if !plain(ty))
     {
         return false;
     }
@@ -42,10 +80,10 @@ fn can_skip_ownership(f: &FunctionDefinition) -> bool {
     super::visit_body(
         &f.body,
         &mut |e| {
-            if matches!(&e.ty, Type::Array { element, .. } if scalar(element)) {
+            if !in_constant && matches!(&e.ty, Type::Array { element, .. } if plain(element)) {
                 uses_array = true;
             } else {
-                plain_values &= scalar(&e.ty);
+                plain_values &= plain(&e.ty);
             }
             plain_values &= !creates_owner(&e.kind);
         },
@@ -70,7 +108,7 @@ pub(super) fn lower(program: &mut Program, transfers: HashSet<BindingId>) {
     lower_after(program, transfers, 0)
 }
 
-// The first entries are scalar functions checked by the image reader.
+// The image reader has already checked the first compiled functions.
 pub(super) fn lower_after(program: &mut Program, transfers: HashSet<BindingId>, compiled: usize) {
     let mut needed = program.first_dynamic_array_span().is_some();
     let mut node = 0;
@@ -119,8 +157,9 @@ pub(super) fn lower_after(program: &mut Program, transfers: HashSet<BindingId>, 
         scopes: vec![],
         loops: vec![],
     };
+    let constants = constant_bodies(program, compiled);
     for f in &mut program.function_definitions {
-        if can_skip_ownership(f) {
+        if can_skip_ownership(f, constants.contains(&f.id)) {
             continue;
         }
         // 利用者の関数は準備済みの所有を受け取ります。入口で再度保持しません。

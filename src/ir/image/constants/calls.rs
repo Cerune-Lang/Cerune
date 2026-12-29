@@ -1,12 +1,71 @@
-//! Recheck marked calculations in a closed program. The runtime entry and
-//! unmarked functions are never copied. Check every edge before evaluating
-//! even the first initializer, including calls skipped by short circuiting.
+//! Check each const fn and its generated helpers before running an
+//! initializer, including calls skipped by short circuiting.
 use super::{ConstantDefinition, Expr, ExprKind, constant_order};
 use crate::{
     bytecode::{self as bc, InstructionKind as I},
     ir::{self, LoweringKind, builder},
     vm,
 };
+
+// Bytecode omits statements after a return, break or continue. Collect the
+// dependencies and check operations in the complete saved body first.
+pub(in crate::ir::image) struct Declaration {
+    pub marked: bool,
+    pub constants: Vec<usize>,
+    pub calls: Vec<usize>,
+    pub valid: bool,
+}
+
+impl Declaration {
+    fn from_ir(f: &ir::FunctionDefinition) -> Self {
+        use ir::{ExprKind as E, StatementKind as S};
+        let mut constants = Vec::new();
+        let mut calls = Vec::new();
+        let mut expressions = true;
+        let mut statements = true;
+        ir::visit_body(
+            &f.body,
+            &mut |e| match e.kind {
+                E::Constant { id, .. } => constants.push(id),
+                E::Call { function_id, .. } => calls.push(function_id.0),
+                E::Boolean(_)
+                | E::Integer(_)
+                | E::Float { .. }
+                | E::Variable { .. }
+                | E::Unary { .. }
+                | E::Logical { .. }
+                | E::Binary { .. }
+                | E::ConvertInteger { .. }
+                | E::ConvertNumeric { .. }
+                | E::Array(_)
+                | E::Index { .. }
+                | E::ArrayLength { .. } => {}
+                _ => expressions = false,
+            },
+            &mut |s| {
+                statements &= matches!(
+                    s.kind,
+                    S::Binding {
+                        borrowed: false,
+                        ..
+                    } | S::Assignment { .. }
+                        | S::Return { value: Some(_) }
+                        | S::If { .. }
+                        | S::While { .. }
+                        | S::For { .. }
+                        | S::Break
+                        | S::Continue
+                );
+            },
+        );
+        Self {
+            marked: f.is_const,
+            constants,
+            calls,
+            valid: expressions && statements && f.parameters.iter().all(|p| p.borrow.is_none()),
+        }
+    }
+}
 
 pub(in crate::ir::image) fn check_ir(program: &ir::Program) -> Result<(), &'static str> {
     if !program.function_definitions.iter().any(|f| f.is_const)
@@ -20,19 +79,7 @@ pub(in crate::ir::image) fn check_ir(program: &ir::Program) -> Result<(), &'stat
     let declarations = program
         .function_definitions
         .iter()
-        .map(|f| {
-            let mut uses = Vec::new();
-            ir::visit_body(
-                &f.body,
-                &mut |e| {
-                    if let ExprKind::Constant { id, .. } = e.kind {
-                        uses.push(id);
-                    }
-                },
-                &mut |_| {},
-            );
-            (f.is_const, uses)
-        })
+        .map(Declaration::from_ir)
         .collect();
     let code = bc::lower(program).map_err(|_| "invalid constant function body")?;
     check(
@@ -43,7 +90,10 @@ pub(in crate::ir::image) fn check_ir(program: &ir::Program) -> Result<(), &'stat
     )
 }
 
-fn scalar(ty: &bc::Type) -> bool {
+fn calculation_type(mut ty: &bc::Type) -> bool {
+    while let bc::Type::Array { element, .. } = ty {
+        ty = element;
+    }
     matches!(
         ty,
         bc::Type::Integer(_) | bc::Type::F32 | bc::Type::F64 | bc::Type::Bool
@@ -53,6 +103,17 @@ fn scalar(ty: &bc::Type) -> bool {
 // The ordinary image reader has checked operand types, jumps and slots.
 // This narrower list also excludes effects in unreachable instructions.
 fn local(op: &I) -> bool {
+    match op {
+        I::ConstructArray { element, .. }
+        | I::Index { element, .. }
+        | I::ArrayLength { element, .. } => return calculation_type(element),
+        I::ArrayCheck { path, .. } | I::ArrayAssign { path, .. } => {
+            return path
+                .iter()
+                .all(|at| at.length.is_some() && calculation_type(&at.element));
+        }
+        _ => {}
+    }
     matches!(
         op,
         I::PushBool(_)
@@ -62,6 +123,7 @@ fn local(op: &I) -> bool {
             | I::Load(_)
             | I::Store(_)
             | I::Assign(_)
+            | I::Call { .. }
             | I::ConvertInteger { .. }
             | I::ConvertNumeric { .. }
             | I::Jump(_)
@@ -94,15 +156,15 @@ pub(in crate::ir::image) fn check(
     constants: &[ConstantDefinition],
     code: &bc::BytecodeProgram,
     types: &[ir::TypeDefinition],
-    declarations: Vec<(bool, Vec<usize>)>,
+    declarations: Vec<Declaration>,
 ) -> Result<(), &'static str> {
     let count = constants.len();
     let mut edges = vec![Vec::new(); count + declarations.len()];
     let mut pending = Vec::new();
     let mut table = vec![None; declarations.len()];
     let mut compiled = Vec::new();
-    for (id, (marked, _)) in declarations.iter().enumerate() {
-        if *marked {
+    for (id, declaration) in declarations.iter().enumerate() {
+        if declaration.marked {
             if code.functions[id].lowering.is_some() {
                 return Err("marked a helper as const fn");
             }
@@ -116,32 +178,34 @@ pub(in crate::ir::image) fn check(
         table[id] = Some(compiled.len());
         let f = &code.functions[id];
         if f.external.is_some()
-            || !f.slots.iter().all(|s| scalar(&s.ty))
-            || !matches!(&f.return_type, bc::ReturnType::Value(ty) if scalar(ty))
+            || !f.slots.iter().all(|s| calculation_type(&s.ty))
+            || !matches!(&f.return_type, bc::ReturnType::Value(ty) if calculation_type(ty))
         {
             return Err("invalid const fn signature");
         }
+        let declaration = &declarations[id];
+        if !declaration.valid || !f.instructions.iter().all(|step| local(&step.kind)) {
+            return Err("unsupported operation in const fn");
+        }
         let deps = &mut edges[count + id];
-        for &used in &declarations[id].1 {
+        for &used in &declaration.constants {
             if used >= count {
                 return Err("unknown constant in const fn");
             }
             deps.push((used, f.declaration));
         }
-        for step in &f.instructions {
-            if let I::Call {
-                function_id: to, ..
-            } = step.kind
+        for &to in &declaration.calls {
+            let callee = code.functions.get(to).ok_or("unknown const fn")?;
+            if !declarations[to].marked
+                && !matches!(
+                    callee.lowering,
+                    Some(LoweringKind::IfValue | LoweringKind::AggregateEquality)
+                )
             {
-                let callee = code.functions.get(to).ok_or("unknown const fn")?;
-                if !declarations[to].0 && callee.lowering != Some(LoweringKind::IfValue) {
-                    return Err("const fn calls an ordinary function");
-                }
-                deps.push((count + to, f.declaration));
-                pending.push(to);
-            } else if !local(&step.kind) {
-                return Err("unsupported operation in const fn");
+                return Err("const fn calls an ordinary function");
             }
+            deps.push((count + to, f.declaration));
+            pending.push(to);
         }
         compiled.push(f.clone());
     }
@@ -170,7 +234,7 @@ pub(in crate::ir::image) fn check(
                     return;
                 };
                 let f = &compiled[*target];
-                invalid |= !declarations[id].0
+                invalid |= !declarations[id].marked
                     || *function_name != f.name
                     || f.return_type != bc::ReturnType::Value(e.ty.clone().into())
                     || f.parameter_count != arguments.len()
@@ -232,8 +296,14 @@ pub(in crate::ir::image) fn check(
         let mut calculation = bc::lower(&program).map_err(|_| "invalid constant bytecode")?;
         compiled.append(&mut calculation.functions);
         calculation.functions = compiled;
-        let (value, steps) = vm::evaluate_constant_at(&calculation, first, expected)
-            .map_err(|_| "invalid constant evaluation")?;
+        let (value, steps) =
+            vm::evaluate_constant_at(&calculation, first, expected).map_err(|error| {
+                if error.array_update_limit {
+                    "constant array update limit exceeded"
+                } else {
+                    "invalid constant evaluation"
+                }
+            })?;
         if steps != expected || !agrees(&value, &c.value) {
             return Err("constant result or instruction count differs");
         }

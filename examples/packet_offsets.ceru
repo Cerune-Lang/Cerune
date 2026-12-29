@@ -1,0 +1,23 @@
+// 先頭を0とし、各パケットの開始位置に送信長を足すと、次の開始位置になります。
+// 最後の要素 offsets[4] には、4個分の合計バイト数が入ります。
+const fn packet_offsets(sizes: [i64; 4]) -> [i64; 5] {
+    mut offsets: [i64; 5] = [0, 0, 0, 0, 0];
+    for (mut i: i64 = 0; i < array_len(sizes); i = i + 1) {
+        offsets[i + 1] = offsets[i] + sizes[i];
+    }
+    return offsets;
+}
+
+// packet_sizes.ceru で求めた送信長から、コンパイル時に表を作ります。
+const SIZES: [i64; 4] = [4, 4, 4, 8];
+const OFFSETS: [i64; 5] = packet_offsets(SIZES);
+print(OFFSETS);
+
+// 実行時にも同じ関数を呼び、表の5要素がすべて一致するか確かめます。
+mut sizes: [i64; 4] = SIZES;
+print(packet_offsets(sizes) == OFFSETS);
+
+// コピーした配列で2個目を8バイトに伸ばすと、3個目の開始位置は8から12に移ります。
+sizes[1] = 8;
+print(packet_offsets(sizes));
+print(SIZES);
