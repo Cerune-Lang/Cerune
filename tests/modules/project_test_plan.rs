@@ -94,6 +94,104 @@ stdout="e\u0301\r\n"
 }
 
 #[test]
+fn stdout_lines_and_explicit_lf_bytes_give_the_same_plan() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    let cases = r#"schema=1
+[tests.empty]
+target="count-test"
+[tests.empty.expect]
+termination="normal"
+stdout_lines=[]
+
+[tests.lines]
+target="count"
+routes=["hir","vm"]
+[tests.lines.expect]
+termination="normal"
+stdout_lines=["桜\u0000", "", "e\u0301", ""]
+
+[tests.before-stop]
+target="count-overflow"
+[tests.before-stop.expect]
+termination="runtime-stop"
+stdout_lines=["first", "second"]
+stop={family="runtime-v1",code="integer-overflow",source="src/counter.ceru",line=1,column=41}
+"#;
+    w.put("cases.toml", cases);
+    let lines = invoke(&w, "plan");
+    assert!(lines.status.success(), "{lines:?}");
+    let plan: Value = serde_json::from_slice(&lines.stdout).unwrap();
+    assert_eq!(plan["schema"], "cerune-project-test-plan-v2");
+    assert_eq!(
+        plan["tests"]["empty"]["expect"],
+        serde_json::json!({"termination": "normal", "stdout": ""})
+    );
+    assert_eq!(
+        plan["tests"]["lines"]["expect"]["stdout"],
+        "桜\0\n\ne\u{0301}\n\n"
+    );
+    assert_eq!(
+        plan["tests"]["before-stop"]["expect"]["stdout"],
+        "first\nsecond\n"
+    );
+    let bytes = cases
+        .replace("stdout_lines=[]", r#"stdout="""#)
+        .replace(
+            r#"stdout_lines=["桜\u0000", "", "e\u0301", ""]"#,
+            r#"stdout="桜\u0000\n\ne\u0301\n\n""#,
+        )
+        .replace(
+            r#"stdout_lines=["first", "second"]"#,
+            r#"stdout="first\nsecond\n""#,
+        );
+    w.put("cases.toml", &bytes);
+    let direct = invoke(&w, "plan");
+    assert!(direct.status.success(), "{direct:?}");
+    assert_eq!(lines.stdout, direct.stdout);
+}
+
+#[test]
+fn stdout_sources_are_exclusive_and_lines_reject_cr_or_lf() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    let start = r#"schema=1
+[tests.sample]
+target="count-test"
+[tests.sample.expect]
+termination="normal"
+"#;
+    for (fields, reason) in [
+        ("", "exactly one"),
+        ("stdout=\"\"\nstdout_lines=[]", "exactly one"),
+        ("stdout=\"\"\nstdout_file=\"missing\"", "exactly one"),
+        ("stdout_lines=[]\nstdout_file=\"missing\"", "exactly one"),
+        (
+            r#"stdout_lines=["first", "x\ny"]"#,
+            "expect.stdout_lines[1]",
+        ),
+        (r#"stdout_lines=["x\ry"]"#, "expect.stdout_lines[0]"),
+        (r#"stdout_lines=["x\r\n"]"#, "expect.stdout_lines[0]"),
+        (r#"stdout_lines="not an array""#, "invalid test manifest"),
+        (r#"stdout_lines=["ok", 1]"#, "invalid test manifest"),
+        ("stdout_lines=[]\nunknown=true", "invalid test manifest"),
+    ] {
+        w.put("cases.toml", &format!("{start}{fields}\n"));
+        for action in ["list", "plan"] {
+            let out = invoke(&w, action);
+            assert!(!out.status.success(), "{action}: {fields}");
+            assert!(out.stdout.is_empty(), "{action}: {fields}");
+            let error = String::from_utf8_lossy(&out.stderr);
+            assert!(error.contains(reason), "{action}: {fields}: {error}");
+            if reason.contains("stdout_lines") {
+                assert!(error.contains("test sample"), "{error}");
+                assert!(error.contains("CR or LF"), "{error}");
+            }
+        }
+    }
+}
+
+#[test]
 fn stop_expectations_require_a_reason_and_one_based_source_position() {
     let w = Workspace::new();
     w.put("Cerune.toml", PROJECT);

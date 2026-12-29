@@ -126,6 +126,8 @@ cerune project lock --manifest <path> --allow-read <project-directory> (--check 
 
 開発版では `project test preview` での事前確認、`--target` での登録名の指定、実行時の `--plan-sha256` による全件の登録内容の照合が加わります。`-` で始まる名前は `--case=-edge` や `--target=-demo` と書きます。[配置と登録](../design/project-core.ja.md#既存のプロジェクトにテストを置く)と[実行例](../design/project-core.ja.md#実行前に対象を確認する開発版)を参照してください。
 
+`Cerune.test.toml` の `[tests.<ケース名>.expect]` では、期待する出力を `stdout` に書きます。開発版では `stdout_lines`、`stdout_file` も含む 3 項目から 1 つを選べます。[複数行の標準出力を指定する](../design/project-core.ja.md#複数行の標準出力を指定する)で、各行末の LF や末尾の改行を設定する方法を説明しています。`project test plan --json` の `expect.stdout` には、指定したファイルの内容も含めて期待する出力の全文が載ります。
+
 `project build native` の `[native build options]` には `build native` と同じライブラリ指定が使えます。子プロセス、SQLite、TCP を使うプログラムには、それぞれの操作を実装する静的ライブラリを指定します。
 
 ```text

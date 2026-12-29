@@ -277,7 +277,7 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
     };
     #[cfg(not(feature = "sqlite"))]
     let database_check: Result<Option<String>, String> = Ok(None);
-    let first_difference = cmp.first_difference();
+    let stdout = cmp.finish();
     let (diagnostic, stop, stop_origin) = match result {
         Some(failure) => {
             let (record, stop, origin) = failure.resolve(source);
@@ -290,10 +290,8 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         Termination::RuntimeStop => stop.is_some() && case.expect.stop == stop,
     };
     let stopped = diagnostic.is_some();
-    let passed = termination_matches
-        && first_difference.is_none()
-        && peer_failure.is_none()
-        && database_check.is_ok();
+    let passed =
+        termination_matches && stdout.matched() && peer_failure.is_none() && database_check.is_ok();
     let (sqlite_rows_sha256, database_failure) = match database_check {
         Ok(hash) => (hash, None),
         Err(error) => (None, Some(error)),
@@ -306,9 +304,7 @@ pub(super) fn run(source: &Compilation, case: &Case, route: Route) -> Result<Out
         status: if passed { Status::Pass } else { Status::Fail },
         termination: Some(if !stopped { "normal" } else { "runtime-stop" }.into()),
         sqlite_rows_sha256,
-        stdout_bytes: Some(cmp.bytes),
-        first_difference,
-        stdout_line_ending: cmp.line_ending,
+        stdout,
         diagnostic,
         stop,
         stop_origin,

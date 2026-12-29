@@ -125,6 +125,9 @@ mod project_test_run;
 #[path = "modules/project_release_plan.rs"]
 mod project_release_plan;
 
+#[path = "modules/project_expected_files.rs"]
+mod project_expected_files;
+
 #[path = "modules/project_test_plan.rs"]
 mod project_test_plan;
 

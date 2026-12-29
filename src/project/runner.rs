@@ -71,10 +71,8 @@ pub(super) struct Outcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) sqlite_rows_sha256: Option<String>,
     termination: Option<String>,
-    stdout_bytes: Option<u64>,
-    first_difference: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    stdout_line_ending: Option<super::stdout::LineEndingDifference>,
+    #[serde(flatten)]
+    stdout: super::stdout::Report,
     diagnostic: Option<String>,
     stop: Option<super::testing::Stop>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -93,9 +91,7 @@ impl Outcome {
             dependency_lock_sha256: None,
             sqlite_rows_sha256: None,
             termination: None,
-            stdout_bytes: None,
-            first_difference: None,
-            stdout_line_ending: None,
+            stdout: Default::default(),
             diagnostic: Some(reason.into()),
             stop: None,
             stop_origin: None,
@@ -259,11 +255,8 @@ pub(super) fn print_outcome(
     } else if let Some(reason) = &outcome.diagnostic {
         println!("  {reason}");
     }
-    if let Some(offset) = outcome.first_difference {
-        println!("  stdout differs at byte {offset}");
-        if let Some(ending) = outcome.stdout_line_ending {
-            println!("  {ending}");
-        }
+    if let Some(message) = outcome.stdout.message(&planned.case.expect.stdout) {
+        println!("  {message}");
     }
 
     Ok(())
@@ -536,9 +529,7 @@ mod tests {
                 dependency_lock_sha256: lock.map(str::to_owned),
                 sqlite_rows_sha256: None,
                 termination: Some("normal".into()),
-                stdout_bytes: Some(0),
-                first_difference: None,
-                stdout_line_ending: None,
+                stdout: crate::project::stdout::Comparison::new(b"").finish(),
                 diagnostic: None,
                 stop: None,
                 stop_origin: None,

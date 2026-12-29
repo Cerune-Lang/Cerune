@@ -10,7 +10,7 @@ enum Ending {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct LineEndingDifference {
+struct LineEndingDifference {
     line: usize,
     expected: Ending,
     actual: Ending,
@@ -37,12 +37,62 @@ impl std::fmt::Display for LineEndingDifference {
     }
 }
 
+// Both the test worker and the native pipe reader return only comparison
+// metadata. An incomplete worker has no byte count.
+#[derive(Default, Serialize, Deserialize)]
+pub(super) struct Report {
+    stdout_bytes: Option<u64>,
+    first_difference: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stdout_line_ending: Option<LineEndingDifference>,
+}
+
+// The bytes before the first difference are identical in both streams.
+// The offset can fall inside a UTF-8 character, so work on bytes throughout.
+fn position(prefix: &[u8]) -> (usize, usize) {
+    let mut line = 1;
+    let mut start = 0;
+    for (index, &byte) in prefix.iter().enumerate() {
+        if byte == b'\n' {
+            line += 1;
+            start = index + 1;
+        }
+    }
+    (line, prefix.len() - start + 1)
+}
+
+impl Report {
+    pub(super) fn matched(&self) -> bool {
+        self.stdout_bytes.is_some() && self.first_difference.is_none()
+    }
+
+    pub(super) fn message(&self, expected: &str) -> Option<String> {
+        let offset = self.first_difference?;
+        let message = format!("stdout differs at byte {offset}");
+        if let Some(ending) = self.stdout_line_ending {
+            return Some(format!("{message} ({ending})"));
+        }
+        let Some(prefix) = expected.as_bytes().get(..offset as usize) else {
+            return Some(message);
+        };
+        let (line, byte) = position(prefix);
+        let end = if self.stdout_bytes == Some(offset) {
+            ", actual output ended"
+        } else if offset == expected.len() as u64 {
+            ", expected output ended"
+        } else {
+            ""
+        };
+        Some(format!("{message} (line {line}, byte {byte}{end})"))
+    }
+}
+
 pub(super) struct Comparison<'a> {
     expected: &'a [u8],
-    pub(super) bytes: u64,
+    bytes: u64,
     difference: Option<usize>,
     pending_cr: bool,
-    pub(super) line_ending: Option<LineEndingDifference>,
+    line_ending: Option<LineEndingDifference>,
 }
 
 impl<'a> Comparison<'a> {
@@ -56,13 +106,19 @@ impl<'a> Comparison<'a> {
         }
     }
 
-    pub(super) fn first_difference(&self) -> Option<u64> {
-        self.difference
+    pub(super) fn finish(self) -> Report {
+        let first_difference = self
+            .difference
             .map(|i| i as u64)
-            .or_else(|| (self.bytes < self.expected.len() as u64).then_some(self.bytes))
+            .or_else(|| (self.bytes < self.expected.len() as u64).then_some(self.bytes));
+        Report {
+            stdout_bytes: Some(self.bytes),
+            first_difference,
+            stdout_line_ending: self.line_ending,
+        }
     }
 
-    pub(super) fn observe(&mut self, chunk: &[u8]) {
+    fn observe(&mut self, chunk: &[u8]) {
         if chunk.is_empty() {
             return;
         }
@@ -98,10 +154,7 @@ impl<'a> Comparison<'a> {
     }
 
     fn record(&mut self, offset: usize, expected: Ending, actual: Ending) {
-        let line = 1 + self.expected[..offset]
-            .iter()
-            .filter(|&&b| b == b'\n')
-            .count();
+        let (line, _) = position(&self.expected[..offset]);
         self.line_ending = Some(LineEndingDifference {
             line,
             expected,
@@ -149,9 +202,46 @@ mod tests {
                 cmp.flush().unwrap();
                 cmp.observe(&[]);
                 cmp.write_all(&actual[split..]).unwrap();
-                assert_eq!(cmp.bytes, actual.len() as u64);
-                assert_eq!(cmp.first_difference(), Some(offset));
-                assert_eq!(cmp.line_ending.map(|d| d.to_string()).as_deref(), hint);
+                let report = cmp.finish();
+                assert_eq!(report.stdout_bytes, Some(actual.len() as u64));
+                assert_eq!(report.first_difference, Some(offset));
+                assert_eq!(
+                    report.stdout_line_ending.map(|d| d.to_string()).as_deref(),
+                    hint
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn positions_count_shared_bytes_and_report_which_output_ended() {
+        for (expected, actual, offset, detail) in [
+            ("", "x", 0, "line 1, byte 1, expected output ended"),
+            ("x", "", 0, "line 1, byte 1, actual output ended"),
+            ("x\n", "x\nmore", 2, "line 2, byte 1, expected output ended"),
+            ("x\r\n", "x\r", 2, "line 1, byte 3, actual output ended"),
+            ("a\r\n\nx", "a\r\n\ny", 4, "line 3, byte 1"),
+            ("x\ry", "x\rz", 2, "line 1, byte 3"),
+            ("x\n", "x\r", 1, "line 1, byte 2"),
+            ("桜\n\0あ", "桜\n\0い", 7, "line 2, byte 4"),
+            ("x\ny", "x\nz\nmore", 2, "line 2, byte 1"),
+        ] {
+            let bytes = actual.as_bytes();
+            for split in 0..=bytes.len() {
+                let mut cmp = Comparison::new(expected.as_bytes());
+                cmp.write_all(&bytes[..split]).unwrap();
+                cmp.flush().unwrap();
+                cmp.write_all(&bytes[split..]).unwrap();
+                let report = cmp.finish();
+                assert!(!report.matched());
+                assert_eq!(
+                    report.message(expected).unwrap(),
+                    format!("stdout differs at byte {offset} ({detail})")
+                );
+                assert_eq!(
+                    serde_json::to_value(report).unwrap(),
+                    serde_json::json!({"first_difference":offset,"stdout_bytes":bytes.len()}),
+                );
             }
         }
     }
