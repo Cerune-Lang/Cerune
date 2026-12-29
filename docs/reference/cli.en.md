@@ -219,6 +219,7 @@ The development compiler uses the first matching row from the top. A `const fn` 
 
 | Feature | IR | VM |
 | --- | --- | --- |
+| [Pass a named function such as `fn by_name` and call it with `invoke`](../../examples/symbol_order.ceru) | 70 | 63 |
 | [A `const fn` uses an enum, including one in an array or record](../design/owned-routes.en.md#count-the-missing-bytes-in-a-packet) | 69 | 62 |
 | [A `const fn` uses a record declared with `type` in a parameter, result or expression](../design/owned-routes.en.md#reload-a-packet-of-temperature-readings) | 68 | 61 |
 | [A `const fn` uses a string or a fixed array of strings in a parameter, result or expression](../design/owned-routes.en.md#reload-an-array-of-packet-labels) | 67 | 60 |
@@ -236,6 +237,17 @@ The development compiler uses the first matching row from the top. A `const fn` 
 | Bundled modules totaling over 32 KiB | 51 | 45 |
 | Only the IR 35 JSON exceeds 1 MiB and fits in 2 MiB, as in the [packet reader](../design/owned-routes.en.md#decode-a-selected-range-of-bytes) | 55 | 30 (1 MiB limit) |
 
+In IR 70 and VM 63, the development compiler can save calls through `invoke` to named functions that return a value and capture no outer variables. A function can take zero arguments or a mix of argument types. Each function type used with `invoke` must have a single possible target. The parameter types in order and the return type determine the function type.
+
+This example passes `fn by_name` to `sort::stable_indices_by` to sort by name. Both `run-image` commands print the two `"add"` entries in their original order, line 7 followed by line 12.
+
+```sh
+cerune build ir examples/symbol_order.ceru --include-sources -o symbol_order.ir.json
+cerune run-image ir symbol_order.ir.json
+cerune build vm examples/symbol_order.ceru --include-sources -o symbol_order.vm.json
+cerune run-image vm symbol_order.vm.json
+```
+
 Save the packet example with `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json`. Run `cerune inspect-image vm packet.vm.json` and look for `58` in the `format_version` row.
 
 Each `constant_evaluation` row gives the constant ID followed by the instruction count for its initializer, separated by tabs. For ID `2`, run `cerune emit-ir examples/packet_sizes.ceru` on the same source and compare the count with `evaluation steps=` under `const %TABLE@2`. With `--json`, look for `id` and `evaluation_steps` in the `constant_evaluations` array. Both IR and VM reports list only constants with recorded counts, in declaration order. When there are none, the report omits these rows and the JSON field.
@@ -246,7 +258,7 @@ When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds t
 
 Generated helpers can trigger IR 60 and VM 53 even for small sources. For example, a program using operations supported by IR 43 and VM 37 switches at 2,049 functions. See [function and ID limits](../design/owned-routes.en.md#when-function-counts-or-ids-grow).
 
-IR 47–54, 56–69 and VM 41–62 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a development compiler that reads the selected format for replay.
+IR 47–54, 56–70 and VM 41–63 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a development compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
@@ -254,7 +266,7 @@ To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved
 
 To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
 
-Development formats IR 48, 51–54, 56–57, 59–69 and VM 42, 45–50, 52–62 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
+Development formats IR 48, 51–54, 56–57, 59–70 and VM 42, 45–50, 52–63 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
 
 ## Run source from standard input
 

@@ -294,3 +294,31 @@ foreach ($e in $events) {
     if ($e.event -eq 'end') { $e.status }
 }
 ```
+
+### Check the object files produced by SASHIMI
+
+In [SASHIMI 3da39eb](https://github.com/Cerune-Lang/Sashimi/tree/3da39eb), `object-pair` sorts four symbols for the caller and two for the provider in each of ELF64 and COFF. In the original `cerune/object.ceru`, `by_name` merges runs of indices and `before` compares names.
+
+Start with two copies of that revision. In one copy, add these imports and replace `before` and `by_name` with `compare_symbols`. In `emit`, change `by_name(borrow symbols)` to `sort::stable_indices_by(borrow symbols, fn compare_symbols)`.
+
+```cerune
+import "std:collections::sort" as sort;
+import "std:string::order" as name_order;
+
+fn compare_symbols(a: Symbol, b: Symbol) -> bool {
+    return name_order::less(a.name, b.name);
+}
+```
+
+Put the development build of `cerune` on `PATH` and run `bash scripts/check-object-pair.sh --images` from each root. The script checks HIR, MIR, SSA, VM and replays of saved IR and VM for each copy. Use `cmp` to compare the HIR outputs across copies as well. All routes produced byte-for-byte matches for `first.o`, `second.o`, `first.obj` and `second.obj`. With the standard modules, HIR and the replays of IR 70 and VM 63 produced identical 174,795-byte traces.
+
+The table totals all four sorts. Count calls to `before` or `compare_symbols` in the trace to get the number of comparisons.
+
+| Method | Name comparisons | String byte reads | Full index array copies | Array allocations | Total allocated |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `by_name` | 10 | 96 | 10 | 18 | 448 B |
+| `stable_indices_by` | 10 | 76 | 4 | 12 | 256 B |
+
+For the remaining columns, save the output of `cerune emit-c cerune/object_pair.ceru --target x86_64-pc-windows-msvc` as `pair.c` on Windows x64. Add counters for calls to `cerune_string_byte_at` and for the number and size of additions to `cerune_array_live_bytes` during each sort. Count full copies when the allocation's `origin` points to `next` or `order`. Build with `clang -std=c11 -O0 pair.c -o pair.exe -lshell32 -ladvapi32`, create an empty `out` directory and run `./pair.exe --cerune-runtime-v1 --file-root out --`.
+
+The original copies the whole array at each merge pass with `order = next`. The standard function buffers only the left run and copies the whole array once per return, four times in total. Peak live array storage for the whole program was 21,776 B in both runs.

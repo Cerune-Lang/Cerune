@@ -219,6 +219,7 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 
 | プログラムで使うもの | IR | VM |
 | --- | --- | --- |
+| [名前付き関数を `fn by_name` のように渡し、`invoke` で呼び出す](../../examples/symbol_order.ceru) | 70 | 63 |
 | [`const fn` が列挙値を扱う場合（レコードや配列に含む場合も該当）](../design/owned-routes.ja.md#届いたバイト数から残りを求める) | 69 | 62 |
 | [`type` で宣言したレコードを `const fn` の引数、戻り値または関数内の式に使う](../design/owned-routes.ja.md#気温を記録したパケットを読み戻す) | 68 | 61 |
 | [`const fn` の引数、戻り値または関数内の式で文字列やその固定長配列を使う](../design/owned-routes.ja.md#パケット名の配列を読み戻す) | 67 | 60 |
@@ -236,6 +237,17 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 | 合計32 KiBを超える標準モジュール | 51 | 45 |
 | [パケットから名前を読む例](../design/owned-routes.ja.md#必要な区間だけを文字列にする)のように、IR 35 の JSON だけが 1 MiB を超え、2 MiB 以内に収まる場合 | 55 | 30（上限 1 MiB） |
 
+開発版の IR 70 と VM 63 では、`invoke` で名前付き関数を呼ぶプログラムを保存できます。対象は、外側の変数を取り込まずに値を返す関数です。引数は 0 個でも、異なる型の組み合わせでもかまいません。`invoke` の呼び出し先は、関数の型ごとに 1 つに決めてください。関数の型は引数の型とその順序、戻り値の型で決まります。
+
+次の例では、`sort::stable_indices_by` に `fn by_name` を渡して名前順に並べます。どちらの `run-image` でも、同じ名前 `"add"` の行番号が 7、12 の順に表示されます。
+
+```sh
+cerune build ir examples/symbol_order.ceru --include-sources -o symbol_order.ir.json
+cerune run-image ir symbol_order.ir.json
+cerune build vm examples/symbol_order.ceru --include-sources -o symbol_order.vm.json
+cerune run-image vm symbol_order.vm.json
+```
+
 `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json` で送信長の例を保存します。`cerune inspect-image vm packet.vm.json` を実行すると、`format_version` の行に `58` と表示されます。
 
 `constant_evaluation` の行には、定数の ID、初期値の計算に使った命令数の順にタブで区切って表示します。たとえば ID が `2` なら、同じソースに `cerune emit-ir examples/packet_sizes.ceru` を使い、`const %TABLE@2` の下の `evaluation steps=` と照合できます。`--json` では `constant_evaluations` 配列の `id` と `evaluation_steps` が対応します。IR と VM のどちらも、命令数を記録した定数だけを宣言順に並べます。該当する定数が 0 件のときは、この行と JSON 項目を省きます。
@@ -246,7 +258,7 @@ IR 46・VM 40 で保存を試みたとき、関数の総数や番号が上限を
 
 短いソースでも、補助関数が増えると IR 60・VM 53 を使うことがあります。例えば IR 43・VM 37 に収まる操作でも、関数が2,049個になると切り替わります。[関数の数と番号の上限](../design/owned-routes.ja.md#関数や番号が増えた場合)を参照してください。
 
-IR 47〜54・56〜69 と VM 41〜62 の JSON は最大 8 MiB です。上限を超えた経路だけ、IR 60 なら IR 61、VM 53 なら VM 54 で保存を試みます。どちらも[項目名を一度だけ書いて容量を節約します](../design/owned-routes.ja.md#ir-60-または-vm-53-で-8-mib-を超える場合)。それでも上限を超えると、`image too large` と表示してビルドを止めます。再実行にはその形式に対応する開発版を使います。
+IR 47〜54・56〜70 と VM 41〜63 の JSON は最大 8 MiB です。上限を超えた経路だけ、IR 60 なら IR 61、VM 53 なら VM 54 で保存を試みます。どちらも[項目名を一度だけ書いて容量を節約します](../design/owned-routes.ja.md#ir-60-または-vm-53-で-8-mib-を超える場合)。それでも上限を超えると、`image too large` と表示してビルドを止めます。再実行にはその形式に対応する開発版を使います。
 
 ファイル単体が大きすぎる場合、`source too large` の後に、最初に上限を超えたファイルの番号、名前、実際のバイト数と上限が表示されます。合計が大きすぎる場合は、対象の種類と合計も表示されます。例えば `bundled modules total 65537 bytes (limit 65536)` は、標準モジュールの合計が上限を 1 バイト超えたことを示します。
 
@@ -254,7 +266,7 @@ IR 47〜54・56〜69 と VM 41〜62 の JSON は最大 8 MiB です。上限を�
 
 [子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。
 
-開発版の IR 48・51〜54・56〜57・59〜69 と VM 42・45〜50・52〜62 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
+開発版の IR 48・51〜54・56〜57・59〜70 と VM 42・45〜50・52〜63 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
 
 ## 標準入力からソースを実行する
 

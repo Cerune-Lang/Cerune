@@ -294,3 +294,31 @@ foreach ($e in $events) {
     if ($e.event -eq 'end') { $e.status }
 }
 ```
+
+### SASHIMI のオブジェクトファイルで確かめる
+
+[SASHIMI 3da39eb](https://github.com/Cerune-Lang/Sashimi/tree/3da39eb) の `object-pair` は、呼び出し側のシンボル 4 件と定義側の 2 件を ELF64 と COFF でそれぞれ並べます。元の `cerune/object.ceru` では `by_name` が添字の列を併合し、`before` が名前を比べます。
+
+同じ版を 2 部用意し、片方だけに次のインポートを加え、`before` と `by_name` を `compare_symbols` に置き換えます。`emit` の `by_name(borrow symbols)` を `sort::stable_indices_by(borrow symbols, fn compare_symbols)` に変更します。
+
+```cerune
+import "std:collections::sort" as sort;
+import "std:string::order" as name_order;
+
+fn compare_symbols(a: Symbol, b: Symbol) -> bool {
+    return name_order::less(a.name, b.name);
+}
+```
+
+開発版の `cerune` を `PATH` に置き、両方のルートで `bash scripts/check-object-pair.sh --images` を実行します。スクリプトは HIR、MIR、SSA、VM と保存した IR、VM の再実行を照合します。両版の HIR 出力も `cmp` で比べます。`first.o`、`second.o`、`first.obj`、`second.obj` は変更前後の全経路でバイト単位で一致しました。変更後は HIR と保存した IR 70、VM 63 の再実行で、174,795 バイトの実行記録も一致しました。
+
+次の値は 4 回の並べ替えの合計です。比較回数は実行記録で `before` または `compare_symbols` の呼び出しを数えます。
+
+| 方式 | 名前の比較 | 文字列のバイト読み出し | 添字配列全体のコピー | 配列の割り当て | 累計割り当て量 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `by_name` | 10 | 96 | 10 | 18 | 448 B |
+| `stable_indices_by` | 10 | 76 | 4 | 12 | 256 B |
+
+残りの列は Windows x64 で `cerune emit-c cerune/object_pair.ceru --target x86_64-pc-windows-msvc` の出力を `pair.c` に保存し、カウンターを加えて測りました。並べ替え中に `cerune_string_byte_at` を呼んだ回数と、`cerune_array_live_bytes` に加算した回数・バイト数を記録します。割り当て時の `origin` が `next` または `order` を指す場合が全体のコピーです。`clang -std=c11 -O0 pair.c -o pair.exe -lshell32 -ladvapi32` でビルドし、空の `out` ディレクトリを作って `./pair.exe --cerune-runtime-v1 --file-root out --` を実行します。
+
+元の版は併合の各段階で `order = next` により配列全体をコピーします。標準関数は左側の列だけを一時保存し、全体のコピーは結果を返す 4 回です。プログラム全体で同時に使った配列の最大容量は両版とも 21,776 B でした。

@@ -76,7 +76,7 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 
 [実行試験](../../tests/modules/values.rs)では上の3例を配列用の上限 0 バイトで実行します。検索は列を借り、判定関数は要素を値で受け取ります。動的配列に `i64` が二つあるレコードを1件だけ調べる例では、前からでも後ろからでも、元の配列と引数を合わせて32バイトで動きます。
 
-[改行の例](../../examples/line_sizes.ceru)は IR と VM の両形式で保存できます。判定関数を渡す例の保存は [#734](https://github.com/Cerune-Lang/Cerune/issues/734) で追跡中です。読込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、ここで使う検索関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。`rposition_if` の追加前に `std:collections::search` を使って保存したアプリは、現在の開発版で元のソースから保存し直してください。
+[改行の例](../../examples/line_sizes.ceru)は IR と VM の両形式で保存できます。開発版では、同じ引数型と戻り値型に対して呼出し先が一つに決まる名前付きの判定関数も保存できます。測定値の例でしきい値を取り込む関数は [#734](https://github.com/Cerune-Lang/Cerune/issues/734) で扱います。読込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、ここで使う検索関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。`rposition_if` の追加前に `std:collections::search` を使って保存したアプリは、現在の開発版で元のソースから保存し直してください。
 
 ## 元の番号でシンボルを参照する（開発版）
 
@@ -84,7 +84,8 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 
 - `std:string::order` の [`less` と `compare`](../reference/language.ja.md#文字列の順序を調べる) は、異なるバイトが見つかるか短い方の末尾に達するまで進みます。共通の先頭部分が *k* バイトなら時間は O(*k* + 1)、追加の作業領域は O(1) です。
 - `std:collections::sort` は *n* 件の添字を併合します。比較回数と添字の処理は O(*n* log *n*)、作業領域は O(*n*) です。比較関数には要素を値で渡すため、動的配列を含む要素ではそのコピーも見積もります。比較中のエラーでは、発生した式で停止し、そこまでの出力を保ちます。
-- 現在の実装では、5 件の添字を返す際に元とコピーの計 80 バイトを同時に使います。併合用の配列はその前に解放します。[試験](../../tests/modules/stable_order.rs)では配列上限を 79 バイトにすると返却時に停止します。この例のように実行時に関数を選ぶ呼出しを含む IR・VM の保存は [#734](https://github.com/Cerune-Lang/Cerune/issues/734) で追跡しています。
+- 現在の実装では、5 件の添字を返す際に元とコピーの計 80 バイトを同時に使います。併合用の配列はその前に解放します。[試験](../../tests/modules/stable_order.rs)では配列上限を 79 バイトにすると返却時に停止します。
+- 開発版では `by_name` を渡すこの例を IR 70・VM 63 で保存できます。[保存と再実行の試験](../../tests/main_entry/images.rs)では同名の行の順序と関数の呼出し記録を確かめます。
 
 [SASHIMI のオブジェクト生成](https://github.com/Cerune-Lang/SASHIMI/blob/3da39eb3fc94be818f973e0bfa50d7482f1a1fa7/cerune/object.ceru)で、独自の名前比較と併合を開発版の 2 関数に置き換えて試しました。生成 C で 4 回の整列を計測すると、名前の比較はどちらも 10 回、添字配列全体のコピーは 10 回から 4 回になりました。HIR・MIR・SSA・VM で ELF 2 本と COFF 2 本が元の出力とバイト単位で一致しました。[64 件で挿入ソートと比べる](../../experiments/timing/README.md#64-件のシンボルを名前順に読む)と、入力がすでに整列済みのときは挿入ソートの方が少ない比較で済みます。
 
