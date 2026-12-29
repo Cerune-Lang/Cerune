@@ -235,15 +235,36 @@ Supported escapes inside strings are:
 
 `\u{...}` accepts `0` through `10FFFF`, excluding the surrogate range `D800` through `DFFF`. Invalid escapes and unclosed quotes are diagnosed at the original source location. Physical LF and CR characters are not allowed between quotes in source; use escapes such as `\n` instead.
 
-`==` and `!=` compare the entire contents. Comparison is case-sensitive and does not normalize Unicode. Visually identical text with different character sequences remains distinct. `"a\0b"` is not treated as `"a"`.
+`==` and `!=` compare the entire UTF-8 byte sequence, including embedded NULs. They distinguish upper and lower case, as well as different Unicode normalization forms such as `"é"` and `"e\u{301}"`. For example, `"a\0b" != "a"` is `true`.
 
-`byte_len(text)` counts UTF-8 bytes. `scalar_count(text)` in `std:string` counts Unicode scalar values and returns an `i64`. `"桜"` occupies three bytes and counts as one scalar, while `"e\u{301}"` occupies three bytes and counts as two. NUL, CR and LF each count as one. `text[i]` reads one UTF-8 byte as `u8` at a zero-based `i64` offset. For example, `"桜"[1]` is `161u8`. A negative index or one at or beyond `byte_len(text)` stops with `integer-conversion-out-of-range` at the subscript expression. Use `str::try_byte_at` to handle an out-of-range index as a value. String ordering and implicit numeric conversions are unsupported.
+`byte_len(text)` counts UTF-8 bytes. `scalar_count(text)` in `std:string` counts Unicode scalar values and returns an `i64`. `"桜"` occupies three bytes and counts as one scalar, while `"e\u{301}"` occupies three bytes and counts as two. NUL, CR and LF each count as one. `text[i]` reads one UTF-8 byte as `u8` at a zero-based `i64` offset. For example, `"桜"[1]` is `161u8`. A negative index or one at or beyond `byte_len(text)` stops with `integer-conversion-out-of-range` at the subscript expression. Use `str::try_byte_at` to handle an out-of-range index as a value. To convert a string to a number, call a parsing function from `std:num` or `std:num::float` explicitly.
 
 `print` writes the contents unchanged and appends LF. In contrast, textual Cerune IR and bytecode escape line breaks and control characters. Decoded values are kept distinct from the UTF-8 byte range (Span) of the original quoted spelling.
 
 Strings are supported by every output route. LLVM and QBE require [CLI target selection](cli.en.md#llvm-target-selection); omitting it produces a source-located diagnostic before lowering, including strings in unused types, functions, and branches. Direct assembly supports Windows x64 and Linux x86-64; native objects require an explicit target. WAT uses the WebAssembly output host contract.
 
 C emission pairs a data pointer with a byte count. Static content lasts until process exit; dynamic content lasts until its final release. Generated programs using strings set standard output to binary mode on Windows, preventing automatic LF or CR translation. See [String design](../design/strings.en.md) for representation and lifetime details.
+
+### Compare strings in UTF-8 byte order
+
+In development builds, `std:string::order` compares UTF-8 bytes as unsigned values (`u8`, 0 through 255). At the first difference, the string with the smaller byte comes first. If one string is a prefix of the other, the shorter one comes first. The empty string precedes every nonempty string.
+
+| Function | Result |
+| --- | --- |
+| `compare(left: string, right: string) -> i64` | `-1` if the left string comes first, `0` for identical bytes and lengths, `1` if the right string comes first |
+| `less(left: string, right: string) -> bool` | `true` only when the left string comes first, `false` for equal strings |
+
+```cerune
+import "std:string::order" as order;
+
+print(order::compare("add", "address"));  // -1
+print(order::compare("海", "海"));        // 0
+print(order::compare("a\0b", "a\0a"));    // 1
+print(order::less("e\u{301}", "é"));      // true
+print(order::less("海", "海"));           // false
+```
+
+The byte after NUL decides the order of `"a\0b"` and `"a\0a"`. The first byte of `"e\u{301}"` is `0x65`, so it precedes `"é"`, whose first byte is `0xc3`.
 
 ### Concatenating strings
 
@@ -817,6 +838,26 @@ In [count_matching.ceru](../../examples/count_matching.ceru), `choose` returns t
 - Use named functions or closures with concrete value parameters. For generic functions, borrowed arguments or external calls, put the call in an ordinary function and pass that function. The entry point `main` is reserved.
 - In the development compiler, `invoke(f, (7, true))` passes `7` as a `u8` when `f` has type `fn((u8, bool)) -> bool`. Records and enums must match the declared type and its type arguments. Values containing arrays follow the copy rules of ordinary function calls.
 - Use the public path to refer to another module's function, as in `fn filters::even`.
+
+#### Sort indices while keeping the input in place
+
+In development builds, `stable_indices_by<T>(borrow items: [T], less: fn(T, T) -> bool) -> [i64]` in `std:collections::sort` returns the indices in the order in which to read the elements. Pass a function that returns `true` only when its first argument comes before its second. If both argument orders give `false`, the elements retain their input order. This is a stable sort. Use a consistent ordering. For example, comparing identical names always gives `false`, and if `a` precedes `b` and `b` precedes `c`, then `a` precedes `c`.
+
+```cerune
+import "std:collections::sort" as sort;
+import "std:string::order" as order;
+
+names: [string; 4] = ["skip", "size", "add", "add"];
+indices: [i64] = sort::stable_indices_by(borrow names[1..4], fn order::less);
+print(indices);               // [1, 2, 0]
+print(names[1 + indices[0]]); // add
+```
+
+Indices start at `0` in the borrowed slice. The two occurrences of `"add"` in `names[1..4]` appear at indices `1` and `2`, in that order. Add the slice start, `1`, to get indices `2` and `3` in the original array. An empty slice gives `[]` and a single element gives `[0]`.
+
+The current implementation merges adjacent runs from left to right at widths 1, 2, 4 and so on. While both runs have elements left, it compares their first remaining elements with `invoke(less, right, left)`. It takes the right element first only for `true`, so ties go to the left.
+
+In the [symbol name and line number example](../../examples/symbol_order.ceru), `by_name` compares the `name` fields of two records. The two entries for `"add"` appear in line order, 7 then 12.
 
 #### Keep a threshold with a predicate
 

@@ -57,3 +57,7 @@ entry = "integer_fields.ceru"
 [targets.integer-format]
 kind = "application"
 entry = "integer_format.ceru"
+
+[targets.symbol-order]
+kind = "application"
+entry = "symbol_order.ceru"

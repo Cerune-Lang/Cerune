@@ -50,3 +50,11 @@ routes = ["hir", "vm"]
 [tests.integer-fields.expect]
 termination = "normal"
 stdout = "{total: 27, invalid: 2, outside: 1}\n"
+
+[tests.symbol-order]
+target = "symbol-order"
+args = ["check"]
+routes = ["hir", "mir", "ssa", "vm"]
+[tests.symbol-order.expect]
+termination = "normal"
+stdout = "[31, 63]\n[0, 1]\n"

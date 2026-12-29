@@ -245,3 +245,52 @@ Each timed batch reads the same row 32 times for a total of 256 fields. The `mea
 | VM | 138.12 | 79.57 |
 
 To measure the other routes, use `cerune run integer_fields.ceru -- measure`, `cerune run-mir integer_fields.ceru -- measure` or `cerune run-mir integer_fields.ceru --ssa -- measure`. The whole-string parser validates the syntax before accumulating the value. The range parser does both in one loop. The times include this difference as well as the cost of extracting the field. Changing the row length or the proportion of invalid fields can change how many bytes each method reads.
+
+## Reading 64 symbols in name order
+
+When writing an object file, SASHIMI uses the original symbol numbers to resolve references and scans the numbers in name order to detect duplicates. The [benchmark](symbol_order.ceru) compares insertion sort with [`stable_indices_by`](../../src/standard/collections_sort.ceru). Both sort the input indices by comparing the UTF-8 bytes of the names with [`order::less`](../../src/standard/string_order.ceru).
+
+Each of the 32 names starts with `cerune_origin_mir_main_bb` and ends in a number from 100 through 131. Each name occurs twice. The `check` run verifies all 64 indices from each method and prints the two input positions for the name ending in 100. Indices start at zero. For equal names, the earlier occurrence comes first.
+
+| Input | Suffixes in input order | `check` output |
+| --- | --- | --- |
+| Two descending runs | 131, 130, …, 100, 131, 130, …, 100 | `[31, 63]` |
+| Sorted | 100, 100, 101, 101, …, 131, 131 | `[0, 1]` |
+
+Run the development build from the repository root on Windows x64. Choose a new output directory for the Native build.
+
+```powershell
+$cerune = '.\target\debug\cerune.exe'
+& $cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --case symbol-order
+& $cerune run-vm experiments/timing/symbol_order.ceru -- check
+& $cerune run-vm experiments/timing/symbol_order.ceru
+$clang = (Get-Command clang.exe).Source
+& $cerune build native experiments/timing/symbol_order.ceru --target x86_64-pc-windows-msvc --linker $clang -o target/symbol-order
+.\target\symbol-order\program.exe
+```
+
+With no arguments, the program warms up each method three times on each input and then measures ten pairs, alternating which method runs first. Each pair reports `[insertion, stable_indices_by]` in nanoseconds per 64 symbols. Input preparation and verification of all indices take place outside the timed intervals. The table gives median times and the number of calls to `less` per sort.
+
+| Input | Method | Comparisons | Debug VM (ms) | Native (µs) |
+| --- | --- | ---: | ---: | ---: |
+| Two descending runs | Insertion sort | 1,520 | 1,302.14 | 1,505.85 |
+| Two descending runs | `stable_indices_by` | 223 | 227.66 | 246.90 |
+| Sorted | Insertion sort | 63 | 68.10 | 69.40 |
+| Sorted | `stable_indices_by` | 192 | 209.07 | 206.15 |
+
+On descending runs, insertion sort compares each new name with earlier names until it finds the insertion point. On sorted input, one comparison with the preceding name suffices. The measured version of `stable_indices_by` started with runs of one index and merged adjacent runs in six passes.
+
+To count comparisons, record a [trace](../../docs/design/observability.en.md) of `check` in a new file. The following commands print the number of calls to `less` during each `batch` in table order. The final `complete` confirms that the trace covers the entire run.
+
+```powershell
+$tracePath = 'target/symbol-order.jsonl'
+& $cerune run-vm experiments/timing/symbol_order.ceru --trace $tracePath --trace-event-limit 200000 --trace-byte-limit 33554432 -- check
+$events = Select-String -LiteralPath $tracePath -Pattern '_batch"|_less"|"event":"end"' |
+    ForEach-Object { $_.Line | ConvertFrom-Json }
+foreach ($e in $events) {
+    if ($e.function -like '*_batch' -and $e.event -eq 'call') { $count = 0 }
+    if ($e.function -like '*_less' -and $e.event -eq 'call') { $count++ }
+    if ($e.function -like '*_batch' -and $e.event -eq 'return') { $count }
+    if ($e.event -eq 'end') { $e.status }
+}
+```

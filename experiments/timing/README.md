@@ -245,3 +245,52 @@ cerune run-vm integer_fields.ceru -- measure
 | VM | 138.12 | 79.57 |
 
 他の経路では最後のコマンドを `cerune run integer_fields.ceru -- measure`、`cerune run-mir integer_fields.ceru -- measure`、`cerune run-mir integer_fields.ceru --ssa -- measure` に替えます。`std:num::parse_i64` は書式の確認後に数値を組み立て、範囲を受け取る版は両方を同じループで行います。測定値にはこの違いと、文字列を切り出す費用の両方が含まれます。行の長さや不正な欄の割合を変えると、各方法が読むバイト数も変わります。
+
+## 64 件のシンボルを名前順に読む
+
+SASHIMI がオブジェクトファイルを作るときは、元のシンボル番号を使って参照先を探し、名前順に並べた番号を使って同名のシンボルを見つけます。[計測例](symbol_order.ceru)では、挿入ソートと [`stable_indices_by`](../../src/standard/collections_sort.ceru) がそれぞれ入力の添字を並べます。どちらも [`order::less`](../../src/standard/string_order.ceru) で名前の UTF-8 バイト列を比較します。
+
+名前は `cerune_origin_mir_main_bb` に 100〜131 を付けた 32 種類で、各 2 件です。`check` は両方式が返した 64 件の添字をすべて照合し、末尾が 100 の 2 件の入力位置を表示します。添字は 0 から始まり、同名の 2 件は入力での順番を保ちます。
+
+| 入力 | 名前の末尾の並び | `check` の出力 |
+| --- | --- | --- |
+| 降順を 2 周 | 131, 130, …, 100, 131, 130, …, 100 | `[31, 63]` |
+| 整列済み | 100, 100, 101, 101, …, 131, 131 | `[0, 1]` |
+
+Windows x64 で、リポジトリの先頭から開発版を実行します。Native の出力先には新しいディレクトリ名を指定します。
+
+```powershell
+$cerune = '.\target\debug\cerune.exe'
+& $cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --case symbol-order
+& $cerune run-vm experiments/timing/symbol_order.ceru -- check
+& $cerune run-vm experiments/timing/symbol_order.ceru
+$clang = (Get-Command clang.exe).Source
+& $cerune build native experiments/timing/symbol_order.ceru --target x86_64-pc-windows-msvc --linker $clang -o target/symbol-order
+.\target\symbol-order\program.exe
+```
+
+引数を省くと、各入力について両方式を 3 回ずつ試し、先に測る方式を交互に替えて 10 組測ります。表示は常に `[挿入ソート, stable_indices_by]` の順で、単位は 64 件あたりのナノ秒です。入力の準備と全添字の照合は計測の外です。下表の時間は 10 回の中央値です。比較回数は 64 件を 1 回並べる際に `less` を呼んだ回数です。
+
+| 入力 | 方式 | 比較回数 | デバッグ版 VM (ms) | Native (µs) |
+| --- | --- | ---: | ---: | ---: |
+| 降順を 2 周 | 挿入ソート | 1,520 | 1,302.14 | 1,505.85 |
+| 降順を 2 周 | `stable_indices_by` | 223 | 227.66 | 246.90 |
+| 整列済み | 挿入ソート | 63 | 68.10 | 69.40 |
+| 整列済み | `stable_indices_by` | 192 | 209.07 | 206.15 |
+
+挿入ソートは、新しい名前を挿入する位置を直前の名前から順にさかのぼって探します。整列済みなら、直前の名前と比べるだけで挿入位置が決まります。今回の `stable_indices_by` は 1 件ずつの列から始め、隣り合う列を 6 段階で併合しました。
+
+比較回数は `check` の[実行記録](../../docs/design/observability.ja.md)から数えます。新しいファイル名を指定してください。各 `batch` で `less` を呼んだ回数が表の上から順に表示され、末尾の `complete` で記録が最後まで揃ったことを確認できます。
+
+```powershell
+$tracePath = 'target/symbol-order.jsonl'
+& $cerune run-vm experiments/timing/symbol_order.ceru --trace $tracePath --trace-event-limit 200000 --trace-byte-limit 33554432 -- check
+$events = Select-String -LiteralPath $tracePath -Pattern '_batch"|_less"|"event":"end"' |
+    ForEach-Object { $_.Line | ConvertFrom-Json }
+foreach ($e in $events) {
+    if ($e.function -like '*_batch' -and $e.event -eq 'call') { $count = 0 }
+    if ($e.function -like '*_less' -and $e.event -eq 'call') { $count++ }
+    if ($e.function -like '*_batch' -and $e.event -eq 'return') { $count }
+    if ($e.event -eq 'end') { $e.status }
+}
+```
