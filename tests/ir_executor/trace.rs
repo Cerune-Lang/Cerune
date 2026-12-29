@@ -97,6 +97,51 @@ fn process_report_identifies_start_without_a_depth_limit() {
 }
 
 #[test]
+fn packet_size_calls_build_the_constant_table_and_run_in_the_loop() {
+    use cerune_lang::ir::ExprKind;
+
+    let (source, expected) = super::string_cases::constant_cases::PACKET_SIZES;
+    let program = compile_to_ir(source).unwrap();
+    let table = program
+        .constant_definitions
+        .iter()
+        .find(|constant| constant.name == "TABLE")
+        .unwrap();
+    let (ExprKind::Array(calls), ExprKind::Array(values)) =
+        (&table.initializer.kind, &table.value.kind)
+    else {
+        panic!("expected a table of packet sizes")
+    };
+    assert_eq!((calls.len(), values.len()), (4, 4));
+    for (payload, size) in [4, 4, 4, 8].into_iter().enumerate() {
+        let span = calls[payload].span;
+        assert_eq!(
+            &source[span.start()..span.end()],
+            format!("packet_size({payload})")
+        );
+        assert_eq!(values[payload].kind, ExprKind::Integer(size));
+    }
+
+    let (output, trace) = ir_executor::run_with_trace(&program, 64);
+    assert_eq!(output.unwrap(), expected);
+    assert_eq!(trace.incomplete(), None);
+    let calls: Vec<_> = trace
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            Event::Call { function, site } => {
+                assert!(
+                    site.span.end() <= table.span.start() || site.span.start() >= table.span.end()
+                );
+                Some(program.function_definitions[function.0].name.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(calls, ["packet_size", "block_count"].repeat(4));
+}
+
+#[test]
 fn recursive_example_records_the_executed_path() {
     let source = include_str!("../../examples/recursion/factorial.ceru");
     let program = compile_to_ir(source).unwrap();

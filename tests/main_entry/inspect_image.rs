@@ -69,6 +69,7 @@ print(io::read_line(4));"#;
         assert_eq!(file, stdin);
         let report: Value = serde_json::from_slice(&file).unwrap();
         assert_eq!(report["schema"], "cerune-image-inspection-v1");
+        assert!(report.get("constant_evaluations").is_none());
         assert_eq!(report["route"], route);
         assert_eq!(report["format_version"], raw[version]);
         assert_eq!(report["semantics_version"], 1);
@@ -124,6 +125,72 @@ print(io::read_line(4));"#;
 }
 
 #[test]
+fn inspection_reports_validated_constant_counts_without_names_or_values() {
+    let source = b"const fn inc(n: i64) -> i64 { return n + 1; }
+        const BASE: i64 = 7;
+        const SECRET_ONE: i64 = inc(BASE);
+        const OTHER: i64 = 42;
+        const SECRET_TWO: i64 = inc(inc(OTHER));
+        print(SECRET_ONE);
+        print(SECRET_TWO);";
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    for route in ["ir", "vm"] {
+        let image = success(pipe(
+            dir,
+            &[
+                "build",
+                route,
+                "--source-stdin",
+                "--include-sources",
+                "--stdout",
+            ],
+            source,
+        ));
+        fs::write(dir.join(route), &image).unwrap();
+        let mut raw: Value = serde_json::from_slice(&image).unwrap();
+        let first = raw["constants"][1]["evaluation_steps"].as_u64().unwrap();
+        let second = raw["constants"][3]["evaluation_steps"].as_u64().unwrap();
+        assert!(first > 0 && second > first);
+
+        let json = success(pipe(
+            dir,
+            &["inspect-image", route, "--image-stdin", "--json"],
+            &image,
+        ));
+        let report: Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(report["schema"], "cerune-image-inspection-v1");
+        assert_eq!(
+            report["constant_evaluations"],
+            json!([
+                {"id": 1, "evaluation_steps": first},
+                {"id": 3, "evaluation_steps": second},
+            ])
+        );
+        let text =
+            String::from_utf8(success(pipe(dir, &["inspect-image", route, route], b""))).unwrap();
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.starts_with("constant_evaluation\t"))
+                .collect::<Vec<_>>(),
+            [
+                format!("constant_evaluation\t1\t{first}"),
+                format!("constant_evaluation\t3\t{second}"),
+            ]
+        );
+        assert!(!text.contains("SECRET") && !report.to_string().contains("SECRET"));
+
+        raw["constants"][1]["evaluation_steps"] = json!(first + 1);
+        let rejected = pipe(
+            dir,
+            &["inspect-image", route, "--image-stdin", "--json"],
+            &serde_json::to_vec(&raw).unwrap(),
+        );
+        assert!(!rejected.status.success() && rejected.stdout.is_empty());
+    }
+}
+
+#[test]
 fn inspection_keeps_legacy_versions_and_rejects_invalid_origins_or_run_options() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
@@ -153,6 +220,8 @@ fn inspection_keeps_legacy_versions_and_rejects_invalid_origins_or_run_options()
         ));
         let report: Value = serde_json::from_slice(&file).unwrap();
         assert_eq!(report["format_version"], version);
+        assert!(report.get("constant_evaluations").is_none());
+        assert!(!text.contains("constant_evaluation"));
         assert_eq!(report["sources"]["files"][0]["id"], 0);
         assert_eq!(report["sources"]["files"][0]["name"], name);
         assert_eq!(report["operations"], json!(["stdout.print"]));

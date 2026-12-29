@@ -1,3 +1,4 @@
+// ヘッダを足した 2、3、4、5 バイトを 4 バイト単位に切り上げた結果も照合します。
 pub const PACKET_SIZES: (&str, &str) = (
     include_str!("../../examples/packet_sizes.ceru"),
     "[4, 4, 4, 8]\ntrue\n",
