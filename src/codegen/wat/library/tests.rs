@@ -141,6 +141,21 @@ fn rejects_stale_metadata_after_external_ast_changes() {
 }
 
 #[test]
+fn rejects_changed_const_fn_modifier_before_export() {
+    let mut c = modules::from_source("pub fn f(x:f64)->f64{return x;}").unwrap();
+    let ast::Item::FunctionDefinition(f) = &mut c.program.items[0] else {
+        panic!()
+    };
+    f.is_const = true;
+    assert!(
+        emit_library(&c, &["f"])
+            .unwrap_err()
+            .message()
+            .contains("no longer match")
+    );
+}
+
+#[test]
 fn rejects_changed_name_span_and_duplicate_ast_functions() {
     let mut c =
         modules::from_source("pub fn first()->f64{return 1.0;} pub fn second()->f64{return 2.0;}")

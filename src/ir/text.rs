@@ -70,6 +70,9 @@ pub fn emit(program: &Program) -> String {
         output.push_str(" => ");
         emit_expr(&definition.value, program, &mut output);
         writeln!(output, " [compile-time]").unwrap();
+        if let Some(steps) = definition.evaluation_steps {
+            writeln!(output, "  evaluation steps={steps}").unwrap();
+        }
         for span in &definition.array_length_uses {
             writeln!(
                 output,
@@ -222,6 +225,9 @@ pub fn emit(program: &Program) -> String {
                 }
             };
             writeln!(output, "; ownership arguments={arguments}").unwrap();
+        }
+        if function.is_const {
+            output.push_str("const ");
         }
         write!(output, "fn %{}@{}(", function.name, function.id.0).unwrap();
         for (parameter_index, parameter) in function.parameters.iter().enumerate() {

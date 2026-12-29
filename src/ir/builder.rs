@@ -3,8 +3,11 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
+mod constant_functions;
 mod constants;
-pub(super) use constants::{constant_order, float_text};
+pub(super) use constant_functions::STEP_LIMIT;
+pub(crate) use constant_functions::{check_scalar as check_const_scalar, const_function_inputs};
+pub(super) use constants::{constant_order, float_text, initializer_function};
 mod defer;
 mod slices;
 
@@ -141,6 +144,9 @@ struct Builder<'a> {
     slice_helpers: RefCell<Vec<FunctionDefinition>>,
     type_definitions: Vec<TypeDefinition>,
     constant_sources: Vec<&'a ast::ConstantDefinition>,
+    constant_functions: Vec<&'a ast::FunctionDefinition>,
+    constant_indices: HashMap<&'a str, usize>,
+    constant_bodies: HashMap<FunctionId, FunctionDefinition>,
     constant_cache: RefCell<Vec<Option<(super::ConstantDefinition, crate::vm::Value)>>>,
     constant_stack: RefCell<Vec<usize>>,
     scopes: Vec<HashMap<String, ResolvedBinding>>,
@@ -164,6 +170,14 @@ impl<'a> Builder<'a> {
                 }
             })
             .collect();
+        let constant_functions: Vec<_> = program
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                ast::Item::FunctionDefinition(f) if f.is_const => Some(f),
+                _ => None,
+            })
+            .collect();
         Self {
             deferred: Vec::new(),
             transfers: HashSet::new(),
@@ -179,6 +193,13 @@ impl<'a> Builder<'a> {
             constant_cache: RefCell::new(vec![None; sources.len()]),
             constant_stack: RefCell::new(Vec::new()),
             constant_sources: sources,
+            constant_indices: constant_functions
+                .iter()
+                .enumerate()
+                .map(|(index, f)| (f.name.as_str(), index))
+                .collect(),
+            constant_functions,
+            constant_bodies: HashMap::new(),
             slice_windows: HashMap::new(),
             slice_helpers: RefCell::default(),
         }
@@ -191,6 +212,11 @@ impl<'a> Builder<'a> {
         let semantic_id = self
             .model
             .resolve_function_name(&function.name, function.name_span)?;
+        if function.is_const
+            && let Some(body) = self.constant_bodies.remove(&FunctionId(semantic_id.0))
+        {
+            return Ok(body);
+        }
         let definition = self.model.function_definition(semantic_id);
         let previous_scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
         let previous_return_type = self
@@ -231,6 +257,7 @@ impl<'a> Builder<'a> {
                 }
             }
             Ok(FunctionDefinition {
+                is_const: function.is_const,
                 external: function.external.clone(),
                 lowering: function
                     .name
@@ -719,7 +746,7 @@ impl<'a> Builder<'a> {
         bindings: &dyn BindingLookup,
     ) -> Result<Expr, Diagnostic> {
         if !self.constant_stack.borrow().is_empty()
-            && matches!(&expr.kind, ast::ExprKind::Call { name, .. } if !matches!(name.as_str(), "byte_len" | "array_len" | "concat"))
+            && matches!(&expr.kind, ast::ExprKind::Call { name, .. } if !matches!(name.as_str(), "byte_len" | "array_len" | "concat") && !self.constant_indices.contains_key(name.as_str()))
         {
             return Err(Diagnostic::new(
                 "function calls are not allowed in constant expressions",

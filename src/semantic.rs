@@ -303,7 +303,12 @@ pub fn check(program: &Program) -> SemanticResult<Bindings> {
     {
         // Which function bodies are protected depends on resolved call targets.
         crate::ir::builder::lower_typed(&program, &model, lowered, uses)?;
-    } else if !model.constants.is_empty() {
+    } else if !model.constants.is_empty()
+        || program
+            .items
+            .iter()
+            .any(|i| matches!(i, Item::FunctionDefinition(f) if f.is_const))
+    {
         crate::ir::builder::check_constants(&program, &model)?;
     }
     Ok(model.bindings)

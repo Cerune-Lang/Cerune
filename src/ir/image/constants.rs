@@ -1,5 +1,6 @@
 //! Preserve each initializer and its computed value. Both readers check the
 //! declarations before executing a program. A match helper is read as data.
+pub(super) mod calls;
 mod evaluate;
 mod frozen;
 pub(super) use frozen::typed;
@@ -45,6 +46,12 @@ fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Declaration {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub(super) evaluation_steps: Option<usize>,
     name: String,
     span: SourceRange,
     #[serde(
@@ -71,13 +78,13 @@ pub(super) struct Declaration {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "present"
     )]
-    value: Option<Node<Integer>>,
+    pub(super) value: Option<Node<Integer>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "present"
     )]
-    array_value: Option<Node<Vec<Node<Integer>>>>,
+    pub(super) array_value: Option<Node<Vec<Node<Integer>>>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -182,6 +189,22 @@ pub(super) fn encode(
         if c.id != declarations.len() || c.ty != c.value.ty {
             return Err("invalid constant id or type");
         }
+        if c.evaluation_steps.is_some() {
+            let mut has_match = false;
+            crate::ir::input::visit_expr(&c.initializer, &mut |e| {
+                if let ExprKind::Call { function_id, .. } = e.kind {
+                    has_match |= program
+                        .function_definitions
+                        .get(function_id.0)
+                        .is_some_and(|f| f.lowering == Some(crate::ir::LoweringKind::MatchBinding));
+                }
+            });
+            if has_match {
+                return Err(
+                    "to save an image, select an integer with match in one constant and call const fn in another",
+                );
+            }
+        }
         let (initializer, expression) = if matches!(c.initializer.kind, ExprKind::Integer(_)) {
             (Some(literal(layout, &c.initializer)?), None)
         } else {
@@ -210,6 +233,7 @@ pub(super) fn encode(
             _ => (Some(literal(layout, &c.value)?), None, None),
         };
         declarations.push(Declaration {
+            evaluation_steps: c.evaluation_steps,
             name: c.name.clone(),
             span: SourceRange::encode(c.span)?,
             initializer,
@@ -353,6 +377,7 @@ pub(super) fn restore(
             array_length_uses.push(site.decode(site.source(sources)?)?);
         }
         constants.push(ConstantDefinition {
+            evaluation_steps: c.evaluation_steps,
             id: constants.len(),
             name: c.name,
             span,
@@ -371,10 +396,13 @@ pub(super) fn restore(
         for (index, source, node, checked) in expressions {
             decoder.source = source;
             decoder.constant_operations = checked && version >= IR_CONSTANT_OPERATIONS;
+            decoder.constant_calls =
+                constants[index].evaluation_steps.is_some() && version >= IR_CONSTANT_FUNCTIONS;
             // Match initializers point to generated helpers. Both loaders
             // check those references once their function tables are available.
             let expr = if let Value::Call(call) = &node.op
                 && version >= IR_CONSTANT_MATCHES
+                && !decoder.constant_calls
             {
                 let (id, span) = check_node(&node, source, &mut decoder.ids, version)?;
                 if !call.arguments.is_empty()
@@ -426,6 +454,9 @@ pub(super) fn check_initializers(
             return Err("constant value differs from its initializer");
         }
         match (&c.initializer.kind, &c.value.kind) {
+            _ if c.evaluation_steps.is_some() => {
+                evaluate::inspect(&c.initializer, &mut references, false, true)?;
+            }
             (ExprKind::Call { function_id, .. }, ExprKind::Integer(n)) => {
                 let result = matches::selected(
                     function_id.0,
@@ -443,7 +474,7 @@ pub(super) fn check_initializers(
         dependencies.push(references);
     }
     // Equal frozen values alone cannot rule out a cycle such as A = B, B = A.
-    constant_order(&dependencies, |i| &constants[i].name)
+    constant_order(&dependencies, |i| Some(&constants[i].name))
         .map_err(|_| "cyclic or too deep constant dependency")?;
     Ok(())
 }

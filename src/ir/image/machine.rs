@@ -51,6 +51,8 @@ struct VmImage {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Procedure {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_const: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     helper: Option<Helper>,
     declaration: SourceRange,
@@ -281,6 +283,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_CONSTANT_FUNCTIONS => super::IR_CONSTANT_FUNCTIONS,
         super::VM_CONSTANT_OPERATIONS => super::IR_CONSTANT_OPERATIONS,
         super::VM_TUPLES => super::IR_TUPLES,
         super::VM_VALUE_SELECTION => super::IR_VALUE_SELECTION,
@@ -385,7 +388,8 @@ impl VmImage {
         &self,
         layouts: Option<&[records::Layout]>,
     ) -> Result<Option<u16>, &'static str> {
-        let mut data = records::Data::new(&self.constants, &self.source_text, &self.imports);
+        let mut data = records::Data::new(&self.constants, &self.source_text, &self.imports)
+            .with_functions(self.functions.iter().any(|f| f.is_const));
         // Flush and clock reads need their own encodings even when the
         // program has no owned values. Neither implies ownership lowering.
         for step in std::iter::once(&self.entry)
@@ -649,11 +653,17 @@ enum LoopJump {
 impl Branches {
     fn collect(program: &Program) -> Self {
         let mut branches = Self::default();
+        // VM_CONSTANT_FUNCTIONS also records scalar integers and integer arrays.
+        let include_integers = program.function_definitions.iter().any(|f| f.is_const)
+            || program
+                .constant_definitions
+                .iter()
+                .any(|c| c.evaluation_steps.is_some());
         crate::ir::visit_program(
             program,
             &mut |e| {
                 if let ExprKind::Constant { id, value } = &e.kind
-                    && constants::typed(&value.ty)
+                    && (include_integers || constants::typed(&value.ty))
                 {
                     branches.constants.insert(value.id, (*id, e.id));
                 }
@@ -1308,6 +1318,7 @@ fn save_vm_from(
             bc::ReturnType::Void => None,
         };
         functions.push(Procedure {
+            is_const: source_function.is_const,
             helper: Helper::encode(f.lowering)?,
             name: f.name,
             declaration: SourceRange::encode(f.declaration)?,
@@ -1599,8 +1610,15 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
             }
         }
     }
+    let mut declarations = Vec::new();
     let mut functions = Vec::new();
     for f in image.functions {
+        if image.vm_format_version >= super::VM_CONSTANT_FUNCTIONS {
+            declarations.push((
+                f.is_const,
+                f.body.constant_uses.iter().map(|&(_, id, _)| id).collect(),
+            ));
+        }
         let source = f
             .declaration
             .function_source(&sources, entry, f.name == "main")?;
@@ -1654,6 +1672,11 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         string_heap_limit: image.string_heap_limit,
         array_heap_limit: image.array_heap_limit,
     };
+    if image.vm_format_version >= super::VM_CONSTANT_FUNCTIONS {
+        constants::calls::check(&vm_constants, &program, &definitions, declarations)?;
+    } else if vm_constants.iter().any(|c| c.evaluation_steps.is_some()) {
+        return Err("constant calls require VM format 58");
+    }
     Ok(Loaded {
         format_version,
         semantics_version: image.semantics_version,

@@ -159,10 +159,10 @@ impl Parser {
                 });
                 continue;
             }
-            // Keep existing variables named "extern" valid.
-            let external = if matches!(&self.peek().kind, TokenKind::Identifier(word) if word == "extern")
-                && matches!(&self.peek_next().kind, TokenKind::String(_))
-            {
+            if self.peek().kind == TokenKind::Const && self.starts_extern(1) {
+                return Err(self.error("external functions cannot be declared const fn".into()));
+            }
+            let external = if self.starts_extern(0) {
                 self.advance();
                 let abi = self.advance().clone();
                 if !matches!(&abi.kind, TokenKind::String(name) if name == "C") {
@@ -181,17 +181,25 @@ impl Parser {
                     self.parse_external_group(&mut items, &mut exports)?;
                     continue;
                 }
-                if !matches!(self.peek().kind, TokenKind::Fn) {
+                if !self.starts_function() {
                     return Err(self.error("expected fn or from after extern ABI".into()));
                 }
                 Some(start)
             } else {
                 None
             };
+            if self.starts_function() {
+                let function = self.parse_function_definition(external)?;
+                if public {
+                    exports.push((function.name.clone(), function.name_span));
+                }
+                items.push(Item::FunctionDefinition(function));
+                continue;
+            }
             if public {
                 if !matches!(
                     self.peek().kind,
-                    TokenKind::Fn | TokenKind::Type | TokenKind::Const | TokenKind::Enum
+                    TokenKind::Type | TokenKind::Const | TokenKind::Enum
                 ) {
                     return Err(self.error(
                         "pub is only supported on imports, functions, types, enums, and constants"
@@ -209,10 +217,6 @@ impl Parser {
                 items.push(Item::ConstantDefinition(self.parse_constant_definition()?));
             } else if matches!(&self.peek().kind, TokenKind::Type) {
                 items.push(Item::TypeDefinition(self.parse_type_definition()?));
-            } else if matches!(&self.peek().kind, TokenKind::Fn) {
-                items.push(Item::FunctionDefinition(
-                    self.parse_function_definition(external)?,
-                ));
             } else {
                 items.push(Item::Statement(self.parse_statement()?));
             }
@@ -224,6 +228,17 @@ impl Parser {
             imports,
             exports,
         })
+    }
+
+    fn starts_function(&self) -> bool {
+        self.peek().kind == TokenKind::Fn
+            || (self.peek().kind == TokenKind::Const && self.peek_next().kind == TokenKind::Fn)
+    }
+
+    // `extern` is also a valid identifier, as in `const extern: i64 = 1;`.
+    fn starts_extern(&self, offset: usize) -> bool {
+        matches!(&self.peek_n(offset).kind, TokenKind::Identifier(word) if word == "extern")
+            && matches!(self.peek_n(offset + 1).kind, TokenKind::String(_))
     }
 
     // Keep source names local to the module. Only the host registration
@@ -259,7 +274,7 @@ impl Parser {
             if public {
                 self.advance();
             }
-            if !matches!(self.peek().kind, TokenKind::Fn) {
+            if !self.starts_function() {
                 return Err(self.error("expected an external function declaration".into()));
             }
             let mut function = self.parse_function_definition(Some(start))?;
@@ -579,6 +594,7 @@ impl Parser {
         // so that whitespace changes preserve the generated names.
         let name = format!("$closure_{}", self.closures.len());
         self.closures.push(FunctionDefinition {
+            is_const: false,
             name: name.clone(),
             name_span: keyword,
             external: None,
@@ -647,9 +663,21 @@ impl Parser {
         &mut self,
         external: Option<usize>,
     ) -> ParseResult<FunctionDefinition> {
-        let keyword = self.advance().span;
-        let start = external.unwrap_or(keyword.start());
+        let start = external.unwrap_or(self.peek().span.start());
+        let is_const = self.peek().kind == TokenKind::Const;
+        if is_const {
+            if external.is_some() {
+                return Err(self.error("external functions cannot be declared const fn".into()));
+            }
+            self.advance();
+        }
+        self.expect_simple(TokenKind::Fn)?;
         let (name, name_span) = self.expect_identifier()?;
+        if is_const && self.peek().kind == TokenKind::Less {
+            return Err(
+                self.error("const fn requires a signature without generic parameters".into())
+            );
+        }
         let generic_parameters = self.parse_generic_parameters()?;
         self.expect_simple(TokenKind::LeftParen)?;
         let parameters = self.parse_parameters(TokenKind::RightParen)?;
@@ -668,6 +696,7 @@ impl Parser {
         };
 
         Ok(FunctionDefinition {
+            is_const,
             external: external.map(|_| name.clone()),
             generic_parameters,
             name,
@@ -2509,6 +2538,7 @@ mod tests {
             panic!("expected function definition");
         };
         assert_eq!(function.name, "identity");
+        assert!(!function.is_const);
         assert_eq!(function.parameters.len(), 1);
         assert_eq!(function.parameters[0].name, "value");
         assert!(matches!(function.return_type, ReturnTypeRef::Value(ref ty) if ty.is_named("i64")));
@@ -2518,6 +2548,70 @@ mod tests {
             panic!("expected binding");
         };
         assert!(matches!(value.kind, ExprKind::Call { ref name, .. } if name == "identity"));
+    }
+
+    #[test]
+    fn const_fn_preserves_declaration_spans_and_contextual_identifiers() {
+        let source = r#"pub const extern: i64 = 2;
+            const fn from(x: i64) -> i64 { return x + extern; }
+            pub const fn let(x: i64) -> i64 { return from(x); }
+            extern "C" fn host() -> i64;
+            callback: = fn []() -> i64 { return 0; };"#;
+        let module = super::parse_module(lex(source).unwrap()).unwrap();
+        let [
+            Item::ConstantDefinition(value),
+            Item::FunctionDefinition(private),
+            Item::FunctionDefinition(public),
+            Item::FunctionDefinition(host),
+            Item::Statement(_),
+            Item::FunctionDefinition(closure),
+        ] = module.program.items.as_slice()
+        else {
+            panic!("expected a constant, three named functions, a binding and a closure");
+        };
+        assert_eq!(value.name, "extern");
+        assert_eq!(private.name, "from");
+        assert_eq!(public.name, "let");
+        assert!(private.is_const && public.is_const);
+        assert!(!host.is_const && !closure.is_const);
+        assert_eq!(private.span.start(), source.find("const fn from").unwrap());
+        assert_eq!(
+            &source[public.span.start()..public.span.end()],
+            "const fn let(x: i64) -> i64 { return from(x); }"
+        );
+        assert_eq!(
+            module.exports,
+            [
+                ("extern".into(), value.name_span),
+                ("let".into(), public.name_span)
+            ]
+        );
+    }
+
+    #[test]
+    fn const_fn_diagnoses_generics_and_external_declarations() {
+        for source in [
+            "const fn id<T>(x: T) -> T { return x; }",
+            "pub const fn count<const N: i64>() -> i64 { return N; }",
+        ] {
+            let err = super::parse_module(lex(source).unwrap()).unwrap_err();
+            let start = source.find('<').unwrap();
+            assert_eq!(err.primary_span(), Some(Span::new(start, start + 1)));
+            assert!(err.message().contains("without generic parameters"));
+        }
+        for source in [
+            r#"const extern "C" fn host() -> i64;"#,
+            r#"pub extern "C" const fn host() -> i64;"#,
+            r#"extern "C" from "api" { pub const fn host() -> i64; }"#,
+        ] {
+            let err = super::parse_module(lex(source).unwrap()).unwrap_err();
+            let start = source.find("const").unwrap();
+            assert_eq!(err.primary_span(), Some(Span::new(start, start + 5)));
+            assert_eq!(
+                err.message(),
+                "external functions cannot be declared const fn"
+            );
+        }
     }
 
     #[test]

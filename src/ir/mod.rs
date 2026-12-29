@@ -46,6 +46,8 @@ pub struct TypeId(pub usize);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConstantDefinition {
+    /// Instructions evaluated for an initializer that refers to a const fn.
+    pub evaluation_steps: Option<usize>,
     /// この定数を配列型の長さとして参照した位置です。
     pub array_length_uses: Vec<Span>,
     pub id: usize,
@@ -74,6 +76,8 @@ pub enum ReturnType {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionDefinition {
+    /// Declared with `const fn`. Ordinary calls still execute at run time.
+    pub is_const: bool,
     /// The registered C symbol name before source modules are qualified.
     pub external: Option<String>,
     pub lowering: Option<LoweringKind>,

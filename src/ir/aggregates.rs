@@ -5,6 +5,14 @@ use crate::source::Span;
 mod recovery;
 
 pub(super) fn lower(program: &mut Program) -> Result<(), crate::diagnostic::Diagnostic> {
+    lower_after(program, 0)
+}
+
+// Image verification already has the first functions in bytecode form.
+pub(super) fn lower_after(
+    program: &mut Program,
+    compiled: usize,
+) -> Result<(), crate::diagnostic::Diagnostic> {
     let mut node = 0;
     let mut binding = 0;
     visit_program(
@@ -32,7 +40,7 @@ pub(super) fn lower(program: &mut Program) -> Result<(), crate::diagnostic::Diag
     let mut lowerer = Lowerer {
         node,
         binding,
-        base: program.function_definitions.len(),
+        base: compiled + program.function_definitions.len(),
         types: program.type_definitions.clone(),
         functions: Vec::new(),
     };
@@ -380,6 +388,7 @@ impl Lowerer {
         let name = format!("$display{}", id.0);
         let input = self.param("$value", ty.clone(), span);
         self.functions.push(FunctionDefinition {
+            is_const: false,
             external: None,
             lowering: Some(LoweringKind::AggregateDisplay),
             generic_origin: None,
@@ -647,6 +656,7 @@ impl Lowerer {
         let a = self.param("$left", ty.clone(), span);
         let b = self.param("$right", ty.clone(), span);
         self.functions.push(FunctionDefinition {
+            is_const: false,
             external: None,
             lowering: Some(LoweringKind::AggregateEquality),
             generic_origin: None,
@@ -874,6 +884,7 @@ impl Lowerer {
         // Allocate argument nodes after the match body to keep existing origins stable.
         let arguments = self.capture_arguments(captures);
         self.functions.push(FunctionDefinition {
+            is_const: false,
             external: None,
             lowering: Some(lowering),
             generic_origin: None,

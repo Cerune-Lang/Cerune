@@ -442,6 +442,7 @@ pub(crate) fn run_connected<
         processes,
         arguments,
         Some(options.call_depth_limit),
+        (),
     );
     #[cfg(feature = "sqlite")]
     {
@@ -490,7 +491,8 @@ pub fn run_with_io_and_arguments<R: std::io::Read, W: std::io::Write>(
 ) -> Result<(), VmError> {
     run_connections(program, output, input, arguments).map(|_| ())
 }
-struct ExecutionInput<'a> {
+struct ExecutionInput<'a, S = ()> {
+    steps: S,
     clock: crate::runtime::clock::Clock,
     tasks: crate::runtime::task::language::Tasks<Value>,
     #[cfg(feature = "sqlite")]
@@ -506,7 +508,7 @@ struct ExecutionInput<'a> {
     processes: Option<process_access::Connection<'a, Value>>,
     arguments: &'a Arguments,
 }
-impl<'a> ExecutionInput<'a> {
+impl<'a, S> ExecutionInput<'a, S> {
     fn enter(
         &mut self,
         function_id: usize,
@@ -533,8 +535,10 @@ impl<'a> ExecutionInput<'a> {
         processes: Option<process_access::Connection<'a, Value>>,
         arguments: &'a Arguments,
         limit: Option<NonZeroU32>,
+        steps: S,
     ) -> Self {
         Self {
+            steps,
             trace: None,
             #[cfg(feature = "sqlite")]
             database: None,
@@ -566,7 +570,7 @@ pub fn run_with_database(
     let mut files = files::unconfigured();
     let args = Arguments::unconfigured();
     let mut report = None;
-    let mut connection = ExecutionInput::new(&mut stdin, &mut files, None, &args, Some(limit));
+    let mut connection = ExecutionInput::new(&mut stdin, &mut files, None, &args, Some(limit), ());
     connection.database = Some(crate::runtime::db::language_values::Connection {
         db: database,
         last_report: &mut report,
@@ -618,7 +622,7 @@ fn run_process_resources<'o>(
     processes: Option<process_access::Connection<'o, Value>>,
     limit: Option<NonZeroU32>,
 ) -> Result<String, VmError> {
-    let mut connection = ExecutionInput::new(input, files, processes, arguments, limit);
+    let mut connection = ExecutionInput::new(input, files, processes, arguments, limit, ());
     execute_program(program, output, &mut connection)
 }
 fn execute_program(
@@ -662,6 +666,109 @@ pub(crate) fn evaluate_constant(program: &BytecodeProgram) -> Result<Value, VmEr
         .map(|(value, _output)| value.expect("constant evaluator returns a value"))
 }
 
+/// 定数の評価が停止した命令と、初期化式からその関数までの呼出し箇所です。
+#[derive(Debug)]
+pub(crate) struct ConstantEvalError {
+    pub(crate) steps: usize,
+    /// 失敗した命令を持つ関数の番号です。
+    pub(crate) function_id: usize,
+    /// コンパイラが作った補助関数内で停止した場合は、元の関数を指します。
+    pub(crate) source_function_id: usize,
+    pub(crate) instruction_index: usize,
+    pub(crate) call_sites: Vec<InstructionOrigin>,
+    /// 命令数の上限で停止したときは None です。
+    pub(crate) cause: Option<VmError>,
+}
+
+// 通常の実行では () を使い、命令を数える処理をコンパイル時に取り除きます。
+trait StepCounter {
+    #[inline(always)]
+    fn step(&mut self) -> bool {
+        true
+    }
+    fn stopped(&mut self, _program: &BytecodeProgram, _active: &[Activation<'_>], _pc: usize) {}
+}
+
+impl StepCounter for () {}
+
+#[derive(Default)]
+struct ConstantSteps {
+    limit: usize,
+    taken: usize,
+    stopped: Option<(usize, usize)>,
+    source_function_id: usize,
+    call_sites: Vec<InstructionOrigin>,
+}
+
+impl StepCounter for &mut ConstantSteps {
+    fn step(&mut self) -> bool {
+        if self.taken == self.limit {
+            return false;
+        }
+        self.taken += 1;
+        true
+    }
+
+    fn stopped(&mut self, program: &BytecodeProgram, active: &[Activation<'_>], pc: usize) {
+        if let Some(current) = active.last()
+            && let Frame::Function(id) = current.frame
+        {
+            self.stopped = Some((id, pc));
+        }
+        // 診断には、初期化式から順にソースに書かれた関数呼び出しを載せます。
+        for activation in active {
+            if let Frame::Function(id) = activation.frame
+                && program.functions[id].lowering.is_none()
+            {
+                self.source_function_id = id;
+                self.call_sites.extend(activation.caller);
+            }
+        }
+    }
+}
+
+/// 初期化式とそこから呼び出した全関数で、実行に入った命令数を合計します。
+pub(crate) fn evaluate_constant_with_limit(
+    program: &BytecodeProgram,
+    limit: usize,
+) -> Result<(Value, usize), Box<ConstantEvalError>> {
+    evaluate_constant_at(program, 0, limit)
+}
+
+/// 指定した引数なし関数から、一つの定数の初期化式を評価します。
+pub(crate) fn evaluate_constant_at(
+    program: &BytecodeProgram,
+    function: usize,
+    limit: usize,
+) -> Result<(Value, usize), Box<ConstantEvalError>> {
+    let mut steps = ConstantSteps {
+        limit,
+        source_function_id: function,
+        ..Default::default()
+    };
+    let (function_id, instruction_index, cause) =
+        match execute_function_counted(program, function, Vec::new(), None, &mut steps) {
+            Ok((Some(value), _)) => return Ok((value, steps.taken)),
+            Ok((None, _)) => {
+                let (id, pc) = steps.stopped.expect("constant evaluator returns a value");
+                (id, pc, None)
+            }
+            Err(error) => (
+                error.function_id().unwrap_or(function),
+                error.instruction_index(),
+                Some(error),
+            ),
+        };
+    Err(Box::new(ConstantEvalError {
+        steps: steps.taken,
+        function_id,
+        source_function_id: steps.source_function_id,
+        instruction_index,
+        call_sites: steps.call_sites,
+        cause,
+    }))
+}
+
 /// コンパイル済みbytecode内の関数を、指定した引数で直接実行します。
 ///
 /// 正常終了時は戻り値と実行中の出力を返し、失敗時はそれまでの出力を
@@ -671,6 +778,16 @@ pub(crate) fn execute_function(
     function_id: usize,
     arguments: Vec<Value>,
     limit: Option<NonZeroU32>,
+) -> Result<(Option<Value>, String), VmError> {
+    execute_function_counted(program, function_id, arguments, limit, ())
+}
+
+fn execute_function_counted(
+    program: &BytecodeProgram,
+    function_id: usize,
+    arguments: Vec<Value>,
+    limit: Option<NonZeroU32>,
+    steps: impl StepCounter,
 ) -> Result<(Option<Value>, String), VmError> {
     let mut output = Capture::default();
 
@@ -687,6 +804,7 @@ pub(crate) fn execute_function(
             None,
             &Arguments::unconfigured(),
             limit,
+            steps,
         ),
     ) {
         Ok(value) => Ok((value.map(string_heap::freeze), output.0)),
@@ -797,6 +915,7 @@ impl<'a> Activation<'a> {
     }
 }
 enum FrameEvent {
+    StepLimit(usize),
     Call {
         function_id: usize,
         arguments: Vec<Value>,
@@ -811,7 +930,7 @@ fn execute_frame(
     output: &mut dyn Sink,
     heap: &mut StringHeap,
     arrays: &mut ArrayHeap<Value>,
-    input: &mut ExecutionInput<'_>,
+    input: &mut ExecutionInput<'_, impl StepCounter>,
 ) -> Result<Option<Value>, VmError> {
     let mut active = Vec::new();
     active
@@ -835,6 +954,10 @@ fn execute_frame(
             let event = execute_until_event(program, current, parents, output, heap, arrays, input)
                 .map_err(|e| caller.at(e))?;
             match event {
+                FrameEvent::StepLimit(pc) => {
+                    input.steps.stopped(program, &active, pc);
+                    return Ok(None);
+                }
                 FrameEvent::Call {
                     function_id,
                     arguments,
@@ -967,6 +1090,11 @@ fn execute_frame(
             }
         }
     })();
+    if let Err(error) = &result {
+        input
+            .steps
+            .stopped(program, &active, error.instruction_index());
+    }
     while let Some(frame) = active.pop() {
         if frame.counted {
             input.calls.as_mut().unwrap().leave();
@@ -1022,7 +1150,7 @@ fn execute_until_event(
     output: &mut dyn Sink,
     heap: &mut StringHeap,
     arrays: &mut ArrayHeap<Value>,
-    input: &mut ExecutionInput<'_>,
+    input: &mut ExecutionInput<'_, impl StepCounter>,
 ) -> Result<FrameEvent, VmError> {
     let frame = activation.frame;
     let instructions = activation.instructions;
@@ -1036,6 +1164,9 @@ fn execute_until_event(
         let instruction = instructions
             .get(pc)
             .ok_or_else(|| VmError::new(VmErrorKind::InstructionOutOfBounds, pc))?;
+        if !input.steps.step() {
+            return Ok(FrameEvent::StepLimit(pc));
+        }
 
         stack
             .try_reserve(1)
@@ -3042,6 +3173,110 @@ mod tests {
     }
 
     #[test]
+    fn constant_counts_instructions_across_calls_and_returns() {
+        let program = compile_to_bytecode(
+            "fn start() -> i64 { return outer(); }
+             fn outer() -> i64 { return leaf(); }
+             fn leaf() -> i64 { return 42; }",
+        )
+        .unwrap();
+        // Call を 2 回、整数の読み込みを 1 回、Return を 3 回実行します。
+        let (value, steps) = super::evaluate_constant_with_limit(&program, 6).unwrap();
+        assert_eq!(steps, 6);
+        assert!(matches!(value, Value::Integer(42, IntegerType::I64)));
+        let sites = [
+            program.functions[0].instructions[0].origin,
+            program.functions[1].instructions[0].origin,
+        ];
+        for (limit, function, pc) in [(0, 0, 0), (2, 2, 0), (3, 2, 1), (4, 1, 1), (5, 0, 1)] {
+            let error = super::evaluate_constant_with_limit(&program, limit).unwrap_err();
+            assert_eq!(error.steps, limit);
+            assert_eq!(error.function_id, function);
+            assert_eq!(error.source_function_id, function);
+            assert_eq!(error.instruction_index, pc);
+            assert_eq!(error.call_sites, &sites[..function]);
+            assert!(error.cause.is_none());
+        }
+    }
+
+    #[test]
+    fn constant_keeps_fault_and_call_sites_on_the_last_allowed_instruction() {
+        let program = compile_to_bytecode(
+            "fn start() -> i64 { return outer(); }
+             fn outer() -> i64 { return leaf(); }
+             fn leaf() -> i64 { return 1 / 0; }",
+        )
+        .unwrap();
+        let error = super::evaluate_constant_with_limit(&program, 5).unwrap_err();
+        assert_eq!(error.steps, 5);
+        assert_eq!(error.function_id, 2);
+        assert_eq!(error.instruction_index, 2);
+        assert_eq!(
+            error.call_sites,
+            [
+                program.functions[0].instructions[0].origin,
+                program.functions[1].instructions[0].origin,
+            ]
+        );
+        let fault = error.cause.unwrap();
+        assert_eq!(fault.kind(), VmErrorKind::DivisionByZero);
+        assert_eq!(fault, super::evaluate_constant(&program).unwrap_err());
+    }
+
+    #[test]
+    fn constant_uses_the_selected_initializer_and_reports_source_calls() {
+        let program = compile_to_bytecode(
+            "fn first() -> i64 { return 7; }
+             fn second() -> i64 { return choose(true); }
+             fn choose(flag: bool) -> i64 { return if flag { 1 / 0 } else { 1 }; }",
+        )
+        .unwrap();
+        let (value, steps) = super::evaluate_constant_at(&program, 0, 2).unwrap();
+        assert!(matches!(value, Value::Integer(7, IntegerType::I64)));
+        assert_eq!(steps, 2);
+        let error = super::evaluate_constant_at(&program, 1, 100).unwrap_err();
+        assert_eq!(error.source_function_id, 2);
+        let function = &program.functions[error.function_id];
+        assert!(function.lowering.is_some());
+        assert!(matches!(
+            function.instructions[error.instruction_index].kind,
+            InstructionKind::Divide(_)
+        ));
+        assert_eq!(
+            error.call_sites,
+            [program.functions[1].instructions[1].origin]
+        );
+        assert_eq!(error.cause.unwrap().kind(), VmErrorKind::DivisionByZero);
+    }
+
+    #[test]
+    fn only_limited_evaluation_stops_a_long_loop() {
+        let program = compile_to_bytecode(
+            "fn start() -> i64 { return count(); }
+             fn count() -> i64 {
+                 mut i: i64 = 0;
+                 while i < 20000 { i = i + 1; }
+                 return i;
+             }
+             print(start());",
+        )
+        .unwrap();
+        let error = super::evaluate_constant_with_limit(&program, 100_000).unwrap_err();
+        assert_eq!(error.steps, 100_000);
+        assert_eq!(error.function_id, 1);
+        assert_eq!(
+            error.call_sites,
+            [program.functions[0].instructions[0].origin]
+        );
+        assert!(error.cause.is_none());
+        assert!(matches!(
+            super::evaluate_constant(&program).unwrap(),
+            Value::Integer(20_000, IntegerType::I64)
+        ));
+        assert_eq!(run(&program).unwrap(), "20000\n");
+    }
+
+    #[test]
     fn executes_function_directly() {
         let program = crate::compile_to_bytecode(
             r#"
@@ -3104,6 +3339,7 @@ mod tests {
             let mut stdin = crate::runtime::input::unconfigured();
             let arguments = crate::runtime::arguments::Arguments::unconfigured();
             let mut input = super::ExecutionInput {
+                steps: (),
                 trace: None,
                 #[cfg(feature = "sqlite")]
                 database: None,
@@ -3176,6 +3412,7 @@ mod tests {
             &mut heap,
             &mut arrays,
             &mut crate::vm::ExecutionInput {
+                steps: (),
                 trace: None,
                 #[cfg(feature = "sqlite")]
                 database: None,

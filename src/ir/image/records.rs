@@ -347,14 +347,26 @@ pub(super) enum Data {
     ProcessSessions,
     ValueSelection,
     ConstantOperations,
+    ConstantFunctions,
 }
 
 impl Data {
+    pub(super) fn with_functions(self, has_const_fn: bool) -> Self {
+        if has_const_fn {
+            Self::ConstantFunctions
+        } else {
+            self
+        }
+    }
+
     pub(super) fn new(
         constants: &[constants::Declaration],
         entry: &str,
         imports: &[sources::ImportedFile],
     ) -> Self {
+        if constants.iter().any(|c| c.evaluation_steps.is_some()) {
+            return Self::ConstantFunctions;
+        }
         if constants.iter().any(|c| c.checked_expression.is_some()) {
             return Self::ConstantOperations;
         }
@@ -472,6 +484,7 @@ impl Data {
             Self::Clock => Some((IR_CLOCK, VM_CLOCK)),
             Self::ProcessSessions => Some((IR_PROCESS_SESSIONS, VM_PROCESS_SESSIONS)),
             Self::ValueSelection => Some((IR_VALUE_SELECTION, VM_VALUE_SELECTION)),
+            Self::ConstantFunctions => Some((IR_CONSTANT_FUNCTIONS, VM_CONSTANT_FUNCTIONS)),
             Self::ConstantOperations => Some((IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
             Self::ConstantMatches => Some((IR_CONSTANT_MATCHES, VM_CONSTANT_MATCHES)),

@@ -362,6 +362,7 @@ impl Signature {
             .collect();
         let value = read(&parameters[0]);
         FunctionDefinition {
+            is_const: false,
             name: dispatch_name(id),
             name_span: span,
             external: None,
