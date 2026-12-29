@@ -1112,7 +1112,7 @@ print(a);
 
 列挙値の `[string; 2]` にリテラルだけを入れた例は従来と同じ IR 22・VM 17 です。[1 個目の文字列を `concat` で作る例](../../src/ir/image/tests/enum_arrays.rs)では、選んだタグに対応する文字列の保持・解放も記録するため、IR 35・VM 30 を使います。
 
-[送信待ちのパケット](../../experiments/images/packet_queue.ceru)で、固定長と可変長の配列を一緒に扱ってみましょう。次のコマンドは IR を保存し、そのファイルから実行します。両方の `ir` を `vm` に替えると、同じ手順を VM でも試せます。
+[送信待ちのパケット](../../experiments/images/packet_queue.ceru)で、固定長と可変長の配列を一緒に扱ってみましょう。この例は `const fn header` にパケット番号とデータの長さを渡して、コンパイル時に 2 バイトのヘッダーを作ります。読込み時にヘッダーを再計算するため、この例では IR 65・VM 58 を使います。次のコマンドは IR を保存し、そのファイルから実行します。両方の `ir` を `vm` に替えると、同じ手順を VM でも試せます。
 
 ```sh
 cerune build ir experiments/images/packet_queue.ceru --include-sources -o queue.json

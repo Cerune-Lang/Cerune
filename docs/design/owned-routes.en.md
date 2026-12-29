@@ -1112,7 +1112,7 @@ The development compiler can copy a string alongside a row, or several rows of t
 
 An enum with a `[string; 2]` field containing two literals still uses IR 22 and VM 17 in the literal-only example. [Building the first string with `concat`](../../src/ir/image/tests/enum_arrays.rs) uses IR 35 and VM 30 to record the retain and release operations for the active variant.
 
-Try the [packet queue](../../experiments/images/packet_queue.ceru) to see fixed and dynamic arrays in the same record. Save the IR and run it from the file. To use the VM, replace `ir` with `vm` in both commands.
+Try the [packet queue](../../experiments/images/packet_queue.ceru) to see fixed and dynamic arrays in the same record. At compile time, `const fn header` takes the packet number and payload length and returns two bytes. This example uses IR 65 and VM 58 so the loader can recompute the headers. Save the IR and run it from the file. To use the VM, replace `ir` with `vm` in both commands.
 
 ```sh
 cerune build ir experiments/images/packet_queue.ceru --include-sources -o queue.json

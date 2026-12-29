@@ -4,8 +4,16 @@ type Packet {
     payload: [u8]
 }
 
-first: = Packet { header: [7u8, 2u8], payload: array_copy([65u8, 66u8]) };
-second: = Packet { header: [8u8, 1u8], payload: array_copy([67u8]) };
+const fn header(number: u8, length: i64) -> [u8; 2] {
+    return [number, u8(length)];
+}
+
+const AB: [u8; 2] = [65u8, 66u8];
+const C: [u8; 1] = [67u8];
+const FIRST: [u8; 2] = header(7u8, array_len(AB));
+const SECOND: [u8; 2] = header(8u8, array_len(C));
+first: = Packet { header: FIRST, payload: array_copy(AB) };
+second: = Packet { header: SECOND, payload: array_copy(C) };
 
 mut queue: [Packet] = array_repeat::<Packet>(first, 0);
 array_reserve(queue, 1);
