@@ -1,0 +1,27 @@
+import "std:collections::sort" as sort;
+import "std:string::order" as order;
+
+type Symbol {
+    name: string,
+    line: i64,
+}
+
+fn at(name: string, line: i64) -> Symbol {
+    return Symbol { name: name, line: line };
+}
+
+fn by_name(left: Symbol, right: Symbol) -> bool {
+    return order::less(left.name, right.name);
+}
+
+// ソースを上から読んで、名前と行番号を記録します。
+symbols: = [at("size", 3), at("add", 7), at("size", 10), at("append", 11), at("add", 12)];
+
+// 名前順に元の添字をたどります。同じ名前の行は出現順に並びます。
+indices: [i64] = sort::stable_indices_by(borrow symbols, fn by_name);
+for (index: i64 in borrow indices) {
+    print((index, symbols[index].name, symbols[index].line));
+}
+
+// 元の配列の先頭には、3 行目の size が残っています。
+print(symbols[0]);

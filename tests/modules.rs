@@ -77,6 +77,10 @@ mod field_lookup;
 mod integer_format;
 #[path = "modules/ordered_lookup.rs"]
 mod ordered_lookup;
+#[path = "modules/stable_order.rs"]
+mod stable_order;
+#[path = "modules/string_order.rs"]
+mod string_order;
 #[path = "modules/time.rs"]
 mod time;
 #[path = "modules/values.rs"]

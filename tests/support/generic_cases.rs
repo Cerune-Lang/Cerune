@@ -25,6 +25,17 @@ const NUMBERS: &[(&str, &str)] = &[
 
 pub const STRINGS: &[(&str, &str)] = &[
     (
+        include_str!("../../examples/symbol_order.ceru"),
+        concat!(
+            "(1, \"add\", 7)\n",
+            "(4, \"add\", 12)\n",
+            "(3, \"append\", 11)\n",
+            "(0, \"size\", 3)\n",
+            "(2, \"size\", 10)\n",
+            "{name: \"size\", line: 3}\n",
+        ),
+    ),
+    (
         r#"type Samples { data:[i64] }
         fn add(values:Samples)->Samples {
             return Samples{data:array_append(values.data,99)};
