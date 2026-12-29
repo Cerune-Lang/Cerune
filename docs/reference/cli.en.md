@@ -237,7 +237,7 @@ The development compiler uses the first matching row from the top. A `const fn` 
 | Bundled modules totaling over 32 KiB | 51 | 45 |
 | Only the IR 35 JSON exceeds 1 MiB and fits in 2 MiB, as in the [packet reader](../design/owned-routes.en.md#decode-a-selected-range-of-bytes) | 55 | 30 (1 MiB limit) |
 
-The development compiler can save calls through `invoke` in IR 70 and VM 63 when the function returns a value and each function type has a single possible target. The parameter types in order and the return type determine the function type. A function can take zero arguments or a mix of argument types.
+In IR 70 and VM 63, the development compiler can save 1 to 16 targets for each function type used with `invoke`. Functions can return a value or `void`. The parameter types in order and the return type determine the function type. A function can take zero arguments or a mix of argument types.
 
 This example passes the named function `fn by_name` to `sort::stable_indices_by` to sort by name. Both `run-image` commands print the two `"add"` entries in their original order, line 7 followed by line 12.
 
@@ -248,9 +248,12 @@ cerune build vm examples/symbol_order.ceru --include-sources -o symbol_order.vm.
 cerune run-image vm symbol_order.vm.json
 ```
 
-To capture numbers, booleans or strings in an anonymous function, list each variable by name and type in `[]`. Replace every occurrence of `symbol_order` in the commands above with `thresholds` to try the [readings example](../../examples/thresholds.ceru). Both `above(18)` and `above(22)` use the same function body with different thresholds. The program prints the number of readings above each threshold, `4` followed by `2`.
+To capture numbers, booleans or strings in an anonymous function, list each variable by name and type in `[]`. Each function definition counts as one target even when it captures different values. Replace every occurrence of `symbol_order` in the commands above with `thresholds` or `visit_lines` to try these examples.
 
-Image support is still pending for multiple targets of one function type, calls through function values that return `void`, and `attempt`. Run these programs from source with `cerune run`.
+- In the [readings example](../../examples/thresholds.ceru), `above(18)` and `above(22)` use the same anonymous function with different thresholds. The program prints the number of readings above each threshold, `4` followed by `2`.
+- In the [line printing example](../../examples/visit_lines.ceru), `fn(i64, string) -> void` has two targets. `plain` prints each line as text. `numbered` includes the captured file name and the line number, printing `("ops.txt", 2, "")` for the blank line.
+
+Until images support `attempt`, run programs that use it from source with `cerune run`.
 
 Save the packet example with `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json`. Run `cerune inspect-image vm packet.vm.json` and look for `58` in the `format_version` row.
 

@@ -173,8 +173,8 @@ The [v0.12.0 table](https://github.com/Cerune-Lang/Cerune/blob/v0.12.0/docs/desi
 | [Arguments to constant functions](#pass-the-selected-integer-to-a-constant-function) | A constant initializer can pass the `i64` selected by a `match` on an enum value to a `const fn`. |
 | [Constant functions that use strings](#reload-an-array-of-packet-labels) | Parameters and results can have types such as `string` and `[string; 2]`. Use `concat` to join strings and `byte_len` to count bytes in the function body. |
 | [Constant functions that use records](#reload-a-packet-of-temperature-readings) | A function can take a record declared with `type`, read its fields and return a new record. |
-| [Calling a function value](#pass-and-call-a-function-value) | Each function type called through `invoke` has one target that returns a value. It can be a named function or a closure that captures numbers, booleans or strings. Arguments and results can be numbers, booleans, strings, tuples, records or enums. |
-| Current limits | The writer rejects a `concat` result inside a two-dimensional enum field such as `[[string; 1]; 1]`. [#733](https://github.com/Cerune-Lang/Cerune/issues/733) covers network, database and C calls. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) tracks calls with multiple candidates, calls through `invoke` that return `void` and `attempt`. |
+| [Calling a function value](#pass-and-call-a-function-value) | Each function type used with `invoke` can have 1–16 named functions or closures. They may return a value or `void`. Closures can capture numbers, booleans or strings. Arguments and results can be numbers, booleans, strings, tuples, records or enums. |
+| Current limits | The writer rejects a `concat` result inside a two-dimensional enum field such as `[[string; 1]; 1]`. [#733](https://github.com/Cerune-Lang/Cerune/issues/733) covers network, database and C calls. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) tracks `attempt`. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
 ### Compare aggregate values in a saved program
@@ -847,7 +847,7 @@ v0.12.0 writes formats through IR 26 and VM 21. Use the development compiler for
 | [A `const fn` uses a string or a fixed array of strings in a parameter, result or expression](#reload-an-array-of-packet-labels) (development compiler) | 67 | 60 |
 | [A `const fn` uses a record declared with `type` in a parameter, result or expression](#reload-a-packet-of-temperature-readings) (development compiler) | 68 | 61 |
 | [A `const fn` uses an enum, including one in an array or record](#count-the-missing-bytes-in-a-packet) (development compiler) | 69 | 62 |
-| [Call a function that returns a value with `invoke`](#pass-and-call-a-function-value) (development compiler) | 70 | 63 |
+| [Call a function with `invoke`](#pass-and-call-a-function-value) (development compiler) | 70 | 63 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -1180,7 +1180,7 @@ cerune run-image vm symbols.vm.json
 
 Both runs start with `(1, "add", 7)` and `(4, "add", 12)`. The two entries for `add` keep their original order at indices 1 and 4. The last line prints `symbols[0]`, showing that `size` from line 3 is still the first entry.
 
-The development compiler can save calls through `invoke` when each function type has one possible target. In this example the only function passed as a `fn(Symbol, Symbol) -> bool` is `by_name`. IR 70 and VM 63 store the candidate name and the helper `$invoke_0` that forwards the arguments. Entering `by_name` adds one level of call depth.
+The development compiler can save 1–16 targets per function type. In this example the only function passed as a `fn(Symbol, Symbol) -> bool` is `by_name`. IR 70 and VM 63 store the candidate name and the helper `$invoke_0` that forwards the arguments. Entering `by_name` adds one level of call depth.
 
 Both arguments have type `Symbol`. Swapping them would still pass a type check, but would reverse the name order. Each reader checks that the helper calls the named function and passes all arguments in the order it received them. The [loader and execution tests](../../src/ir/image/tests/named_dispatch.rs) check that changing the target or reversing the arguments stops loading before execution.
 
@@ -1198,6 +1198,16 @@ cerune run-image vm thresholds.vm.json
 Each run captures the two thresholds as it executes. It prints `4` for the number of readings above 18 and `2` for those above 22. The call to `count` uses the first level of call depth and the closure uses the second. A limit of one stops execution at `invoke` on line 10 before either count appears.
 
 Both `limit` and the reading have type `i64`. Each loader checks that the helper extracts captures in declaration order and passes them before the arguments supplied by the caller. In the [library search example](../../examples/first_alert.ceru), the application declares the capture and the standard module contains `invoke`. The [tests for both formats](../../src/ir/image/tests/captured_dispatch.rs) also check that a changed declaration site, reordered values or a missing string release stops loading before execution.
+
+#### Choose a function at run time
+
+The [counting example](../../examples/count_matching.ceru) visits the same array twice. First `even` finds four even numbers. Then `positive` finds two positive numbers. The saved program runs `choose` and applies only the selected predicate to each element.
+
+The development compiler sorts the targets for each function type by name and numbers them from zero. Capturing different values in the same closure body still counts as one target. Both readers check the [mapping from numbers to targets](../../src/ir/image/tests/multiple_dispatch.rs) and verify that control returns to the caller after the selected function finishes. A branch that continues into the next candidate would run two functions for one call.
+
+The [line printing example](../../examples/visit_lines.ceru) passes a `fn(i64, string) -> void` to `visit`. The first pass prints each line as written. The second adds a file name and line number, including line 2 for the empty string. The [output and failure tests](../../src/ir/image/tests/void_dispatch.rs) cover argument evaluation order, output before a stop and the order of string releases after a call.
+
+The VM image allows up to 256 slots per function or entry body for arguments, local variables and temporary values. In the [test with 16 closures capturing the same string](../../src/ir/image/tests/multiple_slots.rs), creating all closures in the entry body takes 321 slots with the current compiler. Moving each creation into its own function reduces the entry to 49 slots. Both IR and VM then replay the lines `id-0` through `id-15`.
 
 ### Copy dynamic rows inside fixed arrays
 

@@ -272,7 +272,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [product_arrays.ceru](product_arrays.ceru) | 構造体を配列に並べ、最も近い点を探す。配列のコピーも確認する |
 | [function_values.ceru](function_values.ceru) | 構造体と入れ子の固定長配列を、関数へ値として渡して受け取る |
 | [count_matching.ceru](count_matching.ceru) | 数え方を選ぶ関数を渡し、同じ配列で偶数と正の数を数える |
-| [thresholds.ceru](thresholds.ceru) | 二つの基準値をクロージャに保存し、測定値を数える |
+| [thresholds.ceru](thresholds.ceru) | 同じ無名関数に異なる基準値を取り込み、それぞれを超える測定値を数える |
+| [visit_lines.ceru](visit_lines.ceru) | `visit` に渡す関数を替えて、各行の本文を表示した後にファイル名と行番号を添えて表示する（[保存と再実行](../docs/reference/cli.ja.md#保存した計算を実行する)） |
 | [packet_counter.ceru](packet_counter.ceru) | u64の最上位ビット、u8のフラグ、不変の文字列を構造体で渡し、自前エンコーダで実行する |
 | [packet_fields.ceru](packet_fields.ceru) | 先頭の4バイトから名前の長さを読み、UTF-8 の文字の途中で切れる場合とヘッダーが短い場合を見分ける |
 | [native_values.ceru](native_values.ceru) | u64・整数・小数・文字列・構造体を混在する4引数で渡し、Windows/Linuxの実行と機械語までを辿る |
@@ -338,6 +339,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `generic_inference.ceru` | `空 → 3 → 3 → 255` |
 | `count_matching.ceru` | 偶数が4個、正の数が2個 |
 | `thresholds.ceru` | 18を超える値が4件、22を超える値が2件 |
+| `visit_lines.ceru` | `add` → 空行 → `load` → `("ops.txt", 1, "add")` → `("ops.txt", 2, "")` → `("ops.txt", 3, "load")` |
 | `generic_constraints.ceru` | `100 → 1 → 1.5 → 0.25` |
 | `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |

@@ -237,7 +237,7 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 | 合計32 KiBを超える標準モジュール | 51 | 45 |
 | [パケットから名前を読む例](../design/owned-routes.ja.md#必要な区間だけを文字列にする)のように、IR 35 の JSON だけが 1 MiB を超え、2 MiB 以内に収まる場合 | 55 | 30（上限 1 MiB） |
 
-開発版の IR 70 と VM 63 では、`invoke` で呼ぶ関数が値を返し、関数の型ごとに呼び出し先が 1 つに決まるときに保存できます。関数の型は、引数の型とその順序、戻り値の型で決まります。引数は 0 個でも、異なる型の組み合わせでもかまいません。
+開発版の IR 70 と VM 63 では、`invoke` の呼び出し先を関数の型ごとに 1〜16 個保存できます。値を返す関数と `void` の関数が対象です。関数の型は、引数の型とその順序、戻り値の型で決まります。引数は 0 個でも、異なる型の組み合わせでもかまいません。
 
 次の例では、名前付き関数 `fn by_name` を `sort::stable_indices_by` に渡して名前順に並べます。どちらの `run-image` でも、同じ名前 `"add"` の行番号が 7、12 の順に表示されます。
 
@@ -248,9 +248,12 @@ cerune build vm examples/symbol_order.ceru --include-sources -o symbol_order.vm.
 cerune run-image vm symbol_order.vm.json
 ```
 
-無名関数に数値・真偽値・文字列を取り込むには、`[]` に変数名と型を明記します。上のコマンドの `symbol_order` をすべて `thresholds` に替えると、[測定値の例](../../examples/thresholds.ceru)を試せます。`above(18)` と `above(22)` は同じ関数に異なるしきい値を取り込みます。各しきい値を超えた件数が `4`、`2` の順に表示されます。
+無名関数に数値・真偽値・文字列を取り込むには、`[]` に変数名と型を明記します。同じ関数の定義は、取り込む値が違っても 1 候補と数えます。上のコマンドの `symbol_order` をすべて `thresholds` または `visit_lines` に替えると、次の 2 例を試せます。
 
-同じ関数型で複数の呼び出し先を使い分ける場合や、`void` を返す関数値を呼ぶ場合、`attempt` を使う場合は、保存に対応するまで `cerune run` でソースから実行してください。
+- [測定値の例](../../examples/thresholds.ceru)では、`above(18)` と `above(22)` が同じ無名関数に異なるしきい値を取り込みます。各しきい値を超えた件数が `4`、`2` の順に表示されます。
+- [行を表示する例](../../examples/visit_lines.ceru)では、`fn(i64, string) -> void` の候補が 2 つあります。`plain` は各行の本文を表示します。`numbered` は取り込んだファイル名と行番号を添え、空行も `("ops.txt", 2, "")` と表示します。
+
+`attempt` を使うプログラムは、保存に対応するまで `cerune run` でソースから実行してください。
 
 `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json` で送信長の例を保存します。`cerune inspect-image vm packet.vm.json` を実行すると、`format_version` の行に `58` と表示されます。
 

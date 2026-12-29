@@ -272,7 +272,8 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [product_arrays.ceru](product_arrays.ceru) | arrays of structs, nearest-point search, and array value copies |
 | [function_values.ceru](function_values.ceru) | passing and returning structs and nested fixed arrays as values |
 | [count_matching.ceru](count_matching.ceru) | Pass a predicate to count even and positive values in the same array |
-| [thresholds.ceru](thresholds.ceru) | Save two thresholds in closures and count readings above each |
+| [thresholds.ceru](thresholds.ceru) | Capture different thresholds with the same anonymous function and count readings above each |
+| [visit_lines.ceru](visit_lines.ceru) | Pass two functions to `visit` to print the same lines first as plain text and then with a file name and line number ([save and replay](../docs/reference/cli.en.md#run-a-saved-program)) |
 | [packet_counter.ceru](packet_counter.ceru) | Pass a high-bit u64 sequence, u8 flags, and immutable text in a product; run with the Cerune encoder |
 | [packet_fields.ceru](packet_fields.ceru) | Read a four-byte name length and distinguish a cut through a UTF-8 character from a truncated header |
 | [native_values.ceru](native_values.ceru) | Pass u64, integers, floats, strings, and structures through four mixed arguments; follow execution and machine code on Windows/Linux |
@@ -338,6 +339,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `generic_inference.ceru` | `空 → 3 → 3 → 255` |
 | `count_matching.ceru` | 4 even numbers and 2 positive numbers |
 | `thresholds.ceru` | 4 readings above 18 and 2 above 22 |
+| `visit_lines.ceru` | `add` → blank line → `load` → `("ops.txt", 1, "add")` → `("ops.txt", 2, "")` → `("ops.txt", 3, "load")` |
 | `generic_constraints.ceru` | `100 → 1 → 1.5 → 0.25` |
 | `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
