@@ -96,6 +96,24 @@ fn dispatch_forwards_the_callers_one_owned_copy_to_the_selected_target() {
 }
 
 #[test]
+fn selecting_a_deferred_callback_from_a_record_evaluates_the_index_once() {
+    let source = r#"type Event { data:[i64] }
+        type Hooks<T> { close:[fn(T)->void;1] }
+        fn finish(x:Event)->void { print(x.data); }
+        fn index()->i64 { print(2); return 0; }
+        fn id<V>(v:V)->V { return v; }
+        fn read(x:u8)->u8 { return x; }
+        fn get<T,U>(p:(T,U),f:fn(T)->u8)->u8 { (a,_):=p; return invoke(f,a); }
+        hooks: = Hooks::<Event>{close:[fn finish]};
+        x: = Event{data:array_copy([7,8])};
+        print(1);
+        defer invoke(hooks.close[index()], x);
+        print(get((10,id(true)),fn read));"#;
+    assert_eq!(compare(source, 32).unwrap(), "1\n2\n10\n[7, 8]\n");
+    failure(source, 31, "allocation-limit-exceeded", "1\n2\n");
+}
+
+#[test]
 fn tuple_payload_discards_skip_two_array_copies() {
     let direct = r#"enum Choice { Hit { pair: ([i64], i64) } }
         source: Choice = Choice::Hit { pair: (array_copy([5, 6]), 7) };

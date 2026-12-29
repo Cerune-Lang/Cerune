@@ -29,7 +29,7 @@ impl ConversionSyntax {
 /// ソースコード上のUTF-8バイト範囲を表します。
 ///
 /// `start` は範囲に含み、`end` は含みません。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Span {
     source_id: SourceId,
     start: usize,

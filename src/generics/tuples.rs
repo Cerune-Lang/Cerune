@@ -42,12 +42,40 @@ pub(super) fn contains_tuple(ty: &TypeRef) -> bool {
     }
 }
 
+fn array_leaf(ty: &TypeRef) -> &TypeRefKind {
+    let mut leaf = &ty.kind;
+    while let TypeRefKind::Array { element, .. }
+    | TypeRefKind::DynamicArray { element }
+    | TypeRefKind::ArrayConstant { element, .. } = leaf
+    {
+        leaf = &element.kind;
+    }
+    leaf
+}
+
 pub(super) fn element_type(ty: TypeRef) -> Option<TypeRef> {
     match ty.kind {
         TypeRefKind::Array { element, .. }
         | TypeRefKind::ArrayConstant { element, .. }
         | TypeRefKind::DynamicArray { element } => Some(*element),
         _ => None,
+    }
+}
+
+// A missing argument matters only to parameter types that mention it.
+// For example, in mix<T, U>(pair: T, other: U), T can already be known
+// from a callback while U still needs a nested call to be expanded.
+fn mentions(ty: &TypeRef, name: &str) -> bool {
+    use TypeRefKind as K;
+    match &ty.kind {
+        K::Named(n) => n == name,
+        K::Applied(a) => a.arguments.iter().any(|t| mentions(t, name)),
+        K::Array { element, .. } | K::DynamicArray { element } => mentions(element, name),
+        K::ArrayConstant { element, constant } => constant.name == name || mentions(element, name),
+        K::Function { parameters, result } => {
+            parameters.iter().any(|t| mentions(t, name))
+                || matches!(result.as_ref(), ReturnTypeRef::Value(t) if mentions(t, name))
+        }
     }
 }
 
@@ -145,22 +173,31 @@ impl Expander<'_> {
         for (i, field) in fields.iter_mut().enumerate() {
             let hint = hints.as_ref().map(|ts| &ts[i]);
             self.expr_expected(&mut field.value, hint)?;
-            let mut ty = match hint {
-                Some(ty) => ty.clone(),
-                None => self.value_type(&field.value)?.ok_or_else(|| {
-                    Diagnostic::new(
-                        format!(
-                            "cannot infer tuple element {}; specify the tuple type",
-                            i + 1
-                        ),
-                        field.value.span,
-                    )
-                })?,
-            };
-            ty.span = field.value.span;
-            items.push(ty);
+            items.push(self.tuple_item(&field.value, hint, i)?);
         }
         self.tuple_type(&mut items, span)
+    }
+
+    fn tuple_item(
+        &mut self,
+        value: &Expr,
+        hint: Option<&TypeRef>,
+        i: usize,
+    ) -> Result<TypeRef, Diagnostic> {
+        let mut ty = match hint {
+            Some(ty) => ty.clone(),
+            None => self.value_type(value)?.ok_or_else(|| {
+                Diagnostic::new(
+                    format!(
+                        "cannot infer tuple element {}; specify the tuple type",
+                        i + 1
+                    ),
+                    value.span,
+                )
+            })?,
+        };
+        ty.span = value.span;
+        Ok(ty)
     }
 
     // Like semantic::integer_hint, follow arithmetic before applying numeric defaults.
@@ -310,14 +347,8 @@ impl Expander<'_> {
             return None;
         }
         let ty = self.evidence(expr)?;
-        let mut leaf = &ty.kind;
-        while let TypeRefKind::Array { element, .. }
-        | TypeRefKind::DynamicArray { element }
-        | TypeRefKind::ArrayConstant { element, .. } = leaf
+        if matches!(array_leaf(&ty), TypeRefKind::Named(n) if n == TUPLE || self.generic_type(n).is_some())
         {
-            leaf = &element.kind;
-        }
-        if matches!(leaf, TypeRefKind::Named(n) if self.generic_type(n).is_some()) {
             return None;
         }
         Some(ty)
@@ -371,12 +402,12 @@ impl Expander<'_> {
         })
     }
 
-    pub(super) fn parameter_hint(
+    pub(super) fn parameter_hint<'b>(
         &mut self,
         name: &str,
         index: usize,
         arg: &Expr,
-        explicit: &[GenericArgument],
+        arguments: impl ExactSizeIterator<Item = Option<&'b GenericArgument>>,
     ) -> Result<Option<TypeRef>, Diagnostic> {
         if !needs_context(arg) {
             return Ok(None);
@@ -387,13 +418,28 @@ impl Expander<'_> {
         let Some(p) = f.parameters.get(index) else {
             return Ok(None);
         };
-        let mut ty = p.type_ref.clone();
-        if !f.generic_parameters.is_empty() {
-            if explicit.len() != f.generic_parameters.len() {
+        self.specialized_hint(&p.type_ref.clone(), f.generic_parameters, arguments)
+    }
+
+    fn specialized_hint<'b>(
+        &mut self,
+        pattern: &TypeRef,
+        params: &[GenericParameter],
+        arguments: impl ExactSizeIterator<Item = Option<&'b GenericArgument>>,
+    ) -> Result<Option<TypeRef>, Diagnostic> {
+        let mut ty = pattern.clone();
+        if !params.is_empty() {
+            if arguments.len() != params.len() {
                 return Ok(None);
             }
             let mut substitutions = HashMap::new();
-            for (p, a) in f.generic_parameters.iter().zip(explicit) {
+            for (p, a) in params.iter().zip(arguments) {
+                let Some(a) = a else {
+                    if mentions(&ty, &p.name) {
+                        return Ok(None);
+                    }
+                    continue;
+                };
                 let arg = match a {
                     GenericArgument::Type(t) if p.length => {
                         Argument::Length(self.length_argument(t)?)
@@ -415,6 +461,37 @@ impl Expander<'_> {
             self.ty(&mut ty)?;
         }
         Ok(Some(ty))
+    }
+
+    // A direct tuple may have some known columns even though another
+    // column still contains an unexpanded call. Expand each value once.
+    pub(super) fn inferred_argument(
+        &mut self,
+        arg: &mut Expr,
+        pattern: &TypeRef,
+        parameters: &[GenericParameter],
+        types: &[Option<GenericArgument>],
+    ) -> Result<Option<TypeRef>, Diagnostic> {
+        let hint = self.specialized_hint(pattern, parameters, types.iter().map(Option::as_ref))?;
+        if hint.is_none()
+            && let TypeRefKind::Applied(a) = &pattern.kind
+            && a.name == TUPLE
+            && let ExprKind::Construct {
+                type_name, fields, ..
+            } = &mut arg.kind
+            && type_name == TUPLE
+            && fields.len() == a.arguments.len()
+        {
+            let mut items = Vec::with_capacity(fields.len());
+            for (index, (field, item)) in fields.iter_mut().zip(&a.arguments).enumerate() {
+                let ty = self.inferred_argument(&mut field.value, item, parameters, types)?;
+                items.push(self.tuple_item(&field.value, ty.as_ref(), index)?);
+            }
+            *type_name = self.tuple_type(&mut items, arg.span)?;
+            return Ok(Some(named(type_name, arg.span)));
+        }
+        self.expr_expected(arg, hint.as_ref())?;
+        Ok(hint)
     }
 
     pub(super) fn field_hint(
@@ -461,10 +538,8 @@ impl Expander<'_> {
         let mut ty = field.type_ref.clone();
         // Never instantiate an unrelated generic type just to obtain a hint.
         if !contains_tuple(&ty)
-            && !matches!(
-                ty.kind,
-                TypeRefKind::Named(_) | TypeRefKind::Function { .. }
-            )
+            && !matches!(ty.kind, TypeRefKind::Named(_))
+            && !matches!(array_leaf(&ty), TypeRefKind::Function { .. })
         {
             return Ok(None);
         }

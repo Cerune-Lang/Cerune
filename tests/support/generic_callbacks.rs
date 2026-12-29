@@ -2,6 +2,63 @@ use super::value_selection::compare;
 use cerune_lang::{compile, compile_to_ir};
 
 #[test]
+fn deferred_invocation_keeps_a_signature_from_an_indexed_record_field() {
+    compare(
+        r#"type Event { id:u64 }
+        type Hooks<T> { close:[fn(T)->void;1] }
+        fn finish(x:Event)->void { print(x.id); }
+        fn index()->i64 { print(2); return 0; }
+        hooks: = Hooks::<Event>{close:[fn finish]};
+        print(1);
+        defer invoke(hooks.close[index()], Event{id:7});
+        print(3);"#,
+        "1\n2\n3\n7\n",
+    );
+}
+
+#[test]
+fn pending_tuple_names_and_repeated_field_lookups_preserve_concrete_types() {
+    compare(
+        r#"fn id<V>(x:V)->V{return x;}
+        fn keep<T,U>(x:T,other:U)->T{return x;}
+        print(keep(([(1u8,true)][0],false),(id(1u8),false)));"#,
+        "((1, true), false)\n",
+    );
+    let ir = compile_to_ir(
+        r#"type Row<T>{n:T}
+        type Hooks<T>{handlers:[fn(Row<T>)->void;1]}
+        fn read(r:Row<u8>)->void{print(r.n);}
+        h: = Hooks::<u8>{handlers:[fn read]};
+        a: = h.handlers;
+        print(array_len(a));"#,
+    )
+    .unwrap();
+    let row = ir
+        .type_definitions
+        .iter()
+        .filter_map(|ty| ty.generic_origin.as_ref())
+        .find(|origin| origin.template == "Row")
+        .unwrap();
+    assert_eq!(row.calls.len(), 2);
+}
+
+#[test]
+fn known_tuple_columns_survive_pending_types_and_lengths() {
+    compare(
+        r#"fn id<V>(x:V)->V { return x; }
+        fn read(x:u8)->u8 { return x; }
+        fn get<T,U>(p:(T,U),f:fn(T)->u8)->u8 { (a,_):=p; return invoke(f,a); }
+        fn nested<T,const N:i64>(p:((T,bool),[bool;N]),f:fn(T)->u8)->u8 {
+            ((a,_),_):=p;
+            return invoke(f,a);
+        }
+        print(get((10,id(true)),fn read));
+        print(nested(((20,false),id([true])),fn read));"#,
+        "10\n20\n",
+    );
+}
+
+#[test]
 fn callback_evidence_keeps_the_call_site_and_reuses_explicit_instances() {
     let src = r#"fn positive(x:u8)->bool { return x>0u8; }
         fn keep<T,U>(f:fn(T)->U)->fn(T)->U { return f; }
@@ -205,11 +262,12 @@ fn tuple_hints_keep_array_element_types_and_other_tuple_parameters() {
         fn read(p:(u8,bool))->u8 { (n,_): = p; return n; }
         fn mix<T,U,V>(x:T,f:fn(T)->U,other:V)->U { return invoke(f,x); }
         print(mix((9,true),fn read,(1u8,false)));
+        print(mix((10,true),fn read,(id(1u8),false)));
         type Row<T> { value:T }
         fn id<T>(x:T)->T { return x; }
         (rows,_): = id(([Row::<u8>{value:1}],true));
         print(rows[0].value);"#,
-        "8\n9\n1\n",
+        "8\n9\n10\n1\n",
     );
 }
 

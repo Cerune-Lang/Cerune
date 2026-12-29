@@ -362,6 +362,14 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             .map(Item::TypeDefinition),
     );
     expander.callables.finish(&mut output)?;
+    // Inferring a field and expanding its declaration can visit the same
+    // spelling. Keep source order and count that use once per concrete type.
+    for (_, origin) in &mut expander.type_origins {
+        if origin.calls.len() > 1 {
+            let mut seen = HashSet::new();
+            origin.calls.retain(|usage| seen.insert(usage.clone()));
+        }
+    }
     Ok(Lowered {
         type_origins: expander.type_origins,
         program: output,
@@ -1031,8 +1039,12 @@ impl Expander<'_> {
                     return Ok(());
                 }
                 for (index, argument) in call.arguments.iter_mut().enumerate() {
-                    let hint =
-                        self.parameter_hint(&call.name, index, argument, &call.generic_arguments)?;
+                    let hint = self.parameter_hint(
+                        &call.name,
+                        index,
+                        argument,
+                        call.generic_arguments.iter().map(Some),
+                    )?;
                     self.expr_expected(argument, hint.as_ref())?;
                 }
                 let name = self.instantiate(call, expr.span, false)?;
@@ -1124,7 +1136,7 @@ impl Expander<'_> {
                 } else {
                     let mut element = None;
                     for (index, arg) in arguments.iter_mut().enumerate() {
-                        let hint = self.parameter_hint(name, index, arg, &[])?;
+                        let hint = self.parameter_hint(name, index, arg, std::iter::empty())?;
                         self.expr_expected(arg, hint.as_ref().or(element.as_ref()))?;
                         if index == 0
                             && matches!(name.as_str(), "array_append" | "array_try_push")

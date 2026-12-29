@@ -221,8 +221,17 @@ impl Expander<'_> {
         if !pending.is_empty() {
             let types = self.tuple_call_hints(name, args, &known)?;
             for i in pending {
-                let hint = self.parameter_hint(name, i, &args[i], &types)?;
-                self.expr_expected(&mut args[i], hint.as_ref())?;
+                let f = &self.functions[name];
+                if let Some(p) = f.parameters.get(i) {
+                    self.inferred_argument(
+                        &mut args[i],
+                        &p.type_ref.clone(),
+                        f.generic_parameters,
+                        &types,
+                    )?;
+                } else {
+                    self.expr(&mut args[i])?;
+                }
                 known[i] = self.evidence(&args[i]);
             }
         }
@@ -237,7 +246,7 @@ impl Expander<'_> {
         name: &str,
         args: &[Expr],
         known: &[Option<TypeRef>],
-    ) -> Result<Vec<GenericArgument>, Diagnostic> {
+    ) -> Result<Vec<Option<GenericArgument>>, Diagnostic> {
         let f = &self.templates[name];
         let mut candidates = Candidates {
             parameters: &f.generic_parameters,
@@ -272,8 +281,7 @@ impl Expander<'_> {
         Ok(f.generic_parameters
             .iter()
             .map(|p| candidates.found.remove(&p.name))
-            .collect::<Option<Vec<_>>>()
-            .unwrap_or_default())
+            .collect())
     }
 
     fn literal_evidence(

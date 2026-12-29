@@ -58,6 +58,8 @@ print(apply(fn positive, 7));
 
 タプルや型引数のあるレコード、列挙値でも、関数の宣言から各要素の型を調べます。[型推論の試験](../../tests/support/generic_callbacks.rs)では、呼出しより後に宣言した `fn flip(pair: (u8, bool)) -> (bool, u8)` を `apply(fn flip, (7, false))` に渡します。`7` は `u8`、戻り値は `(false, 7)` です。別の例では `apply((first(), 255), keep(fn read))` の第2引数から `255` の型が `u8` に決まります。実行時は `first()`、`keep(fn read)` の順に一度ずつ評価します。
 
+たとえば `get<T,U>(p:(T,U), f:fn(T)->u8)` に `(10,id(true))` と `fn read` を渡します。`read` の引数が `u8` なら、先頭の `10` は `u8` です。次の要素は `id(true)` が返す `bool` になります。開発版で条件式や配列に包んだタプルの型を決められないときは、`(10u8,id(true))` と型を明記できます。
+
 [容量を確かめる試験](../../tests/dynamic_arrays.rs)では、`i64` を二つ持つ動的配列をレコード `x` に入れます。`touch(x)` でも `invoke(fn touch, x)` でも、元の配列に16バイト、引数に16バイトを使います。呼出し先を選ぶ補助関数は、用意した引数をそのまま選んだ関数に渡します。上限を31バイトにすると、どちらも引数 `x` の位置で止まり、`touch` の呼出し前に診断が出ます。
 
 [測定値の検索](../../examples/first_alert.ceru)では `over(18)` が基準値を保存した関数を返します。`position_if` が渡す引数は測定値一つです。基準値を変えても判定関数の型は `fn(i64) -> bool` のままです。

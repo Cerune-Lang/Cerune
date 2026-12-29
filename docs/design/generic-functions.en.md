@@ -58,6 +58,8 @@ The signature of `fn positive` gives `T = u8` and `U = bool`. The function `appl
 
 For tuples, generic records and enums, the compiler reads the element types from the declaration. The [inference tests](../../tests/support/generic_callbacks.rs) pass `fn flip(pair: (u8, bool)) -> (bool, u8)` to `apply(fn flip, (7, false))` before the declaration. The literal `7` has type `u8` and the call returns `(false, 7)`. In a second example, `apply((first(), 255), keep(fn read))`, the second argument gives `255` its type `u8`. At runtime `first()` runs before `keep(fn read)`, and each runs once.
 
+For example, pass `(10,id(true))` and `fn read` to `get<T,U>(p:(T,U), f:fn(T)->u8)`. If `read` takes a `u8`, the first item `10` has type `u8`. The second item takes the result type of `id(true)`, which is `bool`. If the development compiler cannot infer a tuple inside a conditional or an array, write the type explicitly as in `(10u8,id(true))`.
+
 The [allocation test](../../tests/dynamic_arrays.rs) puts a dynamic array of two `i64` values in a record `x`. Both `touch(x)` and `invoke(fn touch, x)` need 16 bytes for the original array and 16 for the argument. The dispatcher forwards that copy to the selected function. At a limit of 31 bytes both calls stop at the argument `x` before `touch` can print anything.
 
 In the [sensor example](../../examples/first_alert.ceru), `over(18)` returns a function that remembers a threshold. The only argument `position_if` passes is the reading. Changing the threshold preserves the signature `fn(i64) -> bool`.
