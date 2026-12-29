@@ -5,18 +5,67 @@ use cerune_lang::runtime::arguments::{Arguments, Limits};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
 
+mod expected_files;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
     schema: u32,
-    tests: BTreeMap<String, Case>,
+    tests: BTreeMap<String, Case<ManifestExpectation>>,
+}
+
+// The manifest accepts three ways to specify the same UTF-8 output.
+// Plans, workers and verification receipts all use Expectation.stdout.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ManifestExpectation {
+    termination: Termination,
+    stdout: Option<String>,
+    stdout_lines: Option<Vec<String>>,
+    stdout_file: Option<String>,
+    stop: Option<Stop>,
+}
+
+impl ManifestExpectation {
+    fn resolve(
+        self,
+        outputs: &mut expected_files::Outputs,
+        tests_file: &Path,
+    ) -> Result<Expectation, String> {
+        let stdout = match (self.stdout, self.stdout_lines, self.stdout_file) {
+            (Some(text), None, None) => text,
+            (None, Some(lines), None) => {
+                let mut text = String::new();
+                for (index, line) in lines.into_iter().enumerate() {
+                    if line.contains(['\r', '\n']) {
+                        return Err(format!(
+                            "expect.stdout_lines[{index}] contains CR or LF, use expect.stdout for embedded line breaks"
+                        ));
+                    }
+                    text.push_str(&line);
+                    text.push('\n');
+                }
+                text
+            }
+            (None, None, Some(path)) => outputs.read(tests_file, &path)?,
+            _ => return Err(
+                "specify exactly one of expect.stdout, expect.stdout_lines or expect.stdout_file"
+                    .into(),
+            ),
+        };
+        Ok(Expectation {
+            termination: self.termination,
+            stdout,
+            stop: self.stop,
+        })
+    }
 }
 
 pub use super::sqlite_fixture::SqliteFixture;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Case {
+pub struct Case<E = Expectation> {
     pub target: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub route: Option<Route>,
@@ -36,7 +85,29 @@ pub struct Case {
     pub sqlite: Option<SqliteFixture>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tcp: Option<super::tcp_fixture::TcpFixture>,
-    pub expect: Expectation,
+    pub expect: E,
+}
+
+impl Case<ManifestExpectation> {
+    fn resolve(
+        self,
+        outputs: &mut expected_files::Outputs,
+        tests_file: &Path,
+    ) -> Result<Case, String> {
+        Ok(Case {
+            target: self.target,
+            route: self.route,
+            routes: self.routes,
+            args: self.args,
+            stdin: self.stdin,
+            clock_samples_ns: self.clock_samples_ns,
+            array_heap_limit: self.array_heap_limit,
+            string_heap_limit: self.string_heap_limit,
+            sqlite: self.sqlite,
+            tcp: self.tcp,
+            expect: self.expect.resolve(outputs, tests_file)?,
+        })
+    }
 }
 
 // A test may exercise a smaller allocation limit without raising the worker's defaults.
@@ -53,7 +124,7 @@ pub(super) fn validate_heap_limits(array: Option<u64>, string: Option<u64>) -> R
     Ok(())
 }
 
-impl Case {
+impl<E> Case<E> {
     pub fn planned_routes(&self) -> &[Route] {
         self.routes.as_deref().unwrap_or(self.route.as_slice())
     }
@@ -253,6 +324,7 @@ pub(super) fn plan_for(
         return Err("unsupported test schema (expected 1)".into());
     }
     let mut tests = BTreeMap::new();
+    let mut outputs = expected_files::Outputs::default();
     let expanded = manifest.tests.values().any(|case| case.routes.is_some());
     for (name, mut case) in manifest.tests {
         if !identifier(&name) {
@@ -313,6 +385,9 @@ pub(super) fn plan_for(
                 .map_err(|e| format!("test {name}: clock_samples_ns: {e}"))?;
         }
         case.resolve_routes(expanded)
+            .map_err(|e| format!("test {name}: {e}"))?;
+        let case = case
+            .resolve(&mut outputs, tests_file)
             .map_err(|e| format!("test {name}: {e}"))?;
         case.expect
             .validate()
