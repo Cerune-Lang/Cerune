@@ -309,9 +309,14 @@ fn saved_argument_failures_keep_prior_output_location_and_trace() {
 
 #[test]
 fn pass_images_between_processes_without_files() {
+    const CAPTURE: &str = include_str!("../../examples/runtime_capture.ceru");
+    const CONDITIONS: &str = include_str!("../../examples/runtime_conditions.ceru");
+
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     for (src, ok) in [
+        (CAPTURE, true),
+        (CONDITIONS, true),
         (include_str!("../../experiments/images/display.ceru"), true),
         (
             include_str!("../../experiments/images/optional_byte.ceru"),
@@ -353,6 +358,27 @@ fn pass_images_between_processes_without_files() {
             );
             let image: serde_json::Value = serde_json::from_slice(&build.stdout).unwrap();
             assert_eq!(image["source_text"], src);
+            if [CAPTURE, CONDITIONS].contains(&src) {
+                let checked = pipe(
+                    dir,
+                    &["inspect-image", route, "--image-stdin", "--json"],
+                    &build.stdout,
+                );
+                assert!(
+                    checked.status.success() && checked.stderr.is_empty(),
+                    "{checked:?}"
+                );
+                let report: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
+                assert_eq!(
+                    report["format_version"],
+                    if route == "ir" { 71 } else { 64 }
+                );
+                assert_eq!(report["operations"], serde_json::json!(["stdout.print"]));
+                let files = &report["sources"]["files"];
+                assert_eq!(files[0]["name"], "<stdin>");
+                assert_eq!(files[1]["kind"]["module"], "std:runtime");
+                assert_eq!(files[2]["kind"]["module"], "std:result");
+            }
             let args = [
                 "run-image",
                 route,
