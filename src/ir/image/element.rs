@@ -138,6 +138,12 @@ impl Element {
         self.dimensions.contains(&Some(0))
     }
 
+    // A fixed field with these elements can be copied by value at a push.
+    // A dynamic row or string needs its own copy or retain instructions.
+    pub(super) fn plain_values(self) -> bool {
+        !self.dynamic_row() && matches!(self.leaf, Leaf::Scalar(kind) if kind != Scalar::String)
+    }
+
     pub(super) fn managed(self, layouts: &[super::records::Layout]) -> bool {
         self.leaf == Leaf::Scalar(Scalar::String)
             || self.dynamic_row()
