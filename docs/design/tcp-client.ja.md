@@ -22,7 +22,7 @@
 | 送信 | 順に書き込み、OS が受理したバイト数を返します。短い書込みの続きは未送信の先頭から送ります。相手が受信・保存したことまで示す数ではありません。 |
 | `receive(max)` | 1回の読取りで届いた分を返します。上限100に対して3バイト届けば、相手が接続を開いたままでも返事を送れます。TCPはメッセージの区切りを持たないため、複数回に分かれることがあります。 |
 | `receive_exact(count)` | 指定した個数になるまで TCP の分割をつないで読みます。先に EOF、時間切れ、読取りエラーが来たら、その時点までのバイト列を返します。個数ちょうどなら先読みせず、次の正の長さの受信で EOF を確認します。 |
-| 切断 | ローカルのソケットを閉じます。その後同じ名前で明示的に接続すると、新しいバイト列の先頭から通信できます。 |
+| 切断 | 切断用の票を取得する前は、接続名でローカルのソケットを閉じます。その後同じ名前で明示的に接続すると、新しいバイト列の先頭から通信できます。 |
 
 送受信の許可と上限を確かめてからソケットに触れます。各操作に設定した時間は、短い送受信や割込みが起きても、最初の要求から数えます。空の送受信はバイトを消費しません。相手が送信を終えたことを一度観測すると、以後の受信は EOF を返します。こちらから相手への送信は続けられます。
 
@@ -37,6 +37,39 @@
 `cerune run examples/network/echo.ceru --tcp-config tcp.json` で上記の設定を渡します。設定を省略すると `connect` は `Unregistered` を返します。プロジェクトでは `Cerune.permissions.toml` のアプリ欄に `tcp-targets = ["echo"]` を書き、`project plan` で確認した `--permissions-sha256` と設定ファイルを `project run` に渡します。アプリの一覧と設定ファイルの両方に載る名前を使用できます。
 
 HIR・MIR・SSA・VM で同じ例を実行できます。共通IRとバイトコードには `tcp.receive` と `tcp.receive_exact` が個別に現れます。Rust API の `Network::last_report()` で最後の操作、接続先の登録番号、呼出し元の NodeId・SourceId・Span、要求数・転送数、EOF、失敗理由を読めます。受信本文はプログラムが所有します。受信配列は通信前に確保し、配列の使用量上限に達した場合はそこで停止します。
+
+## 接続を別の関数に引き渡す
+
+開発版では `std:net::tcp::lease` を使って、接続を閉じる担当を決められます。たとえば接続を作った関数が `defer` で後片付けを予約し、準備が整ったら呼出し元に接続を渡す場合に使います。
+
+| 操作 | 成功したとき |
+| --- | --- |
+| `lease::claim(name)` | `connect`、`connect_tls`、`accept` で開いた接続に、切断用の `Ticket` を発行します。 |
+| `lease::transfer(name, ticket)` | 新しい `Ticket` を発行します。古い番号は、コピーや `defer` に保存したものも含めて失効します。 |
+| `lease::close(name, ticket)` | 指定の接続を閉じ、`tcp::Outcome` を返します。待受けは `server::close_listener` で終了します。 |
+
+次の関数は、呼出し側が開いた `echo` を引き受けます。引き渡しに成功すると、退出時の `release` は古い番号を使うため `PermissionDenied` を表示します。呼出し元は返された票の `status` を確かめ、`Ok` なら使用後にその票で接続を閉じます。移譲に失敗したときは元の票が有効で、退出時に接続を閉じます。
+
+```cerune
+import "std:net::tcp" as tcp;
+import "std:net::tcp::lease" as lease;
+
+fn release(ticket: lease::Ticket) -> void {
+    print(lease::close("echo", ticket).status);
+}
+
+fn handoff() -> lease::Ticket {
+    current: = lease::claim("echo");
+    if (current.status != tcp::Status::Ok {}) { return current; }
+    defer release(current);
+    return lease::transfer("echo", current);
+}
+```
+
+- `Ticket` には `status: tcp::Status` と `id: u64` が入ります。発行に失敗した場合の `id` は 0 です。`status` は発行時の結果を表し、操作のたびに接続名と現在有効な番号を照合します。一つの実行環境で番号は 1 から増え、使い切ると `AllocationFailed` を返します。番号は誤って古い接続を閉じるのを防ぐためのものです。接続先や転送量の権限は実行者の設定で決まります。
+- 通信は引き続き接続名で行います。票が有効な間の `tcp::disconnect`、重複した取得、別の接続や失効した票での操作は `PermissionDenied` です。切断後は `NotConnected`、未登録名は `Unregistered` です。同じ名前を開き直すと、切断の担当は未定に戻ります。
+- 非同期の送受信中は、`wait` 後も `poll` で回収するまで、取得・移譲・切断が `PermissionDenied` になります。取消を回収した後、平文 TCP は元の票で閉じられます。TLS は取消で接続を破棄するため `NotConnected` を返します。TLS の終了通知の送信に失敗した場合も、元の接続は閉じています。
+- `--trace-tcp` では呼出し位置と結果に加え、取得・移譲の成功時だけ `lease` に発行番号を記録します。3操作とも要求・転送バイト数は 0 です。[実行例と回帰試験](../../tests/tcp_client/lease.rs)では再接続先に届いたバイトまで調べます。
 
 ## 通信の順序とソース位置を読む
 
@@ -88,7 +121,11 @@ x86-64 Windows MSVC では生成とリンクに `x86_64-pc-windows-msvc` を指�
 
 受信では、生成したプログラムがランタイムに必要なバイト数を問い合わせ、Cerune配列を確保してからソケットを読みます。部分受信後の時間切れでも、読めたバイトは配列に残ります。`cerune_tcp_v1_last_report` で呼出し元の位置と転送数を再確認できます。[公開ヘッダ](../../src/runtime/net/abi/cerune_tcp_v1.h)
 
+C ABI の操作番号は取得 11、移譲 12、切断 13 です。入力の `count` には取得時に 0、移譲と切断時に現在の番号を渡します。操作 11・12 の結果と `last_report` の `requested` には発行番号、失敗時には 0 が入ります。C・LLVM・QBE はこのモジュールを含むと `cerune_tcp_v1_create_lease` を要求します。Native は入口から呼べる関数を調べ、[必要なライブラリ](secure-clients.ja.md)をリンク時に照合します。
+
 ## WATで動かす
+
+切断用の票を使うモジュールは `tcp_begin_v1` の位置に `tcp_begin_lease_v1` を要求します。対応するホストを使うと、取得と移譲で `tcp_execute_v1` の第2戻り値に発行番号が入ります。古いホストでは読み込み時に必要な import が分かります。
 
 同じ設定ファイルをRustの参照ホストに渡します。生成したモジュールが公開する関数は `main` だけです。
 
@@ -99,9 +136,9 @@ cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- echo.wat -
 
 | ホストが提供する関数 | 値の流れ |
 | --- | --- |
-| `tcp_begin_v1`・`tcp_chunk_v1` | WATが操作番号・要求数・呼出し元のNodeIdとソース範囲を渡し、接続名を8バイトずつ送る。各チャンクの先頭は整数の下位8ビット。 |
+| `tcp_begin_v1` または `tcp_begin_lease_v1` と `tcp_chunk_v1` | WATが操作番号・要求数・呼出し元のNodeIdとソース範囲を渡し、接続名を8バイトずつ送る。各チャンクの先頭は整数の下位8ビット。 |
 | `tcp_prepare_v1` | ホストが接続名と許可を照合し、必要な受信容量と送信本文を渡す必要があるかを返す。WATが受信配列を確保し、送信時は許可された本文をチャンクで渡す。 |
-| `tcp_execute_v1` | 予約した容量を渡すと、ホストが指定された操作を1回実行し、状態番号・転送数・EOFを返す。 |
+| `tcp_execute_v1` | 予約した容量を渡すと、ホストが指定された操作を1回実行し、状態番号・転送数・EOFを返す。取得・移譲では第2戻り値が発行番号になる。 |
 | `tcp_copy_v1`・`tcp_release_v1` | WATが受信済みの列から最大8バイトずつ取り出す。コピー後にホストの一時領域を解放する。同じ範囲を二度読んでもソケット上の次のバイトは消費されない。 |
 
 ホストが設定を省略したときは `Unregistered` が返ります。設定した接続先への送受信は他経路と同じRustランタイムが担当します。位置と件数はホストの `Session::last_report()` で再確認できます。スカラー関数の公開用WATライブラリでTCPを使うと、生成時に操作の位置を表示します。[経路比較試験](../../tests/tcp_client.rs)・[ランタイム試験](../../src/runtime/net/tests.rs)
@@ -160,7 +197,7 @@ cerune run examples/network/echo_server.ceru --tcp-config listener.json
 | `server::listen("inbox")` | 指定したアドレスで待受けを始めます。待受け中に再度呼ぶと、そのまま `Ok` を返します。 |
 | `server::accept("inbox")` | 接続を1件受け取ります。時間内に来なければ `TimedOut` を返し、次の呼出しで再び待てます。待受けの開始前は `NotConnected`、前の接続を使用中なら `AlreadyConnected` が返ります。 |
 | `tcp::receive_exact`・`tcp::send`・`tcp::disconnect` | 同じ名前で接続中の相手と通信します。切断後は次の接続を受け取れます。 |
-| `server::close_listener("inbox")` | 新しい接続の待受けを終えます。すでに受け取った接続は `disconnect` まで使えます。待受けが閉じていれば `Ok` が返ります。 |
+| `server::close_listener("inbox")` | 新しい接続の待受けを終えます。受け取った接続は引き続き使えます。票があれば `lease::close`、取得前なら `tcp::disconnect` で閉じます。待受けが閉じていれば `Ok` が返ります。 |
 
 `server` は `std:net::tcp::server`、`tcp` は `std:net::tcp` のimport名です。v2設定には発信用の `endpoints` と待受け用の `listeners` を両方書きます。登録名は全体で一意にします。発信用の名前で待受けようとすると `PermissionDenied` が返ります。登録アプリが待受けるには `Cerune.permissions.toml` の `tcp-listeners` に名前を書き、起動時に権限ファイルのSHA-256を指定します。登録だけではポートは開かず、最初の `listen` で開きます。
 

@@ -105,6 +105,8 @@ CLI で `requires a runtime built with --features tls` と表示されたら、�
 
 `build native` はアプリの入口から呼び出す関数をたどります。条件分岐のどちらかに `connect_tls` または `https::get` があれば、生成した Object が `cerune_tcp_v1_create_tls` を要求します。`std:net::tcp` を読み込んで平文の `connect` だけを使うアプリでは、従来のアーカイブを使えます。
 
+切断用の票を使える経路もあると、TLS と併用する場合は `cerune_tcp_v1_create_tls_lease`、平文だけなら `cerune_tcp_v1_create_lease` を要求します。TLS との併用時は引き続き設定 v3 を使います。下表は票を使わず TLS を呼ぶ場合の記録です。
+
 | 確認するファイル | TLS を使うときの値 |
 | --- | --- |
 | `runtime.json` | `external_symbols` に `cerune_tcp_v1_create_tls` が含まれる |

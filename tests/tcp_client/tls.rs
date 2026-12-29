@@ -578,16 +578,103 @@ print(array_len(reply.bytes) == 6 && reply.bytes[0] == 83u8 && reply.bytes[1] ==
             assert_eq!(rows[3]["transferred"], 6);
         }
     }
+    let ticket = dir.path().join("tls-ticket.ceru");
+    fs::write(&ticket, TICKET).unwrap();
+    for flags in [&[][..], &["--with-trace"]] {
+        let run = build(&ticket, flags);
+        check_ticket(&fixture, &mut run(), !flags.is_empty());
+    }
+}
+
+pub(super) fn packaged_ticket(program: &mut Command) {
+    check_ticket(&Fixture::new(), program, false);
+}
+
+pub(super) const TICKET: &str = r#"import "std:net::tcp" as tcp;
+import "std:net::tcp::lease" as lease;
+print(tcp::connect_tls("monitor").status);
+first: = lease::claim("monitor");
+second: = lease::transfer("monitor", first);
+print(lease::close("monitor", first).status);
+print(tcp::send("monitor", array_copy([1u8,0u8])).status);
+print(tcp::receive_exact("monitor", 7u64).transferred);
+print(lease::close("monitor", second).status);
+print(lease::close("monitor", second).status);"#;
+
+fn check_ticket(fixture: &Fixture, cmd: &mut Command, traced: bool) {
+    let (out, rows) = fixture.exchange(
+        cmd,
+        traced,
+        |_| {},
+        |mut stream| {
+            let mut request = [0; 2];
+            stream.read_exact(&mut request).unwrap();
+            assert_eq!(request, [1, 0]);
+            stream.write_all(b"XS3CRET").unwrap();
+            // A clean TLS shutdown delivers close_notify before the transport closes.
+            assert_eq!(stream.read(&mut [0; 1]).unwrap(), 0);
+        },
+    );
+    assert_eq!(
+        out,
+        "Ok{}\nPermissionDenied{}\nOk{}\n7\nOk{}\nNotConnected{}\n"
+    );
+    if !traced {
+        assert!(rows.is_empty());
+        return;
+    }
+    let expected = [
+        ("connect_tls", "Ok", None, 0),
+        ("claim", "Ok", Some(1), 0),
+        ("transfer", "Ok", Some(2), 0),
+        ("close", "PermissionDenied", None, 0),
+        ("send", "Ok", None, 2),
+        ("receive_exact", "Ok", None, 7),
+        ("close", "Ok", None, 0),
+        ("close", "NotConnected", None, 0),
+    ];
+    assert_eq!(rows.len(), expected.len());
+    for (row, (op, status, ticket, count)) in rows.iter().zip(expected) {
+        assert_eq!(row["operation"], op);
+        assert_eq!(row["status"], status);
+        assert_eq!(row.get("lease"), ticket.map(|id| json!(id)).as_ref());
+        assert_eq!(row["transferred"], count);
+    }
+}
+
+#[test]
+fn transferred_ticket_sends_one_clean_tls_shutdown() {
+    let fixture = Fixture::new();
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("tls-ticket.ceru");
+    fs::write(&entry, TICKET).unwrap();
+    for (route, flags) in [
+        ("run", &[][..]),
+        ("run-mir", &[]),
+        ("run-mir", &["--ssa"]),
+        ("run-vm", &[]),
+    ] {
+        for traced in [false, true] {
+            check_ticket(&fixture, &mut cli(route, flags, &entry), traced);
+        }
+    }
 }
 
 #[test]
 fn a_task_can_be_cancelled_and_collected_without_reusing_the_session() {
+    for owned in [false, true] {
+        let (program, expected) = super::tasks::cancellation(owned);
+        check_cancel(&program, expected);
+    }
+}
+
+fn check_cancel(program: &str, expected: &str) {
     let fixture = Fixture::new();
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("cancel.ceru");
     fs::write(
         &source,
-        super::tasks::SOURCE
+        program
             .replace("tcp::connect(", "tcp::connect_tls(")
             .replace("\"echo\"", "\"monitor\""),
     )
@@ -607,10 +694,7 @@ fn a_task_can_be_cancelled_and_collected_without_reusing_the_session() {
                 assert!(s.read(&mut [0; 1]).is_err());
             },
         );
-        assert_eq!(
-            out,
-            format!("{}NotConnected{{}}\n", super::tasks::THROUGH_COLLECTION)
-        );
+        assert_eq!(out, format!("{expected}NotConnected{{}}\n"));
         assert_eq!(rows.last().unwrap()["status"], "NotConnected");
     }
 }

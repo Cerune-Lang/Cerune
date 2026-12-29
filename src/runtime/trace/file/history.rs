@@ -134,14 +134,31 @@ impl History {
             if let Kind::Tcp {
                 operation,
                 http_code,
+                endpoint,
+                lease,
+                eof,
                 status,
                 requested,
                 transferred,
                 ..
             } = &fields.kind
             {
-                let get = *operation == crate::runtime::net::Operation::HttpsGet;
+                use crate::runtime::net::Operation;
+                let get = *operation == Operation::HttpsGet;
+                let issued = operation.returns_ticket() && matches!(status, super::TcpStatus::Ok);
                 if transferred > requested
+                    || lease.is_some() != issued
+                    || *lease == Some(0)
+                    || (operation.uses_lease()
+                        && (*requested != 0
+                            || *eof
+                            || endpoint.is_none()
+                                != matches!(
+                                    status,
+                                    super::TcpStatus::Failure(
+                                        crate::runtime::net::Failure::Unregistered
+                                    )
+                                )))
                     || match http_code {
                         Some(code) => !get || !(200..=599).contains(code),
                         None => get && matches!(status, super::TcpStatus::Ok),

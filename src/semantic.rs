@@ -2257,8 +2257,14 @@ fn check_call(
         if arguments.len() != wrapper.parameters.len() {
             return Err(Diagnostic::new("incorrect TCP argument count", name_span));
         }
-        for (arg, p) in arguments.iter().zip(&wrapper.parameters) {
-            if model.type_of_expr_expected(arg, bindings, Some(p.ty.clone()))? != p.ty {
+        use crate::runtime::net::Operation as Tcp;
+        for (index, (arg, p)) in arguments.iter().zip(&wrapper.parameters).enumerate() {
+            // The public wrapper accepts a Ticket. Only its numeric id crosses the host ABI.
+            let expected = match (op, index) {
+                (Tcp::Transfer | Tcp::Close, 1) => Type::Integer(IntegerType::U64),
+                _ => p.ty.clone(),
+            };
+            if model.type_of_expr_expected(arg, bindings, Some(expected.clone()))? != expected {
                 return Err(Diagnostic::new("incorrect TCP argument type", arg.span));
             }
         }

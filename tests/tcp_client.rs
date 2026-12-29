@@ -7,6 +7,9 @@ use std::{
     time::Duration,
 };
 
+#[path = "tcp_client/lease.rs"]
+mod lease;
+
 #[path = "tcp_client/tasks.rs"]
 mod tasks;
 
@@ -468,6 +471,35 @@ fn open(n: i64) -> void {
 "#;
     assert!(!generate(&format!("{unused}print(tcp::connect(\"echo\").status);")).contains(symbol));
     assert!(generate(&format!("{unused}open(1);")).contains(symbol));
+}
+
+#[test]
+fn native_selects_the_ticket_abi_even_when_tls_is_reached_first() {
+    let imports = r#"import "std:net::tcp" as tcp;
+import "std:net::tcp::lease" as lease;
+fn claim() -> void { print(lease::claim("echo").status); }
+fn secure() -> void { print(tcp::connect_tls("monitor").status); }
+"#;
+    for (calls, symbol) in [
+        (
+            "print(tcp::connect(\"echo\").status);",
+            "cerune_tcp_v1_create",
+        ),
+        ("claim();", "cerune_tcp_v1_create_lease"),
+        ("secure();", "cerune_tcp_v1_create_tls"),
+        ("claim(); secure();", "cerune_tcp_v1_create_tls_lease"),
+        ("secure(); claim();", "cerune_tcp_v1_create_tls_lease"),
+    ] {
+        let asm = cerune_lang::compile_to_x86_64_win_asm(&format!("{imports}{calls}")).unwrap();
+        let constructors: Vec<_> = asm
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .filter(|s| s.starts_with("cerune_tcp_v1_create"))
+            .collect();
+        assert!(
+            !constructors.is_empty() && constructors.iter().all(|s| *s == symbol),
+            "{calls} {constructors:?}"
+        );
+    }
 }
 
 #[test]

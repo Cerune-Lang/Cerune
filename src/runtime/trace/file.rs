@@ -193,6 +193,8 @@ enum Kind<S> {
         operation: crate::runtime::net::Operation,
         #[serde(skip_serializing_if = "Option::is_none")]
         http_code: Option<u16>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lease: Option<u64>,
         endpoint: Option<usize>,
         requested: u64,
         transferred: u64,
@@ -232,6 +234,7 @@ impl crate::runtime::net::Report {
             Kind::Tcp {
                 operation: self.operation,
                 http_code: self.http_code,
+                lease: self.lease,
                 endpoint: self.endpoint,
                 requested: self.requested,
                 transferred: self.transferred,

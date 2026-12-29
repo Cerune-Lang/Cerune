@@ -25,7 +25,7 @@ function $cerune_tcp_connect(l %path) {
   %ptr =l phi @empty 0, @check_empty %data
   %len =l phi @empty 0, @check_empty %n
   call $cerune_tcp_bytes(l %config, l %ptr, l %len)
-  %status =w call $cerune_tcp_v1_create(l @TARGET@, :cerune_tcp_bytes %config, l $cerune_tcp_context)
+  %status =w call $@TCP_CREATE@(l @TARGET@, :cerune_tcp_bytes %config, l $cerune_tcp_context)
   call $free(l %ptr)
   %invalid =w ceqw %status, 2
   jnz %invalid, @invalid_config, @done

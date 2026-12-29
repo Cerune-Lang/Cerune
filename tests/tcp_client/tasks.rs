@@ -1,15 +1,30 @@
 use super::*;
 use serde_json::Value;
 
-pub(super) const THROUGH_COLLECTION: &str = "Ok{}\nBusy{}\nPermissionDenied{}\nfalse\nCancelled{}\nCancelled{}\nPermissionDenied{}\n0\nUnknown{}\nUnknown{}\n";
+pub(super) fn cancellation(owned: bool) -> (String, &'static str) {
+    let source = SOURCE.replace("use_ticket()", if owned { "true" } else { "false" });
+    let expected = if owned {
+        "Ok{}\nOk{}\nBusy{}\nPermissionDenied{}\nfalse\nCancelled{}\nCancelled{}\nPermissionDenied{}\nPermissionDenied{}\nPermissionDenied{}\n0\nUnknown{}\nUnknown{}\n"
+    } else {
+        "Ok{}\nBusy{}\nPermissionDenied{}\nfalse\nCancelled{}\nCancelled{}\nPermissionDenied{}\nPermissionDenied{}\n0\nUnknown{}\nUnknown{}\n"
+    };
+    (source, expected)
+}
 
-pub(super) const SOURCE: &str = r#"
+const SOURCE: &str = r#"
+import "std:net::tcp::lease" as lease;
 import "std:task" as task;
 import "std:net::tcp" as tcp;
 import "std:net::tcp::task" as jobs;
 
 fn main() -> void {
     print(tcp::connect("echo").status);
+    owned: = use_ticket();
+    mut owner: = lease::Ticket { status: tcp::Status::NotConnected {}, id: 0u64 };
+    if owned {
+        owner = lease::claim("echo");
+        print(owner.status);
+    }
     pending: = jobs::receive_exact("echo", 2u64);
     print(jobs::receive("echo", 1u64).state);
     print(tcp::disconnect("echo").status);
@@ -17,6 +32,12 @@ fn main() -> void {
     print(jobs::wait(pending.id));
     print(jobs::wait(pending.id));
     print(tcp::disconnect("echo").status);
+    if owned {
+        print(lease::transfer("echo", owner).status);
+        print(lease::close("echo", owner).status);
+    } else {
+        print(lease::claim("echo").status);
+    }
     while true {
         match jobs::poll(pending.id) {
             task::Poll::<tcp::Outcome>::Pending {} => {},
@@ -29,15 +50,26 @@ fn main() -> void {
     }
     print(jobs::wait(pending.id));
     print(jobs::cancel(pending.id));
-    print(tcp::disconnect("echo").status);
+    if owned {
+        print(lease::close("echo", owner).status);
+    } else {
+        print(tcp::disconnect("echo").status);
+    }
 }
 "#;
 
 #[test]
 fn cancel_owned_transfer_then_close_once_across_executors() {
+    for owned in [false, true] {
+        let (program, expected) = cancellation(owned);
+        check_cancel(&program, expected);
+    }
+}
+
+fn check_cancel(program: &str, expected: &str) {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("cancel.ceru");
-    fs::write(&source, SOURCE).unwrap();
+    fs::write(&source, program).unwrap();
     let mut start_site = None;
     for (route, flags) in [
         ("run", &[][..]),
@@ -77,10 +109,7 @@ fn cancel_owned_transfer_then_close_once_across_executors() {
                 "{route} {flags:?}: {}",
                 String::from_utf8_lossy(&out.stderr)
             );
-            assert_eq!(
-                out.stdout,
-                format!("{THROUGH_COLLECTION}Ok{{}}\n").as_bytes()
-            );
+            assert_eq!(out.stdout, format!("{expected}Ok{{}}\n").as_bytes());
             listener.set_nonblocking(true).unwrap();
             let (mut client, _) = listener.accept().unwrap();
             client.set_nonblocking(false).unwrap();
@@ -115,7 +144,7 @@ fn cancel_owned_transfer_then_close_once_across_executors() {
                 start["end"].as_u64().unwrap() as usize,
             );
             assert_eq!(
-                &SOURCE[span.1..span.2],
+                &program[span.1..span.2],
                 r#"jobs::receive_exact("echo", 2u64)"#
             );
             assert_eq!(start_site.get_or_insert(span.clone()), &span);

@@ -105,6 +105,8 @@ If the CLI reports `requires a runtime built with --features tls`, rebuild the e
 
 `build native` follows calls from the program entry point. If either branch can call `connect_tls` or `https::get`, the object requires `cerune_tcp_v1_create_tls`. An application that imports `std:net::tcp` and uses only plain `connect` can keep using its original archive.
 
+If a reachable call also uses close tickets, the object requires `cerune_tcp_v1_create_tls_lease` for TLS or `cerune_tcp_v1_create_lease` for plain TCP. TLS still uses configuration v3. The table shows the TLS case without tickets.
+
 | File | What to check for TLS |
 | --- | --- |
 | `runtime.json` | `external_symbols` includes `cerune_tcp_v1_create_tls` |
