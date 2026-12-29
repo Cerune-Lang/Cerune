@@ -4,7 +4,7 @@
 
 [日本語](README.md) | English
 
-Cerune is an experimental programming language with static typing, direct IR execution, VM execution, and code generation in multiple formats.
+Cerune is an experimental, statically typed general-purpose language. Trace source expressions to instructions and compare results and failure locations across interpreters and generated code.
 
 [![CI](https://github.com/Cerune-Lang/Cerune/actions/workflows/ci.yml/badge.svg)](https://github.com/Cerune-Lang/Cerune/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Cerune-Lang/Cerune?label=release)](https://github.com/Cerune-Lang/Cerune/releases/latest)
@@ -12,7 +12,7 @@ Cerune is an experimental programming language with static typing, direct IR exe
 [![Prebuilt: Windows, Linux, macOS](https://img.shields.io/badge/prebuilt-Windows%20%7C%20Linux%20%7C%20macOS-555)](https://github.com/Cerune-Lang/Cerune/releases/latest)
 
 [Examples by type and purpose](examples/README.en.md) · [Language](docs/reference/language.en.md) · [CLI](docs/reference/cli.en.md)  
-[Design docs](docs/README.en.md) · [Roadmap](docs/design/language-roadmap.en.md) · [Migrating from Primer](docs/design/naming.en.md)
+[Design docs](docs/README.en.md) · [Experiments](experiments/README.en.md) · [Roadmap](docs/design/language-roadmap.en.md) · [Migrating from Primer](docs/design/naming.en.md)
 
 </div>
 
@@ -99,11 +99,14 @@ print(99);
 ```sh
 cerune run examples/runtime_failures/hello_cerune.ceru
 cerune run-mir examples/runtime_failures/hello_cerune.ceru
+cerune run-mir examples/runtime_failures/hello_cerune.ceru --ssa
 cerune run-vm examples/runtime_failures/hello_cerune.ceru
 cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 ```
 
 The program first prints `Hello, Cerune!` and the results for two floating-point types. Every execution path then stops with `integer-overflow` at the unused `unused` assignment, before printing `99`.
+
+[Compare output, diagnostics and traces](docs/design/runtime-diagnostics.en.md) to locate the expression that stopped execution.
 
 During development, replace `cerune` with `cargo run --quiet --`.
 
@@ -146,6 +149,8 @@ With either spelling, `emit-ir` shows the type and initial value. `run` executes
 
 | Command | Result / artifact | Use / target |
 | --- | --- | --- |
+| `build ir` / `build vm` | Saved program including source | Use `--include-sources` and `-o`. See [supported programs](docs/design/owned-routes.en.md) |
+| `run-image ir` / `run-image vm` | Execution of saved instructions | [Compare output with the source program](experiments/README.en.md) |
 | `build native` | Executable and generation/link records | Explicit Windows/Linux target and Clang path |
 | `release native` | Distribution directory, requirements and SHA-256 | Package a successful build without regeneration |
 | `fmt` | Source formatting | Keep comments; preserve/show/hide let; check or explicitly save |
@@ -209,7 +214,16 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 
 **Handling failures** Import `std:runtime` as `rt`. The `rt::attempt` operation takes a numeric or [boolean expression](examples/runtime_boolean.ceru) and reports the reason and location of failures in [integer arithmetic and shifts](examples/runtime_arithmetic.ceru), [division](examples/runtime_capture.ceru), [integer](examples/runtime_conversion.ceru) and [floating-point conversions](examples/runtime_float.ceru), and array [reads](examples/runtime_index.ceru), [writes](examples/runtime_assignment.ceru) and [slices](examples/runtime_slice.ceru).
 
-Use `build native` to create an executable and `release native` to package it. With v0.12.0 you can [save IR or VM instructions](docs/design/owned-routes.en.md#locate-an-error-in-a-saved-application) for execution with `run-image`.
+### Examples by compiler version
+
+From the repository root, use `cerune run FILE` for the release or `cargo run --quiet -- run FILE` for the development compiler.
+
+| Version | Example | What to watch for |
+| --- | --- | --- |
+| [v0.12.0](docs/distribution/v0.12.0-notes.en.md) | [Read a name from a packet](examples/packet_fields.ceru) | `binding-else` reports distinct reasons for a truncated name and a short header |
+| Development | [Tuple bindings](examples/tuple_bindings.ceru) and [`if` expressions](examples/value_selection.ceru) | Return a quotient and a final digit together. Skip division when capacity is zero |
+| Development | [Reserve and release](examples/scope_exit.ceru) | When the second reservation fails, `?` returns early and `defer` releases the first one |
+| Development | [Look up a name](examples/lookup_binding.ceru) | Pass a predicate to find the last matching position and value within a borrowed slice |
 
 ## Examples and Development
 

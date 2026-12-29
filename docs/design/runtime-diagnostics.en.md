@@ -2,13 +2,29 @@
 
 [日本語](runtime-diagnostics.ja.md)
 
-## Purpose and current scope
+## Check prior output and the failing expression
 
-A nonzero exit alone cannot distinguish an intended language stop from an access violation or startup failure. Cerune compares failure reasons and source locations across routes as part of observability, without exposing state mutation or execution intervention.
+Run the [integer overflow example](../../examples/runtime_failures/hello_cerune.ceru) from the repository root. Use a fresh filename for each trace.
+
+```sh
+cerune run examples/runtime_failures/hello_cerune.ceru --diagnostic-format runtime-v1 --trace stop.jsonl
+```
+
+| Question | Where to look | Expected result |
+| --- | --- | --- |
+| What did the program print? | Standard output | A greeting and two numbers on three lines. Execution stops before printing `99` |
+| Why did it stop? | Standard error | The `runtime-v1` diagnostic gives `integer-overflow`, a node ID and the byte range of `limit + 1` |
+| How did the command finish? | CLI exit code | 1 in this example |
+| Which operation failed? | `stop.jsonl` | The `stop` event carries the reason and location. The final `end` event reports `complete` when the trace was written in full |
+
+Try `run-mir`, `run-mir` with `--ssa`, and `run-vm`. Run each command first without `--trace stop.jsonl` and then with a trace. Compare standard output, the diagnostic and the exit code to see whether recording affected this computation.
+
+## Diagnostics by route
 
 | Route | Current runtime diagnostics |
 | --- | --- |
 | IR Executor | `run` / `run-ir`: source-aware diagnostics or explicit `runtime-v1`; CLI exits with code 1 |
+| MIR and SSA | `run-mir` and `run-mir --ssa` report the reason and location. Use `--diagnostic-format runtime-v1` to compare with the example above |
 | VM | `run-vm`: default human-readable diagnostics and explicit `runtime-v1` format |
 | Windows/Linux direct assembly | Write `runtime-v1` to stderr, then fast-fail on Windows or execute an illegal instruction on Linux |
 | Internal COFF/ELF encoder | Encodes the same assembly lowering and diagnostics |

@@ -2,13 +2,29 @@
 
 [English](runtime-diagnostics.en.md)
 
-## 目的と今回の対応範囲
+## 最初に出力と停止位置を確かめる
 
-失敗を「非ゼロで終了した」とだけ記録すると、言語が意図した停止と、アクセス違反や起動失敗を区別できません。Ceruneの可観測性として、停止理由と失敗したソース範囲を出力経路間で照合します。内部状態の変更や実行への介入は公開しません。
+[整数の桁あふれ](../../examples/runtime_failures/hello_cerune.ceru)を使います。リポジトリのルートで実行し、記録の出力先に新しいファイル名を指定してください。
+
+```sh
+cerune run examples/runtime_failures/hello_cerune.ceru --diagnostic-format runtime-v1 --trace stop.jsonl
+```
+
+| 調べたいこと | 読む場所 | この例で確認できること |
+| --- | --- | --- |
+| どこまで表示したか | 標準出力 | `print` が挨拶を 1 行、数値を 2 行表示し、`99` を表示する前に停止する |
+| なぜ止まったか | 標準エラー | `runtime-v1` の `integer-overflow` と、`limit + 1` を指すノード番号とバイト範囲 |
+| 実行がどう終わったか | CLI の終了コード | この例では 1 |
+| どの操作で止まったか | `stop.jsonl` | `stop` に理由と位置が入る。末尾の `end` の `complete` は記録が最後まで書けたことを表す |
+
+`run-mir`、`run-mir` に `--ssa` を付けた場合、`run-vm` でも試せます。まず `--trace stop.jsonl` を省き、次に記録を付けます。両方の標準出力、診断、終了コードを比べると、観測の有無がこの計算に影響したかを確認できます。
+
+## 経路ごとの診断
 
 | 経路 | 現在の実行時診断 |
 | --- | --- |
 | IR Executor | `run`／`run-ir`でソース位置付き診断、明示的な`runtime-v1`形式。CLI終了コード1 |
+| MIR・SSA | `run-mir` と `run-mir --ssa` で停止理由と位置を確認。`--diagnostic-format runtime-v1` で上の例と照合 |
 | VM | `run-vm`で既定の人向け診断と、明示的な`runtime-v1`形式 |
 | Windows/Linux直接ASM | `runtime-v1`をstderrへ出し、Windowsはfast-fail、Linuxは不正命令で停止 |
 | 自前エンコーダのCOFF/ELF | ASMと同じlowering・診断処理を符号化 |
