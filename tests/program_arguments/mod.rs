@@ -3,7 +3,7 @@ pub(crate) mod llvm;
 mod native;
 pub(crate) mod qbe;
 pub(crate) mod wat;
-use crate::process;
+use crate::{process, test_dir::directory};
 use cerune_lang::{
     bytecode, ir, ir_executor, mir, mir_executor, modules,
     runtime::arguments::{Arguments, Code, Failure, Limits},
@@ -219,13 +219,6 @@ fn virtual_module_shares_types_and_rejects_private_intrinsic_spelling() {
     }
 }
 
-fn directory(name: &str) -> PathBuf {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join(format!("arguments-{name}-{}", std::process::id()));
-    fs::create_dir_all(&p).unwrap();
-    p
-}
 const ROUTES: &[(&str, bool)] = &[
     ("run", false),
     ("run-ir", false),
@@ -236,7 +229,7 @@ const ROUTES: &[(&str, bool)] = &[
 
 #[test]
 fn cli_separator_preserves_empty_unicode_and_option_like_values() {
-    let dir = directory("cli");
+    let dir = directory("arguments-cli");
     let example = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/arguments/list.ceru");
     for (n, &(route, ssa)) in ROUTES.iter().enumerate() {
         let mut command = Command::new(env!("CARGO_BIN_EXE_cerune"));
@@ -258,7 +251,7 @@ fn cli_separator_preserves_empty_unicode_and_option_like_values() {
         ]);
         let out = process::bounded_output(
             &mut command,
-            &dir,
+            dir.path(),
             &format!("route-{n}"),
             Duration::from_secs(10),
         )
@@ -277,8 +270,8 @@ fn cli_separator_preserves_empty_unicode_and_option_like_values() {
 
 #[test]
 fn cli_capture_failures_precede_program_output_and_redact_contents() {
-    let dir = directory("limits");
-    let file = dir.join("case.ceru");
+    let dir = directory("arguments-limits");
+    let file = dir.path().join("case.ceru");
     fs::write(&file, "print(\"must not run\");").unwrap();
     for (n, args, code) in [
         (
@@ -301,7 +294,7 @@ fn cli_capture_failures_precede_program_output_and_redact_contents() {
         command.arg("run").arg(&file).args(args);
         let out = process::bounded_output(
             &mut command,
-            &dir,
+            dir.path(),
             &format!("case-{n}"),
             Duration::from_secs(10),
         )
@@ -319,8 +312,8 @@ fn cli_capture_failures_precede_program_output_and_redact_contents() {
 #[test]
 fn cli_invalid_unicode_is_a_redacted_error_not_a_panic() {
     use std::os::unix::ffi::OsStringExt;
-    let dir = directory("invalid-unicode");
-    let file = dir.join("case.ceru");
+    let dir = directory("arguments-invalid-unicode");
+    let file = dir.path().join("case.ceru");
     fs::write(&file, "print(1);").unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_cerune"));
     command
@@ -328,8 +321,8 @@ fn cli_invalid_unicode_is_a_redacted_error_not_a_panic() {
         .arg(&file)
         .arg("--")
         .arg(std::ffi::OsString::from_vec(b"SECRET\xff".to_vec()));
-    let out =
-        process::bounded_output(&mut command, &dir, "invalid", Duration::from_secs(10)).unwrap();
+    let out = process::bounded_output(&mut command, dir.path(), "invalid", Duration::from_secs(10))
+        .unwrap();
     assert!(!out.status.success());
     assert!(out.stdout.is_empty());
     let error = String::from_utf8(out.stderr).unwrap();
@@ -340,12 +333,12 @@ fn cli_invalid_unicode_is_a_redacted_error_not_a_panic() {
 
 #[test]
 fn cli_execution_failures_have_the_same_record_and_stop_after_prior_output() {
-    let dir = directory("execute-failures");
+    let dir = directory("arguments-execute-failures");
     for (case, operation, code) in [
         ("negative", "env::arg(-1)", "invalid-index"),
         ("budget", "env::arg(0)", "budget-exceeded"),
     ] {
-        let file = dir.join(format!("{case}.ceru"));
+        let file = dir.path().join(format!("{case}.ceru"));
         fs::write(&file, format!("import \"std:env\" as env; print(\"before\"); print({operation}); print(\"after\");")).unwrap();
         let mut expected = None;
         for (n, &(route, ssa)) in ROUTES.iter().enumerate() {
@@ -364,7 +357,7 @@ fn cli_execution_failures_have_the_same_record_and_stop_after_prior_output() {
             ]);
             let out = process::bounded_output(
                 &mut command,
-                &dir,
+                dir.path(),
                 &format!("{case}-{n}"),
                 Duration::from_secs(10),
             )

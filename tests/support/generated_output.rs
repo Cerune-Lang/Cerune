@@ -2,7 +2,6 @@ use cerune_lang as reference_api;
 use cerune_lang::ir;
 use std::{
     fs,
-
     path::{Path, PathBuf},
     process::Command,
     time::Duration,
@@ -10,6 +9,8 @@ use std::{
 
 #[path = "output_reference.rs"]
 mod output_reference;
+#[path = "test_dir.rs"]
+mod test_dir;
 use output_reference::reference;
 
 fn run(command: &mut Command, dir: &Path, label: &str) -> std::process::Output {
@@ -254,10 +255,8 @@ fn controlled(c: String) -> String {
 #[test]
 fn generated_write_failures_match_four_executors() {
     let Some(cc) = compiler() else { return };
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join(format!("{}-output-{}", route(), std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    let temp = test_dir::directory(&format!("{}-output", route()));
+    let dir = temp.path();
     let example = include_str!("../../examples/io_protocol/output_values.ceru");
     let long = format!("print([\"{}\"]); print(99);", "日本\\0".repeat(100));
     let large = format!("print(\"{}\"); print(99);", "日本".repeat(23000));
@@ -277,14 +276,14 @@ fn generated_write_failures_match_four_executors() {
             let hir = cerune_lang::compile_to_ir(source).unwrap();
             let text = generated(&hir, annotate);
             assert!(text.is_ascii());
-            let c = input(&dir, "program");
+            let c = input(dir, "program");
             fs::write(&c, controlled(text)).unwrap();
             let exe = dir.join(if cfg!(windows) {
                 "program.exe"
             } else {
                 "program"
             });
-            let compiled = build(&cc, &c, &exe, &dir, true, optimization);
+            let compiled = build(&cc, &c, &exe, dir, true, optimization);
             assert!(
                 compiled.status.success(),
                 "{}",
@@ -316,7 +315,7 @@ fn generated_write_failures_match_four_executors() {
                         .env("TEST_OUTPUT_LIMIT", limit.to_string())
                         .env("TEST_OUTPUT_CHUNK", chunk.to_string())
                         .env("TEST_OUTPUT_MODE", mode),
-                    &dir,
+                    dir,
                     "execute",
                 );
                 assert_eq!(
@@ -354,10 +353,8 @@ fn generated_write_failures_match_four_executors() {
 #[test]
 fn generated_output_example_and_module_failure_keep_origins() {
     let Some(cc) = compiler() else { return };
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join(format!("{}-output-modules-{}", route(), std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    let temp = test_dir::directory(&format!("{}-output-modules", route()));
+    let dir = temp.path();
     let entry = dir.join("entry.ceru");
     fs::write(
         dir.join("lib.ceru"),
@@ -367,14 +364,14 @@ fn generated_output_example_and_module_failure_keep_origins() {
     fs::write(&entry, "import \"lib.ceru\" as lib; lib::send();").unwrap();
     let hir = cerune_lang::modules::load(&entry).unwrap().to_ir().unwrap();
     let generated = generated(&hir, true);
-    let c = input(&dir, "program");
+    let c = input(dir, "program");
     let exe = dir.join(if cfg!(windows) {
         "program.exe"
     } else {
         "program"
     });
     fs::write(&c, controlled(generated)).unwrap();
-    let result = build(&cc, &c, &exe, &dir, true, "-O2");
+    let result = build(&cc, &c, &exe, dir, true, "-O2");
     assert!(
         result.status.success(),
         "{}",
@@ -388,7 +385,7 @@ fn generated_output_example_and_module_failure_keep_origins() {
             .env("TEST_OUTPUT_LIMIT", "2")
             .env("TEST_OUTPUT_CHUNK", "1")
             .env("TEST_OUTPUT_MODE", "error"),
-        &dir,
+        dir,
         "module",
     );
     assert_eq!(actual.status.code(), Some(1));
@@ -412,11 +409,9 @@ impl Drop for ChildGuard {
 fn real_closed_stdout_stops_before_later_operations() {
     use std::{process::Stdio, thread, time::Instant};
     let Some(cc) = compiler() else { return };
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join(format!("{}-output-closed-{}", route(), std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    let c = input(&dir, "closed");
+    let temp = test_dir::directory(&format!("{}-output-closed", route()));
+    let dir = temp.path();
+    let c = input(dir, "closed");
     fs::write(
         &c,
         generated(
@@ -430,7 +425,7 @@ fn real_closed_stdout_stops_before_later_operations() {
     } else {
         "closed"
     });
-    let result = build(&cc, &c, &exe, &dir, false, "-O2");
+    let result = build(&cc, &c, &exe, dir, false, "-O2");
     assert!(
         result.status.success(),
         "{}",

@@ -9,6 +9,8 @@ use std::{
 mod generated;
 #[path = "support/process.rs"]
 mod process;
+#[path = "support/test_dir.rs"]
+mod test_dir;
 #[path = "execution_output_cli/trace.rs"]
 mod trace;
 
@@ -18,13 +20,6 @@ impl Drop for ChildGuard {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
-}
-fn directory(name: &str) -> std::path::PathBuf {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join(format!("output-cli-{name}-{}", std::process::id()));
-    fs::create_dir_all(&path).unwrap();
-    path
 }
 const ROUTES: &[(&str, bool)] = &[
     ("run", false),
@@ -36,7 +31,8 @@ const ROUTES: &[(&str, bool)] = &[
 
 #[test]
 fn output_arrives_while_program_is_still_running() {
-    let dir = directory("live");
+    let temp = test_dir::directory("output-cli-live");
+    let dir = temp.path();
     let input = dir.join("live.ceru");
     fs::write(&input, "print(\"ready\"); while true {}").unwrap();
     for &(route, ssa) in ROUTES {
@@ -77,7 +73,8 @@ fn output_arrives_while_program_is_still_running() {
 
 #[test]
 fn successful_and_failed_cli_runs_do_not_reprint_output() {
-    let dir = directory("bytes");
+    let temp = test_dir::directory("output-cli-bytes");
+    let dir = temp.path();
     let failure = dir.join("failure.ceru");
     fs::write(&failure, "print(\"before\");print(1/0);print(\"after\");").unwrap();
     let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -100,8 +97,7 @@ fn successful_and_failed_cli_runs_do_not_reprint_output() {
                 command.arg("--ssa");
             }
             let result =
-                process::bounded_output(&mut command, &dir, route, Duration::from_secs(15))
-                    .unwrap();
+                process::bounded_output(&mut command, dir, route, Duration::from_secs(15)).unwrap();
             assert_eq!(
                 result.status.success(),
                 ok,
@@ -123,7 +119,7 @@ fn successful_and_failed_cli_runs_do_not_reprint_output() {
 
 #[test]
 fn read_only_stdout_stops_at_the_first_write_for_sources_and_images() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir::directory("output-cli-read-only");
     let program = "fn main() -> void { flush(); print(12345); flush(); print(9); }";
     let source = dir.path().join("main.ceru");
     fs::write(&source, program).unwrap();
@@ -194,7 +190,8 @@ fn read_only_stdout_stops_at_the_first_write_for_sources_and_images() {
 
 #[test]
 fn closed_stdout_stops_cleanly_instead_of_panicking_or_looping() {
-    let dir = directory("closed");
+    let temp = test_dir::directory("output-cli-closed");
+    let dir = temp.path();
     let input = dir.join("closed.ceru");
     fs::write(&input, "while true { print(\"output\"); }").unwrap();
     for machine in [false, true] {

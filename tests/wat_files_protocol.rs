@@ -1,6 +1,8 @@
 //! Test the transport ABI separately from generated Cerune file semantics.
 #[path = "support/process.rs"]
 mod process;
+#[path = "support/test_dir.rs"]
+mod test_dir;
 use std::{fs, path::PathBuf, process::Command, time::Duration};
 
 #[test]
@@ -26,10 +28,8 @@ fn file_host_abi_runs_in_wasm_without_public_memory() {
         eprintln!("WAT file ABI prototype skipped; configure Node and WABT");
         return;
     }
-    let dir = root
-        .join("target")
-        .join(format!("wat-files-protocol-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    let temp = test_dir::directory("wat-files-protocol");
+    let dir = temp.path();
     // Forwarders test actual Wasm multi-value/i64 transport, not JS-only calls.
     // They are probe exports only; generated programs will export main only.
     let signatures = [
@@ -101,7 +101,7 @@ fn file_host_abi_runs_in_wasm_without_public_memory() {
         }),
     ] {
         let out =
-            process::bounded_output(&mut command, &dir, label, Duration::from_secs(30)).unwrap();
+            process::bounded_output(&mut command, dir, label, Duration::from_secs(30)).unwrap();
         assert!(
             out.status.success(),
             "{label}: {}\n{}",

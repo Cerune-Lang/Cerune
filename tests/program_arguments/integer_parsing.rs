@@ -528,7 +528,7 @@ pub(super) fn compiled_cases() -> Vec<CompiledCase> {
 
 #[test]
 fn integer_parsing_seed_example_cli_routes() {
-    let dir = super::directory("integer-seed-cli");
+    let dir = super::directory("arguments-integer-seed-cli");
     let file =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/arguments/seed.ceru");
     for (route, ssa) in super::ROUTES {
@@ -540,7 +540,7 @@ fn integer_parsing_seed_example_cli_routes() {
         command.args(["--", "1337", "3"]);
         let output = super::process::bounded_output(
             &mut command,
-            &dir,
+            dir.path(),
             "integer-seed",
             std::time::Duration::from_secs(15),
         )

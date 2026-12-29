@@ -5,11 +5,11 @@ use std::{
     fs,
     path::PathBuf,
     process::{Command, Output},
-    sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
 };
+use tempfile::TempDir;
 
-pub(crate) fn build(text: &str, opt: &str, flags: &[&str]) -> Option<(PathBuf, PathBuf)> {
+pub(crate) fn build(text: &str, opt: &str, flags: &[&str]) -> Option<(TempDir, PathBuf)> {
     let configured = std::env::var_os("CERUNE_TEST_CC");
     let cc = configured
         .clone()
@@ -26,10 +26,9 @@ pub(crate) fn build(text: &str, opt: &str, flags: &[&str]) -> Option<(PathBuf, P
         eprintln!("C arguments test skipped: {cc:?} unavailable; set CERUNE_TEST_CC to require it");
         return None;
     }
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = directory(&format!("c-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
-    let source = dir.join("program.c");
-    let exe = dir.join(if cfg!(windows) {
+    let dir = directory("arguments-c");
+    let source = dir.path().join("program.c");
+    let exe = dir.path().join(if cfg!(windows) {
         "program.exe"
     } else {
         "program"
@@ -61,7 +60,7 @@ pub(crate) fn build(text: &str, opt: &str, flags: &[&str]) -> Option<(PathBuf, P
     }
     let built = process::bounded_output(
         &mut command,
-        &dir,
+        dir.path(),
         "arguments-c-build",
         Duration::from_secs(30),
     )
@@ -73,10 +72,10 @@ pub(crate) fn build(text: &str, opt: &str, flags: &[&str]) -> Option<(PathBuf, P
     );
     Some((dir, exe))
 }
-pub(super) fn run(dir: &std::path::Path, exe: &std::path::Path, args: &[&OsStr]) -> Output {
+pub(super) fn run(dir: &TempDir, exe: &std::path::Path, args: &[&OsStr]) -> Output {
     process::bounded_output(
         Command::new(exe).args(args),
-        dir,
+        dir.path(),
         "arguments-c-run",
         Duration::from_secs(30),
     )
@@ -337,11 +336,11 @@ fn generated_c_arguments_and_stdin_preserve_order_and_bytes() {
         let Some((dir, exe)) = build(&codegen::emit_c(&p).unwrap(), opt, &[]) else {
             return;
         };
-        let file = dir.join("input.txt");
+        let file = dir.path().join("input.txt");
         fs::write(&file, b"line\n").unwrap();
         let actual = process::bounded_output_with_stdin(
             Command::new(exe).arg("arg"),
-            &dir,
+            dir.path(),
             "arguments-and-stdin",
             Duration::from_secs(30),
             std::process::Stdio::from(fs::File::open(file).unwrap()),

@@ -12,7 +12,7 @@ use std::{
 };
 #[path = "../support/crash_dialogs.rs"]
 mod crash_dialogs;
-use super::process;
+use super::{process, test_dir};
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -76,13 +76,8 @@ fn execute_configured(p: &ir::Program, limit: NonZeroU32, opt: &str, allocation_
         eprintln!("WAT tool unavailable");
         return None;
     }
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = root().join("target").join(format!(
-        "call-depth-{ROUTE}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
+    let work = test_dir::directory(&format!("call-depth-{ROUTE}"));
+    let dir = work.path();
     let target = if cfg!(windows) {
         "x86_64-pc-windows-msvc"
     } else {
@@ -139,13 +134,13 @@ fn execute_configured(p: &ir::Program, limit: NonZeroU32, opt: &str, allocation_
             .arg(&input).args(["--call-depth-limit", &limit.to_string()]).arg("-o").arg(&artifact);
         if ROUTE != "wat" { cmd.args(["--target", target]); }
         if ROUTE == "native" {cmd.arg("--annotate-origins");}
-        let result=run(&mut cmd,&dir,"cli-emit");
+        let result=run(&mut cmd,dir,"cli-emit");
         assert!(result.status.success(), "{}",String::from_utf8_lossy(&result.stderr));
         text=fs::read_to_string(&artifact).unwrap();
         if ROUTE=="native" {
             let result=run(Command::new(env!("CARGO_BIN_EXE_cerune")).arg("emit-obj").arg(&input)
                 .args(["--target",target,"--annotate-origins","--call-depth-limit",&limit.to_string()])
-                .arg("-o").arg(dir.join("program.o")),&dir,"cli-object");
+                .arg("-o").arg(dir.join("program.o")),dir,"cli-object");
             assert!(result.status.success(),"{}",String::from_utf8_lossy(&result.stderr));
         }
     }
@@ -184,7 +179,7 @@ fn execute_configured(p: &ir::Program, limit: NonZeroU32, opt: &str, allocation_
                 .arg("-o")
                 .arg(&asm)
                 .arg(&file),
-            &dir,
+            dir,
             "qbe",
         );
         assert!(
@@ -200,7 +195,7 @@ fn execute_configured(p: &ir::Program, limit: NonZeroU32, opt: &str, allocation_
         let wasm = dir.join("program.wasm");
         let result = run(
             Command::new(&cc).arg(wabt).arg(&file).arg("-o").arg(&wasm),
-            &dir,
+            dir,
             "wat",
         );
         assert!(
@@ -213,7 +208,7 @@ fn execute_configured(p: &ir::Program, limit: NonZeroU32, opt: &str, allocation_
             Command::new(cc)
                 .arg(root().join("tests/support/run_wasm.cjs"))
                 .arg(wasm),
-            &dir,
+            dir,
             "execute",
         )]);
     }
@@ -228,14 +223,14 @@ fn execute_configured(p: &ir::Program, limit: NonZeroU32, opt: &str, allocation_
         if ROUTE == "qbe" && target == "x86_64-unknown-linux-gnu" {
             link.args(["-pie", "-Wl,-z,text"]);
         }
-        let result = run(link.arg(input).arg("-o").arg(&exe), &dir, "compile");
+        let result = run(link.arg(input).arg("-o").arg(&exe), dir, "compile");
         assert!(
             result.status.success(),
             "{}; {}",
             String::from_utf8_lossy(&result.stderr),
             dir.display()
         );
-        outputs.push(run(&mut Command::new(exe), &dir, "execute"));
+        outputs.push(run(&mut Command::new(exe), dir, "execute"));
     }
     Some(outputs)
 }

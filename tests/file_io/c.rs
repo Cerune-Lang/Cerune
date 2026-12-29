@@ -85,17 +85,17 @@ fn compare_transfers(binary: bool) {
                         }
                     }
                     if case != 6 {
-                        assert_eq!(fs::read(dir.join("closes")).unwrap(), b"1");
+                        assert_eq!(fs::read(dir.path().join("closes")).unwrap(), b"1");
                         if writing {
                             assert_eq!(
-                                fs::read(dir.join("accepted")).unwrap(),
+                                fs::read(dir.path().join("accepted")).unwrap(),
                                 memory.0.borrow().files["x"]
                             );
                         }
                     }
                 }
             }
-            fs::remove_dir_all(dir).unwrap();
+            dir.close().unwrap();
         }
     }
 }
