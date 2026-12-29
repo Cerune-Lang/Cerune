@@ -22,6 +22,7 @@ impl Declaration {
         use ir::{ExprKind as E, StatementKind as S};
         let mut constants = Vec::new();
         let mut calls = Vec::new();
+        let mut managers = Vec::new();
         let mut expressions = true;
         let mut statements = true;
         ir::visit_body(
@@ -29,7 +30,11 @@ impl Declaration {
             &mut |e| match e.kind {
                 E::Constant { id, .. } => constants.push(id),
                 E::Call { function_id, .. } => calls.push(function_id.0),
-                E::Boolean(_)
+                E::String(_)
+                | E::StringConcat { .. }
+                | E::StringByteLength { .. }
+                | E::StringByteAt { .. }
+                | E::Boolean(_)
                 | E::Integer(_)
                 | E::Float { .. }
                 | E::Variable { .. }
@@ -44,13 +49,22 @@ impl Declaration {
                 _ => expressions = false,
             },
             &mut |s| {
+                if let S::Call { function_id, .. } = s.kind {
+                    managers.push(function_id.0);
+                    return;
+                }
+                if matches!(s.kind, S::Binding { borrowed: true, .. }) {
+                    statements &= f.lowering == Some(LoweringKind::OwnershipExpression);
+                    return;
+                }
                 statements &= matches!(
                     s.kind,
                     S::Binding {
                         borrowed: false,
                         ..
                     } | S::Assignment { .. }
-                        | S::Return { value: Some(_) }
+                        | S::StringManage { .. }
+                        | S::Return { .. }
                         | S::If { .. }
                         | S::While { .. }
                         | S::For { .. }
@@ -59,6 +73,7 @@ impl Declaration {
                 );
             },
         );
+        calls.extend(managers);
         Self {
             marked: f.is_const,
             constants,
@@ -92,6 +107,7 @@ pub(in crate::ir::image) fn check_ir(
         &program.type_definitions,
         declarations,
         match_helpers,
+        &ir::constant_text::functions(program),
     )
 }
 
@@ -101,7 +117,7 @@ fn calculation_type(mut ty: &bc::Type) -> bool {
     }
     matches!(
         ty,
-        bc::Type::Integer(_) | bc::Type::F32 | bc::Type::F64 | bc::Type::Bool
+        bc::Type::Integer(_) | bc::Type::F32 | bc::Type::F64 | bc::Type::Bool | bc::Type::String
     )
 }
 
@@ -121,7 +137,12 @@ fn local(op: &I) -> bool {
     }
     matches!(
         op,
-        I::PushBool(_)
+        I::PushString(_)
+            | I::StringByteAt
+            | I::StringByteLength
+            | I::StringConcat
+            | I::StringManage { .. }
+            | I::PushBool(_)
             | I::PushInteger(..)
             | I::PushF32(_)
             | I::PushF64(_)
@@ -153,7 +174,7 @@ fn local(op: &I) -> bool {
             | I::GreaterEqual(_)
             | I::Negate(_)
             | I::Not
-            | I::Return { has_value: true }
+            | I::Return { .. }
     )
 }
 
@@ -163,6 +184,7 @@ pub(in crate::ir::image) fn check(
     types: &[ir::TypeDefinition],
     declarations: Vec<Declaration>,
     match_helpers: &HashSet<usize>,
+    text_functions: &[bool],
 ) -> Result<(), &'static str> {
     let count = constants.len();
     let mut edges = vec![Vec::new(); count + declarations.len()];
@@ -199,7 +221,13 @@ pub(in crate::ir::image) fn check(
         let f = &code.functions[id];
         if f.external.is_some()
             || !f.slots.iter().all(|s| calculation_type(&s.ty))
-            || !matches!(&f.return_type, bc::ReturnType::Value(ty) if calculation_type(ty))
+            || !match &f.return_type {
+                bc::ReturnType::Value(ty) => calculation_type(ty),
+                bc::ReturnType::Void => matches!(
+                    f.lowering,
+                    Some(LoweringKind::OwnershipRetain | LoweringKind::OwnershipRelease)
+                ),
+            }
         {
             return Err("invalid const fn signature");
         }
@@ -219,7 +247,14 @@ pub(in crate::ir::image) fn check(
             if !declarations[to].marked
                 && !matches!(
                     callee.lowering,
-                    Some(LoweringKind::IfValue | LoweringKind::AggregateEquality)
+                    Some(
+                        LoweringKind::IfValue
+                            | LoweringKind::AggregateEquality
+                            | LoweringKind::OwnershipExpression
+                            | LoweringKind::OwnershipReplace
+                            | LoweringKind::OwnershipRetain
+                            | LoweringKind::OwnershipRelease
+                    )
                 )
             {
                 return Err("const fn calls an ordinary function");
@@ -240,6 +275,7 @@ pub(in crate::ir::image) fn check(
     for (index, c) in constants.iter().enumerate() {
         let mut init = c.initializer.clone();
         let mut called = false;
+        let mut calls_text = false;
         let mut invalid = false;
         ir::aggregates::visit_expr(&mut init, &mut |e| match &mut e.kind {
             ExprKind::Constant { id, .. } => edges[index].push((*id, e.span)),
@@ -269,6 +305,7 @@ pub(in crate::ir::image) fn check(
                 edges[index].push((count + id, e.span));
                 *function_id = ir::FunctionId(*target);
                 called |= declarations[id].marked;
+                calls_text |= text_functions[id];
             }
             _ => {}
         });
@@ -280,6 +317,7 @@ pub(in crate::ir::image) fn check(
             wrappers.push((
                 c,
                 expected,
+                calls_text,
                 builder::initializer_function(id, init.id, c.span, init),
             ));
         }
@@ -308,7 +346,7 @@ pub(in crate::ir::image) fn check(
     // Compile each initializer in isolation, as the source compiler does.
     // A concat in one initializer must not add ownership instructions to
     // array comparisons in another. Reuse the checked function table.
-    for (c, expected, init) in wrappers {
+    for (c, expected, calls_text, init) in wrappers {
         if !(1..=builder::STEP_LIMIT).contains(&expected) {
             return Err("invalid constant instruction count");
         }
@@ -316,13 +354,17 @@ pub(in crate::ir::image) fn check(
         program.function_definitions.push(init);
         ir::aggregates::lower_after(&mut program, first)
             .map_err(|_| "invalid constant expression")?;
-        ir::ownership::lower_initializer(&mut program, first);
+        ir::ownership::lower_initializer(&mut program, first, calls_text);
         let mut calculation = bc::lower(&program).map_err(|_| "invalid constant bytecode")?;
         compiled.append(&mut calculation.functions);
         calculation.functions = compiled;
         let (value, steps) =
             vm::evaluate_constant_at(&calculation, first, expected).map_err(|error| {
-                if error.array_update_limit {
+                if error.string_concat_limit {
+                    "constant string concatenation limit exceeded"
+                } else if error.string_result_limit {
+                    "constant string result limit exceeded"
+                } else if error.array_update_limit {
                     "constant array update limit exceeded"
                 } else {
                     "invalid constant evaluation"

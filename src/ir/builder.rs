@@ -6,7 +6,9 @@ use std::{
 mod constant_functions;
 mod constants;
 pub(super) use constant_functions::STEP_LIMIT;
-pub(crate) use constant_functions::{check_scalar as check_const_scalar, const_function_inputs};
+pub(crate) use constant_functions::{
+    check_scalar as check_const_scalar, const_function_inputs, is_constant_builtin,
+};
 pub(super) use constants::{constant_order, float_text, initializer_function};
 mod defer;
 mod slices;
@@ -746,7 +748,7 @@ impl<'a> Builder<'a> {
         bindings: &dyn BindingLookup,
     ) -> Result<Expr, Diagnostic> {
         if !self.constant_stack.borrow().is_empty()
-            && matches!(&expr.kind, ast::ExprKind::Call { name, .. } if !matches!(name.as_str(), "byte_len" | "array_len" | "concat") && !self.constant_indices.contains_key(name.as_str()))
+            && matches!(&expr.kind, ast::ExprKind::Call { name, .. } if !is_constant_builtin(name) && !self.constant_indices.contains_key(name.as_str()))
         {
             return Err(Diagnostic::new(
                 "function calls are not allowed in constant expressions",

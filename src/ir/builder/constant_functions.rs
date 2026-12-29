@@ -1,17 +1,18 @@
 //! Check all branches first. Only a call reached during evaluation runs the calculation.
 use super::*;
 
+pub(crate) fn is_constant_builtin(name: &str) -> bool {
+    matches!(name, "byte_len" | "array_len" | "concat")
+}
+
 pub(crate) fn check_scalar(ty: &ast::TypeRef) -> Result<(), Diagnostic> {
     if let ast::TypeRefKind::Named(name) = &ty.kind
-        && matches!(
-            ast::Type::from_name(name),
-            Some(ast::Type::Bool | ast::Type::Integer(_) | ast::Type::F32 | ast::Type::F64)
-        )
+        && ast::Type::from_name(name).is_some()
     {
         return Ok(());
     }
     Err(Diagnostic::new(
-        "const fn requires a numeric or bool type or a fixed array of these values",
+        "const fn requires a number, bool, string or fixed array of these values",
         ty.span,
     ))
 }
@@ -35,7 +36,7 @@ pub(crate) fn const_function_inputs(
     use ast::StmtKind as S;
     let ast::ReturnTypeRef::Value(result) = &function.return_type else {
         return Err(Diagnostic::new(
-            "const fn must return a number, bool or fixed array",
+            "const fn must return a number, bool, string or fixed array",
             function.name_span,
         ));
     };
@@ -135,11 +136,13 @@ pub(super) fn check_expression(expr: &ast::Expr, model: &SemanticModel) -> Resul
                 ty,
                 semantic::Type::Integer(_)
                     | semantic::Type::Bool
+                    | semantic::Type::String
                     | semantic::Type::F32
                     | semantic::Type::F64
             )
         }),
         E::Boolean(_)
+        | E::String(_)
         | E::Array(_)
         | E::Index { .. }
         | E::Float { .. }
@@ -154,7 +157,7 @@ pub(super) fn check_expression(expr: &ast::Expr, model: &SemanticModel) -> Resul
     };
     if !allowed {
         return Err(Diagnostic::new(
-            "const fn expressions require numbers or bool or fixed arrays of these values",
+            "const fn expressions require numbers, bool, string or fixed arrays of these values",
             expr.span,
         ));
     }

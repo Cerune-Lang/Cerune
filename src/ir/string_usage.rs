@@ -65,7 +65,7 @@ pub(crate) fn first_string_span(program: &Program) -> Option<Span> {
     string_statements(&program.statements)
 }
 
-fn contains_string(ty: &Type) -> bool {
+pub(super) fn contains_string(ty: &Type) -> bool {
     match ty {
         Type::String => true,
         Type::Array { element, .. } | Type::DynamicArray { element } => contains_string(element),

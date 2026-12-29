@@ -4,6 +4,7 @@ mod aggregates;
 pub mod image;
 mod input;
 pub(crate) use input::{visit_body, visit_program};
+mod constant_text;
 mod ownership;
 pub(crate) mod string_usage;
 

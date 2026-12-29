@@ -19,6 +19,18 @@ pub(super) fn pop(stack: &mut Vec<Value>) -> VmResult<StringValue> {
         }),
     }
 }
+/// freeze は共有された配列や文字列も出現するたびにコピーします。
+/// 各要素のバイト数を順に引き、上限を超えた時点で None を返します。
+pub(super) fn remaining_frozen_bytes(remaining: u64, value: &Value) -> Option<u64> {
+    let children = match value {
+        Value::String(text) => return remaining.checked_sub(text.len() as u64),
+        Value::Array { values, .. } => values.as_ref(),
+        Value::Aggregate { fields, .. } => fields.as_slice(),
+        _ => return Some(remaining),
+    };
+    children.iter().try_fold(remaining, remaining_frozen_bytes)
+}
+
 pub(super) fn freeze(value: Value) -> Value {
     match value {
         Value::String(v) => Value::String(v.text().into()),

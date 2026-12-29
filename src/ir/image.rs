@@ -230,8 +230,10 @@ const IR_CONSTANT_FUNCTIONS: u16 = 65;
 const VM_CONSTANT_FUNCTIONS: u16 = 58;
 const IR_MATCH_ARGUMENTS: u16 = 66;
 const VM_MATCH_ARGUMENTS: u16 = 59;
-const MAX_IR_FORMAT: u16 = IR_MATCH_ARGUMENTS;
-const MAX_VM_FORMAT: u16 = VM_MATCH_ARGUMENTS;
+const IR_TEXT_FUNCTIONS: u16 = 67;
+const VM_TEXT_FUNCTIONS: u16 = 60;
+const MAX_IR_FORMAT: u16 = IR_TEXT_FUNCTIONS;
+const MAX_VM_FORMAT: u16 = VM_TEXT_FUNCTIONS;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -3026,7 +3028,6 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         },
     )?;
     display::verify(&program, image.format_version, &image.records)?;
-    constants::calls::check_ir(&program, &match_helpers)?;
     if image.format_version < IR_LARGE
         && bytes.len()
             > byte_limit(
@@ -3074,6 +3075,8 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
             pending_copies,
         )?;
     }
+    // Validate every ownership operation before executing saved functions.
+    constants::calls::check_ir(&program, &match_helpers)?;
     Ok(Loaded {
         format_version,
         semantics_version: image.semantics_version,

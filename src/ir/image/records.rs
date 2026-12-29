@@ -384,6 +384,7 @@ pub(super) enum Data {
     ConstantOperations,
     ConstantFunctions,
     MatchArguments,
+    TextFunctions,
 }
 
 impl Data {
@@ -524,6 +525,7 @@ impl Data {
             Self::ProcessSessions => Some((IR_PROCESS_SESSIONS, VM_PROCESS_SESSIONS)),
             Self::ValueSelection => Some((IR_VALUE_SELECTION, VM_VALUE_SELECTION)),
             Self::MatchArguments => Some((IR_MATCH_ARGUMENTS, VM_MATCH_ARGUMENTS)),
+            Self::TextFunctions => Some((IR_TEXT_FUNCTIONS, VM_TEXT_FUNCTIONS)),
             Self::ConstantFunctions => Some((IR_CONSTANT_FUNCTIONS, VM_CONSTANT_FUNCTIONS)),
             Self::ConstantOperations => Some((IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
@@ -565,6 +567,9 @@ pub(super) fn program_arrays(
     layouts: Option<&[Layout]>,
     mut data: Data,
 ) -> Result<Data, &'static str> {
+    if crate::ir::constant_text::any(program) {
+        data = Data::TextFunctions;
+    }
     let mut check = |ty: &Type, display: bool| -> Result<(), &'static str> {
         if matches!(ty, Type::Array { .. } | Type::DynamicArray { .. }) {
             let ty = ValueType::from_ir(ty)?;

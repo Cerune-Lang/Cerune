@@ -5,7 +5,7 @@ use std::collections::HashSet;
 mod arrays;
 
 // A module such as std:env can allocate even when the user only calls arg_count.
-// Only the operations below and dynamic arrays turn on ownership lowering.
+// These expressions can introduce owners even in a program without arrays.
 fn creates_owner(kind: &ExprKind) -> bool {
     matches!(
         kind,
@@ -142,13 +142,13 @@ fn can_skip_ownership(f: &FunctionDefinition, in_constant: bool, types: &[TypeDe
 }
 
 pub(super) fn lower(program: &mut Program, transfers: HashSet<BindingId>) {
-    lower_program(program, transfers, 0, false)
+    lower_program(program, transfers, 0, false, false)
 }
 
 // Both the source evaluator and a saved initializer use an isolated program.
 // At replay the reader has already checked the first compiled functions.
-pub(super) fn lower_initializer(program: &mut Program, compiled: usize) {
-    lower_program(program, HashSet::new(), compiled, true)
+pub(super) fn lower_initializer(program: &mut Program, compiled: usize, calls_text: bool) {
+    lower_program(program, HashSet::new(), compiled, true, calls_text)
 }
 
 fn lower_program(
@@ -156,8 +156,14 @@ fn lower_program(
     transfers: HashSet<BindingId>,
     compiled: usize,
     initializer: bool,
+    calls_text: bool,
 ) {
-    let mut needed = program.first_dynamic_array_span().is_some();
+    // The standalone evaluation, the complete program and replay must all
+    // emit the same retain/release instructions. On replay the callees are
+    // already compiled, so only the reader can tell us about their strings.
+    let mut needed = calls_text
+        || program.first_dynamic_array_span().is_some()
+        || super::constant_text::any(program);
     let mut node = 0;
     let mut binding = 0;
     visit_program(

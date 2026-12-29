@@ -1,5 +1,5 @@
 //! 配列型の定数長を、既存の定数評価器で確定してから通常の型検査へ渡します。
-use crate::{ast::*, diagnostic::Diagnostic, source::Span};
+use crate::{ast::*, diagnostic::Diagnostic, ir::builder::is_constant_builtin, source::Span};
 use std::collections::{HashMap, HashSet};
 
 pub(crate) struct LengthUse {
@@ -211,9 +211,9 @@ impl Resolver<'_> {
                 ExprKind::Call {
                     name, arguments, ..
                 } => {
-                    if name != "array_len" && !self.include_const_fn(name, expr.span)? {
+                    if !is_constant_builtin(name) && !self.include_const_fn(name, expr.span)? {
                         return Err(Diagnostic::new(
-                            "const fn can only call another const fn or array_len",
+                            "const fn can only call another const fn, array_len, byte_len or concat",
                             expr.span,
                         ));
                     }
@@ -244,10 +244,13 @@ impl Resolver<'_> {
                     pending.push(right);
                     pending.push(left);
                 }
-                ExprKind::Boolean(_) | ExprKind::Integer(_) | ExprKind::Float { .. } => {}
+                ExprKind::Boolean(_)
+                | ExprKind::String(_)
+                | ExprKind::Integer(_)
+                | ExprKind::Float { .. } => {}
                 _ => {
                     return Err(Diagnostic::new(
-                        "const fn expressions require numbers or bool or fixed arrays of these values",
+                        "const fn expressions require numbers, bool, string or fixed arrays of these values",
                         expr.span,
                     ));
                 }
@@ -394,9 +397,7 @@ impl Resolver<'_> {
             ExprKind::Call {
                 name, arguments, ..
             } => {
-                if !matches!(name.as_str(), "byte_len" | "array_len" | "concat")
-                    && !self.include_const_fn(name, expr.span)?
-                {
+                if !is_constant_builtin(name) && !self.include_const_fn(name, expr.span)? {
                     return Err(Diagnostic::new(
                         "function calls are not allowed in constant expressions",
                         expr.span,
