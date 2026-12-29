@@ -87,6 +87,26 @@ cerune emit-ir experiments/timing/packet_sizes.ceru
 
 `emit-ir` で `TABLE` の初期値を求める命令数と、実行時の `from_table`、`from_function` を見比べてください。前者は数値だけを持つ固定長配列を読み、後者は毎回 `packet_size` を呼びます。実行時間には添字の検査や呼出しにかかる時間も含まれます。
 
+## 整数を文字列にする
+
+[計測例](integer_format.ceru)では、19 桁の ID を 16 件、`9223372036854775792` から `9223372036854775807` まで順に変換します。左の列は `slice` で数字を 1 桁ずつ取り出し、`concat` で先頭に加えた時間です。右の列は [`decimal_i64`](../../docs/design/standard-library.ja.md#整数を文字列にする開発版) が固定長配列に数字を書いてから、一度に文字列を作った時間です。
+
+```sh
+cerune project run integer-format --manifest experiments/timing/Cerune.toml --allow-read experiments/timing --route vm -- check
+cerune run-vm experiments/timing/integer_format.ceru
+```
+
+`check` では 16 件を一つずつ照合し、両方の合計バイト数 `[304, 304]` を表示します。引数を省くと両方を 3 回ずつ実行してから、先に測る方法を交互に替えて 10 組測ります。時計を止めた後に毎回 16 件を照合します。
+
+Windows x64 での実測例です。表は 16 件あたりの中央値で、コンパイルと起動にかかる時間は計測の外です。Native は `build native` で既定の命令列を生成し、Clang でリンクしました。
+
+| 実行方法 | 1 桁ずつ連結 | `decimal_i64` |
+| --- | ---: | ---: |
+| デバッグ版 VM | 57.224 ms | 17.190 ms |
+| Native | 188.50 µs | 37.65 µs |
+
+[Paletta の JSON 出力](https://github.com/Cerune-Lang/Paletta/blob/328651e/lib/json.ceru) でも、`decimal` の本体を `fmt::decimal_i64(value)` に置き換えて比較しました。元の関数と置換後の関数で最大の `i64` を 1 件表示し、文字列用と動的配列用の上限を一方ずつ下げて、成功する最小値を調べました。HIR・MIR・SSA・VM のすべてで文字列は 38 B から 19 B、動的配列は 8 B から 0 B になりました。固定長の作業配列は 20 B です。これらの数値は Cerune が上限の判定に使うバイト数です。
+
 ## 二次元配列の書き換え
 
 上のコマンドで `measure.ceru` を [array_stores.ceru](array_stores.ceru) に替えてください。8 行 16 列の配列を保存してから、元の配列を 1 万回書き換えます。最後に書いた 9999 と保存先の 0 の差を確認します。

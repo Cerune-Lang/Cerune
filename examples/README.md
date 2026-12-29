@@ -108,6 +108,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 
 通常の整数演算は範囲を超えると停止します。[wrapping.ceru](wrapping.ceru) では32ビット加算の繰上がりと、下位32ビットを使うハッシュを計算します。型を混ぜるときは`i64(value)`や`convert<i64>(value)`で明示変換します（[両表記の例](integer_conversions.ceru)）。型情報のない整数と配列の添字は`i64`です。ビット幅は数値範囲を表し、現在の生成先では小さい整数も64ビット領域に格納します。[u64の表現](../docs/design/u64.ja.md)も参照できます。
 
+開発版で `cargo run -- run examples/integer_format.ceru` を実行してみましょう。コードの開始位置 `6896` を [`hex_u64`](../docs/reference/language.ja.md#整数を文字列に変換する) に渡すと `"1af0"` が返り、`concat` で `"0x"` を付けて表示できます。コードの大きさは 1024 バイトから 960 バイトに減ったので、`decimal_i64` で表す増減は `"-64"` です。
+
 ### 浮動小数点：小数と精度
 
 | 型 | 表現 | サンプル | 確認すること |
@@ -226,6 +228,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [hello.ceru](hello.ceru) | 整数に名前を付け、足し算の結果を`print`で表示する最初の例 |
 | [greeting.ceru](greeting.ceru) | `string`の名前を関数へ渡し、`concat`で挨拶を作る |
 | [shopping_total.ceru](shopping_total.ceru) | `u64`の価格配列を`for … in`で足し、合計とお釣りを表示 |
+| [integer_format.ceru](integer_format.ceru) | 開発版の `std:num::format` でコードの開始位置、バイト数、前回からの増減を `code offset=0x1af0 bytes=960 delta=-64` と表示する |
 | [countdown.ceru](countdown.ceru) | `mut i64`と`while`で3・2・1を表示して終了 |
 | [short_circuit.ceru](short_circuit.ceru) | `&&`・`\|\|`で条件を組み合わせ、不要な割り算・配列参照・関数呼び出しを省略する |
 | [conditional.ceru](conditional.ceru) | `if` / `else`とscope |

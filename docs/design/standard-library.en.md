@@ -91,6 +91,14 @@ Both functions return `None` for a missing separator. `range` requires `0 ≤ st
 
 Matching uses exact UTF-8 bytes. NUL, CR and LF can all serve as separators. A split can fall between `e` and a combining accent. `range` works with both string and array heap limits set to zero. `once` uses `slice` from `std:string`. Each field other than the empty string or the entire input needs a temporary array and a new string. Exceeding a heap limit stops execution at the allocation.
 
+## Formatting integers (development compiler)
+
+The [code layout example](../../examples/integer_format.ceru) writes offset 6896 as `0x1af0` and the change in size as `-64`. Import `"std:num::format"` as `fmt`. Use `fmt::decimal_i64` for signed decimal, `fmt::decimal_u64` for unsigned decimal and `fmt::hex_u64` for lowercase hexadecimal. The caller supplies any prefix such as `0x` and any units.
+
+The [module](../../src/standard/num_format.ceru) writes each remainder as a digit starting from the end of a fixed 20-byte array. For a negative input, it adds one before negating, converts to `u64`, then adds one to the magnitude. This also handles `-9223372036854775808`. The function borrows the written portion with any minus sign and creates the string once.
+
+The [execution test](../../tests/modules/integer_format.rs) prints the smallest signed and largest unsigned inputs successively with a string limit of 20 bytes. At 19 bytes, execution stops while formatting the smallest signed value and preserves the earlier hexadecimal output. [Compare the time with one concatenation per digit](../../experiments/timing/README.en.md#formatting-integers).
+
 ## Choosing shared constants
 
 Cordette schedules reminders in minutes. Whitebase displays nanosecond measurements in milliseconds or microseconds. Both need fixed ratios, so [`std:time::units`](../../src/standard/time_units.ceru) provides them without reading a clock. Each app chooses its own scheduling cutoff or display rules.

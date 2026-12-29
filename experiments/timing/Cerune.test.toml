@@ -35,6 +35,14 @@ routes = ["hir", "mir", "ssa", "vm"]
 termination = "normal"
 stdout = "120000\n"
 
+[tests.integer-format]
+target = "integer-format"
+args = ["check"]
+routes = ["hir", "mir", "ssa", "vm"]
+[tests.integer-format.expect]
+termination = "normal"
+stdout = "[304, 304]\n"
+
 [tests.integer-fields]
 target = "integer-fields"
 args = ["check"]

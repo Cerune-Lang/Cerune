@@ -87,6 +87,26 @@ With no argument, three warmups per method precede ten timed pairs. The first me
 
 Use `emit-ir` to compare the instruction count for the `TABLE` initializer with the work in `from_table` and `from_function`. The former reads a fixed array of integers. The latter calls `packet_size` for each payload. The timings include costs such as index checks and function calls.
 
+## Formatting integers
+
+The [measurement program](integer_format.ceru) formats 16 consecutive 19-digit IDs from `9223372036854775792` through `9223372036854775807`. The first method uses `slice` to select a digit and `concat` to prepend it. The second calls [`decimal_i64`](../../docs/design/standard-library.en.md#formatting-integers-development-compiler), which writes digits to a fixed array and creates the string once.
+
+```sh
+cerune project run integer-format --manifest experiments/timing/Cerune.toml --allow-read experiments/timing --route vm -- check
+cerune run-vm experiments/timing/integer_format.ceru
+```
+
+With `check`, the program compares all 16 strings and prints the two byte totals `[304, 304]`. Without an argument it warms up each method three times, then measures ten pairs, alternating which method runs first. It checks all 16 strings after stopping the clock for each pair.
+
+These sample medians cover one batch of 16 IDs on Windows x64, excluding compilation and startup. The Native executable used the default instruction selection in `build native` and Clang for linking.
+
+| Execution | One concatenation per digit | `decimal_i64` |
+| --- | ---: | ---: |
+| Debug VM | 57.224 ms | 17.190 ms |
+| Native | 188.50 µs | 37.65 µs |
+
+We also tested a copy of [Paletta's JSON writer](https://github.com/Cerune-Lang/Paletta/blob/328651e/lib/json.ceru) with the body of `decimal` replaced by a call to `fmt::decimal_i64(value)`. For each version we printed the largest `i64` once and lowered one heap limit at a time to find the smallest passing value. HIR, MIR, SSA and VM all went from 38 B to 19 B for strings and from 8 B to 0 B for dynamic arrays. The fixed scratch array holds 20 B. The measurements count the bytes Cerune uses to enforce each limit.
+
 ## Updating a two-dimensional array
 
 In the commands above, replace `measure.ceru` with [array_stores.ceru](array_stores.ceru). Save a copy of an 8 × 16 array, update the original 10,000 times, then check the difference between the last value written (9999) and the saved value (0).
