@@ -44,6 +44,7 @@ external_declaration :=
 
 function_definition :=
     "fn" IDENT generic_parameters? "(" parameters? ")" "->" return_type block
+  | "const" "fn" IDENT "(" parameters? ")" "->" type_ref block
 
 generic_parameters := "<" generic_parameter ("," generic_parameter)* ","? ">"
 generic_parameter := type_parameter | "const" IDENT ":" "i64"
@@ -595,6 +596,23 @@ label: string = match value {
 数値、真偽値、文字列、固定長配列、タプル、`type` や `enum` の値を扱えます。`match` 式と開発版の `if` 式は選んだ結果式だけを評価します。`&&` と `||` は短絡評価します。実行時変数の参照や通常の関数呼び出しは、評価を飛ばす箇所でもエラーになります。コンパイラは未使用の定数も型検査・評価し、失敗した式の位置を報告します。
 
 定数への代入と同名のローカル束縛はできません。`pub const`で公開し、`alias::LIMIT`で使います。整数定数は配列型の長さにも使えます。ブロック内宣言は未対応です。[評価と観測の契約](../design/constants.ja.md)、[example](../../examples/constants.ceru)を参照してください。
+
+### 定数の計算に関数を使う（開発版）
+
+```cerune
+const fn blocks(n: i64) -> i64 {
+    return n / 4 + if n % 4 == 0 { 0 } else { 1 };
+}
+const COUNT: i64 = blocks(9);
+data: [i64; COUNT] = [10, 20, 30];
+print(blocks(9) == COUNT);
+```
+
+`const fn` を定数の初期式から呼ぶと、コンパイラが引数を左から評価し、関数の戻り値を求めます。上の例では `COUNT` が 3 に決まり、3 要素の配列を宣言できます。最後の行では実行時にも同じ関数を呼び、`true` を表示します。ほかのファイルに公開するときは `pub const fn` を使います。
+
+引数、戻り値、ローカル変数の型は整数、浮動小数点数、`bool` です。関数内では計算、局所変数への代入、条件分岐、反復、ほかの `const fn` の呼出しを使えます。すべての分岐について、入出力や外部関数の呼出し、定数や関数を経由した循環をコンパイル時に検査します。
+
+関数呼出しを含む初期式は、呼出し先を含めて定数一つにつき最大 100,000 命令です。計算結果と命令数は `emit-ir` で確認できます。[送信長の計算例](../../examples/packet_sizes.ceru)と[診断の読み方](../design/constants.ja.md)も参照してください。
 
 ### 標準モジュールの定数
 

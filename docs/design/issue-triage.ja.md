@@ -44,7 +44,7 @@
 | [#675](https://github.com/Cerune-Lang/Cerune/issues/675) 文字列と書式 | 開発版の [`join`](../../examples/string_join.ceru) で文字列をつなぎ、[`find_in` と `range_equals`](../../examples/string_range.ceru) で部分文字列を作らずに検索・比較できる。[1,000 件のコピー量と時間](strings.ja.md)を比較した。[Paletta の公開関数の照合](../../experiments/containers/README.md)は JSON 内の位置を使い、2 関数の例で配列上限が 5,280 B から 2,032 B に下がった。[桁の範囲](integer-parsing.ja.md)を渡すと元の行から直接整数を読める。 | 数値の書式と書記素単位の操作を検討する。 |
 | [#676](https://github.com/Cerune-Lang/Cerune/issues/676) 並行処理と同期 | [子プロセスと TCP](async-io.ja.md) で、受付番号を使って結果を確認し、待機や取消を指定できる。 | 一般の関数を並行に実行するときの値の受渡し、同期、親の終了時に子を回収する方法を検討する。 |
 | [#677](https://github.com/Cerune-Lang/Cerune/issues/677) ファイルとストリーム | [指定ディレクトリ](file-io.ja.md)でテキストやバイト列の読取り、新規ファイルへの保存ができる。 | 一覧取得、上書き、削除に必要な権限と、部分読取り・書込みの結果を OS ごとに調べる。 |
-| [#678](https://github.com/Cerune-Lang/Cerune/issues/678) コンパイル時の計算 | [型付きの定数式](constants.ja.md)を評価し、[配列の長さ](constant-array-lengths.ja.md)に整数定数を使える。 | 利用者が定義した関数で表を作る例を試し、評価回数の上限、外部操作の制限、実行時と同じ結果や失敗位置を得る条件を検討する。 |
+| [#678](https://github.com/Cerune-Lang/Cerune/issues/678) コンパイル時の計算 | 開発版の [`const fn`](constants.ja.md) で[送信長の表](../../examples/packet_sizes.ceru)を作り、実行時に同じ関数で照合できる。計算した整数定数は[配列の長さ](constant-array-lengths.ja.md)にも使える。 | `emit-ir` で表全体の命令数を調べる。`block_count` でゼロ除算を起こし、停止した式とそこまでの呼び出し位置をたどる。 |
 | [#687](https://github.com/Cerune-Lang/Cerune/issues/687) TOML | [プロジェクトの設定](project-core.ja.md)を例に、アプリで扱いたい項目を調べる。 | 値の往復と、コメントや順序を保つ編集の需要を確認する。 |
 | [#688](https://github.com/Cerune-Lang/Cerune/issues/688) CSV | 計測や数値計算の表を入力例にする。 | 引用符内の改行、空欄、先頭ゼロを含む表を読み、元の行・列とメモリ使用量を確認する。 |
 | [#689](https://github.com/Cerune-Lang/Cerune/issues/689) CBOR・MessagePack | バイト列を含む検証記録で形式の候補を比較する。 | JSON で Base64 を使う場合も含めて、値の往復、出力サイズ、時間を測る。 |
@@ -67,6 +67,7 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 | 49 / 43 | [資料を指定して検索できる Luve](https://github.com/Cerune-Lang/Luve/pull/10) を保存する。IR 46・VM 40 の JSON が 2 MiB を超える経路で[最大 8 MiB](owned-routes.ja.md#複数ファイルのアプリを保存する)まで扱える |
 | 62 / 55 | [商と余りを選ぶ例](../../examples/value_selection.ceru)で条件の位置、真偽と選んだ側の出力をたどる |
 | 63 / 56 | [桁を取り出す例](../../examples/tuple_bindings.ceru)でタプルの型と要素の順序を保存し、分解後に `(12, 51)`、`[49, 50, 51]` を得る |
+| 65 / 58 | [`const fn` で作った送信長の表](owned-routes.ja.md#関数で計算した表を読み戻す)を読み込むとき、初期化式を再計算して値と命令数を照合する |
 
 開発版では `inspect-image` で[同梱ソース、保存時の上限、入出力の命令](owned-routes.ja.md#保存した命令とソースを実行前に調べる)を実行前に確認できます。
 

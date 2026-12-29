@@ -24,7 +24,7 @@ fn add(left: i64, right: i64) -> i64 {
 }
 ```
 
-- `fn` explicitly introduces a function definition;
+- `fn` introduces a function. In the development compiler, changing the start of `add` to `const fn` also lets a [constant initializer](constants.en.md) call it, as in `const TOTAL: i64 = add(1, 2);`.
 - parameters and results use explicit concrete types;
 - a function without a result explicitly uses `void`;
 - returning a value requires `return expression;`;
@@ -101,7 +101,7 @@ There is no fixed language-level parameter-count limit. Scalars, named product t
 
 Finite stack/memory and external tool constraints still apply. This does not introduce variadic or default arguments: argument counts and types must exactly match the declaration.
 
-Direct and mutual recursion use independent call frames and owned values, with source-function depth checked across routes. CLI defaults to 128, range 1–128. Physical stack/memory exhaustion remains separate and is not guaranteed safe. See the [recursion contract](recursion.en.md).
+Ordinary functions support direct and mutual recursion. For `const fn` declarations, the development compiler reports cycles through functions or constants. At runtime, each call has its own frame and owned values. Each execution route checks the depth of source function calls. The CLI defaults to 128 levels and accepts limits from 1 through 128. Depending on the storage each function needs, the program may run out of stack space or memory before it reaches that limit. See [recursion and call depth](recursion.en.md).
 
 ## Security boundary
 
