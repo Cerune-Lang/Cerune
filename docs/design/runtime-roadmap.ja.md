@@ -28,7 +28,7 @@
 | 入力を指定する | `io`, `env` | [行と EOF](line-input.ja.md)を判別し、引数を取得する。Windows の直接コンソール入力は未対応。 |
 | 保存・起動する | `fs`, `fs::bytes`, `process`, `process::run` | [指定したディレクトリ](file-io.ja.md)で読み、新規に保存する。[登録済みの子プロセス](subprocesses.ja.md)の結果を調べる。 |
 | 行を更新する | `db`, `db::run` | [SQLite](sqlite.ja.md) で値をバインドし、コミットとロールバックを試す。 |
-| 通信する | `net::tcp`, `net::tcp::server` | [接続と待受け](tcp-client.ja.md)を登録名で指定する。`receive` は届いた分、`receive_exact` は指定数・EOF・失敗まで読む。 |
+| 通信する | `net::tcp`, `net::tcp::server`, `net::tcp::lease` | [接続と待受け](tcp-client.ja.md)を登録名で指定する。`receive` は届いた分、`receive_exact` は指定数・EOF・失敗まで読む。`transfer` で切断を担当する関数に新しい票を渡す。 |
 | 暗号化して通信する | `net::https` | 実行者が登録したパスを [`https::get`](secure-clients.ja.md) で読み、HTTP コード・受信量・完了を確認する。TCP の送受信には `tcp::connect_tls` を使う。どちらも `tls` を有効にした実行環境が必要。 |
 | 子プロセスの起動を確認する | `process::session` | [標準出力の最初の1行](async-io.ja.md#子プロセスの起動を最初の1行で確認する)を読み、標準入力を閉じてから終了結果を受け取る。 |
 | 応答を待つ間に入力を受け取る | `task`, `process::task`, `net::tcp::task` | [非同期操作](async-io.ja.md)の受付番号で進捗を確認し、取消後の処理済みバイト数を調べる。 |

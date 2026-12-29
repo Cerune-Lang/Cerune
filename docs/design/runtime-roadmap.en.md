@@ -28,7 +28,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Supply inputs | `io`, `env` | Distinguish [a line from EOF](line-input.en.md) and retrieve arguments. Direct Windows console input is unsupported. |
 | Save or launch | `fs`, `fs::bytes`, `process`, `process::run` | Read and create files in a [selected directory](file-io.en.md). Inspect a [registered child process](subprocesses.en.md) result. |
 | Update rows | `db`, `db::run` | Bind values and test commit and rollback with [SQLite](sqlite.en.md). |
-| Communicate | `net::tcp`, `net::tcp::server` | [Connect or listen](tcp-client.en.md) by registered name. `receive` returns available data. `receive_exact` reads until the requested count, EOF or failure. |
+| Communicate | `net::tcp`, `net::tcp::server`, `net::tcp::lease` | [Connect or listen](tcp-client.en.md) by registered name. `receive` returns available data. `receive_exact` reads until the requested count, EOF or failure. Use `transfer` to issue a new ticket to the function responsible for closing the connection. |
 | Use encrypted connections | `net::https` | Read a registered path with [`https::get`](secure-clients.en.md) and check the HTTP code, byte count and completion. Use `tcp::connect_tls` to send and receive over TCP. Both need a runtime built with `tls`. |
 | Check child startup | `process::session` | Read the [first line of stdout](async-io.en.md#check-the-first-line-while-the-child-is-running), close stdin and collect the final result. |
 | Handle input while waiting | `task`, `process::task`, `net::tcp::task` | Check [asynchronous operations](async-io.en.md) by ticket and inspect transferred bytes after cancellation. |
