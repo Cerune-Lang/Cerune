@@ -32,6 +32,7 @@ mod large;
 mod logical;
 mod loops;
 mod machine;
+mod named_dispatch;
 mod nested;
 mod operators;
 mod origins;
