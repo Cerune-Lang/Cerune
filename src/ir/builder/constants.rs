@@ -234,7 +234,7 @@ impl Builder<'_> {
             };
             let has_calls = constant_functions::attach(&mut program, &self.constant_bodies)?;
             super::super::aggregates::lower(&mut program)?;
-            super::super::ownership::lower(&mut program, Default::default());
+            super::super::ownership::lower_initializer(&mut program, 0);
             let bytecode = crate::bytecode::lower(&program)?;
             let (evaluated, evaluation_steps) = if has_calls {
                 let (value, steps) = crate::vm::evaluate_constant_with_limit(

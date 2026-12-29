@@ -283,6 +283,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_MATCH_ARGUMENTS => super::IR_MATCH_ARGUMENTS,
         super::VM_CONSTANT_FUNCTIONS => super::IR_CONSTANT_FUNCTIONS,
         super::VM_CONSTANT_OPERATIONS => super::IR_CONSTANT_OPERATIONS,
         super::VM_TUPLES => super::IR_TUPLES,
@@ -1581,9 +1582,10 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         &image.records,
         &layouts,
     )?;
-    constants::check_initializers(&vm_constants, &image.records, |id, site, root| {
-        verify::constant_match(image.functions.get(id)?, &image.records, site, root)
-    })?;
+    let match_helpers =
+        constants::check_initializers(&vm_constants, &image.records, |id, site, root| {
+            verify::constant_match(image.functions.get(id)?, &image.records, site, root)
+        })?;
     if check_constants.is_some_and(|limit| !constants_reach(&vm_constants, limit)) {
         return Err("VM format exceeds the required capacity");
     }
@@ -1685,7 +1687,13 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         array_heap_limit: image.array_heap_limit,
     };
     if image.vm_format_version >= super::VM_CONSTANT_FUNCTIONS {
-        constants::calls::check(&vm_constants, &program, &definitions, declarations)?;
+        constants::calls::check(
+            &vm_constants,
+            &program,
+            &definitions,
+            declarations,
+            &match_helpers,
+        )?;
     } else if vm_constants.iter().any(|c| c.evaluation_steps.is_some()) {
         return Err("constant calls require VM format 58");
     }

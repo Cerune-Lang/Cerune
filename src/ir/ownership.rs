@@ -26,9 +26,27 @@ fn creates_owner(kind: &ExprKind) -> bool {
 // A const fn is evaluated once with just its callees, then lowered again in
 // the complete program. The same array operations must survive both passes,
 // even if an unrelated function or the initializer allocates strings.
-fn constant_bodies(program: &Program, compiled: usize) -> HashSet<FunctionId> {
+fn constant_bodies(program: &Program, compiled: usize, initializer: bool) -> HashSet<FunctionId> {
     let functions = &program.function_definitions;
-    let mut pending: Vec<_> = functions.iter().filter(|f| f.is_const).collect();
+    let mut pending: Vec<_> = functions
+        .iter()
+        .filter(|f| f.is_const || (initializer && f.lowering == Some(LoweringKind::MatchBinding)))
+        .collect();
+    // A match in a const fn argument also has helpers of its own. Like
+    // the function, they must not change when the caller creates a queue.
+    for c in &program.constant_definitions {
+        if c.evaluation_steps.is_some() {
+            super::input::visit_expr(&c.initializer, &mut |e| {
+                if let ExprKind::Call { function_id, .. } = e.kind
+                    && let Some(i) = function_id.0.checked_sub(compiled)
+                    && let Some(f) = functions.get(i)
+                    && f.lowering == Some(LoweringKind::MatchBinding)
+                {
+                    pending.push(f);
+                }
+            });
+        }
+    }
     let mut bodies = HashSet::new();
     while let Some(f) = pending.pop() {
         if !bodies.insert(f.id) {
@@ -42,7 +60,12 @@ fn constant_bodies(program: &Program, compiled: usize) -> HashSet<FunctionId> {
                     && let Some(callee) = functions.get(i)
                     && matches!(
                         callee.lowering,
-                        Some(LoweringKind::IfValue | LoweringKind::AggregateEquality)
+                        Some(
+                            LoweringKind::IfValue
+                                | LoweringKind::AggregateEquality
+                                | LoweringKind::MatchBinding
+                                | LoweringKind::MatchSelect
+                        )
                     )
                 {
                     pending.push(callee);
@@ -56,12 +79,26 @@ fn constant_bodies(program: &Program, compiled: usize) -> HashSet<FunctionId> {
 
 // Check every intermediate value. A boolean comparison can consume two strings,
 // and even a parameter that is never read may need to be released at return.
-fn can_skip_ownership(f: &FunctionDefinition, in_constant: bool) -> bool {
+fn can_skip_ownership(f: &FunctionDefinition, in_constant: bool, types: &[TypeDefinition]) -> bool {
     let plain = |mut ty: &Type| {
         if in_constant {
             while let Type::Array { element, .. } = ty {
                 ty = element;
             }
+        }
+        if in_constant
+            && let Type::Named(id) = ty
+            && matches!(
+                f.lowering,
+                Some(LoweringKind::MatchBinding | LoweringKind::MatchSelect)
+            )
+        {
+            let def = &types[id.0];
+            return def.variants.is_some()
+                && def
+                    .fields
+                    .iter()
+                    .all(|field| matches!(field.ty, Type::Integer(_)));
         }
         matches!(ty, Type::Integer(_) | Type::Bool | Type::F32 | Type::F64)
     };
@@ -105,11 +142,21 @@ fn can_skip_ownership(f: &FunctionDefinition, in_constant: bool) -> bool {
 }
 
 pub(super) fn lower(program: &mut Program, transfers: HashSet<BindingId>) {
-    lower_after(program, transfers, 0)
+    lower_program(program, transfers, 0, false)
 }
 
-// The image reader has already checked the first compiled functions.
-pub(super) fn lower_after(program: &mut Program, transfers: HashSet<BindingId>, compiled: usize) {
+// Both the source evaluator and a saved initializer use an isolated program.
+// At replay the reader has already checked the first compiled functions.
+pub(super) fn lower_initializer(program: &mut Program, compiled: usize) {
+    lower_program(program, HashSet::new(), compiled, true)
+}
+
+fn lower_program(
+    program: &mut Program,
+    transfers: HashSet<BindingId>,
+    compiled: usize,
+    initializer: bool,
+) {
     let mut needed = program.first_dynamic_array_span().is_some();
     let mut node = 0;
     let mut binding = 0;
@@ -157,9 +204,9 @@ pub(super) fn lower_after(program: &mut Program, transfers: HashSet<BindingId>, 
         scopes: vec![],
         loops: vec![],
     };
-    let constants = constant_bodies(program, compiled);
+    let constants = constant_bodies(program, compiled, initializer);
     for f in &mut program.function_definitions {
-        if can_skip_ownership(f, constants.contains(&f.id)) {
+        if can_skip_ownership(f, constants.contains(&f.id), &program.type_definitions) {
             continue;
         }
         // 利用者の関数は準備済みの所有を受け取ります。入口で再度保持しません。

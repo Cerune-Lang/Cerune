@@ -43,7 +43,7 @@ pub(super) fn verify(
             .as_ref()
             .ok_or("missing constant use origin")?;
         let mut at = last + 1;
-        let integers = image.vm_format_version == VM_CONSTANT_FUNCTIONS;
+        let integers = image.vm_format_version >= VM_CONSTANT_FUNCTIONS;
         let matches = match (&c.frozen, &c.value, &c.array_value) {
             (Some(value), None, None) => copy(value, span, steps, &mut at),
             (None, Some(value), None) if integers => integer(value.op, span, steps, &mut at),

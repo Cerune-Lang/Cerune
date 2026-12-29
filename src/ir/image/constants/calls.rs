@@ -6,6 +6,7 @@ use crate::{
     ir::{self, LoweringKind, builder},
     vm,
 };
+use std::collections::HashSet;
 
 // Bytecode omits statements after a return, break or continue. Collect the
 // dependencies and check operations in the complete saved body first.
@@ -67,7 +68,10 @@ impl Declaration {
     }
 }
 
-pub(in crate::ir::image) fn check_ir(program: &ir::Program) -> Result<(), &'static str> {
+pub(in crate::ir::image) fn check_ir(
+    program: &ir::Program,
+    match_helpers: &HashSet<usize>,
+) -> Result<(), &'static str> {
     if !program.function_definitions.iter().any(|f| f.is_const)
         && !program
             .constant_definitions
@@ -87,6 +91,7 @@ pub(in crate::ir::image) fn check_ir(program: &ir::Program) -> Result<(), &'stat
         &code,
         &program.type_definitions,
         declarations,
+        match_helpers,
     )
 }
 
@@ -157,6 +162,7 @@ pub(in crate::ir::image) fn check(
     code: &bc::BytecodeProgram,
     types: &[ir::TypeDefinition],
     declarations: Vec<Declaration>,
+    match_helpers: &HashSet<usize>,
 ) -> Result<(), &'static str> {
     let count = constants.len();
     let mut edges = vec![Vec::new(); count + declarations.len()];
@@ -164,7 +170,21 @@ pub(in crate::ir::image) fn check(
     let mut table = vec![None; declarations.len()];
     let mut compiled = Vec::new();
     for (id, declaration) in declarations.iter().enumerate() {
-        if declaration.marked {
+        // Only the closed set checked by matches::selected may construct
+        // an enum, read its tag and access the payload during replay.
+        if match_helpers.contains(&id) {
+            if declaration.marked
+                || !declaration.constants.is_empty()
+                || declaration
+                    .calls
+                    .iter()
+                    .any(|callee| !match_helpers.contains(callee))
+            {
+                return Err("invalid dependency in a constant match");
+            }
+            table[id] = Some(compiled.len());
+            compiled.push(code.functions[id].clone());
+        } else if declaration.marked {
             if code.functions[id].lowering.is_some() {
                 return Err("marked a helper as const fn");
             }
@@ -234,7 +254,11 @@ pub(in crate::ir::image) fn check(
                     return;
                 };
                 let f = &compiled[*target];
-                invalid |= !declarations[id].marked
+                let matched = match_helpers.contains(&id)
+                    && f.lowering == Some(LoweringKind::MatchBinding)
+                    && arguments.is_empty()
+                    && e.ty == ir::Type::Integer(ir::IntegerType::I64);
+                invalid |= !(declarations[id].marked || matched)
                     || *function_name != f.name
                     || f.return_type != bc::ReturnType::Value(e.ty.clone().into())
                     || f.parameter_count != arguments.len()
@@ -244,7 +268,7 @@ pub(in crate::ir::image) fn check(
                         .any(|(a, s)| bc::Type::from(a.ty.clone()) != s.ty);
                 edges[index].push((count + id, e.span));
                 *function_id = ir::FunctionId(*target);
-                called = true;
+                called |= declarations[id].marked;
             }
             _ => {}
         });
@@ -292,7 +316,7 @@ pub(in crate::ir::image) fn check(
         program.function_definitions.push(init);
         ir::aggregates::lower_after(&mut program, first)
             .map_err(|_| "invalid constant expression")?;
-        ir::ownership::lower_after(&mut program, Default::default(), first);
+        ir::ownership::lower_initializer(&mut program, first);
         let mut calculation = bc::lower(&program).map_err(|_| "invalid constant bytecode")?;
         compiled.append(&mut calculation.functions);
         calculation.functions = compiled;

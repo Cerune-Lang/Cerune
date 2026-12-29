@@ -228,8 +228,10 @@ const IR_CONSTANT_OPERATIONS: u16 = 64;
 const VM_CONSTANT_OPERATIONS: u16 = 57;
 const IR_CONSTANT_FUNCTIONS: u16 = 65;
 const VM_CONSTANT_FUNCTIONS: u16 = 58;
-const MAX_IR_FORMAT: u16 = IR_CONSTANT_FUNCTIONS;
-const MAX_VM_FORMAT: u16 = VM_CONSTANT_FUNCTIONS;
+const IR_MATCH_ARGUMENTS: u16 = 66;
+const VM_MATCH_ARGUMENTS: u16 = 59;
+const MAX_IR_FORMAT: u16 = IR_MATCH_ARGUMENTS;
+const MAX_VM_FORMAT: u16 = VM_MATCH_ARGUMENTS;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -3011,7 +3013,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     {
         process::check_session_calls(&program, &sources)?;
     }
-    constants::check_initializers(
+    let match_helpers = constants::check_initializers(
         &program.constant_definitions,
         &image.records,
         |id, site, root| {
@@ -3024,7 +3026,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         },
     )?;
     display::verify(&program, image.format_version, &image.records)?;
-    constants::calls::check_ir(&program)?;
+    constants::calls::check_ir(&program, &match_helpers)?;
     if image.format_version < IR_LARGE
         && bytes.len()
             > byte_limit(

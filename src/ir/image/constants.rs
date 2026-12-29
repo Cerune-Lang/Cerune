@@ -73,6 +73,13 @@ pub(super) struct Declaration {
         deserialize_with = "present"
     )]
     pub(super) checked_expression: Option<Box<Node<Value>>>,
+    // A bounded initializer that also calls a generated match helper.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub(super) match_expression: Option<Box<Node<Value>>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -180,6 +187,25 @@ fn requires_checked_expression(initializer: &Expr) -> bool {
     found
 }
 
+fn match_call(e: &Expr) -> Option<usize> {
+    if let ExprKind::Call {
+        function_id,
+        function_name,
+        ..
+    } = &e.kind
+        && function_name.starts_with("$match_bind")
+    {
+        return Some(function_id.0);
+    }
+    None
+}
+
+fn has_match_call(expr: &Expr) -> bool {
+    let mut found = false;
+    crate::ir::input::visit_expr(expr, &mut |e| found |= match_call(e).is_some());
+    found
+}
+
 pub(super) fn encode(
     layout: NodeLayout,
     program: &Program,
@@ -189,32 +215,19 @@ pub(super) fn encode(
         if c.id != declarations.len() || c.ty != c.value.ty {
             return Err("invalid constant id or type");
         }
-        if c.evaluation_steps.is_some() {
-            let mut has_match = false;
-            crate::ir::input::visit_expr(&c.initializer, &mut |e| {
-                if let ExprKind::Call { function_id, .. } = e.kind {
-                    has_match |= program
-                        .function_definitions
-                        .get(function_id.0)
-                        .is_some_and(|f| f.lowering == Some(crate::ir::LoweringKind::MatchBinding));
-                }
-            });
-            if has_match {
-                return Err(
-                    "to save an image, select an integer with match in one constant and call const fn in another",
-                );
-            }
-        }
         let (initializer, expression) = if matches!(c.initializer.kind, ExprKind::Integer(_)) {
             (Some(literal(layout, &c.initializer)?), None)
         } else {
             (None, Some(Box::new(encode_expr(layout, &c.initializer)?)))
         };
-        let (expression, checked_expression) = if requires_checked_expression(&c.initializer) {
-            (None, expression)
-        } else {
-            (expression, None)
-        };
+        let (expression, checked_expression, match_expression) =
+            if c.evaluation_steps.is_some() && has_match_call(&c.initializer) {
+                (None, None, expression)
+            } else if requires_checked_expression(&c.initializer) {
+                (None, expression, None)
+            } else {
+                (expression, None, None)
+            };
         let (value, array_value, frozen) = match &c.value.kind {
             _ if frozen::typed(&c.ty) => {
                 (None, None, Some(Box::new(encode_expr(layout, &c.value)?)))
@@ -239,6 +252,7 @@ pub(super) fn encode(
             initializer,
             expression,
             checked_expression,
+            match_expression,
             value,
             array_value,
             frozen,
@@ -359,10 +373,21 @@ pub(super) fn restore(
         // A use can precede its declaration. First register all frozen
         // values, then resolve the expressions against that complete table.
         let checked = c.checked_expression.is_some();
-        let initializer = match (c.initializer, c.expression, c.checked_expression) {
-            (Some(n), None, None) => decode_literal(n, source, ids, version)?,
-            (None, Some(n), None) | (None, None, Some(n)) => {
-                expressions.push((constants.len(), source, *n, checked));
+        let mixed = c.match_expression.is_some();
+        let initializer = match (
+            c.initializer,
+            c.expression,
+            c.checked_expression,
+            c.match_expression,
+        ) {
+            (Some(n), None, None, None) => decode_literal(n, source, ids, version)?,
+            (None, Some(n), None, None)
+            | (None, None, Some(n), None)
+            | (None, None, None, Some(n)) => {
+                if mixed && (version < IR_MATCH_ARGUMENTS || c.evaluation_steps.is_none()) {
+                    return Err("invalid match argument encoding");
+                }
+                expressions.push((constants.len(), source, *n, checked, mixed));
                 value.clone()
             }
             _ => return Err("expected exactly one constant initializer"),
@@ -387,15 +412,15 @@ pub(super) fn restore(
             array_length_uses,
         });
     }
-    if let Some(&(_, first, _, _)) = expressions.first() {
+    if let Some(&(_, first, ..)) = expressions.first() {
         let mut decoder = Decoder::new(version, sources, first, &constants, std::mem::take(ids));
         decoder.records = records;
         decoder.layouts = layouts;
         decoder.remaining_constant_bytes = remaining_bytes;
         let mut decoded = Vec::new();
-        for (index, source, node, checked) in expressions {
+        for (index, source, node, checked, mixed) in expressions {
             decoder.source = source;
-            decoder.constant_operations = checked && version >= IR_CONSTANT_OPERATIONS;
+            decoder.constant_operations = (checked || mixed) && version >= IR_CONSTANT_OPERATIONS;
             decoder.constant_calls =
                 constants[index].evaluation_steps.is_some() && version >= IR_CONSTANT_FUNCTIONS;
             // Match initializers point to generated helpers. Both loaders
@@ -427,7 +452,9 @@ pub(super) fn restore(
             if matches!(expr.kind, ExprKind::Integer(_)) {
                 return Err("expected a computed constant initializer");
             }
-            if requires_checked_expression(&expr) != checked {
+            if (decoder.constant_calls && has_match_call(&expr)) != mixed
+                || (!mixed && requires_checked_expression(&expr) != checked)
+            {
                 return Err("incorrect constant expression encoding");
             }
             decoded.push((index, expr));
@@ -445,8 +472,9 @@ pub(super) fn check_initializers(
     constants: &[ConstantDefinition],
     records: &[records::Record],
     read: impl Fn(usize, &SourceRange, &SourceRange) -> Option<matches::Part>,
-) -> Result<(), &'static str> {
+) -> Result<HashSet<usize>, &'static str> {
     let mut seen = HashSet::new();
+    let mut match_helpers = HashSet::new();
     let mut dependencies = Vec::with_capacity(constants.len());
     for c in constants {
         let mut references = Vec::new();
@@ -456,6 +484,24 @@ pub(super) fn check_initializers(
         match (&c.initializer.kind, &c.value.kind) {
             _ if c.evaluation_steps.is_some() => {
                 evaluate::inspect(&c.initializer, &mut references, false, true)?;
+                // Check every arm before executing the initializer, even if
+                // short circuiting skips the entire match. Keep the original
+                // helpers so replay counts the same instructions as the source.
+                let mut valid = Ok(());
+                crate::ir::input::visit_expr(&c.initializer, &mut |e| {
+                    if valid.is_ok()
+                        && let Some(id) = match_call(e)
+                    {
+                        valid =
+                            matches::selected(id, e.span, records, &mut seen, |id, site, root| {
+                                let part = read(id, site, root)?;
+                                match_helpers.insert(id);
+                                Some(part)
+                            })
+                            .map(|_| ());
+                    }
+                });
+                valid?;
             }
             (ExprKind::Call { function_id, .. }, ExprKind::Integer(n)) => {
                 let result = matches::selected(
@@ -476,7 +522,7 @@ pub(super) fn check_initializers(
     // Equal frozen values alone cannot rule out a cycle such as A = B, B = A.
     constant_order(&dependencies, |i| Some(&constants[i].name))
         .map_err(|_| "cyclic or too deep constant dependency")?;
-    Ok(())
+    Ok(match_helpers)
 }
 
 // Reuse the checked literals. Each use has its own span and node IDs,
