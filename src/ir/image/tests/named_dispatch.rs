@@ -7,7 +7,7 @@ const ENUM_CALL: &str = "
     const ORDER: Order = keep(Order::Less {});
     print(ORDER);";
 
-const DISPATCH: (u16, u16) = (IR_NAMED_DISPATCH, VM_NAMED_DISPATCH);
+const DISPATCH: (u16, u16) = (IR_FUNCTION_DISPATCH, VM_FUNCTION_DISPATCH);
 
 fn check_output(code: &str, versions: (u16, u16), expected: &str) {
     let (ir, vm) = save(code);
@@ -164,8 +164,7 @@ fn only_source_calls_count_toward_the_depth_limit() {
 }
 
 #[test]
-fn saves_reject_multiple_targets_anonymous_functions_and_void_calls() {
-    let anonymous = "images require a named function without captures for invoke";
+fn saves_reject_multiple_targets_and_void_calls() {
     for (code, expected, reason) in [
         (
             "
@@ -175,21 +174,6 @@ fn saves_reject_multiple_targets_anonymous_functions_and_void_calls() {
             print(invoke(fn greater, 1, 2));",
             "true\nfalse\n",
             "images require one invoke target per function signature",
-        ),
-        (
-            "
-            offset: i64 = 1;
-            less: = fn [offset: i64](a: i64, b: i64) -> bool { return a + offset < b; };
-            print(invoke(less, 1, 2));",
-            "false\n",
-            anonymous,
-        ),
-        (
-            "
-            add_one: = fn [](n: i64) -> i64 { return n + 1; };
-            print(invoke(add_one, 2));",
-            "3\n",
-            anonymous,
         ),
         (
             "
@@ -286,8 +270,8 @@ fn both_readers_check_the_named_target_and_argument_order() {
 #[test]
 fn raising_the_version_alone_cannot_turn_an_enum_call_into_dispatch() {
     let (ir, vm) = images(ENUM_CALL);
-    reject_edits(&ir, &[("/format_version", json!(IR_NAMED_DISPATCH))]);
-    reject_edits(&vm, &[("/vm_format_version", json!(VM_NAMED_DISPATCH))]);
+    reject_edits(&ir, &[("/format_version", json!(IR_FUNCTION_DISPATCH))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(VM_FUNCTION_DISPATCH))]);
 }
 
 #[test]

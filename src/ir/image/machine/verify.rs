@@ -153,7 +153,7 @@ pub(super) fn program(
         Ok(())
     };
     let mut calls = vec![Vec::new(); image.functions.len()];
-    let mut nodes = HashSet::new();
+    let mut dispatch_origins = HashSet::new();
     let mut site = 0;
     for (id, f) in image.functions.iter().enumerate() {
         if f.helper.is_some() {
@@ -201,14 +201,33 @@ pub(super) fn program(
                     return Err("unexpected invoke site number".into());
                 }
                 site += 1;
-                dispatch::check(f, &types, image, ownership_lowered)?;
+                let wrapper = dispatch::check(f, &types, image, ownership_lowered)?;
+                dispatch_origins.insert(id);
+                dispatch_origins.extend(wrapper);
             }
         }
         if f.helper == Some(Helper::SliceView) {
             check_slice(f, image)?;
         }
         check_size(&f.body, Some(id))?;
-        body(&f.body, Some(id), image, storage, &sizes, &mut nodes, &rows)?;
+    }
+    // A nullary invocation can use a result helper declared earlier. Check its
+    // capture sites before enforcing the source file for each instruction.
+    let helpers = CheckedHelpers {
+        rows,
+        dispatch_origins,
+    };
+    let mut nodes = HashSet::new();
+    for (id, f) in image.functions.iter().enumerate() {
+        body(
+            &f.body,
+            Some(id),
+            image,
+            storage,
+            &sizes,
+            &mut nodes,
+            &helpers,
+        )?;
     }
     super::super::functions::check_helper_calls(&calls)?;
     check_size(&image.entry, None)?;
@@ -219,7 +238,7 @@ pub(super) fn program(
         storage,
         &sizes,
         &mut nodes,
-        &rows,
+        &helpers,
     )?;
     if required >= 13 {
         dynamic::check_captures(image)?;
@@ -491,6 +510,11 @@ enum Storage {
     Managed,
 }
 
+struct CheckedHelpers {
+    rows: HashSet<usize>,
+    dispatch_origins: HashSet<usize>,
+}
+
 fn body(
     b: &Body,
     function_id: Option<usize>,
@@ -498,10 +522,13 @@ fn body(
     storage: Storage,
     layouts: &[records::Layout],
     nodes: &mut HashSet<usize>,
-    rows: &HashSet<usize>,
+    helpers: &CheckedHelpers,
 ) -> Result<(), &'static str> {
+    let rows = &helpers.rows;
     let functions = &image.functions;
-    let procedure = function_id.map(|id| &functions[id]);
+    let procedure = function_id
+        .map(|id| functions.get(id).ok_or("unknown VM function"))
+        .transpose()?;
     let steps = &b.instructions;
     let limit = super::node_limit(image.vm_format_version);
     for s in &b.slots {
@@ -1263,7 +1290,8 @@ fn body(
         return Err("unreachable VM instruction");
     }
     let file = procedure.map_or(image.source_id, |f| f.declaration.file_id());
-    defaults::check(b, &image.records, &states, &logical, file)
+    let checked_dispatch = function_id.is_some_and(|id| helpers.dispatch_origins.contains(&id));
+    defaults::check(b, &image.records, &states, &logical, file, checked_dispatch)
 }
 
 #[cfg(test)]

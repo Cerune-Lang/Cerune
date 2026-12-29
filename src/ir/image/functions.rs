@@ -27,7 +27,7 @@ pub(super) struct Signature {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     helper: Option<owners::Helper>,
     id: u32,
-    name: String,
+    pub(super) name: String,
     parameters: Vec<SavedParameter>,
     result: Option<ValueType>,
 }
@@ -222,6 +222,14 @@ pub(super) fn checked_span(
 }
 
 impl Signature {
+    pub(super) fn parameter_names(&self) -> impl Iterator<Item = &str> {
+        self.parameters.iter().map(|p| p.binding.name.as_str())
+    }
+
+    pub(super) fn source_closure(&self) -> bool {
+        self.helper.is_none() && !self.is_const
+    }
+
     pub(super) fn displays_record(&self) -> bool {
         self.helper == Some(owners::Helper::Display)
             && self
@@ -318,6 +326,11 @@ impl Decoder<'_> {
         if signature.parameters.len() != call.arguments.len() {
             return Err("argument count mismatch");
         }
+        if let Some(record) = self.capture_record
+            && signature.helper == Some(owners::Helper::Expression)
+        {
+            self.capture_helpers.insert(call.id, record);
+        }
         let mut arguments = Vec::new();
         for (arg, p) in call.arguments.into_iter().zip(&signature.parameters) {
             arguments.push(self.typed_value(arg, p.binding.ty)?);
@@ -360,6 +373,23 @@ impl Decoder<'_> {
         if signature.is_main() && (!signature.parameters.is_empty() || signature.result.is_some()) {
             return Err("invalid main signature");
         }
+        if self.format_version >= IR_FUNCTION_DISPATCH {
+            self.capture_record = if signature.helper == Some(owners::Helper::Dispatch) {
+                signature
+                    .parameters
+                    .first()
+                    .and_then(|p| match p.binding.ty {
+                        ValueType::Record { record }
+                            if self.records.get(record)?.closure_target().is_some() =>
+                        {
+                            Some(record)
+                        }
+                        _ => None,
+                    })
+            } else {
+                self.capture_helpers.remove(&signature.id)
+            };
+        }
         let span = range.decode(self.source)?;
         let mut parameters = Vec::new();
         for (i, p) in signature.parameters.iter().enumerate() {
@@ -387,7 +417,10 @@ impl Decoder<'_> {
                 id: self.register(p.binding.clone(), false)?,
                 name: p.binding.name.clone(),
                 ty: p.binding.ty.ir(),
-                span: p.span.decode(self.source)?,
+                span: p.span.decode(
+                    self.capture_source(p.span.file, p.span.start, p.span.end)
+                        .unwrap_or(self.source),
+                )?,
             });
         }
         if self.format_version == 4
@@ -401,6 +434,7 @@ impl Decoder<'_> {
             .map(|s| self.statement(s, signature.result))
             .collect::<Result<Vec<_>, _>>()?;
         self.in_function = false;
+        self.capture_record = None;
         // The executor attributes a clock event to the caller of the bundled function.
         if matches!(self.source.kind(), crate::source::SourceKind::Standard { identifier, .. } if identifier == "std:time")
         {
@@ -468,7 +502,7 @@ pub(super) fn check_helpers(
 ) -> Result<(), &'static str> {
     use crate::ir::LoweringKind::{FunctionDispatch, IfValue, MatchBinding, MatchSelect};
     let functions = &program.function_definitions;
-    let ownership_expanded = version >= IR_NAMED_DISPATCH
+    let ownership_expanded = version >= IR_FUNCTION_DISPATCH
         && functions
             .iter()
             .any(|f| f.lowering == Some(crate::ir::LoweringKind::OwnershipExpression));
@@ -476,8 +510,8 @@ pub(super) fn check_helpers(
     let mut site = 0;
     for f in functions {
         if f.lowering == Some(FunctionDispatch) {
-            if version < IR_NAMED_DISPATCH {
-                return Err("named function dispatch requires IR format 70");
+            if version < IR_FUNCTION_DISPATCH {
+                return Err("function dispatch requires IR format 70");
             }
             if f.name != crate::generics::dispatch_name(site) {
                 return Err("unexpected invoke site number");

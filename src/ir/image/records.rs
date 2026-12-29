@@ -77,6 +77,67 @@ pub(super) fn temporary(name: &str) -> bool {
     name.starts_with("$owned") || name.starts_with("$read")
 }
 
+// The parser gives each literal a number in its source module. Imported
+// functions additionally carry the same module prefix as named functions.
+pub(super) fn closure_name(name: &str) -> bool {
+    fn number(s: &str) -> bool {
+        s.parse::<usize>().is_ok_and(|n| n.to_string() == s)
+    }
+    let local = match name.strip_prefix("module_").and_then(|n| n.split_once('_')) {
+        Some((module, local)) if number(module) => local,
+        _ => name,
+    };
+    local.strip_prefix("$closure_").is_some_and(number)
+}
+
+// A closure can be declared in the caller and invoked inside a library.
+// Match the saved parameters to their source names, including equal-width
+// names of equal-typed captures. The two loaders share this check.
+pub(super) fn check_closure_sources<'a, P: Iterator<Item = &'a str>>(
+    records: &[Record],
+    sources: &SourceMap,
+    enabled: bool,
+    functions: impl Iterator<Item = (&'a str, &'a SourceRange, bool, P)>,
+) -> Result<(), &'static str> {
+    let mut closures = HashMap::new();
+    for record in records {
+        if let Some(name) = record.closure_target()
+            && (!enabled || closures.insert(name, record).is_some())
+        {
+            return Err("unexpected or repeated closure candidate");
+        }
+    }
+    for (name, declaration, is_source, mut params) in functions {
+        if !closure_name(name) {
+            continue;
+        }
+        let record = closures.remove(name).ok_or("unknown closure declaration")?;
+        if !is_source || declaration.is_empty() {
+            return Err("invalid closure declaration");
+        }
+        let source = declaration.source(sources)?;
+        for field in &record.fields[1..] {
+            if !declaration.contains(&field.span) {
+                return Err("capture outside closure declaration");
+            }
+            let text = sources
+                .slice(field.span.decode(source)?)
+                .ok_or("missing capture source")?;
+            let end = text
+                .bytes()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == b'_')
+                .count();
+            if end == 0 || params.next() != Some(&text[..end]) {
+                return Err("capture parameter does not match source");
+            }
+        }
+    }
+    if !closures.is_empty() {
+        return Err("missing closure declaration");
+    }
+    Ok(())
+}
+
 impl Record {
     pub(super) fn name(&self) -> &str {
         &self.name
@@ -86,14 +147,40 @@ impl Record {
         crate::ast::is_tuple_type(&self.name)
     }
 
-    // A payload field is named $Variant$field. The tag has no second '$'.
+    pub(super) fn capture_site(&self, file: u32, start: u32, end: u32) -> bool {
+        // Capture declarations follow source order. Their signature's tag
+        // occupies field zero and can belong to another file.
+        let Some(fields) = self.fields.get(1..) else {
+            return false;
+        };
+        let Ok(i) = fields.binary_search_by_key(&start, |f| f.span.start) else {
+            return false;
+        };
+        fields[i].span.file == file && start < end && end < fields[i].span.end
+    }
+
+    pub(super) fn field_span(&self, field: usize) -> Option<&SourceRange> {
+        self.fields.get(field).map(|f| &f.span)
+    }
+
+    // An ordinary enum uses $Variant$field. A closure stores the generated
+    // name in the variant itself, e.g. $$closure_0$$capture_0.
+    pub(super) fn closure_target(&self) -> Option<&str> {
+        match self.variants.as_deref()? {
+            [name] if self.name.starts_with("$fn_") && closure_name(name) => Some(name),
+            _ => None,
+        }
+    }
+
     pub(super) fn payload_variant(&self, field: usize) -> Option<&str> {
-        self.fields
-            .get(field)?
-            .name
-            .strip_prefix('$')?
-            .split_once('$')
-            .map(|(name, _)| name)
+        let name = self.fields.get(field)?.name.strip_prefix('$')?;
+        if let Some(target) = self.closure_target() {
+            return name
+                .strip_prefix(target)?
+                .starts_with("$$capture_")
+                .then_some(target);
+        }
+        name.split_once('$').map(|(name, _)| name)
     }
 
     pub(super) fn field_types(&self) -> impl Iterator<Item = ValueType> + '_ {
@@ -282,6 +369,7 @@ pub(super) fn validate(
             return Err("duplicate type name");
         }
         def.check_variants()?;
+        let closure = def.closure_target().is_some();
         let mut fields = HashSet::new();
         let mut previous: Option<&SourceRange> = None;
         for (index, f) in def.fields.iter().enumerate() {
@@ -302,8 +390,8 @@ pub(super) fn validate(
                 return Err("invalid field default declaration");
             }
             if !fields.insert(&f.name)
-                || !def.span.contains(&f.span)
-                || previous.is_some_and(|last| !last.precedes(&f.span))
+                || (!closure && !def.span.contains(&f.span))
+                || ((!closure || index > 1) && previous.is_some_and(|last| !last.precedes(&f.span)))
             {
                 return Err("invalid field declaration");
             }
@@ -391,7 +479,7 @@ pub(super) enum Data {
     TextFunctions,
     RecordFunctions,
     EnumFunctions,
-    NamedDispatch,
+    FunctionDispatch,
 }
 
 impl Data {
@@ -545,7 +633,7 @@ impl Data {
             Self::TextFunctions => Some((IR_TEXT_FUNCTIONS, VM_TEXT_FUNCTIONS)),
             Self::RecordFunctions => Some((IR_RECORD_FUNCTIONS, VM_RECORD_FUNCTIONS)),
             Self::EnumFunctions => Some((IR_ENUM_FUNCTIONS, VM_ENUM_FUNCTIONS)),
-            Self::NamedDispatch => Some((IR_NAMED_DISPATCH, VM_NAMED_DISPATCH)),
+            Self::FunctionDispatch => Some((IR_FUNCTION_DISPATCH, VM_FUNCTION_DISPATCH)),
             Self::ConstantFunctions => Some((IR_CONSTANT_FUNCTIONS, VM_CONSTANT_FUNCTIONS)),
             Self::ConstantOperations => Some((IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
@@ -607,8 +695,7 @@ pub(super) fn program_arrays(
     let mut required = Data::Basic;
     for f in &program.function_definitions {
         if f.lowering == Some(LoweringKind::FunctionDispatch) {
-            // Explain unsupported source programs before encoding their generated
-            // variants. Both writers take this path, including save_vm_from.
+            // Check the candidate count before either writer encodes the variants.
             let Some(Type::Named(id)) = f.parameters.first().map(|p| &p.ty) else {
                 return Err("missing dispatch signature");
             };
@@ -617,16 +704,13 @@ pub(super) fn program_arrays(
                 .get(id.0)
                 .ok_or("unknown dispatch signature")?;
             match signature.variants.as_deref() {
-                Some([name]) if name.contains('$') || signature.fields.len() != 1 => {
-                    return Err("images require a named function without captures for invoke");
-                }
                 Some([_]) => {}
                 _ => return Err("images require one invoke target per function signature"),
             }
             if !matches!(f.return_type, crate::ir::ReturnType::Value(_)) {
                 return Err("saved function values must return a value");
             }
-            required = required.max(Data::NamedDispatch);
+            required = required.max(Data::FunctionDispatch);
         } else if f.lowering == Some(LoweringKind::IfValue) {
             required = required.max(Data::ValueSelection);
         } else if f.lowering == Some(LoweringKind::AggregateEquality) {
@@ -753,7 +837,7 @@ pub(super) fn restore(
                 name: f.name.clone(),
                 ty: f.ty.ir(),
                 default: None,
-                span: f.span.decode(source)?,
+                span: f.span.decode(f.span.source(sources)?)?,
             });
         }
         definitions.push(TypeDefinition {

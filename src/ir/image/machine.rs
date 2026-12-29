@@ -284,7 +284,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
-        super::VM_NAMED_DISPATCH => super::IR_NAMED_DISPATCH,
+        super::VM_FUNCTION_DISPATCH => super::IR_FUNCTION_DISPATCH,
         super::VM_ENUM_FUNCTIONS => super::IR_ENUM_FUNCTIONS,
         super::VM_RECORD_FUNCTIONS => super::IR_RECORD_FUNCTIONS,
         super::VM_TEXT_FUNCTIONS => super::IR_TEXT_FUNCTIONS,
@@ -484,7 +484,7 @@ impl VmImage {
         }
         for f in &self.functions {
             if f.helper == Some(Helper::Dispatch) {
-                data = data.max(records::Data::NamedDispatch);
+                data = data.max(records::Data::FunctionDispatch);
             } else if f.helper == Some(Helper::IfValue) {
                 data = data.max(records::Data::ValueSelection);
             } else if f.helper == Some(Helper::Equality) {
@@ -1657,6 +1657,23 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     if check_constants.is_some_and(|limit| !constants_reach(&vm_constants, limit)) {
         return Err("VM format exceeds the required capacity");
     }
+    records::check_closure_sources(
+        &image.records,
+        &sources,
+        image.vm_format_version >= super::VM_FUNCTION_DISPATCH,
+        image.functions.iter().map(|f| {
+            (
+                f.name.as_str(),
+                &f.declaration,
+                !f.is_const && f.helper.is_none(),
+                f.body
+                    .slots
+                    .iter()
+                    .take(f.parameter_count)
+                    .map(|s| s.name.as_str()),
+            )
+        }),
+    )?;
     let definitions = records::restore(&image.records, &sources)?;
     if data_version == Some(super::VM_PROCESS_SESSIONS)
         || (image.vm_format_version >= super::VM_EXPANDED_IDS

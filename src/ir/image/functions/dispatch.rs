@@ -1,127 +1,280 @@
-//! A single candidate needs no tag branch. Check both forms of the generated
-//! call before trusting its argument order or treating it as a helper.
+//! A single candidate needs no tag branch. Verify the generated field reads,
+//! ownership transfers and final call, including the order of equal-typed values.
 use super::*;
 use crate::ir::LoweringKind;
 
 type Check<T = ()> = Result<T, &'static str>;
 
-fn generated_at(f: &FunctionDefinition, site: Span) -> bool {
-    let mut expressions_match = true;
-    crate::ir::visit_body(
-        &f.body,
-        &mut |e| expressions_match &= e.span == site,
-        &mut |_| {},
-    );
-    !f.is_const
-        && site.start() < site.end()
-        && f.span == site
-        && f.parameters
-            .iter()
-            .all(|p| p.borrow.is_none() && p.span == site)
-        && f.body.iter().all(|s| s.span == site)
-        && expressions_match
+// The match and the call come from invoke. Each field read, copy and drop
+// instead uses the name in the closure's capture list.
+#[derive(Clone, Copy)]
+struct Slot {
+    id: BindingId,
+    site: Span,
+    string: bool,
 }
 
-fn binding<'a>(s: &'a Statement, prefix: &str, read: bool) -> Check<(BindingId, &'a Expr)> {
-    let StatementKind::Binding {
-        id,
-        mutable: false,
-        borrowed,
-        name,
-        value,
-        ..
-    } = &s.kind
-    else {
-        return Err("expected immutable dispatch temporary");
-    };
-    let suffix = name
-        .strip_prefix(prefix)
-        .ok_or("unexpected dispatch temporary")?;
-    if *borrowed != read
-        || !suffix
-            .parse::<usize>()
-            .is_ok_and(|n| n.to_string() == suffix)
-    {
-        return Err("invalid dispatch temporary");
+impl Slot {
+    fn parameter(p: &Parameter) -> Self {
+        Self {
+            id: p.id,
+            site: p.span,
+            string: p.ty == Type::String,
+        }
     }
-    Ok((*id, value))
-}
 
-fn reads(e: &Expr, id: BindingId) -> bool {
-    matches!(e.kind, ExprKind::Variable { id: source, .. } if source == id)
-}
+    fn reads(self, e: &Expr) -> bool {
+        e.span == self.site && matches!(e.kind, ExprKind::Variable { id, .. } if id == self.id)
+    }
 
-fn returned(s: &Statement) -> Check<&Expr> {
-    match &s.kind {
-        StatementKind::Return { value: Some(value) } => Ok(value),
-        _ => Err("missing dispatch return"),
+    fn field(self, e: &Expr, index: usize) -> bool {
+        matches!(&e.kind, ExprKind::FieldAccess { base, field_id, .. }
+            if field_id.0 == index + 1 && self.reads(base))
     }
 }
 
-fn ownership_helper(f: &FunctionDefinition, span: Span) -> bool {
-    f.lowering == Some(LoweringKind::OwnershipExpression)
-        && f.name == format!("$ownership{}", f.id.0)
-        && generated_at(f, span)
-}
-
-fn stored_result(body: &[Statement]) -> Check<&Expr> {
-    let [bound, ret] = body else {
-        return Err("invalid dispatch result body");
-    };
-    let (id, value) = binding(bound, "$owned", false)?;
-    if !reads(returned(ret)?, id) {
-        return Err("wrong dispatch result");
-    }
-    Ok(value)
-}
-
-// The ownership pass wraps the tag read in a helper. It may only forward
-// its own argument through one borrowed read and one immutable copy.
-fn tag_copy(helper: &FunctionDefinition, tag: &Parameter) -> Check {
-    let [p] = helper.parameters.as_slice() else {
-        return Err("invalid dispatch tag parameter");
-    };
-    let [borrow, copy, ret] = helper.body.as_slice() else {
-        return Err("invalid dispatch tag body");
-    };
-    let (read_id, source) = binding(borrow, "$read", true)?;
-    let (copy_id, value) = binding(copy, "$owned", false)?;
-    if !ownership_helper(helper, tag.span)
-        || p.name != format!("$owned{}", p.id.0)
-        || p.ty != tag.ty
-        || !reads(source, p.id)
-        || !reads(value, read_id)
-        || !reads(returned(ret)?, copy_id)
-    {
-        return Err("invalid dispatch tag copy");
-    }
-    Ok(())
-}
-
-fn zero_arg_call<'a>(
-    call: &Expr,
-    dispatch: &FunctionDefinition,
+fn call<'a>(
+    e: &'a Expr,
     functions: &'a [FunctionDefinition],
-) -> Check<&'a Expr> {
+) -> Check<(&'a FunctionDefinition, &'a [Expr])> {
     let ExprKind::Call {
         function_id,
         arguments,
         ..
-    } = &call.kind
+    } = &e.kind
     else {
-        return Err("missing zero-argument dispatch helper");
+        return Err("expected dispatch call");
     };
-    let helper = functions
+    let f = functions
         .get(function_id.0)
-        .ok_or("unknown dispatch helper")?;
-    if !arguments.is_empty()
-        || !helper.parameters.is_empty()
-        || !ownership_helper(helper, dispatch.span)
-        || helper.return_type != dispatch.return_type
+        .ok_or("unknown dispatch function")?;
+    Ok((f, arguments))
+}
+
+fn ownership_helper<'a>(
+    e: &'a Expr,
+    functions: &'a [FunctionDefinition],
+    sources: &[Slot],
+) -> Check<&'a FunctionDefinition> {
+    let (f, args) = call(e, functions)?;
+    if f.is_const
+        || f.lowering != Some(LoweringKind::OwnershipExpression)
+        || f.name != format!("$ownership{}", f.id.0)
+        || f.span != e.span
+        || f.return_type != ReturnType::Value(e.ty.clone())
+        || f.parameters.len() != sources.len()
+        || args.len() != sources.len()
+        || args
+            .iter()
+            .zip(&f.parameters)
+            .zip(sources)
+            .any(|((arg, p), source)| {
+                p.borrow.is_some()
+                    || p.name != format!("$owned{}", p.id.0)
+                    || p.span != source.site
+                    || p.ty != arg.ty
+                    || !source.reads(arg)
+            })
     {
-        return Err("invalid zero-argument dispatch helper");
+        return Err("invalid dispatch ownership helper");
     }
-    stored_result(&helper.body)
+    Ok(f)
+}
+
+enum Binding {
+    Match,
+    Capture(usize),
+    Read,
+    Owned,
+}
+
+struct Body<'a> {
+    statements: std::slice::Iter<'a, Statement>,
+    functions: &'a [FunctionDefinition],
+}
+
+impl<'a> Body<'a> {
+    fn new(f: &'a FunctionDefinition, functions: &'a [FunctionDefinition]) -> Self {
+        Self {
+            statements: f.body.iter(),
+            functions,
+        }
+    }
+
+    fn next(&mut self) -> Check<&'a Statement> {
+        self.statements.next().ok_or("incomplete dispatch body")
+    }
+
+    fn finish(self) -> Check {
+        if self.statements.len() != 0 {
+            return Err("unexpected dispatch statement");
+        }
+        Ok(())
+    }
+
+    fn binding(&mut self, kind: Binding) -> Check<(Slot, &'a Expr)> {
+        let s = self.next()?;
+        let StatementKind::Binding {
+            id,
+            mutable: false,
+            borrowed,
+            name,
+            value,
+            ..
+        } = &s.kind
+        else {
+            return Err("expected immutable dispatch temporary");
+        };
+        let valid = match kind {
+            Binding::Match => name.strip_prefix("$match").is_some_and(|suffix| {
+                suffix
+                    .parse::<usize>()
+                    .is_ok_and(|n| n.to_string() == suffix)
+            }),
+            Binding::Capture(i) => *name == format!("$capture_{i}"),
+            Binding::Read => *name == format!("$read{}", id.0),
+            Binding::Owned => *name == format!("$owned{}", id.0),
+        };
+        if !valid || *borrowed != matches!(kind, Binding::Read) || s.span != value.span {
+            return Err("invalid dispatch temporary");
+        }
+        Ok((
+            Slot {
+                id: *id,
+                site: s.span,
+                string: value.ty == Type::String,
+            },
+            value,
+        ))
+    }
+
+    fn returned(&mut self, site: Span) -> Check<&'a Expr> {
+        let s = self.next()?;
+        match &s.kind {
+            StatementKind::Return { value: Some(value) }
+                if s.span == site && value.span == site =>
+            {
+                Ok(value)
+            }
+            _ => Err("invalid dispatch return"),
+        }
+    }
+
+    fn manage(&mut self, slot: Slot, retain: bool) -> Check {
+        let s = self.next()?;
+        let valid = match &s.kind {
+            StatementKind::StringManage {
+                value,
+                retain: keep,
+            } if slot.string => *keep == retain && slot.reads(value),
+            StatementKind::Call {
+                function_id,
+                arguments,
+                ..
+            } if !slot.string => {
+                let kind = if retain {
+                    LoweringKind::OwnershipRetain
+                } else {
+                    LoweringKind::OwnershipRelease
+                };
+                self.functions
+                    .get(function_id.0)
+                    .is_some_and(|f| f.lowering == Some(kind))
+                    && matches!(arguments.as_slice(), [value] if slot.reads(value))
+            }
+            _ => false,
+        };
+        if !valid || s.span != slot.site {
+            return Err("invalid dispatch retain or release");
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, source: Slot) -> Check<Slot> {
+        let (read, value) = self.binding(Binding::Read)?;
+        if !source.reads(value) {
+            return Err("wrong dispatch read");
+        }
+        Ok(read)
+    }
+
+    fn copy(&mut self, read: Slot, managed: bool) -> Check<Slot> {
+        let (owned, value) = self.binding(Binding::Owned)?;
+        if !read.reads(value) {
+            return Err("wrong dispatch copy");
+        }
+        if managed {
+            self.manage(owned, true)?;
+        }
+        Ok(owned)
+    }
+
+    // Without ownership lowering the initializer is a direct read of the
+    // tag or a field. With lowering, the same read is inside a copy helper.
+    fn project(
+        &mut self,
+        source: Slot,
+        field: Option<usize>,
+        expanded: bool,
+        managed: bool,
+    ) -> Check<Slot> {
+        let (bound, init) = self.binding(field.map_or(Binding::Match, Binding::Capture))?;
+        let source = if field.is_some() {
+            Slot {
+                site: bound.site,
+                ..source
+            }
+        } else {
+            source
+        };
+        if !expanded {
+            if !field.map_or_else(|| source.reads(init), |i| source.field(init, i)) {
+                return Err("invalid dispatch initializer");
+            }
+            return Ok(bound);
+        }
+        let f = ownership_helper(init, self.functions, &[source])?;
+        let mut body = Body::new(f, self.functions);
+        let mut read = body.read(Slot::parameter(&f.parameters[0]))?;
+        if let Some(i) = field {
+            let (selected, value) = body.binding(Binding::Read)?;
+            if selected.site != read.site || !read.field(value, i) {
+                return Err("invalid dispatch capture field");
+            }
+            read = selected;
+        }
+        let copy = body.copy(read, managed)?;
+        if !copy.reads(body.returned(bound.site)?) {
+            return Err("wrong dispatch projection result");
+        }
+        body.finish()?;
+        Ok(bound)
+    }
+
+    fn argument_copies(&mut self, inputs: &mut [Slot]) -> Check {
+        for input in inputs {
+            let read = self.read(*input)?;
+            *input = self.copy(read, input.string)?;
+        }
+        Ok(())
+    }
+
+    // The ownership pass emits cleanup at return and again at lexical
+    // scope exit. Both sequences must release the same slots in order.
+    fn result(mut self, site: Span, drops: &[Slot]) -> Check<&'a Expr> {
+        let (result, value) = self.binding(Binding::Owned)?;
+        for &slot in drops {
+            self.manage(slot, false)?;
+        }
+        if !result.reads(self.returned(site)?) {
+            return Err("wrong dispatch result");
+        }
+        for &slot in drops {
+            self.manage(slot, false)?;
+        }
+        self.finish()?;
+        Ok(value)
+    }
 }
 
 pub(super) fn check(
@@ -136,77 +289,108 @@ pub(super) fn check(
     let ReturnType::Value(result) = &f.return_type else {
         return Err("dispatch must return a value");
     };
-    if !generated_at(f, f.span)
+    if f.is_const
+        || f.span.start() >= f.span.end()
         || f.parameters
             .iter()
             .enumerate()
-            .any(|(i, p)| p.name != format!("$arg_{i}"))
+            .any(|(i, p)| p.borrow.is_some() || p.span != f.span || p.name != format!("$arg_{i}"))
     {
         return Err("invalid dispatch declaration");
-    }
-
-    let resolve = |id: FunctionId| functions.get(id.0).ok_or("unknown dispatch function");
-    let (first, tail) = f.body.split_first().ok_or("empty dispatch")?;
-    let (_, init) = binding(first, "$match", false)?;
-    let call = match (&init.kind, tail) {
-        (ExprKind::Variable { id, .. }, [ret]) if !ownership_expanded && *id == tag.id => {
-            returned(ret)?
-        }
-        (
-            ExprKind::Call {
-                function_id,
-                arguments,
-                ..
-            },
-            body,
-        ) if matches!(arguments.as_slice(), [arg] if reads(arg, tag.id)) => {
-            tag_copy(resolve(*function_id)?, tag)?;
-            let call = stored_result(body)?;
-            // With no arguments to transfer, prepare_transfer wraps the call
-            // in a second ownership helper at the same invoke site.
-            if inputs.is_empty() {
-                zero_arg_call(call, f, functions)?
-            } else {
-                call
-            }
-        }
-        _ => return Err("invalid dispatch body"),
-    };
-    let ExprKind::Call {
-        function_id,
-        arguments,
-        ..
-    } = &call.kind
-    else {
-        return Err("expected a call to the named function");
-    };
-    // Decoder::call checks the ID and types. Require the original parameter
-    // bindings in order, even when several arguments have the same type.
-    let target = resolve(*function_id)?;
-    if target.lowering.is_some()
-        || target.name.starts_with('$')
-        || target.name == "main"
-        || target.return_type != f.return_type
-        || target.parameters.len() != inputs.len()
-        || arguments.len() != inputs.len()
-        || target
-            .parameters
-            .iter()
-            .zip(inputs)
-            .any(|(p, input)| p.borrow.is_some() || p.ty != input.ty)
-        || arguments.iter().zip(inputs).any(|(a, p)| !reads(a, p.id))
-    {
-        return Err("invalid dispatch target or argument order");
     }
     let params = f
         .parameters
         .iter()
         .map(|p| ValueType::from_ir(&p.ty))
         .collect::<Check<Vec<_>>>()?;
-    owners::check_dispatch(
-        &params,
-        Some(ValueType::from_ir(result)?),
-        records,
-        &target.name,
-    )
+    let ValueType::Record { record } = params[0] else {
+        return Err("missing dispatch type");
+    };
+    let record = records.get(record).ok_or("missing dispatch type")?;
+    let Some([name]) = record.variants.as_deref() else {
+        return Err("expected one dispatch candidate");
+    };
+    let types = owners::check_dispatch(&params, Some(ValueType::from_ir(result)?), records, name)?;
+    let managed = types.contains(&ValueType::Scalar(Scalar::String));
+    let mut body = Body::new(f, functions);
+    let tag = Slot::parameter(tag);
+    let matched = body.project(tag, None, ownership_expanded, managed)?;
+    let mut captures = Vec::with_capacity(types.len());
+    for (i, &ty) in types.iter().enumerate() {
+        let slot = body.project(
+            matched,
+            Some(i),
+            ownership_expanded,
+            ty == ValueType::Scalar(Scalar::String),
+        )?;
+        if slot.site.start() >= slot.site.end() {
+            return Err("missing capture origin");
+        }
+        captures.push(slot);
+    }
+
+    let invocation = if !ownership_expanded {
+        let result = body.returned(f.span)?;
+        body.finish()?;
+        result
+    } else {
+        let mut drops = Vec::new();
+        if managed {
+            drops.extend(captures.iter().rev().copied().filter(|s| s.string));
+            drops.extend([matched, tag]);
+        }
+        if inputs.is_empty() {
+            // With no forwarded argument, prepare_transfer wraps the whole
+            // call. The helper borrows the captures, then copies them.
+            let wrapper = body.result(f.span, &drops)?;
+            let helper = ownership_helper(wrapper, functions, &captures)?;
+            let mut inner = Body::new(helper, functions);
+            for (slot, p) in captures.iter_mut().zip(&helper.parameters) {
+                *slot = Slot::parameter(p);
+            }
+            inner.argument_copies(&mut captures)?;
+            inner.result(f.span, &[])?
+        } else {
+            body.argument_copies(&mut captures)?;
+            body.result(f.span, &drops)?
+        }
+    };
+
+    // Decoder::call checks the ID and argument types. Require the original
+    // bindings in declaration order, including captures before user inputs.
+    let (target, args) = call(invocation, functions)?;
+    if target.lowering.is_some()
+        || target.name != *name
+        || (target.is_const && record.closure_target().is_some())
+        || target.return_type != f.return_type
+        || target.parameters.len() != captures.len() + inputs.len()
+        || args.len() != target.parameters.len()
+        || target
+            .parameters
+            .iter()
+            .zip(types.iter().chain(&params[1..]))
+            .any(|(p, ty)| p.borrow.is_some() || p.ty != ty.ir())
+        || args
+            .iter()
+            .zip(
+                captures
+                    .iter()
+                    .copied()
+                    .chain(inputs.iter().map(Slot::parameter)),
+            )
+            .any(|(arg, slot)| !slot.reads(arg))
+    {
+        return Err("invalid dispatch target or argument order");
+    }
+    for (i, (slot, p)) in captures.iter().zip(&target.parameters).enumerate() {
+        if record.field_span(i + 1) != Some(&SourceRange::encode(p.span)?)
+            || p.span.source_id() != slot.site.source_id()
+            || p.span.start() != slot.site.start()
+            || p.span.end() <= slot.site.end()
+            || slot.site.end() - slot.site.start() != p.name.len()
+        {
+            return Err("invalid dispatch capture origin");
+        }
+    }
+    Ok(())
 }

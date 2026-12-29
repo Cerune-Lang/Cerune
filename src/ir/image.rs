@@ -236,10 +236,10 @@ const IR_RECORD_FUNCTIONS: u16 = 68;
 const VM_RECORD_FUNCTIONS: u16 = 61;
 const IR_ENUM_FUNCTIONS: u16 = 69;
 const VM_ENUM_FUNCTIONS: u16 = 62;
-const IR_NAMED_DISPATCH: u16 = 70;
-const VM_NAMED_DISPATCH: u16 = 63;
-const MAX_IR_FORMAT: u16 = IR_NAMED_DISPATCH;
-const MAX_VM_FORMAT: u16 = VM_NAMED_DISPATCH;
+const IR_FUNCTION_DISPATCH: u16 = 70;
+const VM_FUNCTION_DISPATCH: u16 = 63;
+const MAX_IR_FORMAT: u16 = IR_FUNCTION_DISPATCH;
+const MAX_VM_FORMAT: u16 = VM_FUNCTION_DISPATCH;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -1478,8 +1478,9 @@ struct Decoder<'a> {
     source: &'a SourceFile,
     sources: &'a SourceMap,
     default_scope: Option<Span>,
-    // Only compiler temporaries consumed by a field default can originate
-    // outside their enclosing function's file.
+    capture_record: Option<usize>,
+    capture_helpers: HashMap<u32, usize>,
+    // Temporaries consumed by a field default can originate in the declaring module.
     imported_temps: HashMap<BindingId, (Span, bool)>,
     ids: HashSet<NodeId>,
     process: Option<process::Types>,
@@ -1530,6 +1531,8 @@ impl<'a> Decoder<'a> {
             in_loop: false,
             binding_ids: HashSet::new(),
             default_scope: None,
+            capture_record: None,
+            capture_helpers: HashMap::new(),
             imported_temps: HashMap::new(),
             process: None,
             tasks: None,
@@ -1538,6 +1541,18 @@ impl<'a> Decoder<'a> {
             remaining_read_names: MAX_READ_NAME_BYTES,
             remaining_constant_bytes: MAX_BYTES,
         }
+    }
+
+    // A generated dispatch and its copy helpers use the invoke site for
+    // the call and the captured parameter names for reads and releases.
+    // Once decoded, dispatch::check verifies the exact role of each span.
+    fn capture_source(&self, file: u32, start: u32, end: u32) -> Option<&'a SourceFile> {
+        let tag = self.records.get(self.capture_record?)?;
+        if !tag.capture_site(file, start, end) {
+            return None;
+        }
+        self.sources
+            .get(crate::source::SourceId::from_index(file as usize))
     }
 
     fn check<T>(&mut self, node: &Node<T>) -> Result<(NodeId, Span), &'static str> {
@@ -1549,7 +1564,10 @@ impl<'a> Decoder<'a> {
         if !self.ids.insert(id) {
             return Err("duplicate NodeId");
         }
-        let span = checked_span(self.source, node.file, node.start, node.end)?;
+        let source = self
+            .capture_source(node.file, node.start, node.end)
+            .unwrap_or(self.source);
+        let span = checked_span(source, node.file, node.start, node.end)?;
         if let Some(scope) = self.default_scope
             && (span.start() < scope.start() || span.end() > scope.end())
         {
@@ -2267,7 +2285,11 @@ impl<'a> Decoder<'a> {
         node: Node<Operation>,
         result: Option<ValueType>,
     ) -> Result<Statement, &'static str> {
-        if node.file as usize != self.source.id().index() {
+        if node.file as usize != self.source.id().index()
+            && self
+                .capture_source(node.file, node.start, node.end)
+                .is_none()
+        {
             return self.imported_default_statement(node, result);
         }
         let (id, span) = self.check(&node)?;
@@ -2905,6 +2927,19 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     }
     let has_records = image.format_version >= IR_GENERICS && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || has_records)?;
+    records::check_closure_sources(
+        &image.records,
+        &sources,
+        image.format_version >= IR_FUNCTION_DISPATCH,
+        signatures.iter().zip(&bodies).map(|(f, (range, _))| {
+            (
+                f.name.as_str(),
+                range,
+                f.source_closure(),
+                f.parameter_names(),
+            )
+        }),
+    )?;
     let mut ids = HashSet::new();
     let (constant_definitions, remaining_constant_bytes) = constants::restore(
         image.constants,

@@ -191,6 +191,26 @@ impl Record {
         {
             return Err("missing enum variants or tag");
         }
+        if let Some(target) = self.closure_target() {
+            // The signature can occur before the literal. Its tag uses the
+            // signature's span, whereas each capture uses its own parameter.
+            if self.fields[0].span != self.span {
+                return Err("invalid closure tag position");
+            }
+            for (i, field) in self.fields[1..].iter().enumerate() {
+                if !matches!(field.ty, ValueType::Scalar(_))
+                    || field.span.is_empty()
+                    || field
+                        .name
+                        .strip_prefix('$')
+                        .and_then(|s| s.strip_prefix(target))
+                        != Some(format!("$$capture_{i}").as_str())
+                {
+                    return Err("invalid closure capture field");
+                }
+            }
+            return Ok(());
+        }
         let mut order = HashMap::new();
         for (tag, name) in names.iter().enumerate() {
             validate_name(name)?;

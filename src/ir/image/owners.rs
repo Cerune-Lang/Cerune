@@ -85,7 +85,10 @@ impl Helper {
         let Some(kind) = helper else {
             // Concrete source functions still count towards the call limit.
             // Both readers require a matching declaration in generic_origins.
-            return if name.starts_with('$') && !name.starts_with(generics::FUNCTION_PREFIX) {
+            return if name.starts_with('$')
+                && !name.starts_with(generics::FUNCTION_PREFIX)
+                && !records::closure_name(name)
+            {
                 Err("unmarked helper")
             } else {
                 Ok(())
@@ -174,20 +177,22 @@ fn dispatch_signature(
 }
 
 // Check both readers against the same type name produced by the frontend.
-// A single tag with no payload forwards every argument to one named function.
+// The target receives the captured fields first, then the invoke arguments.
 pub(super) fn check_dispatch(
     params: &[ValueType],
     result: Option<ValueType>,
     records: &[records::Record],
     target: &str,
-) -> Result<(), &'static str> {
+) -> Result<Vec<ValueType>, &'static str> {
     let (id, result) = dispatch_signature(params, result)?;
     let named = |i: usize| records.get(i).ok_or("missing dispatch type");
     let tag = named(id)?;
-    if !tag.field_types().eq([ValueType::from(Scalar::I64)])
-        || !matches!(tag.variants.as_deref(), Some([key]) if key == target)
+    let closure = tag.closure_target().is_some();
+    if !matches!(tag.variants.as_deref(), Some([key]) if key == target)
+        || target == "main"
+        || (!closure && (target.contains('$') || tag.field_types().count() != 1))
     {
-        return Err("expected one named function without captures");
+        return Err("invalid function value candidate");
     }
 
     // Repeated type IDs can refer to a long record name. Bound the expanded
@@ -216,7 +221,7 @@ pub(super) fn check_dispatch(
     if tag.name() != crate::generics::signature_name(inputs.into_iter(), Some(output)) {
         return Err("invalid function value signature");
     }
-    Ok(())
+    Ok(tag.field_types().skip(1).collect())
 }
 
 // A borrowed source parameter always travels with its half-open window.

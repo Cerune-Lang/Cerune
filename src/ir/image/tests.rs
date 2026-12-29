@@ -7,6 +7,7 @@ mod bindings;
 mod branches;
 mod bundled_sources;
 mod capacity;
+mod captured_dispatch;
 mod clock;
 mod compact;
 mod compact_rows;

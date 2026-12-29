@@ -1,88 +1,228 @@
-//! A single named candidate needs no branch. Its generated helper reads the
-//! function value, then forwards every argument in the original order.
-use super::super::{Helper, Op, Procedure, ValueType, VmImage};
+//! A single candidate needs no branch. Verify each generated read, copy and
+//! call against the capture declarations and the original invocation.
+use super::super::{Helper, Op, Procedure, Scalar, SourceRange, Step, ValueType, VmImage};
 use crate::ir::image::owners;
 
-fn operations(f: &Procedure, count: usize) -> Result<Vec<&Op>, &'static str> {
-    let steps = &f.body.instructions;
-    if steps.len() != count
-        || f.is_const
-        || f.declaration.is_empty()
-        || !f.body.constant_uses.is_empty()
-        || f.body.slots.iter().any(|s| s.mutable || s.borrowed)
-        || steps.iter().any(|step| {
-            step.if_condition.is_some()
-                || step.origin.as_ref().map(|(_, span)| span) != Some(&f.declaration)
+type Check<T = ()> = Result<T, &'static str>;
+const STRING: ValueType = ValueType::Scalar(Scalar::String);
+
+// Consume a generated procedure in slot and instruction order. A capture
+// keeps its own source position even when read inside a different module.
+struct Code<'a> {
+    image: &'a VmImage,
+    function: &'a Procedure,
+    steps: &'a [Step],
+    slot: usize,
+}
+
+impl<'a> Code<'a> {
+    fn new(image: &'a VmImage, function: &'a Procedure) -> Check<Self> {
+        if function.is_const
+            || function.declaration.is_empty()
+            || !function.body.constant_uses.is_empty()
+            || function.body.slots.iter().any(|s| s.mutable || s.borrowed)
+        {
+            return Err("invalid VM dispatch helper");
+        }
+        Ok(Self {
+            image,
+            function,
+            steps: &function.body.instructions,
+            slot: 0,
         })
-    {
-        return Err("invalid VM dispatch helper");
     }
-    Ok(steps.iter().map(|step| &step.op).collect())
-}
 
-fn numbered(name: &str, prefix: &str) -> bool {
-    name.strip_prefix(prefix)
-        .is_some_and(|n| n.parse::<usize>().is_ok_and(|i| i.to_string() == n))
-}
-
-// The tag is copied through the expression helper at this invocation site.
-// Its only read is a loan of parameter zero.
-fn check_tag(copy: &Procedure, dispatch: &Procedure, tag: ValueType) -> Result<(), &'static str> {
-    let [arg, read, result] = copy.body.slots.as_slice() else {
-        return Err("invalid VM dispatch tag slots");
-    };
-    if copy.helper != Some(Helper::Expression)
-        || copy.declaration != dispatch.declaration
-        || copy.parameter_count != 1
-        || copy.result != Some(tag)
-        || !copy.body.slots.iter().all(|s| s.ty == tag)
-        || !numbered(&arg.name, "$owned")
-        || !numbered(&read.name, "$read")
-        || !numbered(&result.name, "$owned")
-        || !matches!(
-            operations(copy, 6)?.as_slice(),
-            [
-                Op::Load(0),
-                Op::Borrow(1),
-                Op::Load(1),
-                Op::Store(2),
-                Op::Load(2),
-                Op::Return(true)
-            ]
-        )
-    {
-        return Err("invalid VM dispatch tag copy");
+    fn slot(&mut self, name: &str, ty: ValueType) -> Check<usize> {
+        let i = self.slot;
+        let local = self
+            .function
+            .body
+            .slots
+            .get(i)
+            .ok_or("missing VM dispatch slot")?;
+        let valid = match name {
+            "$owned" | "$read" | "$match" => local
+                .name
+                .strip_prefix(name)
+                .is_some_and(|n| n.parse::<usize>().is_ok_and(|i| i.to_string() == n)),
+            _ => local.name == name,
+        };
+        if local.ty != ty || !valid {
+            return Err("invalid VM dispatch slot");
+        }
+        self.slot += 1;
+        Ok(i)
     }
-    Ok(())
-}
 
-// With no argument to transfer, ownership lowering wraps the whole call.
-// Check this extra helper before following its only call to the named target.
-fn nullary_target(wrapper: &Procedure, dispatch: &Procedure) -> Result<usize, &'static str> {
-    let [slot] = wrapper.body.slots.as_slice() else {
-        return Err("invalid VM dispatch result slot");
-    };
-    if wrapper.helper != Some(Helper::Expression)
-        || wrapper.declaration != dispatch.declaration
-        || wrapper.parameter_count != 0
-        || wrapper.result != dispatch.result
-        || Some(slot.ty) != dispatch.result
-        || !numbered(&slot.name, "$owned")
-    {
-        return Err("invalid VM dispatch result helper");
+    fn origin(&self) -> Check<&'a SourceRange> {
+        self.steps
+            .first()
+            .and_then(|step| step.origin.as_ref())
+            .map(|(_, span)| span)
+            .ok_or("missing VM dispatch origin")
     }
-    match operations(wrapper, 4)?.as_slice() {
-        [
+
+    fn next(&mut self, site: &SourceRange) -> Check<&'a Op> {
+        if self.origin()? != site {
+            return Err("invalid VM dispatch origin");
+        }
+        let (step, rest) = self
+            .steps
+            .split_first()
+            .ok_or("missing VM dispatch instruction")?;
+        if step.if_condition.is_some() {
+            return Err("unexpected VM dispatch condition");
+        }
+        self.steps = rest;
+        Ok(&step.op)
+    }
+
+    fn load(&mut self, i: usize, site: &SourceRange) -> Check {
+        match self.next(site)? {
+            Op::Load(slot) if *slot == i => Ok(()),
+            _ => Err("invalid VM dispatch load"),
+        }
+    }
+
+    fn store(&mut self, name: &str, ty: ValueType, site: &SourceRange) -> Check<usize> {
+        let i = self.slot(name, ty)?;
+        match self.next(site)? {
+            Op::Store(slot) if *slot == i => Ok(i),
+            _ => Err("invalid VM dispatch binding"),
+        }
+    }
+
+    fn read(&mut self, ty: ValueType, site: &SourceRange) -> Check {
+        let i = self.slot("$read", ty)?;
+        if !matches!(self.next(site)?, Op::Borrow(slot) if *slot == i) {
+            return Err("invalid VM dispatch loan");
+        }
+        self.load(i, site)
+    }
+
+    fn field(&mut self, record: usize, field: usize, site: &SourceRange) -> Check {
+        match self.next(site)? {
+            Op::Field {
+                record: r,
+                field: i,
+            } if *r == record && *i == field => Ok(()),
+            _ => Err("invalid VM capture field"),
+        }
+    }
+
+    fn call(&mut self, count: usize, site: &SourceRange) -> Check<(usize, &'a Procedure)> {
+        match self.next(site)? {
             Op::Call {
                 function,
-                arguments: 0,
-            },
-            Op::Store(0),
-            Op::Load(0),
-            Op::Return(true),
-        ] => Ok(*function),
-        _ => Err("invalid VM dispatch result forwarding"),
+                arguments,
+            } if *arguments == count => self
+                .image
+                .functions
+                .get(*function)
+                .map(|target| (*function, target))
+                .ok_or("unknown VM dispatch function"),
+            _ => Err("invalid VM dispatch call"),
+        }
     }
+
+    fn expression(
+        &mut self,
+        count: usize,
+        ty: ValueType,
+        site: &SourceRange,
+    ) -> Check<(usize, Self)> {
+        let (id, helper) = self.call(count, site)?;
+        if helper.helper != Some(Helper::Expression)
+            || helper.declaration != *site
+            || helper.parameter_count != count
+            || helper.result != Some(ty)
+        {
+            return Err("invalid VM dispatch expression");
+        }
+        Ok((id, Self::new(self.image, helper)?))
+    }
+
+    // The general manager verifier checks the operations on the tag's fields.
+    fn manager(&mut self, slot: usize, kind: Helper, site: &SourceRange) -> Check {
+        self.load(slot, site)?;
+        let (_, manager) = self.call(1, site)?;
+        let ty = self
+            .function
+            .body
+            .slots
+            .get(slot)
+            .ok_or("missing VM dispatch owner")?
+            .ty;
+        if manager.helper != Some(kind)
+            || manager.parameter_count != 1
+            || manager.result.is_some()
+            || manager.body.slots.first().map(|s| s.ty) != Some(ty)
+        {
+            return Err("invalid VM dispatch manager");
+        }
+        Ok(())
+    }
+
+    fn copy(&mut self, ty: ValueType, site: &SourceRange) -> Check<usize> {
+        self.read(ty, site)?;
+        let result = self.store("$owned", ty, site)?;
+        if ty == STRING {
+            self.load(result, site)?;
+            if !matches!(self.next(site)?, Op::Retain) {
+                return Err("missing VM capture retain");
+            }
+        }
+        Ok(result)
+    }
+
+    fn finish(mut self) -> Check {
+        let site = &self.function.declaration;
+        if !matches!(self.next(site)?, Op::Return(true))
+            || !self.steps.is_empty()
+            || self.slot != self.function.body.slots.len()
+        {
+            return Err("invalid VM dispatch return");
+        }
+        Ok(())
+    }
+}
+
+struct Capture<'a> {
+    ty: ValueType,
+    span: &'a SourceRange,
+    slot: usize,
+}
+
+// With owned arguments, the caller first makes one copy per capture. With
+// zero explicit arguments this same sequence lives inside a result helper.
+fn forward<'a>(
+    code: &mut Code<'a>,
+    captures: &[Capture<'_>],
+    args: &[ValueType],
+    copy: bool,
+) -> Check<&'a Procedure> {
+    let site = &code.function.declaration;
+    let first = code.slot;
+    if copy {
+        for capture in captures {
+            code.load(capture.slot, capture.span)?;
+            code.copy(capture.ty, capture.span)?;
+        }
+    }
+    for (i, capture) in captures.iter().enumerate() {
+        // A borrowed read and its owned copy occupy consecutive slots.
+        let slot = if copy {
+            first + 2 * i + 1
+        } else {
+            capture.slot
+        };
+        code.load(slot, capture.span)?;
+    }
+    for i in 1..=args.len() {
+        code.load(i, site)?;
+    }
+    let (_, target) = code.call(captures.len() + args.len(), site)?;
+    Ok(target)
 }
 
 pub(super) fn check(
@@ -90,101 +230,127 @@ pub(super) fn check(
     params: &[ValueType],
     image: &VmImage,
     ownership_lowered: bool,
-) -> Result<(), &'static str> {
-    let [tag, args @ ..] = params else {
+) -> Check<Option<usize>> {
+    let [tag @ ValueType::Record { record }, args @ ..] = params else {
         return Err("missing VM dispatch tag");
     };
-    let (parameters, locals) = f.body.slots.split_at(params.len());
-    let [matched, result @ ..] = locals else {
-        return Err("invalid VM dispatch slots");
+    let result = f.result.ok_or("missing VM dispatch result")?;
+    let definition = image
+        .records
+        .get(*record)
+        .ok_or("unknown VM dispatch tag")?;
+    let Some([name]) = definition.variants.as_deref() else {
+        return Err("expected a single VM dispatch target");
     };
-    if parameters
-        .iter()
-        .enumerate()
-        .any(|(i, s)| s.name != format!("$arg_{i}"))
-        || !numbered(&matched.name, "$match")
-        || matched.ty != *tag
-    {
-        return Err("invalid VM dispatch bindings");
+    let types = owners::check_dispatch(params, f.result, &image.records, name)?;
+    let strings = types.contains(&STRING);
+    let site = &f.declaration;
+    let mut code = Code::new(image, f)?;
+    for (i, ty) in params.iter().enumerate() {
+        code.slot(&format!("$arg_{i}"), *ty)?;
     }
-    let get = |id: usize| {
-        image
-            .functions
-            .get(id)
-            .ok_or("unknown VM dispatch function")
-    };
 
-    // The ownership pass expands every dispatcher in the program. It adds a
-    // tag copy and saves the result in the slot following the matched tag.
-    let ops = operations(f, args.len() + if ownership_lowered { 7 } else { 4 })?;
-    let [Op::Load(0), body @ .., Op::Return(true)] = ops.as_slice() else {
-        return Err("invalid VM dispatch body");
-    };
-    let forwarded = match (result, body) {
-        ([], [Op::Store(m), call @ ..]) if !ownership_lowered && *m == params.len() => call,
-        (
-            [slot],
-            [
-                Op::Call {
-                    function: copy,
-                    arguments: 1,
-                },
-                Op::Store(m),
-                call @ ..,
-                Op::Store(write),
-                Op::Load(read),
-            ],
-        ) if ownership_lowered
-            && *m == params.len()
-            && *write == params.len() + 1
-            && read == write
-            && numbered(&slot.name, "$owned")
-            && Some(slot.ty) == f.result =>
-        {
-            check_tag(get(*copy)?, f, *tag)?;
-            call
+    code.load(0, site)?;
+    if ownership_lowered {
+        let (_, mut helper) = code.expression(1, *tag, site)?;
+        let source = helper.slot("$owned", *tag)?;
+        helper.load(source, site)?;
+        let copy = helper.copy(*tag, site)?;
+        if strings {
+            helper.manager(copy, Helper::Retain, site)?;
         }
-        _ => return Err("invalid VM dispatch temporaries"),
-    };
-    let [
-        loads @ ..,
-        Op::Call {
-            function,
-            arguments,
-        },
-    ] = forwarded
-    else {
-        return Err("invalid VM dispatch call");
-    };
-    if *arguments != args.len()
-        || loads.len() != args.len()
-        || loads
-            .iter()
-            .enumerate()
-            .any(|(i, op)| !matches!(op, Op::Load(s) if *s == i + 1))
-    {
-        return Err("invalid VM dispatch argument order");
+        helper.load(copy, site)?;
+        helper.finish()?;
+    }
+    let matched = code.store("$match", *tag, site)?;
+    let mut captures = Vec::with_capacity(types.len());
+    for (i, &ty) in types.iter().enumerate() {
+        let span = code.origin()?;
+        let field = definition
+            .field_span(i + 1)
+            .ok_or("missing VM capture field")?;
+        if span.is_empty()
+            || span.start != field.start
+            || span.end >= field.end
+            || !field.contains(span)
+        {
+            return Err("invalid VM capture origin");
+        }
+        code.load(matched, span)?;
+        if ownership_lowered {
+            let (_, mut helper) = code.expression(1, ty, span)?;
+            let source = helper.slot("$owned", *tag)?;
+            helper.load(source, span)?;
+            helper.read(*tag, span)?;
+            helper.field(*record, i + 1, span)?;
+            let copy = helper.copy(ty, span)?;
+            helper.load(copy, span)?;
+            helper.finish()?;
+        } else {
+            code.field(*record, i + 1, span)?;
+        }
+        let slot = code.store(&format!("$capture_{i}"), ty, span)?;
+        captures.push(Capture { ty, span, slot });
     }
 
-    // The ordinary stack and ownership checks still run for each call.
-    // Only the user function consumes a frame from the configured call limit.
-    let mut target = get(*function)?;
-    if ownership_lowered && args.is_empty() {
-        target = get(nullary_target(target, f)?)?;
-    }
+    let mut checked_wrapper = None;
+    let target = if ownership_lowered && args.is_empty() {
+        for capture in &captures {
+            code.load(capture.slot, capture.span)?;
+        }
+        let (id, mut helper) = code.expression(captures.len(), result, site)?;
+        for capture in &mut captures {
+            capture.slot = helper.slot("$owned", capture.ty)?;
+        }
+        let target = forward(&mut helper, &captures, args, true)?;
+        let slot = helper.store("$owned", result, site)?;
+        helper.load(slot, site)?;
+        helper.finish()?;
+        if !captures.is_empty() {
+            checked_wrapper = Some(id);
+        }
+        target
+    } else {
+        forward(&mut code, &captures, args, ownership_lowered)?
+    };
     if target.helper.is_some()
-        || target.name.starts_with('$')
-        || target.name == "main"
+        || target.name != *name
+        || (target.is_const && definition.closure_target().is_some())
         || target.result != f.result
-        || target.parameter_count != args.len()
+        || target.parameter_count != captures.len() + args.len()
         || target
             .body
             .slots
             .iter()
-            .zip(args)
+            .zip(types.iter().chain(args))
             .any(|(slot, ty)| slot.borrowed || slot.ty != *ty)
+        || target
+            .body
+            .slots
+            .iter()
+            .zip(&captures)
+            .any(|(slot, c)| slot.name.len() != (c.span.end - c.span.start) as usize)
     {
         return Err("invalid VM dispatch target");
     }
-    owners::check_dispatch(params, f.result, &image.records, &target.name)
+
+    if ownership_lowered {
+        let output = code.store("$owned", result, site)?;
+        if strings {
+            // Captures are dropped in reverse order before the tag and parameter.
+            for (i, capture) in captures.iter().enumerate().rev() {
+                if capture.ty == STRING {
+                    code.load(matched + 1 + i, capture.span)?;
+                    if !matches!(code.next(capture.span)?, Op::Release) {
+                        return Err("missing VM capture release");
+                    }
+                }
+            }
+            code.manager(matched, Helper::Release, site)?;
+            code.manager(0, Helper::Release, site)?;
+        }
+        code.load(output, site)?;
+    }
+    code.finish()?;
+    Ok(checked_wrapper)
 }
