@@ -891,6 +891,7 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
     const SPLIT: &str = include_str!("../../examples/split_fields.ceru");
     const SYMBOL_ORDER: &str = include_str!("../../examples/symbol_order.ceru");
     const THRESHOLDS: &str = include_str!("../../examples/thresholds.ceru");
+    const VISIT: &str = include_str!("../../examples/visit_lines.ceru");
     const MATCHING: &str = include_str!("../../examples/count_matching.ceru");
     const LOOKUP: &str = include_str!("../../examples/lookup_binding.ceru");
     let example_output = |example: &str| {
@@ -909,6 +910,8 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             (SYMBOL_ORDER, true, example_output(SYMBOL_ORDER), 4),
             (THRESHOLDS, false, "", 1),
             (THRESHOLDS, true, example_output(THRESHOLDS), 2),
+            (VISIT, false, "", 1),
+            (VISIT, true, example_output(VISIT), 2),
             (MATCHING, false, "", 1),
             (MATCHING, true, example_output(MATCHING), 2),
             (LOOKUP, true, example_output(LOOKUP), 3),
@@ -936,7 +939,7 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
         );
         assert_eq!(baseline.status.success(), ok, "{baseline:?}");
         assert_eq!(baseline.stdout, expected.as_bytes());
-        let uses_dispatch = [SYMBOL_ORDER, THRESHOLDS, MATCHING, LOOKUP].contains(&src);
+        let uses_dispatch = [SYMBOL_ORDER, THRESHOLDS, MATCHING, VISIT, LOOKUP].contains(&src);
         if !ok && (src == SPLIT || uses_dispatch) {
             let reason = format!("cerune: call-v1 reason=depth-limit limit={depth} ");
             assert!(baseline.stderr.starts_with(reason.as_bytes()));

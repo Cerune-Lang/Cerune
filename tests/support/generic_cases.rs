@@ -25,6 +25,15 @@ const NUMBERS: &[(&str, &str)] = &[
 
 pub const STRINGS: &[(&str, &str)] = &[
     (
+        include_str!("../../examples/visit_lines.ceru"),
+        concat!(
+            "add\n\nload\n",
+            "(\"ops.txt\", 1, \"add\")\n",
+            "(\"ops.txt\", 2, \"\")\n",
+            "(\"ops.txt\", 3, \"load\")\n",
+        ),
+    ),
+    (
         include_str!("../../examples/symbol_order.ceru"),
         concat!(
             "(1, \"add\", 7)\n",
