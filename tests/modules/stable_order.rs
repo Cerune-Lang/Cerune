@@ -24,6 +24,63 @@ fn check_output(ir: &ir::Program, expected: &str) {
 }
 
 #[test]
+fn saved_comparators_switch_between_stable_name_and_line_order() {
+    use cerune_lang::{ir::image, vm};
+
+    let module = modules::from_source(
+        r#"import "std:collections::sort" as sort;
+        import "std:string::order" as order;
+
+        type Symbol { name: string, line: i64 }
+        fn by_name(a: Symbol, b: Symbol) -> bool {
+            return order::less(a.name, b.name);
+        }
+        fn by_line(descending: bool) -> fn(Symbol, Symbol) -> bool {
+            return fn [descending: bool](a: Symbol, b: Symbol) -> bool {
+                if descending { return a.line > b.line; }
+                return a.line < b.line;
+            };
+        }
+
+        symbols: = [
+            Symbol { name: "size", line: 5 },
+            Symbol { name: "add", line: 9 },
+            Symbol { name: "size", line: 9 },
+            Symbol { name: "add", line: 3 }
+        ];
+        mut less: fn(Symbol, Symbol) -> bool = fn by_name;
+        print(sort::stable_indices_by(borrow symbols, less));
+        less = by_line(true);
+        print(sort::stable_indices_by(borrow symbols, less));
+        less = by_line(false);
+        print(sort::stable_indices_by(borrow symbols, less));
+        print(symbols);"#,
+    )
+    .unwrap();
+    let program = module.to_ir().unwrap();
+    let expected = r#"[1, 3, 0, 2]
+[1, 2, 0, 3]
+[3, 0, 1, 2]
+[{name: "size", line: 5}, {name: "add", line: 9}, {name: "size", line: 9}, {name: "add", line: 3}]
+"#;
+    check_output(&program, expected);
+
+    let depth = std::num::NonZeroU32::new(4).unwrap();
+    let ir = image::save_ir_with_sources(&program, &module.sources, depth).unwrap();
+    let saved = image::load_ir(ir.as_slice()).unwrap();
+    assert_eq!(
+        ir_executor::run_with_call_limit(saved.program(), saved.call_depth_limit()).unwrap(),
+        expected
+    );
+    let code = image::save_vm_with_sources(&program, &module.sources, depth).unwrap();
+    let saved = image::load_vm(code.as_slice()).unwrap();
+    assert_eq!(
+        vm::run_with_call_limit(saved.program(), saved.call_depth_limit()).unwrap(),
+        expected
+    );
+}
+
+#[test]
 fn captured_cutoff_preserves_input_order_within_each_priority_group() {
     let module = modules::from_source(
         r#"import "std:collections::sort" as sort;
