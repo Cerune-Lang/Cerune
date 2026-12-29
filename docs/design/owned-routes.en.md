@@ -1082,7 +1082,9 @@ The `==` and `!=` operators compare array elements or record fields. For enums t
 
 The development compiler uses IR 65 and VM 58 for programs with `const fn`. In [packet_sizes.ceru](../../examples/packet_sizes.ceru), the image records the four calls, their source positions, the computed table and the instruction count for the whole initializer. The function declarations carry `is_const`. VM 58 also records which instructions copy an integer constant or an array of integers.
 
-[Both readers](../../src/ir/image/constants/calls.rs) check the targets, argument types and dependencies even in skipped branches. They collect only the marked scalar calculations and their checked conditional helpers, then recompute each initializer with the recorded instruction count as its limit, up to 100,000. A mismatched count or result stops loading before the program starts. These checks compare the records in the image. To verify the origin of a downloaded file, check its published digest as well.
+The [packet offset example](../../examples/packet_offsets.ceru) passes an array of sizes to `packet_offsets` and saves the five returned offsets and the initializer's instruction count. At runtime the program calls the function twice, first with the original sizes and then with a changed second size.
+
+[Both readers](../../src/ir/image/constants/calls.rs) check the targets, argument types and dependencies even in skipped branches. They collect the constant functions and their checked conditional and array comparison helpers, then recompute each initializer with the recorded instruction count as its limit, up to 100,000. Array writes have the [same limit as during compilation](constants.en.md). A mismatched count or result stops loading before the program starts. These checks compare the records in the image. To verify the origin of a downloaded file, check its published digest as well.
 
 The saved `match` form still accepts an integer literal or a bound integer as its result. To transform that value, first select it with `const PICK: i64 = match ...;` and then write `const SIZE: i64 = blocks(PICK);`. The image retains both the selection and the function call.
 

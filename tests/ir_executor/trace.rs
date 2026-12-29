@@ -142,6 +142,44 @@ fn packet_size_calls_build_the_constant_table_and_run_in_the_loop() {
 }
 
 #[test]
+fn packet_offsets_trace_contains_only_the_two_runtime_calls() {
+    use cerune_lang::ir::ExprKind;
+
+    let (source, expected) = super::string_cases::constant_cases::PACKET_OFFSETS;
+    let program = compile_to_ir(source).unwrap();
+    let offsets = program
+        .constant_definitions
+        .iter()
+        .find(|c| c.name == "OFFSETS")
+        .unwrap();
+    let ExprKind::Call { function_id, .. } = offsets.initializer.kind else {
+        panic!()
+    };
+    assert_eq!(
+        &source[offsets.initializer.span.start()..offsets.initializer.span.end()],
+        "packet_offsets(SIZES)"
+    );
+    assert!(offsets.evaluation_steps.is_some());
+
+    let (output, trace) = ir_executor::run_with_trace(&program, 128);
+    assert_eq!(output.unwrap(), expected);
+    assert_eq!(trace.incomplete(), None);
+    let sites: Vec<_> = trace
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            Event::Call { function, site } if *function == function_id => Some(site.span),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sites.len(), 2);
+    assert!(sites[0].end() < sites[1].start());
+    for span in sites {
+        assert_eq!(&source[span.start()..span.end()], "packet_offsets(sizes)");
+    }
+}
+
+#[test]
 fn recursive_example_records_the_executed_path() {
     let source = include_str!("../../examples/recursion/factorial.ceru");
     let program = compile_to_ir(source).unwrap();

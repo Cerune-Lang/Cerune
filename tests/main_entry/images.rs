@@ -15,6 +15,7 @@ fn cli(root: &Path, args: &[&str]) -> Output {
 #[test]
 fn cli_and_library_share_images_and_replay_without_the_source_file() {
     const SUM: &str = include_str!("../../experiments/images/triangular.ceru");
+    const PACKET_OFFSETS: &str = include_str!("../../examples/packet_offsets.ceru");
     // The failing expression itself has a NodeId above the old limit.
     let late_stop = format!("{}print(1 / 0);", "print(1);".repeat(32));
     let prior_output = "1\n".repeat(32);
@@ -46,6 +47,11 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             include_str!("../../examples/packet_sizes.ceru"),
             true,
             "[4, 4, 4, 8]\ntrue\n",
+        ),
+        (
+            PACKET_OFFSETS,
+            true,
+            "[0, 4, 8, 12, 20]\ntrue\n[0, 4, 12, 16, 24]\n[4, 4, 4, 8]\n",
         ),
         (wide_index.as_str(), false, "7\n"),
         (
@@ -916,6 +922,23 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             let (ast, sources) =
                 cerune_lang::modules::parse_inline_with_sources("demo.ceru", src).unwrap();
             let program = cerune_lang::ir::builder::build(&ast).unwrap();
+            if src == PACKET_OFFSETS {
+                let inspected = cli(dir, &["inspect-image", route, route, "--json"]);
+                assert!(
+                    inspected.status.success() && inspected.stderr.is_empty(),
+                    "{inspected:?}"
+                );
+                let report: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
+                let offsets = &program.constant_definitions[1];
+                let steps = offsets.evaluation_steps.unwrap();
+                assert_eq!(offsets.name, "OFFSETS");
+                assert!(steps > 0);
+                assert_eq!(report["route"], route);
+                assert_eq!(
+                    report["constant_evaluations"],
+                    serde_json::json!([{"id": offsets.id, "evaluation_steps": steps}])
+                );
+            }
             let api = if route == "ir" {
                 let loaded = cerune_lang::ir::image::load_ir(&original[..]).unwrap();
                 assert_eq!(loaded.program(), &program);
