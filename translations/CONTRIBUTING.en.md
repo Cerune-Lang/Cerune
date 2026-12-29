@@ -90,6 +90,18 @@ See [CI jobs and timing](../docs/design/ci.en.md) for test placement and compari
 
 Some integration tests require external tools or specific operating systems. You do not need to set up every environment. Describe checks you could not run locally, skipped checks, and the reasons in your PR.
 
+### Reduce disk use during tests
+
+For this build only, use the same settings as the [CI tests](../.github/workflows/ci.yml) to disable incremental compilation and limit [debug information](https://doc.rust-lang.org/cargo/reference/profiles.html#debug) to file names and line numbers.
+
+```sh
+cargo --config "profile.dev.debug='line-tables-only'" --config profile.dev.incremental=false test --locked --lib
+```
+
+On Windows, MSVC stores line information in [`.pdb` files](https://doc.rust-lang.org/rustc/codegen-options/index.html#split-debuginfo). Use the usual `cargo test --lib` to inspect variables and arguments in a debugger.
+
+The argument tests in `cargo test --test standard_input` remove their `target/cerune-arguments-*` directories on exit, but if the OS kills the test process, directories containing `program.exe` or `program.wasm` may remain.
+
 ## Verification and Technical Experiments
 
 In addition to language implementation changes, differential testing across execution routes, comparisons with semantic models, observation of generated code, and performance measurements are welcome. When adding a directory under `experiments/`, describe its purpose and link to the directory, instructions or source from both the [English](../experiments/README.en.md) and [Japanese](../experiments/README.md) indexes. Run `node scripts/check-docs.cjs` after `git add` to check coverage.
