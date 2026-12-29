@@ -71,6 +71,22 @@ cerune run-mir experiments/timing/copy_swaps.ceru --ssa --pass ssa-copy-elim-v1
 
 [packet_samples.ceru](packet_samples.ceru) counts samples in 10,000 packets. See [Conditional constant propagation and branch simplification](../../docs/design/ssa-sccp.en.md) for timing and memory use.
 
+## Looking up a packet size or computing it on each call
+
+The [packet size benchmark](packet_sizes.ceru) adds a two-byte header, then rounds up to a multiple of four. Payloads of 0, 1, 2 and 3 bytes take 4, 4, 4 and 8 bytes on the wire. The same function builds the table at compile time and computes sizes at runtime.
+
+Run these commands from the repository root with a development build. The `check` argument runs both methods on 64 cycles of the four inputs and prints the totals in bytes, `[1280, 1280]`.
+
+```sh
+cerune project run packet-sizes --manifest experiments/timing/Cerune.toml --allow-read experiments/timing --route vm -- check
+cerune run-vm experiments/timing/packet_sizes.ceru
+cerune emit-ir experiments/timing/packet_sizes.ceru
+```
+
+With no argument, three warmups per method precede ten timed pairs. The first method alternates, but each line reports `[lookup, recomputation]` in nanoseconds per 256 packets. Lookup includes assigning the table to a local variable. Verification and printing follow both measurements.
+
+Use `emit-ir` to compare the instruction count for the `TABLE` initializer with the work in `from_table` and `from_function`. The former reads a fixed array of integers. The latter calls `packet_size` for each payload. The timings include costs such as index checks and function calls.
+
 ## Updating a two-dimensional array
 
 In the commands above, replace `measure.ceru` with [array_stores.ceru](array_stores.ceru). Save a copy of an 8 × 16 array, update the original 10,000 times, then check the difference between the last value written (9999) and the saved value (0).

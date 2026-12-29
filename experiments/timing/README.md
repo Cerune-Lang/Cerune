@@ -71,6 +71,22 @@ cerune run-mir experiments/timing/copy_swaps.ceru --ssa --pass ssa-copy-elim-v1
 
 [packet_samples.ceru](packet_samples.ceru) は 1 万パケットの標本数を数えます。[合流点を通る定数伝播と分岐の簡約](../../docs/design/ssa-sccp.ja.md)で計測手順とメモリ使用量を確認できます。
 
+## 表から送信長を読む場合と毎回計算する場合
+
+[パケット長の計測](packet_sizes.ceru)では、本文の長さに 2 バイトのヘッダーを足し、4 バイトの倍数に切り上げます。本文が 0、1、2、3 バイトなら送信長は順に 4、4、4、8 バイトです。コンパイル時にこの表を作る関数を、実行時にも使います。
+
+開発版でリポジトリ直下から実行します。`check` はそれぞれの方法で 4 件を 64 周し、合計バイト数 `[1280, 1280]` を表示します。
+
+```sh
+cerune project run packet-sizes --manifest experiments/timing/Cerune.toml --allow-read experiments/timing --route vm -- check
+cerune run-vm experiments/timing/packet_sizes.ceru
+cerune emit-ir experiments/timing/packet_sizes.ceru
+```
+
+引数を省くと各方式を 3 回ずつ試してから、先に測る方式を交互に替えて 10 組測ります。表示順は常に `[表引き, 再計算]` で、単位は 256 件あたりのナノ秒です。表引きにはローカル変数への代入を含みます。合計の確認と表示は両方を測った後です。
+
+`emit-ir` で `TABLE` の初期値を求める命令数と、実行時の `from_table`、`from_function` を見比べてください。前者は数値だけを持つ固定長配列を読み、後者は毎回 `packet_size` を呼びます。実行時間には添字の検査や呼出しにかかる時間も含まれます。
+
 ## 二次元配列の書き換え
 
 上のコマンドで `measure.ceru` を [array_stores.ceru](array_stores.ceru) に替えてください。8 行 16 列の配列を保存してから、元の配列を 1 万回書き換えます。最後に書いた 9999 と保存先の 0 の差を確認します。
