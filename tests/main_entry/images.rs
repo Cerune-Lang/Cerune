@@ -167,6 +167,11 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             "A{v: {s: \"ab\"}}\n",
         ),
         (
+            r#"enum E{A{v:[string;1]},B} x:=E::A{v:[concat("a","b")]};print(x);"#,
+            true,
+            "A{v: [\"ab\"]}\n",
+        ),
+        (
             r#"enum E{A{x:string,y:string},B{z:string},C}
             mut v:=E::A{x:concat("s","ky"),y:concat("bl","ue")}; w:=v;
             v=E::B{z:concat("mo","on")}; print(w); print(v); v=E::C{};print(v);"#,
@@ -257,6 +262,23 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             print(q.n); print(q.s[1][0]);",
             true,
             "8\n3\n",
+        ),
+        (
+            r#"type P { title:string, s:[[i64];1] }
+            p:=P{title:concat("x","y"),s:[array_copy([2])]}; q:=p; print(q.s);"#,
+            true,
+            "[[2]]\n",
+        ),
+        (
+            "type P { t:[[i64];1], s:[[i64];1] }
+            p:=P{t:[array_copy([3])],s:[array_copy([2])]}; q:=p;print(q.s);",
+            true,
+            "[[2]]\n",
+        ),
+        (
+            include_str!("../../experiments/images/packet_queue.ceru"),
+            true,
+            "true\nfalse\n[{header: [7, 2], payload: [65, 66]}]\n",
         ),
         (
             "fn save(rows:[[i64];2])->[[i64];2]{ return rows; }
@@ -1183,6 +1205,63 @@ fn saved_nested_fixed_rows_preserve_the_copy_site_and_live_bytes() {
 }
 
 #[test]
+fn saved_record_copies_keep_each_fixed_row_when_the_original_is_replaced() {
+    let titled = r#"type P { title:string, s:[[i64];1] }
+        mut p:=P{title:concat("x","y"),s:[array_copy([2])]};
+        print(p.title);
+        q:=p;
+        p=P{title:"new",s:[array_copy([9])]};
+        print(q); print(p);"#;
+    // The old row, the saved copy and the replacement each hold one i64.
+    compare_heap(titled, "--array-heap-limit", "15", false, "xy\n");
+    compare_heap(
+        titled,
+        "--array-heap-limit",
+        "24",
+        true,
+        "xy\n{title: \"xy\", s: [[2]]}\n{title: \"new\", s: [[9]]}\n",
+    );
+
+    let pair = "type P { t:[[i64];1], s:[[i64];1] }
+        mut p:=P{t:[array_copy([3])],s:[array_copy([2])]};
+        print(p.t[0][0]);
+        q:=p;
+        p=P{t:[array_copy([8])],s:[array_copy([9])]};
+        print(q); print(p);";
+    // At 31 bytes the first row fits in the copy, but the second needs 32.
+    compare_heap(pair, "--array-heap-limit", "31", false, "3\n");
+    compare_heap(
+        pair,
+        "--array-heap-limit",
+        "48",
+        true,
+        "3\n{t: [[3]], s: [[2]]}\n{t: [[8]], s: [[9]]}\n",
+    );
+}
+
+#[test]
+fn saved_push_copies_a_fixed_header_and_the_dynamic_values() {
+    let src = "type Row { head:[i64;1], values:[i64] }
+        mut row:=Row{head:[7],values:array_copy([1])};
+        mut rows:[Row]=array_repeat::<Row>(row,0);
+        array_reserve(rows,1); print(array_capacity(rows));
+        print(array_try_push(rows,row));
+        row=Row{head:[9],values:array_copy([2])};
+        print(array_try_push(rows,row));
+        print(rows); print(row);";
+    // The reserved row uses 24 bytes. The original and pushed values need
+    // another 8 bytes each, and the replacement needs 8 more.
+    compare_heap(src, "--array-heap-limit", "39", false, "1\n");
+    compare_heap(
+        src,
+        "--array-heap-limit",
+        "48",
+        true,
+        "1\ntrue\nfalse\n[{head: [7], values: [1]}]\n{head: [9], values: [2]}\n",
+    );
+}
+
+#[test]
 fn saved_packet_rows_copy_only_the_selected_payload() {
     let src = include_str!("../../experiments/images/packets.ceru");
     // Each live array holds two 24-byte packets and one 8-byte element.
@@ -1353,46 +1432,31 @@ fn compare_saved_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &
 fn unsupported_aggregate_copies_stop_before_writing_an_image() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    for (src, reason) in [
-        (
-            r#"enum E{A{v:[string;1]},B} x:=E::A{v:[concat("a","b")]};print(x);"#,
-            "unsupported managed field in enum payload",
-        ),
-        (
-            r#"type P { title:string, s:[[i64];1] }
-            p:=P{title:concat("x","y"),s:[array_copy([2])]}; q:=p; print(q.s);"#,
-            "invalid fixed row copy source",
-        ),
-        (
-            "type P { t:[[i64];1], s:[[i64];1] }
-            p:=P{t:[array_copy([3])],s:[array_copy([2])]}; q:=p;print(q.s);",
-            "invalid fixed row copy source",
-        ),
-    ] {
-        fs::write(dir.join("record.ceru"), src).unwrap();
-        assert!(cli(dir, &["run", "record.ceru"]).status.success());
-        for route in ["ir", "vm"] {
-            let built = cli(
-                dir,
-                &[
-                    "build",
-                    route,
-                    "record.ceru",
-                    "--include-sources",
-                    "-o",
-                    "image",
-                ],
-            );
-            assert!(
-                !built.status.success() && built.stdout.is_empty(),
-                "{built:?}"
-            );
-            assert!(
-                String::from_utf8_lossy(&built.stderr).contains(reason),
-                "{built:?}"
-            );
-            assert!(!dir.join("image").exists());
-        }
+    let src = r#"enum E{A{v:[[string;1];1]},B} x:=E::A{v:[[concat("a","b")]]};print(x);"#;
+    fs::write(dir.join("record.ceru"), src).unwrap();
+    assert!(cli(dir, &["run", "record.ceru"]).status.success());
+    for route in ["ir", "vm"] {
+        let built = cli(
+            dir,
+            &[
+                "build",
+                route,
+                "record.ceru",
+                "--include-sources",
+                "-o",
+                "image",
+            ],
+        );
+        assert!(
+            !built.status.success() && built.stdout.is_empty(),
+            "{built:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&built.stderr)
+                .contains("unsupported managed field in enum payload"),
+            "{built:?}"
+        );
+        assert!(!dir.join("image").exists());
     }
 }
 

@@ -1,0 +1,14 @@
+// The header holds the packet number and the payload length in bytes.
+type Packet {
+    header: [u8; 2],
+    payload: [u8]
+}
+
+first: = Packet { header: [7u8, 2u8], payload: array_copy([65u8, 66u8]) };
+second: = Packet { header: [8u8, 1u8], payload: array_copy([67u8]) };
+
+mut queue: [Packet] = array_repeat::<Packet>(first, 0);
+array_reserve(queue, 1);
+print(array_try_push(queue, first));
+print(array_try_push(queue, second));
+print(queue);

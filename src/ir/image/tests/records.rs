@@ -3,6 +3,119 @@ use serde_json::json;
 
 const PAIR: &str = "type Pair { x:i64, y:bool } p:=Pair{y:true,x:7}; print(p.x);";
 
+const NAMED_ROWS: &str = r#"type Row { name:string, cells:[[i64];1] }
+    mut a:=Row{name:concat("A","B"),cells:[array_copy([1])]};
+    b:=a;"#;
+const TWIN_ROWS: &str = "type Pair { left:[[i64];1], right:[[i64];1] }
+    mut a:=Pair{left:[array_copy([2])],right:[array_copy([3])]};
+    b:=a;";
+
+#[test]
+fn fixed_record_copies_allocate_and_free_each_row_once() {
+    use crate::runtime::array_heap::{ArrayCounts, count_array_ops};
+
+    for (source, output, allocations) in [
+        (NAMED_ROWS, "{name: \"AB\", cells: [[1]]}\n", 2),
+        (TWIN_ROWS, "{left: [[2]], right: [[3]]}\n", 4),
+    ] {
+        let (ir, vm) = save(&format!("{source} print(b);"));
+        let ir = load_ir(&ir[..]).unwrap();
+        let vm = load_vm(&vm[..]).unwrap();
+        let expected = (
+            output.to_owned(),
+            ArrayCounts {
+                allocations,
+                retains: 0,
+                releases: allocations,
+                frees: allocations,
+            },
+        );
+        assert_eq!(
+            count_array_ops(|| ir_executor::run(ir.program()).unwrap()),
+            expected
+        );
+        assert_eq!(
+            count_array_ops(|| crate::run_bytecode(vm.program()).unwrap()),
+            expected
+        );
+    }
+}
+
+#[test]
+fn fixed_record_copy_requires_the_string_retain_and_two_releases() {
+    let (ir, vm) = images(NAMED_ROWS);
+    let copy = &ir["entry"]["top_level"][1]["op"]["bind"]["value"]["op"]["call"]["id"];
+    let body = format!("/functions/{copy}/body");
+    let steps = format!("{body}/instructions");
+    let retain = ir.pointer(&body).unwrap()[3]["op"]["retain"].clone();
+    let original = ir["entry"]["top_level"][3]["op"]["call"]["arguments"][0]["op"]["read"].clone();
+    reject_edits(
+        &ir,
+        &[
+            (&format!("{body}/3/op"), json!({"release": retain})),
+            (&format!("{body}/3/start"), json!(0)),
+            (
+                &format!("{body}/5/op/for/body/3/op/bind/value/start"),
+                json!(0),
+            ),
+            ("/entry/top_level/2/op/call/arguments/0/op/read", original),
+        ],
+    );
+    reject_edits(
+        &vm,
+        &[
+            (&format!("{steps}/8/op"), json!("release")),
+            (&format!("{steps}/8/origin/1/start"), json!(0)),
+            (&format!("{steps}/9/op/load"), json!(1)),
+            (&format!("{steps}/74/op/jump"), json!(9)),
+            ("/entry/instructions/5/op/load", json!(0)),
+        ],
+    );
+}
+
+#[test]
+fn fixed_record_copy_preserves_the_source_and_position_of_equal_typed_rows() {
+    let (ir, vm) = images(TWIN_ROWS);
+    let copy = &ir["entry"]["top_level"][1]["op"]["bind"]["value"]["op"]["call"]["id"];
+    let body = format!("/functions/{copy}/body");
+    let steps = format!("{body}/instructions");
+    let right = format!("{body}/4/op/bind/value/op/field");
+    let constructor = format!("{body}/6/op/bind/value/op/construct/fields");
+    let borrowed = ir.pointer(&body).unwrap()[0]["op"]["bind"]["declaration"].clone();
+    let mut fields = ir.pointer(&constructor).unwrap().clone();
+    let first = fields[0]["value"]["op"].clone();
+    fields[0]["value"]["op"] = fields[1]["value"]["op"].clone();
+    fields[1]["value"]["op"] = first;
+    reject_edits(
+        &ir,
+        &[
+            (&format!("{right}/field"), json!(0)),
+            (&format!("{right}/base/op/read"), borrowed),
+            (
+                &format!("{body}/5/op/for/condition/op/less_i64/1/op/i64"),
+                json!(0),
+            ),
+            (&constructor, fields),
+        ],
+    );
+
+    // Load both complete rows in reverse order. The stack still has the
+    // expected types and both owners are transferred exactly once.
+    let mut instructions = vm.pointer(&steps).unwrap().clone();
+    instructions[136]["op"]["load"] = json!(15);
+    instructions[137]["op"]["load"] = json!(3);
+    reject_edits(
+        &vm,
+        &[
+            (&format!("{steps}/70/op/load"), json!(1)),
+            (&format!("{steps}/71/op/field/field"), json!(0)),
+            (&format!("{steps}/12/op/for"), json!(75)),
+            (&format!("{steps}/76/op/i64"), json!(0)),
+            (&steps, instructions),
+        ],
+    );
+}
+
 #[test]
 fn the_table_uses_declaration_order_and_construction_uses_source_order() {
     let (ir, vm) = images(PAIR);
