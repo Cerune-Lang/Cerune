@@ -176,23 +176,24 @@ fn dispatch_signature(
     ))
 }
 
+pub(super) struct Candidate<'a> {
+    pub(super) name: &'a str,
+    pub(super) first_field: usize,
+    pub(super) types: Vec<ValueType>,
+}
+
 // Check both readers against the same type name produced by the frontend.
 // The target receives the captured fields first, then the invoke arguments.
-pub(super) fn check_dispatch(
+pub(super) fn check_dispatch<'a>(
     params: &[ValueType],
     result: Option<ValueType>,
-    records: &[records::Record],
-    target: &str,
-) -> Result<Vec<ValueType>, &'static str> {
+    records: &'a [records::Record],
+) -> Result<Vec<Candidate<'a>>, &'static str> {
     let (id, result) = dispatch_signature(params, result)?;
     let named = |i: usize| records.get(i).ok_or("missing dispatch type");
     let tag = named(id)?;
-    let closure = tag.closure_target().is_some();
-    if !matches!(tag.variants.as_deref(), Some([key]) if key == target)
-        || target == "main"
-        || (!closure && (target.contains('$') || tag.field_types().count() != 1))
-    {
-        return Err("invalid function value candidate");
+    if !tag.is_function_value() {
+        return Err("missing function value candidates");
     }
 
     // Repeated type IDs can refer to a long record name. Bound the expanded
@@ -221,7 +222,17 @@ pub(super) fn check_dispatch(
     if tag.name() != crate::generics::signature_name(inputs.into_iter(), Some(output)) {
         return Err("invalid function value signature");
     }
-    Ok(tag.field_types().skip(1).collect())
+    tag.candidate_fields()
+        .map(|(name, fields)| {
+            let first_field = fields.start;
+            let types = fields.map(|id| tag.field(id)).collect::<Result<_, _>>()?;
+            Ok(Candidate {
+                name,
+                first_field,
+                types,
+            })
+        })
+        .collect()
 }
 
 // A borrowed source parameter always travels with its half-open window.

@@ -33,6 +33,8 @@ mod large;
 mod logical;
 mod loops;
 mod machine;
+mod multiple_dispatch;
+mod multiple_slots;
 mod named_dispatch;
 mod nested;
 mod operators;

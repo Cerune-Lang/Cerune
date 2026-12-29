@@ -100,23 +100,25 @@ pub(super) fn check_closure_sources<'a, P: Iterator<Item = &'a str>>(
     functions: impl Iterator<Item = (&'a str, &'a SourceRange, bool, P)>,
 ) -> Result<(), &'static str> {
     let mut closures = HashMap::new();
-    for record in records {
-        if let Some(name) = record.closure_target()
-            && (!enabled || closures.insert(name, record).is_some())
-        {
-            return Err("unexpected or repeated closure candidate");
+    for record in records.iter().filter(|r| r.is_function_value()) {
+        for (name, fields) in record.candidate_fields() {
+            if closure_name(name)
+                && (!enabled || closures.insert(name, &record.fields[fields]).is_some())
+            {
+                return Err("unexpected or repeated closure candidate");
+            }
         }
     }
     for (name, declaration, is_source, mut params) in functions {
         if !closure_name(name) {
             continue;
         }
-        let record = closures.remove(name).ok_or("unknown closure declaration")?;
+        let fields = closures.remove(name).ok_or("unknown closure declaration")?;
         if !is_source || declaration.is_empty() {
             return Err("invalid closure declaration");
         }
         let source = declaration.source(sources)?;
-        for field in &record.fields[1..] {
+        for field in fields {
             if !declaration.contains(&field.span) {
                 return Err("capture outside closure declaration");
             }
@@ -138,6 +140,14 @@ pub(super) fn check_closure_sources<'a, P: Iterator<Item = &'a str>>(
     Ok(())
 }
 
+fn check_candidate_count(count: usize) -> Result<(), &'static str> {
+    if (1..=crate::parser::MAX_SYNTAX_NESTING).contains(&count) {
+        Ok(())
+    } else {
+        Err("invalid number of function value candidates")
+    }
+}
+
 impl Record {
     pub(super) fn name(&self) -> &str {
         &self.name
@@ -148,37 +158,47 @@ impl Record {
     }
 
     pub(super) fn capture_site(&self, file: u32, start: u32, end: u32) -> bool {
-        // Capture declarations follow source order. Their signature's tag
-        // occupies field zero and can belong to another file.
-        let Some(fields) = self.fields.get(1..) else {
-            return false;
-        };
-        let Ok(i) = fields.binary_search_by_key(&start, |f| f.span.start) else {
-            return false;
-        };
-        fields[i].span.file == file && start < end && end < fields[i].span.end
+        // Candidate names are sorted, but their declarations may be in
+        // different files. Only a single candidate's captures follow byte order.
+        self.candidate_fields().any(|(_, range)| {
+            let fields = &self.fields[range];
+            fields
+                .binary_search_by_key(&start, |f| f.span.start)
+                .is_ok_and(|i| {
+                    fields[i].span.file == file && start < end && end < fields[i].span.end
+                })
+        })
     }
 
     pub(super) fn field_span(&self, field: usize) -> Option<&SourceRange> {
         self.fields.get(field).map(|f| &f.span)
     }
 
-    // An ordinary enum uses $Variant$field. A closure stores the generated
-    // name in the variant itself, e.g. $$closure_0$$capture_0.
-    pub(super) fn closure_target(&self) -> Option<&str> {
-        match self.variants.as_deref()? {
-            [name] if self.name.starts_with("$fn_") && closure_name(name) => Some(name),
-            _ => None,
-        }
+    pub(super) fn is_function_value(&self) -> bool {
+        self.name.starts_with("$fn_") && self.variants.is_some()
+    }
+
+    // Field zero is the tag. Each candidate owns a contiguous, possibly
+    // empty range. check_variants validates the ordering before we use it.
+    pub(super) fn candidate_fields(&self) -> impl Iterator<Item = (&str, std::ops::Range<usize>)> {
+        let mut first = 1;
+        self.variants.iter().flatten().map(move |name| {
+            let start = first;
+            first += self.fields[start..].partition_point(|field| {
+                field
+                    .name
+                    .strip_prefix('$')
+                    .and_then(|s| s.strip_prefix(name.as_str()))
+                    .is_some_and(|suffix| suffix.starts_with("$$capture_"))
+            });
+            (name.as_str(), start..first)
+        })
     }
 
     pub(super) fn payload_variant(&self, field: usize) -> Option<&str> {
         let name = self.fields.get(field)?.name.strip_prefix('$')?;
-        if let Some(target) = self.closure_target() {
-            return name
-                .strip_prefix(target)?
-                .starts_with("$$capture_")
-                .then_some(target);
+        if self.is_function_value() {
+            return name.rsplit_once("$$capture_").map(|(target, _)| target);
         }
         name.split_once('$').map(|(name, _)| name)
     }
@@ -369,7 +389,7 @@ pub(super) fn validate(
             return Err("duplicate type name");
         }
         def.check_variants()?;
-        let closure = def.closure_target().is_some();
+        let callable = def.is_function_value();
         let mut fields = HashSet::new();
         let mut previous: Option<&SourceRange> = None;
         for (index, f) in def.fields.iter().enumerate() {
@@ -390,8 +410,9 @@ pub(super) fn validate(
                 return Err("invalid field default declaration");
             }
             if !fields.insert(&f.name)
-                || (!closure && !def.span.contains(&f.span))
-                || ((!closure || index > 1) && previous.is_some_and(|last| !last.precedes(&f.span)))
+                || (!callable
+                    && (!def.span.contains(&f.span)
+                        || previous.is_some_and(|last| !last.precedes(&f.span))))
             {
                 return Err("invalid field declaration");
             }
@@ -703,10 +724,7 @@ pub(super) fn program_arrays(
                 .type_definitions
                 .get(id.0)
                 .ok_or("unknown dispatch signature")?;
-            match signature.variants.as_deref() {
-                Some([_]) => {}
-                _ => return Err("images require one invoke target per function signature"),
-            }
+            check_candidate_count(signature.variants.as_ref().map_or(0, Vec::len))?;
             if !matches!(f.return_type, crate::ir::ReturnType::Value(_)) {
                 return Err("saved function values must return a value");
             }

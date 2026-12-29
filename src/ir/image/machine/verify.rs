@@ -201,9 +201,9 @@ pub(super) fn program(
                     return Err("unexpected invoke site number".into());
                 }
                 site += 1;
-                let wrapper = dispatch::check(f, &types, image, ownership_lowered)?;
+                let wrappers = dispatch::check(f, &types, image, ownership_lowered)?;
                 dispatch_origins.insert(id);
-                dispatch_origins.extend(wrapper);
+                dispatch_origins.extend(wrappers);
             }
         }
         if f.helper == Some(Helper::SliceView) {

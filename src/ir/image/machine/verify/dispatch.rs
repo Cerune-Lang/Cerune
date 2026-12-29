@@ -1,9 +1,14 @@
-//! A single candidate needs no branch. Verify each generated read, copy and
-//! call against the capture declarations and the original invocation.
-use super::super::{Helper, Op, Procedure, Scalar, SourceRange, Step, ValueType, VmImage};
+//! The dispatcher tests each tag in declaration order and returns from the
+//! selected arm. The last candidate receives the remaining calls.
+use super::super::{
+    BinaryOp, Helper, Op, Procedure, Scalar, SourceRange, Step, ValueType, VmImage,
+};
+use super::records;
 use crate::ir::image::owners;
 
 type Check<T = ()> = Result<T, &'static str>;
+const I64: ValueType = ValueType::Scalar(Scalar::I64);
+const BOOL: ValueType = ValueType::Scalar(Scalar::Bool);
 const STRING: ValueType = ValueType::Scalar(Scalar::String);
 
 // Consume a generated procedure in slot and instruction order. A capture
@@ -70,7 +75,8 @@ impl<'a> Code<'a> {
             .steps
             .split_first()
             .ok_or("missing VM dispatch instruction")?;
-        if step.if_condition.is_some() {
+        // The general verifier also matches the condition ID to its producer.
+        if step.if_condition.is_some() != matches!(step.op, Op::JumpIfFalse(_)) {
             return Err("unexpected VM dispatch condition");
         }
         self.steps = rest;
@@ -92,11 +98,16 @@ impl<'a> Code<'a> {
         }
     }
 
-    fn read(&mut self, ty: ValueType, site: &SourceRange) -> Check {
+    fn loan(&mut self, ty: ValueType, site: &SourceRange) -> Check<usize> {
         let i = self.slot("$read", ty)?;
         if !matches!(self.next(site)?, Op::Borrow(slot) if *slot == i) {
             return Err("invalid VM dispatch loan");
         }
+        Ok(i)
+    }
+
+    fn read(&mut self, ty: ValueType, site: &SourceRange) -> Check {
+        let i = self.loan(ty, site)?;
         self.load(i, site)
     }
 
@@ -175,15 +186,47 @@ impl<'a> Code<'a> {
         Ok(result)
     }
 
-    fn finish(mut self) -> Check {
+    fn compare_tag(&mut self, record: usize, index: usize, owned: bool) -> Check {
         let site = &self.function.declaration;
-        if !matches!(self.next(site)?, Op::Return(true))
-            || !self.steps.is_empty()
-            || self.slot != self.function.body.slots.len()
-        {
+        self.field(record, 0, site)?;
+        let lhs = owned.then(|| self.loan(I64, site)).transpose()?;
+        if !matches!(self.next(site)?, Op::I64(n) if usize::try_from(*n) == Ok(index)) {
+            return Err("wrong VM dispatch tag");
+        }
+        if let Some(lhs) = lhs {
+            let rhs = self.loan(I64, site)?;
+            self.load(lhs, site)?;
+            self.load(rhs, site)?;
+        }
+        if !matches!(
+            self.next(site)?,
+            Op::Binary {
+                operator: BinaryOp::Equal,
+                ty: Scalar::I64
+            }
+        ) {
+            return Err("invalid VM dispatch comparison");
+        }
+        Ok(())
+    }
+
+    fn return_value(&mut self) -> Check {
+        if !matches!(self.next(&self.function.declaration)?, Op::Return(true)) {
             return Err("invalid VM dispatch return");
         }
         Ok(())
+    }
+
+    fn end(self) -> Check {
+        if !self.steps.is_empty() || self.slot != self.function.body.slots.len() {
+            return Err("unexpected VM dispatch instructions or slots");
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> Check {
+        self.return_value()?;
+        self.end()
     }
 }
 
@@ -204,8 +247,10 @@ fn forward<'a>(
     let site = &code.function.declaration;
     let first = code.slot;
     if copy {
-        for capture in captures {
-            code.load(capture.slot, capture.span)?;
+        for (i, capture) in captures.iter().enumerate() {
+            // A nullary result helper receives the captures as its parameters.
+            let source = if args.is_empty() { i } else { capture.slot };
+            code.load(source, capture.span)?;
             code.copy(capture.ty, capture.span)?;
         }
     }
@@ -225,25 +270,165 @@ fn forward<'a>(
     Ok(target)
 }
 
+struct Invocation<'a> {
+    record: usize,
+    matched: usize,
+    args: &'a [ValueType],
+    result: ValueType,
+    owned: bool,
+    strings: bool,
+}
+
+impl Invocation<'_> {
+    fn branch(&self, code: &mut Code<'_>, index: usize) -> Check<usize> {
+        let site = &code.function.declaration;
+        code.load(self.matched, site)?;
+        if self.owned {
+            let (_, mut test) = code.expression(1, BOOL, site)?;
+            let tag = ValueType::Record {
+                record: self.record,
+            };
+            let source = test.slot("$owned", tag)?;
+            test.load(source, site)?;
+            test.read(tag, site)?;
+            test.compare_tag(self.record, index, true)?;
+            let value = test.store("$owned", BOOL, site)?;
+            test.load(value, site)?;
+            test.finish()?;
+        } else {
+            code.compare_tag(self.record, index, false)?;
+        }
+        match code.next(site)? {
+            Op::JumpIfFalse(to) => Ok(*to),
+            _ => Err("missing VM dispatch branch"),
+        }
+    }
+
+    fn captures<'a>(
+        &self,
+        code: &mut Code<'a>,
+        candidate: &owners::Candidate<'_>,
+    ) -> Check<Vec<Capture<'a>>> {
+        let definition = code
+            .image
+            .records
+            .get(self.record)
+            .ok_or("unknown VM dispatch tag")?;
+        let tag = ValueType::Record {
+            record: self.record,
+        };
+        let mut captures = Vec::with_capacity(candidate.types.len());
+        for (i, &ty) in candidate.types.iter().enumerate() {
+            let field_id = candidate.first_field + i;
+            let span = code.origin()?;
+            let field = definition
+                .field_span(field_id)
+                .ok_or("missing VM capture field")?;
+            if span.is_empty()
+                || span.start != field.start
+                || span.end >= field.end
+                || !field.contains(span)
+            {
+                return Err("invalid VM capture origin");
+            }
+            code.load(self.matched, span)?;
+            if self.owned {
+                let (_, mut helper) = code.expression(1, ty, span)?;
+                let source = helper.slot("$owned", tag)?;
+                helper.load(source, span)?;
+                helper.read(tag, span)?;
+                helper.field(self.record, field_id, span)?;
+                let copy = helper.copy(ty, span)?;
+                helper.load(copy, span)?;
+                helper.finish()?;
+            } else {
+                code.field(self.record, field_id, span)?;
+            }
+            let slot = code.store(&format!("$capture_{i}"), ty, span)?;
+            captures.push(Capture { ty, span, slot });
+        }
+        Ok(captures)
+    }
+
+    fn arm(&self, code: &mut Code<'_>, candidate: &owners::Candidate<'_>) -> Check<Option<usize>> {
+        let site = &code.function.declaration;
+        let captures = self.captures(code, candidate)?;
+        let mut checked_wrapper = None;
+        let target = if self.owned && self.args.is_empty() {
+            for capture in &captures {
+                code.load(capture.slot, capture.span)?;
+            }
+            let (id, mut helper) = code.expression(captures.len(), self.result, site)?;
+            for capture in &captures {
+                helper.slot("$owned", capture.ty)?;
+            }
+            let target = forward(&mut helper, &captures, self.args, true)?;
+            let slot = helper.store("$owned", self.result, site)?;
+            helper.load(slot, site)?;
+            helper.finish()?;
+            if !captures.is_empty() {
+                checked_wrapper = Some(id);
+            }
+            target
+        } else {
+            forward(code, &captures, self.args, self.owned)?
+        };
+        if target.helper.is_some()
+            || target.name != candidate.name
+            || (target.is_const && records::closure_name(candidate.name))
+            || target.result != Some(self.result)
+            || target.parameter_count != captures.len() + self.args.len()
+            || target
+                .body
+                .slots
+                .iter()
+                .zip(candidate.types.iter().chain(self.args))
+                .any(|(slot, ty)| slot.borrowed || slot.ty != *ty)
+            || target
+                .body
+                .slots
+                .iter()
+                .zip(&captures)
+                .any(|(slot, c)| slot.name.len() != (c.span.end - c.span.start) as usize)
+        {
+            return Err("invalid VM dispatch target");
+        }
+
+        if self.owned {
+            let output = code.store("$owned", self.result, site)?;
+            if self.strings {
+                // The arm owns its projected strings. Every arm also releases
+                // both copies of the tag, even if this candidate took no strings.
+                for capture in captures.iter().rev() {
+                    if capture.ty == STRING {
+                        code.load(capture.slot, capture.span)?;
+                        if !matches!(code.next(capture.span)?, Op::Release) {
+                            return Err("missing VM capture release");
+                        }
+                    }
+                }
+                code.manager(self.matched, Helper::Release, site)?;
+                code.manager(0, Helper::Release, site)?;
+            }
+            code.load(output, site)?;
+        }
+        code.return_value()?;
+        Ok(checked_wrapper)
+    }
+}
+
 pub(super) fn check(
     f: &Procedure,
     params: &[ValueType],
     image: &VmImage,
     ownership_lowered: bool,
-) -> Check<Option<usize>> {
+) -> Check<Vec<usize>> {
     let [tag @ ValueType::Record { record }, args @ ..] = params else {
         return Err("missing VM dispatch tag");
     };
     let result = f.result.ok_or("missing VM dispatch result")?;
-    let definition = image
-        .records
-        .get(*record)
-        .ok_or("unknown VM dispatch tag")?;
-    let Some([name]) = definition.variants.as_deref() else {
-        return Err("expected a single VM dispatch target");
-    };
-    let types = owners::check_dispatch(params, f.result, &image.records, name)?;
-    let strings = types.contains(&STRING);
+    let candidates = owners::check_dispatch(params, f.result, &image.records)?;
+    let strings = candidates.iter().any(|c| c.types.contains(&STRING));
     let site = &f.declaration;
     let mut code = Code::new(image, f)?;
     for (i, ty) in params.iter().enumerate() {
@@ -263,94 +448,27 @@ pub(super) fn check(
         helper.finish()?;
     }
     let matched = code.store("$match", *tag, site)?;
-    let mut captures = Vec::with_capacity(types.len());
-    for (i, &ty) in types.iter().enumerate() {
-        let span = code.origin()?;
-        let field = definition
-            .field_span(i + 1)
-            .ok_or("missing VM capture field")?;
-        if span.is_empty()
-            || span.start != field.start
-            || span.end >= field.end
-            || !field.contains(span)
-        {
-            return Err("invalid VM capture origin");
-        }
-        code.load(matched, span)?;
-        if ownership_lowered {
-            let (_, mut helper) = code.expression(1, ty, span)?;
-            let source = helper.slot("$owned", *tag)?;
-            helper.load(source, span)?;
-            helper.read(*tag, span)?;
-            helper.field(*record, i + 1, span)?;
-            let copy = helper.copy(ty, span)?;
-            helper.load(copy, span)?;
-            helper.finish()?;
-        } else {
-            code.field(*record, i + 1, span)?;
-        }
-        let slot = code.store(&format!("$capture_{i}"), ty, span)?;
-        captures.push(Capture { ty, span, slot });
-    }
-
-    let mut checked_wrapper = None;
-    let target = if ownership_lowered && args.is_empty() {
-        for capture in &captures {
-            code.load(capture.slot, capture.span)?;
-        }
-        let (id, mut helper) = code.expression(captures.len(), result, site)?;
-        for capture in &mut captures {
-            capture.slot = helper.slot("$owned", capture.ty)?;
-        }
-        let target = forward(&mut helper, &captures, args, true)?;
-        let slot = helper.store("$owned", result, site)?;
-        helper.load(slot, site)?;
-        helper.finish()?;
-        if !captures.is_empty() {
-            checked_wrapper = Some(id);
-        }
-        target
-    } else {
-        forward(&mut code, &captures, args, ownership_lowered)?
+    let call = Invocation {
+        record: *record,
+        matched,
+        args,
+        result,
+        owned: ownership_lowered,
+        strings,
     };
-    if target.helper.is_some()
-        || target.name != *name
-        || (target.is_const && definition.closure_target().is_some())
-        || target.result != f.result
-        || target.parameter_count != captures.len() + args.len()
-        || target
-            .body
-            .slots
-            .iter()
-            .zip(types.iter().chain(args))
-            .any(|(slot, ty)| slot.borrowed || slot.ty != *ty)
-        || target
-            .body
-            .slots
-            .iter()
-            .zip(&captures)
-            .any(|(slot, c)| slot.name.len() != (c.span.end - c.span.start) as usize)
-    {
-        return Err("invalid VM dispatch target");
-    }
-
-    if ownership_lowered {
-        let output = code.store("$owned", result, site)?;
-        if strings {
-            // Captures are dropped in reverse order before the tag and parameter.
-            for (i, capture) in captures.iter().enumerate().rev() {
-                if capture.ty == STRING {
-                    code.load(matched + 1 + i, capture.span)?;
-                    if !matches!(code.next(capture.span)?, Op::Release) {
-                        return Err("missing VM capture release");
-                    }
-                }
-            }
-            code.manager(matched, Helper::Release, site)?;
-            code.manager(0, Helper::Release, site)?;
+    let mut wrappers = Vec::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        let next = if index + 1 < candidates.len() {
+            Some(call.branch(&mut code, index)?)
+        } else {
+            None
+        };
+        wrappers.extend(call.arm(&mut code, candidate)?);
+        // A failed test skips the whole arm, including its return and cleanup.
+        if next.is_some_and(|to| to != f.body.instructions.len() - code.steps.len()) {
+            return Err("wrong VM dispatch branch target");
         }
-        code.load(output, site)?;
     }
-    code.finish()?;
-    Ok(checked_wrapper)
+    code.end()?;
+    Ok(wrappers)
 }

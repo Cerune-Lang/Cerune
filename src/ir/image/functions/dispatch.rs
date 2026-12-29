@@ -1,7 +1,7 @@
-//! A single candidate needs no tag branch. Verify the generated field reads,
-//! ownership transfers and final call, including the order of equal-typed values.
+//! Verify the tag tests and calls generated for each invoke, including
+//! the order of equal-typed captures and the ownership of forwarded values.
 use super::*;
-use crate::ir::LoweringKind;
+use crate::ir::{BranchOrigin, LoweringKind};
 
 type Check<T = ()> = Result<T, &'static str>;
 
@@ -29,7 +29,7 @@ impl Slot {
 
     fn field(self, e: &Expr, index: usize) -> bool {
         matches!(&e.kind, ExprKind::FieldAccess { base, field_id, .. }
-            if field_id.0 == index + 1 && self.reads(base))
+            if e.span == self.site && field_id.0 == index && self.reads(base))
     }
 }
 
@@ -214,11 +214,14 @@ impl<'a> Body<'a> {
     fn project(
         &mut self,
         source: Slot,
-        field: Option<usize>,
+        field: Option<(usize, usize)>,
         expanded: bool,
         managed: bool,
     ) -> Check<Slot> {
-        let (bound, init) = self.binding(field.map_or(Binding::Match, Binding::Capture))?;
+        // Binding numbers restart in each arm. Field IDs continue across variants.
+        let (bound, init) =
+            self.binding(field.map_or(Binding::Match, |(i, _)| Binding::Capture(i)))?;
+        let field = field.map(|(_, id)| id);
         let source = if field.is_some() {
             Slot {
                 site: bound.site,
@@ -259,21 +262,174 @@ impl<'a> Body<'a> {
         Ok(())
     }
 
-    // The ownership pass emits cleanup at return and again at lexical
-    // scope exit. Both sequences must release the same slots in order.
-    fn result(mut self, site: Span, drops: &[Slot]) -> Check<&'a Expr> {
-        let (result, value) = self.binding(Binding::Owned)?;
-        for &slot in drops {
+    fn release(&mut self, slots: &[Slot]) -> Check {
+        for &slot in slots {
             self.manage(slot, false)?;
         }
+        Ok(())
+    }
+
+    // A return cleans up all enclosing scopes. At lexical scope exit only
+    // the slots declared in that block are released again.
+    fn result(&mut self, site: Span, local: &[Slot], outer: &[Slot]) -> Check<&'a Expr> {
+        let (result, value) = self.binding(Binding::Owned)?;
+        self.release(local)?;
+        self.release(outer)?;
         if !result.reads(self.returned(site)?) {
             return Err("wrong dispatch result");
         }
-        for &slot in drops {
-            self.manage(slot, false)?;
-        }
-        self.finish()?;
+        self.release(local)?;
         Ok(value)
+    }
+
+    fn branch(&mut self, matched: Slot, index: usize, expanded: bool) -> Check<(Self, Self)> {
+        let s = self.next()?;
+        let StatementKind::If {
+            branch: BranchOrigin::Condition,
+            condition,
+            then_body,
+            else_body,
+        } = &s.kind
+        else {
+            return Err("expected a dispatch branch");
+        };
+        let site = matched.site;
+        if s.span != site || condition.span != site {
+            return Err("invalid dispatch branch origin");
+        }
+        let literal = |e: &Expr| {
+            e.span == site && matches!(e.kind, ExprKind::Integer(n) if n == index as i128)
+        };
+        // Both forms compare the tag on the left with this arm's number.
+        let valid = if expanded {
+            let helper = ownership_helper(condition, self.functions, &[matched])?;
+            let mut test = Body::new(helper, self.functions);
+            let record = test.read(Slot::parameter(&helper.parameters[0]))?;
+            let (tag, field) = test.binding(Binding::Read)?;
+            let (number, value) = test.binding(Binding::Read)?;
+            let (left, right) = equality(test.result(site, &[], &[])?)?;
+            test.finish()?;
+            record.field(field, 0) && literal(value) && tag.reads(left) && number.reads(right)
+        } else {
+            let (left, right) = equality(condition)?;
+            matched.field(left, 0) && literal(right)
+        };
+        if !valid {
+            return Err("wrong dispatch tag or candidate number");
+        }
+        let block = |statements: &'a [Statement]| Self {
+            statements: statements.iter(),
+            functions: self.functions,
+        };
+        Ok((block(then_body), block(else_body)))
+    }
+}
+
+fn equality(e: &Expr) -> Check<(&Expr, &Expr)> {
+    match &e.kind {
+        ExprKind::Binary {
+            op: BinaryOp::Equal,
+            left,
+            right,
+        } => Ok((left, right)),
+        _ => Err("expected dispatch tag equality"),
+    }
+}
+
+struct Dispatch<'a> {
+    function: &'a FunctionDefinition,
+    record: &'a records::Record,
+    inputs: &'a [ValueType],
+    matched: Slot,
+    expanded: bool,
+    outer: &'a [Slot],
+}
+
+impl Dispatch<'_> {
+    fn arm(&self, body: &mut Body<'_>, candidate: &owners::Candidate<'_>) -> Check {
+        let functions = body.functions;
+        let f = self.function;
+        let inputs = &f.parameters[1..];
+        let mut captures = Vec::with_capacity(candidate.types.len());
+        for (i, &ty) in candidate.types.iter().enumerate() {
+            let slot = body.project(
+                self.matched,
+                Some((i, candidate.first_field + i)),
+                self.expanded,
+                ty == ValueType::Scalar(Scalar::String),
+            )?;
+            if slot.site.start() >= slot.site.end() {
+                return Err("missing capture origin");
+            }
+            captures.push(slot);
+        }
+
+        let invocation = if !self.expanded {
+            body.returned(f.span)?
+        } else {
+            let local: Vec<_> = captures
+                .iter()
+                .rev()
+                .copied()
+                .filter(|s| s.string)
+                .collect();
+            if inputs.is_empty() {
+                // With no forwarded argument, prepare_transfer wraps the whole
+                // call. The helper borrows the captures, then copies them.
+                let wrapper = body.result(f.span, &local, self.outer)?;
+                let helper = ownership_helper(wrapper, functions, &captures)?;
+                let mut inner = Body::new(helper, functions);
+                for (slot, p) in captures.iter_mut().zip(&helper.parameters) {
+                    *slot = Slot::parameter(p);
+                }
+                inner.argument_copies(&mut captures)?;
+                let result = inner.result(f.span, &[], &[])?;
+                inner.finish()?;
+                result
+            } else {
+                body.argument_copies(&mut captures)?;
+                body.result(f.span, &local, self.outer)?
+            }
+        };
+
+        // Decoder::call checks the ID and argument types. Require the original
+        // bindings in declaration order, including captures before user inputs.
+        let (target, args) = call(invocation, functions)?;
+        if target.lowering.is_some()
+            || target.name != candidate.name
+            || (target.is_const && records::closure_name(candidate.name))
+            || target.return_type != f.return_type
+            || target.parameters.len() != captures.len() + inputs.len()
+            || args.len() != target.parameters.len()
+            || target
+                .parameters
+                .iter()
+                .zip(candidate.types.iter().chain(self.inputs))
+                .any(|(p, ty)| p.borrow.is_some() || p.ty != ty.ir())
+            || args
+                .iter()
+                .zip(
+                    captures
+                        .iter()
+                        .copied()
+                        .chain(inputs.iter().map(Slot::parameter)),
+                )
+                .any(|(arg, slot)| !slot.reads(arg))
+        {
+            return Err("invalid dispatch target or argument order");
+        }
+        for (i, (slot, p)) in captures.iter().zip(&target.parameters).enumerate() {
+            if self.record.field_span(candidate.first_field + i)
+                != Some(&SourceRange::encode(p.span)?)
+                || p.span.source_id() != slot.site.source_id()
+                || p.span.start() != slot.site.start()
+                || p.span.end() <= slot.site.end()
+                || slot.site.end() - slot.site.start() != p.name.len()
+            {
+                return Err("invalid dispatch capture origin");
+            }
+        }
+        Ok(())
     }
 }
 
@@ -283,7 +439,7 @@ pub(super) fn check(
     records: &[records::Record],
     ownership_expanded: bool,
 ) -> Check {
-    let Some((tag, inputs)) = f.parameters.split_first() else {
+    let Some(tag) = f.parameters.first() else {
         return Err("missing function tag");
     };
     let ReturnType::Value(result) = &f.return_type else {
@@ -307,90 +463,44 @@ pub(super) fn check(
         return Err("missing dispatch type");
     };
     let record = records.get(record).ok_or("missing dispatch type")?;
-    let Some([name]) = record.variants.as_deref() else {
-        return Err("expected one dispatch candidate");
-    };
-    let types = owners::check_dispatch(&params, Some(ValueType::from_ir(result)?), records, name)?;
-    let managed = types.contains(&ValueType::Scalar(Scalar::String));
+    let candidates = owners::check_dispatch(&params, Some(ValueType::from_ir(result)?), records)?;
+    let (last, branches) = candidates
+        .split_last()
+        .ok_or("missing dispatch candidate")?;
+    let managed = candidates
+        .iter()
+        .any(|c| c.types.contains(&ValueType::Scalar(Scalar::String)));
     let mut body = Body::new(f, functions);
     let tag = Slot::parameter(tag);
     let matched = body.project(tag, None, ownership_expanded, managed)?;
-    let mut captures = Vec::with_capacity(types.len());
-    for (i, &ty) in types.iter().enumerate() {
-        let slot = body.project(
-            matched,
-            Some(i),
-            ownership_expanded,
-            ty == ValueType::Scalar(Scalar::String),
-        )?;
-        if slot.site.start() >= slot.site.end() {
-            return Err("missing capture origin");
-        }
-        captures.push(slot);
-    }
-
-    let invocation = if !ownership_expanded {
-        let result = body.returned(f.span)?;
-        body.finish()?;
-        result
+    let shared = [matched, tag];
+    let outer: &[Slot] = if ownership_expanded && managed {
+        &shared
     } else {
-        let mut drops = Vec::new();
-        if managed {
-            drops.extend(captures.iter().rev().copied().filter(|s| s.string));
-            drops.extend([matched, tag]);
-        }
-        if inputs.is_empty() {
-            // With no forwarded argument, prepare_transfer wraps the whole
-            // call. The helper borrows the captures, then copies them.
-            let wrapper = body.result(f.span, &drops)?;
-            let helper = ownership_helper(wrapper, functions, &captures)?;
-            let mut inner = Body::new(helper, functions);
-            for (slot, p) in captures.iter_mut().zip(&helper.parameters) {
-                *slot = Slot::parameter(p);
-            }
-            inner.argument_copies(&mut captures)?;
-            inner.result(f.span, &[])?
-        } else {
-            body.argument_copies(&mut captures)?;
-            body.result(f.span, &drops)?
-        }
+        &[]
+    };
+    let dispatch = Dispatch {
+        function: f,
+        record,
+        inputs: &params[1..],
+        matched,
+        expanded: ownership_expanded,
+        outer,
     };
 
-    // Decoder::call checks the ID and argument types. Require the original
-    // bindings in declaration order, including captures before user inputs.
-    let (target, args) = call(invocation, functions)?;
-    if target.lowering.is_some()
-        || target.name != *name
-        || (target.is_const && record.closure_target().is_some())
-        || target.return_type != f.return_type
-        || target.parameters.len() != captures.len() + inputs.len()
-        || args.len() != target.parameters.len()
-        || target
-            .parameters
-            .iter()
-            .zip(types.iter().chain(&params[1..]))
-            .any(|(p, ty)| p.borrow.is_some() || p.ty != ty.ir())
-        || args
-            .iter()
-            .zip(
-                captures
-                    .iter()
-                    .copied()
-                    .chain(inputs.iter().map(Slot::parameter)),
-            )
-            .any(|(arg, slot)| !slot.reads(arg))
-    {
-        return Err("invalid dispatch target or argument order");
+    // The final else covers the remaining tag. Only the outermost block
+    // owns the matched value and the function parameter.
+    let mut cleanup = outer;
+    for (i, candidate) in branches.iter().enumerate() {
+        let (mut selected, next) = body.branch(matched, i, ownership_expanded)?;
+        dispatch.arm(&mut selected, candidate)?;
+        selected.finish()?;
+        body.release(cleanup)?;
+        body.finish()?;
+        body = next;
+        cleanup = &[];
     }
-    for (i, (slot, p)) in captures.iter().zip(&target.parameters).enumerate() {
-        if record.field_span(i + 1) != Some(&SourceRange::encode(p.span)?)
-            || p.span.source_id() != slot.site.source_id()
-            || p.span.start() != slot.site.start()
-            || p.span.end() <= slot.site.end()
-            || slot.site.end() - slot.site.start() != p.name.len()
-        {
-            return Err("invalid dispatch capture origin");
-        }
-    }
-    Ok(())
+    dispatch.arm(&mut body, last)?;
+    body.release(cleanup)?;
+    body.finish()
 }

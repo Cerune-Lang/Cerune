@@ -191,23 +191,37 @@ impl Record {
         {
             return Err("missing enum variants or tag");
         }
-        if let Some(target) = self.closure_target() {
-            // The signature can occur before the literal. Its tag uses the
-            // signature's span, whereas each capture uses its own parameter.
-            if self.fields[0].span != self.span {
-                return Err("invalid closure tag position");
+        if self.is_function_value() {
+            check_candidate_count(names.len())?;
+            if self.fields[0].span != self.span || names.windows(2).any(|pair| pair[0] >= pair[1]) {
+                return Err("invalid function value tag or candidate order");
             }
-            for (i, field) in self.fields[1..].iter().enumerate() {
-                if !matches!(field.ty, ValueType::Scalar(_))
-                    || field.span.is_empty()
-                    || field
-                        .name
-                        .strip_prefix('$')
-                        .and_then(|s| s.strip_prefix(target))
-                        != Some(format!("$$capture_{i}").as_str())
-                {
-                    return Err("invalid closure capture field");
+            // The frontend enumerates targets by name. Capture numbers
+            // restart at zero for each closure, even across modules.
+            let mut field = 1;
+            for name in names {
+                validate_name(name)?;
+                if !closure_name(name) {
+                    if name == "main" || name.contains('$') {
+                        return Err("invalid function value candidate");
+                    }
+                    continue;
                 }
+                let first = field;
+                while self.payload_variant(field) == Some(name) {
+                    let f = &self.fields[field];
+                    if !matches!(f.ty, ValueType::Scalar(_))
+                        || f.span.is_empty()
+                        || f.name != format!("${}$$capture_{}", name, field - first)
+                        || (field > first && !self.fields[field - 1].span.precedes(&f.span))
+                    {
+                        return Err("invalid closure capture field");
+                    }
+                    field += 1;
+                }
+            }
+            if field != self.fields.len() {
+                return Err("capture field outside its closure");
             }
             return Ok(());
         }

@@ -380,7 +380,7 @@ impl Decoder<'_> {
                     .first()
                     .and_then(|p| match p.binding.ty {
                         ValueType::Record { record }
-                            if self.records.get(record)?.closure_target().is_some() =>
+                            if self.records.get(record)?.is_function_value() =>
                         {
                             Some(record)
                         }
