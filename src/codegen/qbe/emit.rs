@@ -477,9 +477,11 @@ fn emit_instruction(
                     writeln!(output, "  {n} =l call $cerune_array_length(l {send})").unwrap();
                     (n, send)
                 }
-                Operation::Receive | Operation::ReceiveExact | Operation::HttpsGet => {
-                    (operand(&arguments[1], slots), "0".into())
-                }
+                Operation::Receive
+                | Operation::ReceiveExact
+                | Operation::HttpsGet
+                | Operation::Transfer
+                | Operation::Close => (operand(&arguments[1], slots), "0".into()),
                 _ => ("0".into(), "0".into()),
             };
             writeln!(output,"  # tcp.{}\n  call $cerune_tcp_run_{outcome_type}(l {}, l {}, l {name}, l {count}, l {send}, l {caller}, l ${}, {})",operation.name(),operand(result,slots),operation.code(),super::caller::site_name(*origin),super::failure::arguments(*origin)).unwrap();

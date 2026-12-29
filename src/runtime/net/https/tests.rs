@@ -14,6 +14,7 @@ fn decode(mut reader: impl Read, limit: u64) -> (Result<(), Failure>, Option<u16
             transferred: 0,
             eof: false,
             http_code: None,
+            lease: None,
             failure: None,
         },
         bytes: Vec::new(),

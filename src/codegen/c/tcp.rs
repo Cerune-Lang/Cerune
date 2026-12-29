@@ -40,12 +40,14 @@ pub(super) fn support(m: &Module, types: &[usize], with_trace: bool) -> String {
             "    {result} result = {{0}};\n    cerune_tcp_result_v1 r = {{0}};"
         )
         .unwrap();
-        writeln!(
-            out,
-            "    result.{} = cerune_tcp_execute(op, name, count, send, site, allocation_site, &r);",
-            field("bytes")
-        )
-        .unwrap();
+        let fields = &m.definition(id).fields;
+        if fields.len() == 2 {
+            out.push_str(
+                "    (void)cerune_tcp_execute(op, name, count, send, site, allocation_site, &r);\n",
+            );
+        } else {
+            writeln!(out, "    result.{} = cerune_tcp_execute(op, name, count, send, site, allocation_site, &r);", field("bytes")).unwrap();
+        }
         writeln!(out, "    switch (r.status) {{").unwrap();
         for (i, name) in crate::runtime::net::language::STATUS.iter().enumerate() {
             let index = variants.iter().position(|v| v == name).unwrap();
@@ -57,8 +59,11 @@ pub(super) fn support(m: &Module, types: &[usize], with_trace: bool) -> String {
             .unwrap();
         }
         out.push_str("    default: cerune_tcp_check(1, site->text);\n    }\n");
-        let fields = &m.definition(id).fields;
-        for (index, f) in ["requested", "transferred", "eof"].into_iter().enumerate() {
+        for (index, f) in ["requested", "transferred", "eof"]
+            .into_iter()
+            .take(fields.len() - 1)
+            .enumerate()
+        {
             writeln!(out, "    result.{} = r.{f};", fields[index + 1].name).unwrap();
         }
         out.push_str("    return result;\n}\n");

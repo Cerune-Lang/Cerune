@@ -1,0 +1,18 @@
+import "std:net::tcp" as tcp;
+
+pub type Ticket {
+    status: tcp::Status,
+    id: u64,
+}
+
+pub fn claim(name: string) -> Ticket {
+    return __cerune_tcp_claim(name);
+}
+
+pub fn transfer(name: string, ticket: Ticket) -> Ticket {
+    return __cerune_tcp_transfer(name, ticket.id);
+}
+
+pub fn close(name: string, ticket: Ticket) -> tcp::Outcome {
+    return __cerune_tcp_close(name, ticket.id);
+}

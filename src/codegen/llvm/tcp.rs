@@ -20,11 +20,23 @@ pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
     };
     out.push_str(&include_str!("tcp/perform.ll").replace("@TRACE@", trace));
     let windows = m.target == Some(Target::X86_64PcWindowsMsvc);
-    out.push_str(if windows {
+    let lease = m
+        .instructions
+        .iter()
+        .chain(m.functions.iter().flat_map(|f| &f.instructions))
+        .any(
+            |i| matches!(&i.instruction, Instruction::Tcp {operation,..} if operation.uses_lease()),
+        );
+    let abi = if windows {
         include_str!("tcp/windows.ll")
     } else {
         include_str!("tcp/linux.ll")
-    });
+    };
+    if lease {
+        out.push_str(&abi.replace("cerune_tcp_v1_create", "cerune_tcp_v1_create_lease"));
+    } else {
+        out.push_str(abi);
+    }
     out.push_str(
         &include_str!("tcp/connect.ll")
             .replace("@OPEN@", if windows { "_wfopen" } else { "fopen" })
@@ -86,8 +98,14 @@ invalid:
 convert:
   %tag.ptr = getelementptr [{size} x i64], ptr @cerune.tcp.tags.{id}, i64 0, i64 %code
   %tag = load i64, ptr %tag.ptr
-  %a = insertvalue {ty} zeroinitializer, i64 %tag, {status}, {}
-  %b = insertvalue {ty} %a, %cerune.array %bytes, {}
+  %a = insertvalue {ty} zeroinitializer, i64 %tag, {status}, {}",field(m,status_id,"$tag")).unwrap();
+    if definition(m, id).fields.len() == 2 {
+        writeln!(out,"  %id = extractvalue %cerune.tcp.result %record, 1\n  %ticket = insertvalue {ty} %a, i64 %id, {}\n  ret {ty} %ticket\n}}",field(m,id,"id")).unwrap();
+        return;
+    }
+    writeln!(
+        out,
+        "  %b = insertvalue {ty} %a, %cerune.array %bytes, {}
   %requested = extractvalue %cerune.tcp.result %record, 1
   %c = insertvalue {ty} %b, i64 %requested, {}
   %transferred = extractvalue %cerune.tcp.result %record, 2
@@ -95,5 +113,11 @@ convert:
   %eof = extractvalue %cerune.tcp.result %record, 3
   %closed = icmp ne i64 %eof, 0
   %value = insertvalue {ty} %d, i1 %closed, {}
-  ret {ty} %value\n}}", field(m,status_id,"$tag"),field(m,id,"bytes"),1, 2, 3).unwrap();
+  ret {ty} %value\n}}",
+        field(m, id, "bytes"),
+        1,
+        2,
+        3
+    )
+    .unwrap();
 }

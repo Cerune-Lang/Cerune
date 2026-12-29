@@ -60,6 +60,7 @@ struct Target {
     stream: Option<TcpStream>,
     task: Option<super::task::Control>,
     leased: std::sync::Weak<()>,
+    close_owner: Option<u64>,
     eof: bool,
 }
 
@@ -76,9 +77,19 @@ pub enum Operation {
     CloseListener,
     ConnectTls,
     HttpsGet,
+    Claim,
+    Transfer,
+    Close,
 }
 
 impl Operation {
+    pub(crate) fn uses_lease(self) -> bool {
+        self.returns_ticket() || self == Self::Close
+    }
+    pub(crate) fn returns_ticket(self) -> bool {
+        matches!(self, Self::Claim | Self::Transfer)
+    }
+
     pub(crate) fn code(self) -> u64 {
         match self {
             Self::Connect => 1,
@@ -91,6 +102,9 @@ impl Operation {
             Self::CloseListener => 8,
             Self::ConnectTls => 9,
             Self::HttpsGet => 10,
+            Self::Claim => 11,
+            Self::Transfer => 12,
+            Self::Close => 13,
         }
     }
     fn from_code(code: u64) -> Option<Self> {
@@ -105,6 +119,9 @@ impl Operation {
             8 => Self::CloseListener,
             9 => Self::ConnectTls,
             10 => Self::HttpsGet,
+            11 => Self::Claim,
+            12 => Self::Transfer,
+            13 => Self::Close,
             _ => return None,
         })
     }
@@ -120,6 +137,9 @@ impl Operation {
             Self::CloseListener => "close_listener",
             Self::ConnectTls => "connect_tls",
             Self::HttpsGet => "https_get",
+            Self::Claim => "claim",
+            Self::Transfer => "transfer",
+            Self::Close => "close",
         }
     }
 
@@ -132,6 +152,9 @@ impl Operation {
             "$tcp_receive" => Some(Self::Receive),
             "$tcp_receive_exact" => Some(Self::ReceiveExact),
             "$tcp_disconnect" => Some(Self::Disconnect),
+            "$tcp_claim" => Some(Self::Claim),
+            "$tcp_transfer" => Some(Self::Transfer),
+            "$tcp_close" => Some(Self::Close),
             "$tcp_listen" => Some(Self::Listen),
             "$tcp_accept" => Some(Self::Accept),
             "$tcp_close_listener" => Some(Self::CloseListener),
@@ -151,6 +174,9 @@ pub enum Request<'a> {
     Receive(u64),
     ReceiveExact(u64),
     Disconnect,
+    Claim,
+    Transfer(u64),
+    Close(u64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,14 +209,17 @@ pub struct Report {
     pub eof: bool,
     /// The final HTTP status once the response header is valid.
     pub http_code: Option<u16>,
+    /// Fresh close ticket issued by a successful claim or transfer.
+    pub lease: Option<u64>,
     pub failure: Option<Failure>,
 }
 
 impl Report {
-    // Both five-field results share the same scalar ABI. A GET returns the HTTP
-    // code and message completion where a TCP receive returns its count and EOF.
+    // The second ABI scalar carries a count, HTTP code or ticket, according to the operation.
     fn result_count(self) -> u64 {
-        if self.operation == Operation::HttpsGet {
+        if self.operation.returns_ticket() {
+            self.lease.unwrap_or(0)
+        } else if self.operation == Operation::HttpsGet {
             self.http_code.unwrap_or(0).into()
         } else {
             self.requested
@@ -216,6 +245,7 @@ pub struct Network {
     targets: BTreeMap<String, Target>,
     include_in_trace: bool,
     last: Option<Report>,
+    last_lease: u64,
 }
 
 pub fn valid_name(name: &str) -> bool {
@@ -335,6 +365,7 @@ impl Network {
                     stream: None,
                     task: None,
                     leased: std::sync::Weak::new(),
+                    close_owner: None,
                     eof: false,
                 },
             )
@@ -413,13 +444,21 @@ impl Network {
             Request::ConnectTls => (Operation::ConnectTls, 0),
             Request::HttpsGet(count) => (Operation::HttpsGet, count),
             Request::Disconnect => (Operation::Disconnect, 0),
+            Request::Claim => (Operation::Claim, 0),
+            Request::Transfer(_) => (Operation::Transfer, 0),
+            Request::Close(_) => (Operation::Close, 0),
             Request::Send(bytes) => (Operation::Send, bytes.len() as u64),
             Request::Receive(count) => (Operation::Receive, count),
             Request::ReceiveExact(count) => (Operation::ReceiveExact, count),
         };
-        self.perform(name, operation, requested, origin, |target, out| {
-            target.execute(request, out)
-        })
+        let next = self.last_lease.checked_add(1);
+        let outcome = self.perform(name, operation, requested, origin, |target, out| {
+            target.execute(request, out, next)
+        });
+        if let Some(id) = outcome.report.lease {
+            self.last_lease = id;
+        }
+        outcome
     }
 
     fn perform(
@@ -440,6 +479,7 @@ impl Network {
                 transferred: 0,
                 eof: false,
                 http_code: None,
+                lease: None,
                 failure: None,
             },
             bytes: Vec::new(),
@@ -485,7 +525,12 @@ impl Target {
             count
         })
     }
-    fn execute(&mut self, request: Request<'_>, out: &mut Outcome) -> Result<(), Failure> {
+    fn execute(
+        &mut self,
+        request: Request<'_>,
+        out: &mut Outcome,
+        next: Option<u64>,
+    ) -> Result<(), Failure> {
         if self.leased.upgrade().is_some() {
             return Err(Failure::PermissionDenied);
         }
@@ -502,6 +547,39 @@ impl Target {
                 out,
             );
         }
+        // TLS may discard its stream on a failed or cancelled operation.
+        // Reopening a name always starts with an unclaimed connection.
+        if self.close_owner.is_some() && self.check_connected().is_err() {
+            self.close_owner = None;
+        }
+        let request = match request {
+            Request::Claim | Request::Transfer(_) => {
+                self.check_connected()?;
+                let expected = match request {
+                    Request::Transfer(id) => Some(id),
+                    _ => None,
+                };
+                if self.close_owner != expected {
+                    return Err(Failure::PermissionDenied);
+                }
+                let id = next.ok_or(Failure::AllocationFailed)?;
+                self.close_owner = Some(id);
+                out.report.lease = Some(id);
+                return Ok(());
+            }
+            Request::Close(id) => {
+                self.check_connected()?;
+                if self.close_owner != Some(id) {
+                    return Err(Failure::PermissionDenied);
+                }
+                self.close_owner = None;
+                Request::Disconnect
+            }
+            Request::Disconnect if self.close_owner.is_some() => {
+                return Err(Failure::PermissionDenied);
+            }
+            other => other,
+        };
         #[cfg(feature = "tls")]
         if let Role::Tls(client) = &self.role {
             match request {
@@ -527,7 +605,11 @@ impl Target {
             return Ok(());
         }
         match request {
-            Request::ConnectTls | Request::HttpsGet(_) => return Err(Failure::PermissionDenied),
+            Request::ConnectTls
+            | Request::HttpsGet(_)
+            | Request::Claim
+            | Request::Transfer(_)
+            | Request::Close(_) => return Err(Failure::PermissionDenied),
             Request::Listen => {
                 let Role::Server(listener) = &mut self.role else {
                     return Err(Failure::PermissionDenied);

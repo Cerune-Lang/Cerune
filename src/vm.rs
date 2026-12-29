@@ -1343,6 +1343,7 @@ fn execute_until_event(
                     Operation::Connect
                     | Operation::ConnectTls
                     | Operation::Disconnect
+                    | Operation::Claim
                     | Operation::Listen
                     | Operation::Accept
                     | Operation::CloseListener => 1,

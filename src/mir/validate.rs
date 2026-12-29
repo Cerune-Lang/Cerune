@@ -423,6 +423,7 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
                     Tcp::Connect
                     | Tcp::ConnectTls
                     | Tcp::Disconnect
+                    | Tcp::Claim
                     | Tcp::Listen
                     | Tcp::Accept
                     | Tcp::CloseListener,
@@ -437,7 +438,10 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
                         },
                     )?;
                 }
-                (Tcp::Receive | Tcp::ReceiveExact | Tcp::HttpsGet, [name, n]) => {
+                (
+                    Tcp::Receive | Tcp::ReceiveExact | Tcp::HttpsGet | Tcp::Transfer | Tcp::Close,
+                    [name, n],
+                ) => {
                     same(ty(*name)?, &T::String)?;
                     same(ty(*n)?, &T::Integer(IntegerType::U64))?;
                 }

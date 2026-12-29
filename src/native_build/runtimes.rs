@@ -62,16 +62,19 @@ fn tcp_record(target: Target, source: &str, name: &str, bytes: &[u8]) -> Value {
 // Reconstruct the required configuration from the object imports at build
 // and package validation time. Older builds have only the plain entry point.
 pub(super) fn select_tcp_config(tcp: &mut Value, runtime: &Value) {
-    if runtime["external_symbols"]
-        .as_array()
-        .is_some_and(|symbols| {
-            symbols
-                .iter()
-                .any(|name| name == "cerune_tcp_v1_create_tls")
-        })
-    {
-        tcp["configuration"]["schema"] = json!("cerune-tcp-config-v3");
-        tcp["required_abi"]["constructor"] = json!("cerune_tcp_v1_create_tls");
+    let Some(symbols) = runtime["external_symbols"].as_array() else {
+        return;
+    };
+    for name in symbols.iter().filter_map(Value::as_str) {
+        match name {
+            "cerune_tcp_v1_create_tls" | "cerune_tcp_v1_create_tls_lease" => {
+                tcp["configuration"]["schema"] = json!("cerune-tcp-config-v3");
+            }
+            "cerune_tcp_v1_create_lease" => (),
+            _ => continue,
+        }
+        tcp["required_abi"]["constructor"] = json!(name);
+        return;
     }
 }
 

@@ -64,33 +64,47 @@ impl From<ArrayError> for Error {
 }
 
 pub(crate) fn layout(definitions: &[TypeDefinition], id: TypeId) -> Result<&TypeDefinition, Error> {
-    layout_for(definitions, id, false)
+    layout_for(definitions, id, Operation::Send)
 }
 pub(crate) fn layout_for(
     definitions: &[TypeDefinition],
     id: TypeId,
-    https: bool,
+    operation: Operation,
 ) -> Result<&TypeDefinition, Error> {
     let ty = definitions
         .get(id.0)
         .filter(|t| t.id == id && t.variants.is_none())
         .ok_or(Error::Invalid)?;
-    let [status, requested, transferred, eof, bytes] = ty.fields.as_slice() else {
-        return Err(Error::Invalid);
+    let status = if operation.returns_ticket() {
+        let [status, id] = ty.fields.as_slice() else {
+            return Err(Error::Invalid);
+        };
+        if id.name != "id" || id.ty != Type::Integer(IntegerType::U64) {
+            return Err(Error::Invalid);
+        }
+        status
+    } else {
+        let https = operation == Operation::HttpsGet;
+        let [status, requested, transferred, eof, bytes] = ty.fields.as_slice() else {
+            return Err(Error::Invalid);
+        };
+        if requested.name != if https { "code" } else { "requested" }
+            || transferred.name != "transferred"
+            || eof.name != if https { "complete" } else { "eof" }
+            || bytes.name != "bytes"
+            || requested.ty != Type::Integer(IntegerType::U64)
+            || transferred.ty != requested.ty
+            || eof.ty != Type::Bool
+            || !matches!(&bytes.ty,Type::DynamicArray{element} if **element == Type::Integer(IntegerType::U8))
+        {
+            return Err(Error::Invalid);
+        }
+        status
     };
     let Type::Named(tag) = status.ty else {
         return Err(Error::Invalid);
     };
-    if status.name != "status"
-        || requested.name != if https { "code" } else { "requested" }
-        || transferred.name != "transferred"
-        || eof.name != if https { "complete" } else { "eof" }
-        || bytes.name != "bytes"
-        || requested.ty != Type::Integer(IntegerType::U64)
-        || transferred.ty != requested.ty
-        || eof.ty != Type::Bool
-        || !matches!(&bytes.ty,Type::DynamicArray{element} if **element == Type::Integer(IntegerType::U8))
-    {
+    if status.name != "status" {
         return Err(Error::Invalid);
     }
     let t = definitions
@@ -118,7 +132,7 @@ pub(crate) fn execute<V: Value>(
     heap: &mut ArrayHeap<V>,
     origin: Origin,
 ) -> Result<V, Error> {
-    let tag = layout_for(definitions, outcome_type, operation == Operation::HttpsGet)?;
+    let tag = layout_for(definitions, outcome_type, operation)?;
     let (name, rest) = args.split_first().ok_or(Error::Invalid)?;
     let name = name.text().ok_or(Error::Invalid)?.borrow_text();
     let mut missing = Network::default();
@@ -131,6 +145,13 @@ pub(crate) fn execute<V: Value>(
         (Operation::Connect, []) => Request::Connect,
         (Operation::ConnectTls, []) => Request::ConnectTls,
         (Operation::Disconnect, []) => Request::Disconnect,
+        (Operation::Claim, []) => Request::Claim,
+        (Operation::Transfer, [n]) => {
+            Request::Transfer(n.unsigned(IntegerType::U64).ok_or(Error::Invalid)?)
+        }
+        (Operation::Close, [n]) => {
+            Request::Close(n.unsigned(IntegerType::U64).ok_or(Error::Invalid)?)
+        }
         (Operation::Send, [bytes]) => {
             let storage = bytes.array(Element::Byte).ok_or(Error::Invalid)?;
             let values = storage.borrow_values()?;
@@ -163,7 +184,7 @@ pub(crate) fn execute<V: Value>(
     };
     let mut fields = Vec::new();
     fields
-        .try_reserve_exact(5)
+        .try_reserve_exact(if operation.returns_ticket() { 2 } else { 5 })
         .map_err(|_| ArrayError::AllocationFailed)?;
     let mut tag_fields = Vec::new();
     tag_fields
@@ -202,9 +223,13 @@ pub(crate) fn finish<V: Value>(
     fields.extend([
         V::aggregate(tag.id, tag_fields),
         V::integer(r.result_count().into(), IntegerType::U64),
-        V::integer(r.transferred.into(), IntegerType::U64),
-        V::boolean(r.result_flag()),
-        V::byte_array(array),
     ]);
+    if !r.operation.returns_ticket() {
+        fields.extend([
+            V::integer(r.transferred.into(), IntegerType::U64),
+            V::boolean(r.result_flag()),
+            V::byte_array(array),
+        ]);
+    }
     Ok(V::aggregate(outcome_type, fields))
 }

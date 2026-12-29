@@ -17,8 +17,21 @@ pub(super) fn support(m: &Module, with_trace: bool, out: &mut String) {
         ""
     };
     out.push_str(&include_str!("tcp/perform.ssa").replace("@TRACE@", trace));
+    let lease = m
+        .instructions
+        .iter()
+        .chain(m.functions.iter().flat_map(|f| &f.instructions))
+        .any(|i| matches!(i, Instruction::Tcp {operation,..} if operation.uses_lease()));
     out.push_str(
         &include_str!("tcp/connect.ssa")
+            .replace(
+                "@TCP_CREATE@",
+                if lease {
+                    "cerune_tcp_v1_create_lease"
+                } else {
+                    "cerune_tcp_v1_create"
+                },
+            )
             .replace("@OPEN@", if windows { "_wfopen" } else { "fopen" })
             .replace("@TARGET@", if windows { "1" } else { "2" }),
     );
@@ -90,10 +103,21 @@ fn outcome(m: &Module, id: usize, out: &mut String) {
   %tag_ptr =l add $cerune_tcp_tags_{id}, %offset
   %tag =l loadl %tag_ptr
   %status_slot =l add %out, {}
-  storel %tag, %status_slot
-  %bytes_slot =l add %out, {}
-  storel %bytes, %bytes_slot",m.type_definitions[id].size,status.offset+field(m,status_id,"$tag").offset,field(m,id,"bytes").offset).unwrap();
-    for (i, name) in ["requested", "transferred", "eof"].iter().enumerate() {
+  storel %tag, %status_slot",m.type_definitions[id].size,status.offset+field(m,status_id,"$tag").offset).unwrap();
+    let fields = &m.type_definitions[id].fields;
+    if fields.len() > 2 {
+        writeln!(
+            out,
+            "  %bytes_slot =l add %out, {}\n  storel %bytes, %bytes_slot",
+            field(m, id, "bytes").offset
+        )
+        .unwrap();
+    }
+    for (i, name) in ["requested", "transferred", "eof"]
+        .iter()
+        .take(fields.len() - 1)
+        .enumerate()
+    {
         writeln!(out,"  %{name}_ptr =l add %result, {}\n  %{name} =l loadl %{name}_ptr\n  %{name}_slot =l add %out, {}\n  {} %{name}, %{name}_slot",(i+1)*8,m.type_definitions[id].fields[i+1].offset,if *name=="eof" {"storew"} else {"storel"}).unwrap();
     }
     out.push_str("  ret\n}\n");

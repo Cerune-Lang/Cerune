@@ -337,7 +337,7 @@ pub(super) fn emit_with_trace(module: &Module, trace: bool) -> String {
 
     if arguments {
         let entry = if processes || tcp || database {
-            super::runtime_entry::emit(files, processes, tcp, database)
+            super::runtime_entry::emit(files, processes, tcp, database, support.tcp_lease)
         } else if files {
             super::files::entry()
         } else {
@@ -1037,7 +1037,11 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
                     output.push_str("0, ");
                     emit_expr(&arguments[1], module, output);
                 }
-                Operation::Receive | Operation::ReceiveExact | Operation::HttpsGet => {
+                Operation::Receive
+                | Operation::ReceiveExact
+                | Operation::HttpsGet
+                | Operation::Transfer
+                | Operation::Close => {
                     emit_expr(&arguments[1], module, output);
                     output.push_str(", (cerune_dynamic_array){0}");
                 }
@@ -1404,6 +1408,7 @@ fn emit_expr(expr: &Expr, module: &Emission<'_>, output: &mut String) {
 struct RuntimeSupport {
     databases: Vec<(usize, usize)>,
     tcp: Vec<usize>,
+    tcp_lease: bool,
     clock: bool,
     processes: Vec<(usize, usize)>,
     files: bool,
@@ -1463,7 +1468,12 @@ impl RuntimeSupport {
                 }
                 self.include_expr(request);
             }
-            ExprKind::Tcp { arguments, .. } => {
+            ExprKind::Tcp {
+                arguments,
+                operation,
+                ..
+            } => {
+                self.tcp_lease |= operation.uses_lease();
                 let Type::Named(id) = expr.ty else {
                     unreachable!()
                 };

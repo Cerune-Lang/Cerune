@@ -107,6 +107,27 @@ unsafe extern "C" fn cerune_tcp_v1_last_report(ctx: *const Network, out: *mut Re
     unsafe { out.write(details) };
     0
 }
+// Referencing these symbols rejects archives which predate close tickets
+// at link time, before the application opens its first socket.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn cerune_tcp_v1_create_lease(
+    target: u64,
+    config: Bytes,
+    out: *mut *mut Network,
+) -> u32 {
+    unsafe { cerune_tcp_v1_create(target, config, out) }
+}
+
+#[cfg(feature = "tls")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn cerune_tcp_v1_create_tls_lease(
+    target: u64,
+    config: Bytes,
+    out: *mut *mut Network,
+) -> u32 {
+    unsafe { cerune_tcp_v1_create_tls(target, config, out) }
+}
+
 // Native objects reference this entry point when their call graph uses TLS.
 // A plain archive cannot satisfy the link. The context still checks each
 // operation against the host's registered role.
@@ -228,6 +249,9 @@ unsafe extern "C" fn cerune_tcp_v1_execute(
         Operation::ConnectTls if count == 0 => Request::ConnectTls,
         Operation::HttpsGet => Request::HttpsGet(count),
         Operation::Disconnect if count == 0 => Request::Disconnect,
+        Operation::Claim if count == 0 => Request::Claim,
+        Operation::Transfer => Request::Transfer(count),
+        Operation::Close => Request::Close(count),
         Operation::Receive => Request::Receive(count),
         Operation::ReceiveExact => Request::ReceiveExact(count),
         _ => return INVALID,

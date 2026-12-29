@@ -65,6 +65,7 @@ impl Session {
             Operation::Connect
                 | Operation::ConnectTls
                 | Operation::Disconnect
+                | Operation::Claim
                 | Operation::Listen
                 | Operation::Accept
                 | Operation::CloseListener
@@ -210,6 +211,9 @@ impl Session {
                 Operation::ConnectTls => Request::ConnectTls,
                 Operation::HttpsGet => Request::HttpsGet(call.count),
                 Operation::Disconnect => Request::Disconnect,
+                Operation::Claim => Request::Claim,
+                Operation::Transfer => Request::Transfer(call.count),
+                Operation::Close => Request::Close(call.count),
                 Operation::Receive => Request::Receive(call.count),
                 Operation::ReceiveExact => Request::ReceiveExact(call.count),
             };
@@ -219,7 +223,11 @@ impl Session {
         self.phase = Phase::Finished(out);
         Ok((
             language::status_code(r.failure) as i32,
-            r.transferred as i64,
+            if r.operation.returns_ticket() {
+                r.result_count()
+            } else {
+                r.transferred
+            } as i64,
             i32::from(r.result_flag()),
         ))
     }

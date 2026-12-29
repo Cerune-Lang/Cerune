@@ -5,23 +5,25 @@ pub fn imports<T: AsMut<Session> + 'static>(
     linker: &mut Linker<T>,
     completed: impl Fn(&mut T) + Send + Sync + 'static,
 ) -> Result<(), Error> {
-    linker.func_wrap(
-        "cerune",
-        "tcp_begin_v1",
-        |mut c: Caller<'_, T>,
-         op: i32,
-         count: i64,
-         len: i32,
-         node: i64,
-         source: i64,
-         start: i64,
-         end: i64| {
-            c.data_mut()
-                .as_mut()
-                .begin(op, count, len, [node, source, start, end])
-                .map_err(Error::new)
-        },
-    )?;
+    for begin in ["tcp_begin_v1", "tcp_begin_lease_v1"] {
+        linker.func_wrap(
+            "cerune",
+            begin,
+            |mut c: Caller<'_, T>,
+             op: i32,
+             count: i64,
+             len: i32,
+             node: i64,
+             source: i64,
+             start: i64,
+             end: i64| {
+                c.data_mut()
+                    .as_mut()
+                    .begin(op, count, len, [node, source, start, end])
+                    .map_err(Error::new)
+            },
+        )?;
+    }
     linker.func_wrap(
         "cerune",
         "tcp_chunk_v1",

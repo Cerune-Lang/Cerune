@@ -22,15 +22,17 @@ pub(super) fn used(m: &Module) -> bool {
 // archive when a call from the entry point can reach a secure operation.
 // Follow both branches, including recursive calls, without executing code.
 pub(super) fn constructor(m: &Module) -> &'static str {
+    let mut tls = false;
+    let mut lease = false;
     let mut pending = vec![&m.instructions];
     let mut seen = vec![false; m.functions.len()];
     while let Some(body) = pending.pop() {
         for instruction in body {
             match instruction {
-                Instruction::Tcp {
-                    operation: Operation::ConnectTls | Operation::HttpsGet,
-                    ..
-                } => return "cerune_tcp_v1_create_tls",
+                Instruction::Tcp { operation, .. } => {
+                    tls |= matches!(operation, Operation::ConnectTls | Operation::HttpsGet);
+                    lease |= operation.uses_lease();
+                }
                 Instruction::Call { function_id, .. } if !seen[*function_id] => {
                     seen[*function_id] = true;
                     pending.push(&m.functions[*function_id].instructions);
@@ -39,7 +41,12 @@ pub(super) fn constructor(m: &Module) -> &'static str {
             }
         }
     }
-    "cerune_tcp_v1_create"
+    match (tls, lease) {
+        (false, false) => "cerune_tcp_v1_create",
+        (true, false) => "cerune_tcp_v1_create_tls",
+        (false, true) => "cerune_tcp_v1_create_lease",
+        (true, true) => "cerune_tcp_v1_create_tls_lease",
+    }
 }
 
 pub(super) fn append(o: &mut NativeProgram) {
@@ -178,7 +185,7 @@ pub(super) fn emit(
     if operation == Operation::Send {
         call(o, "cerune_array_length", &[input(argument_offset.unwrap())]);
         mov(o, r64(0), slot(COUNT));
-    } else if reading {
+    } else if reading || matches!(operation, Operation::Transfer | Operation::Close) {
         copy(o, input(argument_offset.unwrap()), slot(COUNT));
     } else {
         mov(o, imm(0), slot(COUNT));
@@ -216,6 +223,7 @@ pub(super) fn emit(
     o.label(&label("fields"));
     for (index, from) in [RESULT + 8, RESULT + 16, RESULT + 24, OWNER]
         .into_iter()
+        .take(if operation.returns_ticket() { 1 } else { 4 })
         .enumerate()
     {
         copy(

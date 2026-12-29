@@ -44,7 +44,16 @@ fn emit_module(
         output.push_str(super::database::IMPORT);
     }
     if module.uses_tcp {
-        output.push_str(super::tcp::IMPORT);
+        if helpers
+            .values()
+            .any(|(i, _)| matches!(i,Instruction::Tcp {operation,..} if operation.uses_lease()))
+        {
+            output.push_str(
+                &super::tcp::IMPORT.replace("\"tcp_begin_v1\"", "\"tcp_begin_lease_v1\""),
+            );
+        } else {
+            output.push_str(super::tcp::IMPORT);
+        }
         if helpers.values().any(|(i, _)| {
             matches!(
                 i,

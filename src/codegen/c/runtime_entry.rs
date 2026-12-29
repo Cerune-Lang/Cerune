@@ -1,6 +1,12 @@
 //! Parse the leading runtime marker and leave the remaining arguments for the program.
 use std::fmt::Write;
-pub(super) fn emit(files: bool, process: bool, tcp: bool, database: bool) -> String {
+pub(super) fn emit(
+    files: bool,
+    process: bool,
+    tcp: bool,
+    database: bool,
+    tcp_lease: bool,
+) -> String {
     let mut declarations = String::new();
     let mut settings = String::new();
     for (enabled, flag, var) in [
@@ -38,7 +44,12 @@ pub(super) fn emit(files: bool, process: bool, tcp: bool, database: bool) -> Str
         run.push_str("    cerune_process_connect(config);\n");
     }
     if tcp {
-        support.push_str(TCP);
+        let create = if tcp_lease {
+            "cerune_tcp_v1_create_lease"
+        } else {
+            "cerune_tcp_v1_create"
+        };
+        support.push_str(&TCP.replace("@TCP_CREATE@", create));
         run.push_str("    cerune_tcp_connect(tcp_config);\n");
     }
     if files {
@@ -115,7 +126,7 @@ const TCP: &str = r#"
 static void cerune_tcp_connect(CERUNE_PATH path) {
     size_t length=0;
     unsigned char *bytes=cerune_load_config(path,65536,&length,"tcp");
-    uint32_t status=cerune_tcp_v1_create(CERUNE_TCP_TARGET,
+    uint32_t status=@TCP_CREATE@(CERUNE_TCP_TARGET,
         (cerune_tcp_bytes_v1){bytes,length},&cerune_tcp_context);
     free(bytes);
     if (status==2) cerune_startup_failed("tcp","invalid-config");

@@ -334,6 +334,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ("std:net::https", include_str!("standard/net_https.ceru")),
     ("std:net::tcp", include_str!("standard/net_tcp.ceru")),
     (
+        "std:net::tcp::lease",
+        include_str!("standard/net_tcp_lease.ceru"),
+    ),
+    (
         "std:net::tcp::server",
         include_str!("standard/net_tcp_server.ceru"),
     ),
@@ -514,6 +518,11 @@ fn visit(
                                 Some("$tcp_task_take")
                             }
                             ("std:process::run", "__cerune_process_run") => Some("$process_run"),
+                            ("std:net::tcp::lease", "__cerune_tcp_claim") => Some("$tcp_claim"),
+                            ("std:net::tcp::lease", "__cerune_tcp_transfer") => {
+                                Some("$tcp_transfer")
+                            }
+                            ("std:net::tcp::lease", "__cerune_tcp_close") => Some("$tcp_close"),
                             ("std:net::tcp::server", "__cerune_tcp_listen") => Some("$tcp_listen"),
                             ("std:net::tcp::server", "__cerune_tcp_accept") => Some("$tcp_accept"),
                             ("std:net::tcp::server", "__cerune_tcp_close_listener") => {

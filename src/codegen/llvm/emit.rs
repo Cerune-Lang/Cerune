@@ -556,9 +556,11 @@ fn emit_instruction(
                     )
                     .unwrap();
                 }
-                Operation::Receive | Operation::ReceiveExact | Operation::HttpsGet => {
-                    count = operand(arguments[1])
-                }
+                Operation::Receive
+                | Operation::ReceiveExact
+                | Operation::HttpsGet
+                | Operation::Transfer
+                | Operation::Close => count = operand(arguments[1]),
                 _ => {}
             }
             let local = super::caller::site_name(origin);

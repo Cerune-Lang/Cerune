@@ -369,6 +369,7 @@ fn send_retries_only_unaccepted_bytes_and_preserves_progress_on_error() {
         transferred: 0,
         eof: false,
         http_code: None,
+        lease: None,
         failure: None,
     };
     let mut calls = vec![];
@@ -394,7 +395,62 @@ fn send_retries_only_unaccepted_bytes_and_preserves_progress_on_error() {
 }
 
 #[test]
+fn tickets_follow_the_live_stream_and_survive_rejected_operations() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let ep = endpoint(&listener);
+    let mut other = ep.clone();
+    other.name = "other".into();
+    let mut net = Network::new(vec![ep, other]).unwrap();
+    let run = |net: &mut Network, name, op| net.execute(name, op, origin(8)).report;
+    let denied = Some(Failure::PermissionDenied);
+    assert_eq!(
+        run(&mut net, "missing", Request::Claim).failure,
+        Some(Failure::Unregistered)
+    );
+    assert_eq!(
+        run(&mut net, "echo", Request::Claim).failure,
+        Some(Failure::NotConnected)
+    );
+    for name in ["echo", "other"] {
+        assert_eq!(run(&mut net, name, Request::Connect).failure, None);
+        let _ = listener.accept().unwrap();
+    }
+    assert_eq!(run(&mut net, "echo", Request::Close(0)).failure, denied);
+    let id = run(&mut net, "echo", Request::Claim).lease.unwrap();
+    let other = run(&mut net, "other", Request::Claim).lease.unwrap();
+    assert_ne!(id, other);
+    for request in [
+        Request::Claim,
+        Request::Transfer(other),
+        Request::Close(other),
+        Request::Disconnect,
+    ] {
+        let report = run(&mut net, "echo", request);
+        assert_eq!(report.failure, denied);
+        assert_eq!(report.lease, None);
+    }
+    net.last_lease = u64::MAX - 1;
+    let last = run(&mut net, "echo", Request::Transfer(id)).lease.unwrap();
+    assert_eq!(last, u64::MAX);
+    let failed = run(&mut net, "echo", Request::Transfer(last));
+    assert_eq!(failed.failure, Some(Failure::AllocationFailed));
+    assert_eq!(failed.lease, None);
+    assert_eq!(run(&mut net, "echo", Request::Close(last)).failure, None);
+    assert_eq!(
+        run(&mut net, "echo", Request::Close(last)).failure,
+        Some(Failure::NotConnected)
+    );
+    assert_eq!(run(&mut net, "other", Request::Close(other)).failure, None);
+}
+
+#[test]
 fn listener_permissions_and_socket_lifetimes_follow_each_operation() {
+    for owned in [false, true] {
+        check_listener(owned);
+    }
+}
+
+fn check_listener(owned: bool) {
     let reserved = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let mut ep = endpoint(&reserved);
     ep.timeout_ms = 15.try_into().unwrap();
@@ -433,6 +489,10 @@ fn listener_permissions_and_socket_lifetimes_follow_each_operation() {
     let mut peer = TcpStream::connect(addr).unwrap();
     assert_eq!(run(Request::Accept), None);
     assert_eq!(run(Request::Accept), Some(Failure::AlreadyConnected));
+    if owned {
+        assert_eq!(run(Request::Claim), None);
+        assert_eq!(run(Request::Disconnect), Some(Failure::PermissionDenied));
+    }
     assert_eq!(run(Request::CloseListener), None);
     assert_eq!(run(Request::CloseListener), None);
     assert_eq!(run(Request::Send(&[42])), None);
@@ -440,7 +500,14 @@ fn listener_permissions_and_socket_lifetimes_follow_each_operation() {
     peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     peer.read_exact(&mut byte).unwrap();
     assert_eq!(byte, [42]);
-    assert_eq!(run(Request::Disconnect), None);
+    assert_eq!(
+        run(if owned {
+            Request::Close(1)
+        } else {
+            Request::Disconnect
+        }),
+        None
+    );
     assert_eq!(run(Request::Accept), Some(Failure::NotConnected));
     assert_eq!(net.last_report().unwrap().origin, origin(9));
 }

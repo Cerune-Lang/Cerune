@@ -58,6 +58,7 @@ impl Network {
                 stream,
                 task: None,
                 leased: Default::default(),
+                close_owner: None,
                 eof: t.eof,
             })
         } else {
@@ -71,6 +72,7 @@ impl Network {
             transferred: 0,
             eof: false,
             http_code: None,
+            lease: None,
             failure: None,
         };
         Ok((
@@ -123,7 +125,7 @@ impl Transfer {
             .ok_or(Failure::Unregistered)
             .and_then(|mut t| {
                 t.task = Some(control);
-                t.execute(request, &mut out)
+                t.execute(request, &mut out, None)
             })
             .err();
         out
