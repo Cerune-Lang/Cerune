@@ -10,7 +10,7 @@
 | --- | --- |
 | 行入力・起動引数 | `std:io`・`std:env` |
 | [数値の範囲・数学定数・固定単位・ASCII](../reference/language.ja.md#標準モジュールの定数) | `std:num::limits`・`std:num::float::limits`・`std:math::constants`・`std:time::units`・`std:bytes::units`・`std:ascii` |
-| 数値・文字列・バイト列 | `std:num`・`std:num::range`・`std:num::float`・`std:string`・`std:string::split`・`std:bytes` |
+| 数値・文字列・バイト列 | `std:num`・`std:num::range`・`std:num::float`・[`std:num::format`](standard-library.ja.md#整数を文字列にする開発版)・`std:string`・`std:string::split`・`std:bytes` |
 | 配列・数値計算・疑似乱数 | `std:collections`・`std:collections::ordered`・`std:collections::search`・`std:math`・`std:random` |
 | パスの文字列操作 | `std:path` |
 | 値と失敗の扱い | `std:option`・`std:result`・`std:runtime` |

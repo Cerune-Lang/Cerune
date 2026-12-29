@@ -1,0 +1,43 @@
+import "std:ascii" as ascii;
+import "std:string" as text;
+
+const DIGITS: string = "0123456789abcdef";
+
+fn format_digits(value: u64, radix: u64, negative: bool) -> string {
+    // The largest u64 needs 20 decimal digits. The smallest i64 uses 19 and a sign.
+    mut bytes: [u8; 20] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    mut start: i64 = array_len(bytes);
+    mut remaining: u64 = value;
+    while true {
+        start = start - 1;
+        bytes[start] = DIGITS[i64(remaining % radix)];
+        remaining = remaining / radix;
+        if remaining == 0 { break; }
+    }
+    if negative {
+        start = start - 1;
+        bytes[start] = ascii::MINUS;
+    }
+
+    // The written suffix consists entirely of ASCII digits and the optional sign.
+    text::FromUtf8::Ok { text: result } = text::try_from_utf8_slice(borrow bytes[start .. 20]) else {
+        return "";
+    };
+    return result;
+}
+
+pub fn decimal_i64(value: i64) -> string {
+    if value < 0 {
+        // Add the last unit after conversion so the magnitude of i64::MIN fits.
+        return format_digits(u64(-(value + 1)) + 1, 10, true);
+    }
+    return format_digits(u64(value), 10, false);
+}
+
+pub fn decimal_u64(value: u64) -> string {
+    return format_digits(value, 10, false);
+}
+
+pub fn hex_u64(value: u64) -> string {
+    return format_digits(value, 16, false);
+}
