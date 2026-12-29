@@ -890,9 +890,14 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
     ];
     const SPLIT: &str = include_str!("../../examples/split_fields.ceru");
     const SYMBOL_ORDER: &str = include_str!("../../examples/symbol_order.ceru");
-    let &(_, sorted) = generic_cases::all()
-        .find(|&&(source, _)| source == SYMBOL_ORDER)
-        .unwrap();
+    const THRESHOLDS: &str = include_str!("../../examples/thresholds.ceru");
+    const LOOKUP: &str = include_str!("../../examples/lookup_binding.ceru");
+    let example_output = |example: &str| {
+        generic_cases::all()
+            .find_map(|&(source, output)| (source == example).then_some(output))
+            .unwrap()
+    };
+    // The predicate in thresholds is the second call, inside count.
     // Splitting reaches the fifth call while checking UTF-8 positions.
     // Sorting reaches the fourth inside the string comparison.
     for (src, ok, expected, depth) in cases
@@ -900,7 +905,10 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
         .map(|(src, ok, expected)| (src, ok, expected, 3))
         .chain([
             (SYMBOL_ORDER, false, "", 3),
-            (SYMBOL_ORDER, true, sorted, 4),
+            (SYMBOL_ORDER, true, example_output(SYMBOL_ORDER), 4),
+            (THRESHOLDS, false, "", 1),
+            (THRESHOLDS, true, example_output(THRESHOLDS), 2),
+            (LOOKUP, true, example_output(LOOKUP), 3),
             (SPLIT, false, "", 4),
             (SPLIT, true, "tags\n3\n4\n0\n1\n0\n", 5),
         ])
@@ -925,7 +933,8 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
         );
         assert_eq!(baseline.status.success(), ok, "{baseline:?}");
         assert_eq!(baseline.stdout, expected.as_bytes());
-        if !ok && [SPLIT, SYMBOL_ORDER].contains(&src) {
+        let uses_dispatch = [SYMBOL_ORDER, THRESHOLDS, LOOKUP].contains(&src);
+        if !ok && (src == SPLIT || uses_dispatch) {
             let reason = format!("cerune: call-v1 reason=depth-limit limit={depth} ");
             assert!(baseline.stderr.starts_with(reason.as_bytes()));
         }
@@ -1005,7 +1014,7 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             }
             let api = if route == "ir" {
                 let loaded = cerune_lang::ir::image::load_ir(&original[..]).unwrap();
-                if src == SYMBOL_ORDER {
+                if uses_dispatch {
                     assert_eq!(loaded.format_version(), 70);
                 }
                 assert_eq!(loaded.program(), &program);
@@ -1013,7 +1022,7 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
                 cerune_lang::ir::image::save_ir_with_sources(&program, &sources, limit)
             } else {
                 let loaded = cerune_lang::ir::image::load_vm(&original[..]).unwrap();
-                if src == SYMBOL_ORDER {
+                if uses_dispatch {
                     assert_eq!(loaded.format_version(), 63);
                 }
                 assert_eq!(loaded.call_depth_limit(), limit);

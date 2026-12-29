@@ -75,6 +75,39 @@ fn main() -> void { print(SLOT); }"#;
 }
 
 #[test]
+fn imported_invoke_replays_a_captured_string_without_project_files() {
+    let source = r#"import "read.ceru" as library;
+fn main() -> void {
+    word: = concat("foo", "bar");
+    limit: i64 = 3;
+    f: = fn [word: string, limit: i64]() -> string {
+        if limit > 1 { return word; }
+        return "x";
+    };
+    print(library::read(f));
+}"#;
+    for (route, direct) in [("ir", "hir"), ("vm", "vm")] {
+        let w = project();
+        w.put("src/main.ceru", source);
+        w.put(
+            "src/read.ceru",
+            "pub fn read(f: fn() -> string) -> string { return invoke(f); }",
+        );
+        let original = run(
+            &w,
+            direct,
+            &["--diagnostic-format", "runtime-v1", "--trace", "original"],
+        );
+        assert!(original.status.success(), "{original:?}");
+        assert_eq!(original.stdout, b"foobar\n");
+        let built = build(&w, route, &["--allow-read", ".", "--include-sources"]);
+        assert!(built.status.success(), "{built:?}");
+        let bytes = fs::read(w.0.join(route)).unwrap();
+        replay_without_sources(w, route, &bytes, &original);
+    }
+}
+
+#[test]
 fn project_timing_replays_a_new_clock_on_each_run_without_project_files() {
     let w = Workspace::new();
     w.put(
