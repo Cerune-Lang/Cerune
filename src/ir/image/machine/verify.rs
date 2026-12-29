@@ -21,7 +21,7 @@ mod strings;
 
 pub(super) fn program(
     image: &VmImage,
-    text_functions: &[bool],
+    values: &[super::Values],
 ) -> Result<(Vec<records::Layout>, Option<u16>), VmSaveError> {
     if image.instruction_fields.named() != (image.vm_format_version < super::super::VM_ENUM_ARRAYS)
     {
@@ -36,7 +36,7 @@ pub(super) fn program(
     }
     let wide_records = image.vm_format_version >= VM_WIDE && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || wide_records)?;
-    let data_version = image.data_version(Some(&sizes), text_functions)?;
+    let data_version = image.data_version(Some(&sizes), values)?;
     let data = match data_version {
         Some(super::super::VM_VALUE_SELECTION..) => data_version,
         // Verify the need for this capacity after restoring constant origins.

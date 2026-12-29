@@ -147,8 +147,8 @@ pub(super) fn lower(program: &mut Program, transfers: HashSet<BindingId>) {
 
 // Both the source evaluator and a saved initializer use an isolated program.
 // At replay the reader has already checked the first compiled functions.
-pub(super) fn lower_initializer(program: &mut Program, compiled: usize, calls_text: bool) {
-    lower_program(program, HashSet::new(), compiled, true, calls_text)
+pub(super) fn lower_initializer(program: &mut Program, compiled: usize, calls_managed: bool) {
+    lower_program(program, HashSet::new(), compiled, true, calls_managed)
 }
 
 fn lower_program(
@@ -156,14 +156,15 @@ fn lower_program(
     transfers: HashSet<BindingId>,
     compiled: usize,
     initializer: bool,
-    calls_text: bool,
+    calls_managed: bool,
 ) {
     // The standalone evaluation, the complete program and replay must all
     // emit the same retain/release instructions. On replay the callees are
-    // already compiled, so only the reader can tell us about their strings.
-    let mut needed = calls_text
+    // already compiled, so only the reader can tell us about the values they handle.
+    let mut needed = calls_managed
         || program.first_dynamic_array_span().is_some()
-        || super::constant_text::any(program);
+        || super::constant_usage::Values::required(program)
+            != super::constant_usage::Values::Scalars;
     let mut node = 0;
     let mut binding = 0;
     visit_program(

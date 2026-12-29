@@ -51,7 +51,7 @@ impl Builder<'_> {
                     ));
                 }
                 if function {
-                    constant_functions::check_expression(expr, self.model)?;
+                    constant_functions::check_expression(expr)?;
                 }
                 match &expr.kind {
                     ast::ExprKind::BorrowSlice(_) => {
@@ -160,8 +160,9 @@ impl Builder<'_> {
             if id < count {
                 self.build_constant(id, self.constant_sources[id].name_span)?;
             } else {
-                let body = self.build_function(self.constant_functions[id - count])?;
-                constant_functions::check_array_sizes(self.constant_functions[id - count], &body)?;
+                let source = self.constant_functions[id - count];
+                let body = self.build_function(source)?;
+                constant_functions::check_types(source, &body, &self.type_definitions)?;
                 self.constant_bodies.insert(body.id, body);
             }
         }
@@ -192,35 +193,11 @@ impl Builder<'_> {
             let ty = self.model.constants[&source.name].1.clone();
             let initializer = self.build_expr(&source.value, Some(ty.clone()), &HashMap::new())?;
             let ty = ir_type(ty);
-            // 型レイアウトだけを渡します。未使用の既定値を実行・再帰的に構築しません。
-            let types = self
-                .model
-                .type_definitions
-                .iter()
-                .map(|d| TypeDefinition {
-                    generic_origin: None,
-                    variants: d.variants.clone(),
-                    id: TypeId(d.id.0),
-                    name: d.name.clone(),
-                    span: d.span,
-                    fields: d
-                        .fields
-                        .iter()
-                        .map(|f| FieldDefinition {
-                            id: FieldId(f.id.0),
-                            name: f.name.clone(),
-                            ty: ir_type(f.ty.clone()),
-                            default: None,
-                            span: f.span,
-                        })
-                        .collect(),
-                })
-                .collect();
             let mut program = Program {
                 string_heap_limit: super::super::DEFAULT_STRING_HEAP_LIMIT,
                 array_heap_limit: super::super::DEFAULT_ARRAY_HEAP_LIMIT,
                 constant_definitions: Vec::new(),
-                type_definitions: types,
+                type_definitions: self.type_definitions.clone(),
                 function_definitions: vec![initializer_function(
                     FunctionId(0),
                     self.allocate_node_id(),
@@ -254,6 +231,10 @@ impl Builder<'_> {
                         None if error.string_concat_limit => format!(
                             "constant string concatenations exceed {} bytes",
                             crate::vm::CONSTANT_STRING_CONCAT_LIMIT
+                        ),
+                        None if error.record_field_limit => format!(
+                            "constant evaluation exceeds {} record fields",
+                            crate::vm::CONSTANT_RECORD_FIELD_LIMIT
                         ),
                         None if error.array_update_limit => format!(
                             "constant array updates exceed {} element slots",

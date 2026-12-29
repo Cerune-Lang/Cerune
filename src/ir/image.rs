@@ -232,8 +232,10 @@ const IR_MATCH_ARGUMENTS: u16 = 66;
 const VM_MATCH_ARGUMENTS: u16 = 59;
 const IR_TEXT_FUNCTIONS: u16 = 67;
 const VM_TEXT_FUNCTIONS: u16 = 60;
-const MAX_IR_FORMAT: u16 = IR_TEXT_FUNCTIONS;
-const MAX_VM_FORMAT: u16 = VM_TEXT_FUNCTIONS;
+const IR_RECORD_FUNCTIONS: u16 = 68;
+const VM_RECORD_FUNCTIONS: u16 = 61;
+const MAX_IR_FORMAT: u16 = IR_RECORD_FUNCTIONS;
+const MAX_VM_FORMAT: u16 = VM_RECORD_FUNCTIONS;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {

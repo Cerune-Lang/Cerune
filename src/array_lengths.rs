@@ -74,7 +74,7 @@ struct Resolver<'a> {
     uses: Vec<LengthUse>,
 }
 
-impl Resolver<'_> {
+impl<'a> Resolver<'a> {
     fn enter(&mut self, key: String, span: Span) -> Result<(), Diagnostic> {
         if self.stack.contains(&key) {
             return Err(Diagnostic::new(
@@ -192,6 +192,7 @@ impl Resolver<'_> {
         }
         self.enter(format!("const fn {name}"), span)?;
         let mut pending = crate::ir::builder::const_function_inputs(function)?;
+        let mut defaults = HashMap::new();
         pending.reverse();
         let mut budget = 100_000;
         while let Some(expr) = pending.pop() {
@@ -233,8 +234,40 @@ impl Resolver<'_> {
                     crate::ir::builder::check_const_scalar(target)?;
                     pending.push(value);
                 }
+                ExprKind::Construct {
+                    type_name,
+                    type_name_span,
+                    base,
+                    fields,
+                    ..
+                } => {
+                    let record = self.constructor_type(type_name, *type_name_span)?;
+                    if record.variants.is_some() {
+                        return Err(Diagnostic::new(
+                            "const fn does not support enum values",
+                            expr.span,
+                        ));
+                    }
+                    self.named_type(&record.name, *type_name_span)?;
+                    if base.is_none() {
+                        for (index, field) in record.fields.iter().enumerate().rev() {
+                            if !fields.iter().any(|f| f.name == field.name)
+                                && let Some(default) = &field.default
+                            {
+                                pending.push(default);
+                                defaults.insert((record.name.as_str(), index), default);
+                            }
+                        }
+                    }
+                    pending.extend(fields.iter().rev().map(|f| &f.value));
+                    if let Some(base) = base {
+                        pending.push(base);
+                    }
+                }
                 ExprKind::Array(values) => pending.extend(values.iter().rev()),
-                ExprKind::Unary { value, .. } => pending.push(value),
+                ExprKind::Unary { value, .. } | ExprKind::FieldAccess { base: value, .. } => {
+                    pending.push(value)
+                }
                 ExprKind::Binary { left, right, .. }
                 | ExprKind::Logical { left, right, .. }
                 | ExprKind::Index {
@@ -250,7 +283,7 @@ impl Resolver<'_> {
                 | ExprKind::Float { .. } => {}
                 _ => {
                     return Err(Diagnostic::new(
-                        "const fn expressions require numbers, bool, string or fixed arrays of these values",
+                        "const fn expressions require numbers, bool, string, records or fixed arrays",
                         expr.span,
                     ));
                 }
@@ -260,9 +293,44 @@ impl Resolver<'_> {
         // 関数名をスタックに残したまま解決し、型を経由する循環も検出します。
         let mut resolved = function.clone();
         self.function(&mut resolved)?;
+        // 引数の配列長を決める途中で別の定数を評価することがあります。
+        // 既定値に必要な定数と関数がそろった時点で、使う既定値だけを型に戻します。
+        for ((record, index), default) in defaults {
+            self.types.get_mut(record).unwrap().fields[index].default = Some(default.clone());
+        }
         self.stack.pop();
         self.functions.insert(&function.name, resolved);
         Ok(true)
+    }
+
+    fn constructor_type(&self, name: &str, span: Span) -> Result<&'a TypeDefinition, Diagnostic> {
+        let variant = name.rsplit_once("::");
+        let root = self
+            .source
+            .items
+            .iter()
+            .find_map(|item| {
+                let Item::TypeDefinition(d) = item else {
+                    return None;
+                };
+                (d.name == name
+                    || variant.is_some_and(|(root, case)| {
+                        d.name == root
+                            && d.variants
+                                .as_ref()
+                                .is_some_and(|v| v.iter().any(|v| v.name == case))
+                    }))
+                .then_some(d)
+            })
+            .ok_or_else(|| Diagnostic::new(format!("unknown type or variant {name}"), span))?;
+        // 配列長の計算は通常の型名検査より先に行うため、型名の重複をここで報告します。
+        if Type::from_name(&root.name).is_some() {
+            return Err(Diagnostic::new(
+                format!("type name `{}` is reserved for a built-in type", root.name),
+                root.name_span,
+            ));
+        }
+        Ok(root)
     }
 
     fn named_type(&mut self, name: &str, span: Span) -> Result<(), Diagnostic> {
@@ -291,7 +359,7 @@ impl Resolver<'_> {
                 .flat_map(|v| &mut v.fields),
         ) {
             self.ty(&mut field.type_ref, true)?;
-            // 既定値は実際の構築で必要になったものだけを下で展開します。
+            // 定数式と定数関数では、各レコードを作るときに使う既定値だけをたどります。
             field.default = None;
         }
         self.stack.pop();
@@ -301,7 +369,9 @@ impl Resolver<'_> {
 
     fn ty(&mut self, ty: &mut TypeRef, dependencies: bool) -> Result<(), Diagnostic> {
         match &mut ty.kind {
-            TypeRefKind::Named(name) if dependencies => self.named_type(name, ty.span)?,
+            TypeRefKind::Named(name) if dependencies || !self.stack.is_empty() => {
+                self.named_type(name, ty.span)?
+            }
             TypeRefKind::Array { element, .. } | TypeRefKind::DynamicArray { element } => {
                 self.ty(element, dependencies)?
             }
@@ -414,34 +484,11 @@ impl Resolver<'_> {
                 fields,
                 ..
             } => {
-                let (root, variant) = self
-                    .source
-                    .items
-                    .iter()
-                    .find_map(|item| {
-                        let Item::TypeDefinition(d) = item else {
-                            return None;
-                        };
-                        if d.name == *type_name {
-                            return Some((d.clone(), None));
-                        }
-                        let suffix = type_name.strip_prefix(&format!("{}::", d.name))?;
-                        d.variants
-                            .as_ref()?
-                            .iter()
-                            .find(|v| v.name == suffix)
-                            .map(|_| (d.clone(), Some(suffix.to_owned())))
-                    })
-                    .ok_or_else(|| {
-                        Diagnostic::new(
-                            format!("unknown type or variant {type_name}"),
-                            *type_name_span,
-                        )
-                    })?;
+                let root = self.constructor_type(type_name, *type_name_span)?;
                 self.named_type(&root.name, *type_name_span)?;
                 if let Some(base) = base {
                     self.constant_expr(base, budget, depth + 1)?;
-                } else if variant.is_none() {
+                } else if root.name == *type_name {
                     for field in &root.fields {
                         if !fields.iter().any(|f| f.name == field.name)
                             && let Some(default) = &field.default

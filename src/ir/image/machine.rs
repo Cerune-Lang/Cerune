@@ -7,6 +7,7 @@ use super::{
     functions::SourceRange, validate_name,
 };
 use super::{ConversionSyntax, FileData, constants, element::Leaf, generics, records};
+use crate::ir::constant_usage::Values;
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
     ir::{ExprKind, LogicalOp, NodeId, StatementKind},
@@ -283,6 +284,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_RECORD_FUNCTIONS => super::IR_RECORD_FUNCTIONS,
         super::VM_TEXT_FUNCTIONS => super::IR_TEXT_FUNCTIONS,
         super::VM_MATCH_ARGUMENTS => super::IR_MATCH_ARGUMENTS,
         super::VM_CONSTANT_FUNCTIONS => super::IR_CONSTANT_FUNCTIONS,
@@ -386,25 +388,30 @@ impl VmImage {
     }
 
     // Scan every type operand, including unreachable instructions.
-    fn text_functions(&self) -> Vec<bool> {
+    fn function_values(&self) -> Vec<Values> {
         if !self.functions.iter().any(|f| f.is_const) {
-            return vec![false; self.functions.len()];
+            return vec![Values::Scalars; self.functions.len()];
         }
-        let text = |ty: ValueType| crate::ir::string_usage::contains_string(&ty.ir());
         let mut calls = Vec::new();
         let flags = self
             .functions
             .iter()
             .enumerate()
             .map(|(id, f)| {
-                let mut uses_text =
-                    f.result.is_some_and(text) || f.body.slots.iter().any(|s| text(s.ty));
+                let mut used = f
+                    .result
+                    .into_iter()
+                    .chain(f.body.slots.iter().map(|s| s.ty))
+                    .map(|ty| Values::of(&ty.ir()))
+                    .max()
+                    .unwrap_or(Values::Scalars);
                 for step in &f.body.instructions {
                     match step.op {
                         Op::Call { function, .. } => calls.push((id, function)),
                         Op::Array(a) | Op::Index(a) | Op::Length(a) => {
-                            uses_text |= text(ValueType::Array(a))
+                            used = used.max(Values::of(&ValueType::Array(a).ir()))
                         }
+                        Op::Field { .. } | Op::Construct { .. } => used = Values::Records,
                         Op::String(_)
                         | Op::Concat
                         | Op::Retain
@@ -413,30 +420,27 @@ impl VmImage {
                         | Op::ByteAt
                         | Op::StringIndex
                         | Op::StringEqual
-                        | Op::StringNotEqual => uses_text = true,
+                        | Op::StringNotEqual => used = used.max(Values::Text),
                         _ => {}
                     }
                 }
-                uses_text
+                used
             })
             .collect();
-        crate::ir::constant_text::propagate(flags, calls)
+        crate::ir::constant_usage::propagate(flags, calls)
     }
 
     fn data_version(
         &self,
         layouts: Option<&[records::Layout]>,
-        text_functions: &[bool],
+        function_values: &[Values],
     ) -> Result<Option<u16>, &'static str> {
         let mut data = records::Data::new(&self.constants, &self.source_text, &self.imports)
             .with_functions(self.functions.iter().any(|f| f.is_const));
-        if self
-            .functions
-            .iter()
-            .zip(text_functions)
-            .any(|(f, &text)| f.is_const && text)
-        {
-            data = records::Data::TextFunctions;
+        for (f, &used) in self.functions.iter().zip(function_values) {
+            if f.is_const {
+                data = data.with_values(used);
+            }
         }
         // Flush and clock reads need their own encodings even when the
         // program has no owned values. Neither implies ownership lowering.
@@ -1408,8 +1412,8 @@ fn save_vm_from(
             &program.type_definitions,
         )?,
     };
-    let text_functions = image.text_functions();
-    let data = image.data_version(None, &text_functions)?;
+    let function_values = image.function_values();
+    let data = image.data_version(None, &function_values)?;
     image.vm_format_version = if data < Some(super::VM_VALUE_SELECTION)
         && image
             .constant_threshold(prior_vm_capacity(data))
@@ -1470,7 +1474,7 @@ fn save_vm_from(
         if bytes.len() > super::MAX_BYTES {
             return Err("image too large".into());
         }
-        verify::program(&image, &text_functions)?;
+        verify::program(&image, &function_values)?;
         image.vm_format_version = if image.vm_format_version == super::VM_MULTI_FILE {
             super::VM_DENSE_PROJECT
         } else {
@@ -1483,7 +1487,7 @@ fn save_vm_from(
         return Err("image too large".into());
     }
     // Verify the program with its original ID limits before packing the slots.
-    verify::program(&image, &text_functions)?;
+    verify::program(&image, &function_values)?;
     if oversized {
         drop(bytes);
         image.vm_format_version = super::VM_ORDERED_SLOTS;
@@ -1587,9 +1591,9 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         image.array_heap_limit,
         image.call_depth_limit,
     )?;
-    let text_functions = image.text_functions();
+    let function_values = image.function_values();
     let (layouts, data_version) =
-        verify::program(&image, &text_functions).map_err(VmSaveError::message)?;
+        verify::program(&image, &function_values).map_err(VmSaveError::message)?;
     let check_constants = match image.vm_format_version {
         super::VM_EXPANDED_IDS => image.constant_threshold(prior_vm_capacity(data_version)),
         super::VM_LARGE
@@ -1743,7 +1747,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
             &definitions,
             declarations,
             &match_helpers,
-            &text_functions,
+            &function_values,
         )?;
     } else if vm_constants.iter().any(|c| c.evaluation_steps.is_some()) {
         return Err("constant calls require VM format 58");

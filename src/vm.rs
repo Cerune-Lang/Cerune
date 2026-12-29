@@ -14,6 +14,7 @@ use crate::runtime::{
     float_output,
 };
 use std::num::NonZeroU32;
+mod constant_fields;
 mod string_heap;
 use string_heap::{StringHeap, StringValue};
 mod numeric;
@@ -677,6 +678,7 @@ pub(crate) struct ConstantEvalError {
     pub(crate) instruction_index: usize,
     pub(crate) call_sites: Vec<InstructionOrigin>,
     pub(crate) array_update_limit: bool,
+    pub(crate) record_field_limit: bool,
     pub(crate) string_concat_limit: bool,
     pub(crate) string_result_limit: bool,
     /// 定数計算の上限で停止したときは None です。
@@ -688,6 +690,7 @@ trait StepCounter {
     #[inline(always)]
     fn step(
         &mut self,
+        _program: &BytecodeProgram,
         _instruction: &InstructionKind,
         _current: &Activation<'_>,
         _parents: &[Activation<'_>],
@@ -702,6 +705,8 @@ impl StepCounter for () {}
 // Each indexed write may have to copy every row on its path. Count the
 // slots even when Rc happens to own the row exclusively.
 pub(crate) const CONSTANT_ARRAY_UPDATE_LIMIT: usize = 100_000;
+/// 一つの初期式から呼ぶ定数関数が作成・コピーするフィールド数の合計です。
+pub(crate) const CONSTANT_RECORD_FIELD_LIMIT: usize = 100_000;
 
 /// 一つの初期式から呼び出した定数関数が concat で作る UTF-8 バイト数の合計です。
 pub(crate) const CONSTANT_STRING_CONCAT_LIMIT: u64 = crate::ir::DEFAULT_STRING_HEAP_LIMIT;
@@ -711,6 +716,7 @@ pub(crate) const CONSTANT_STRING_RESULT_LIMIT: u64 = crate::ir::DEFAULT_STRING_H
 #[derive(Default)]
 struct ConstantSteps {
     updated_slots: usize,
+    record_fields: usize,
     remaining_concat_bytes: Option<u64>,
     remaining_result_bytes: Option<u64>,
     limit: usize,
@@ -723,6 +729,7 @@ struct ConstantSteps {
 impl StepCounter for &mut ConstantSteps {
     fn step(
         &mut self,
+        program: &BytecodeProgram,
         instruction: &InstructionKind,
         current: &Activation<'_>,
         parents: &[Activation<'_>],
@@ -764,6 +771,16 @@ impl StepCounter for &mut ConstantSteps {
                 }
             }
             _ => {}
+        }
+        if current.caller.is_some() {
+            self.record_fields = self.record_fields.saturating_add(constant_fields::count(
+                program,
+                instruction,
+                current,
+            ));
+            if self.record_fields > CONSTANT_RECORD_FIELD_LIMIT {
+                return false;
+            }
         }
         self.taken += 1;
         true
@@ -840,6 +857,7 @@ fn evaluate_constant_with_limits(
     Err(Box::new(ConstantEvalError {
         steps: steps.taken,
         array_update_limit: steps.updated_slots > CONSTANT_ARRAY_UPDATE_LIMIT,
+        record_field_limit: steps.record_fields > CONSTANT_RECORD_FIELD_LIMIT,
         string_concat_limit: steps.remaining_concat_bytes.is_none(),
         string_result_limit: steps.remaining_result_bytes.is_none(),
         function_id,
@@ -1242,7 +1260,10 @@ fn execute_until_event(
         let instruction = instructions
             .get(pc)
             .ok_or_else(|| VmError::new(VmErrorKind::InstructionOutOfBounds, pc))?;
-        if !input.steps.step(&instruction.kind, activation, parents) {
+        if !input
+            .steps
+            .step(program, &instruction.kind, activation, parents)
+        {
             return Ok(FrameEvent::StepLimit(pc));
         }
 
@@ -2063,7 +2084,7 @@ fn execute_until_event(
                 let actual_type = value.ty();
                 let Value::Aggregate {
                     type_id: aggregate_type,
-                    fields,
+                    mut fields,
                 } = value
                 else {
                     return Err(VmError::new(
@@ -2083,16 +2104,17 @@ fn execute_until_event(
                         pc,
                     ));
                 }
-                let field = fields.get(*field_id).cloned().ok_or_else(|| {
-                    VmError::new(
+                if *field_id >= fields.len() {
+                    return Err(VmError::new(
                         VmErrorKind::InvalidField {
                             type_id: *type_id,
                             field_id: *field_id,
                         },
                         pc,
-                    )
-                })?;
-                stack.push(field);
+                    ));
+                }
+                // この命令で使い切るレコードから、選んだ値をそのままスタックに移します。
+                stack.push(fields.swap_remove(*field_id));
             }
 
             InstructionKind::ConstructArray { element, length } => {

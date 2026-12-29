@@ -385,9 +385,19 @@ pub(super) enum Data {
     ConstantFunctions,
     MatchArguments,
     TextFunctions,
+    RecordFunctions,
 }
 
 impl Data {
+    pub(super) fn with_values(self, values: crate::ir::constant_usage::Values) -> Self {
+        use crate::ir::constant_usage::Values;
+        match values {
+            Values::Scalars => self,
+            Values::Text => self.max(Self::TextFunctions),
+            Values::Records => self.max(Self::RecordFunctions),
+        }
+    }
+
     pub(super) fn with_functions(self, has_const_fn: bool) -> Self {
         if has_const_fn {
             self.max(Self::ConstantFunctions)
@@ -526,6 +536,7 @@ impl Data {
             Self::ValueSelection => Some((IR_VALUE_SELECTION, VM_VALUE_SELECTION)),
             Self::MatchArguments => Some((IR_MATCH_ARGUMENTS, VM_MATCH_ARGUMENTS)),
             Self::TextFunctions => Some((IR_TEXT_FUNCTIONS, VM_TEXT_FUNCTIONS)),
+            Self::RecordFunctions => Some((IR_RECORD_FUNCTIONS, VM_RECORD_FUNCTIONS)),
             Self::ConstantFunctions => Some((IR_CONSTANT_FUNCTIONS, VM_CONSTANT_FUNCTIONS)),
             Self::ConstantOperations => Some((IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
@@ -567,9 +578,7 @@ pub(super) fn program_arrays(
     layouts: Option<&[Layout]>,
     mut data: Data,
 ) -> Result<Data, &'static str> {
-    if crate::ir::constant_text::any(program) {
-        data = Data::TextFunctions;
-    }
+    data = data.with_values(crate::ir::constant_usage::Values::required(program));
     let mut check = |ty: &Type, display: bool| -> Result<(), &'static str> {
         if matches!(ty, Type::Array { .. } | Type::DynamicArray { .. }) {
             let ty = ValueType::from_ir(ty)?;

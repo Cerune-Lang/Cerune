@@ -1962,25 +1962,26 @@ fn type_name(ty: &Type, program: &BytecodeProgram) -> String {
     }
 }
 
-pub(crate) fn runtime_types(types: &[crate::bytecode::TypeDefinition]) -> Vec<ir::TypeDefinition> {
-    fn ty(t: &crate::bytecode::Type) -> ir::Type {
-        use crate::bytecode::Type as B;
-        match t {
-            B::Bool => ir::Type::Bool,
-            B::String => ir::Type::String,
-            B::Integer(t) => ir::Type::Integer(*t),
-            B::F32 => ir::Type::F32,
-            B::F64 => ir::Type::F64,
-            B::Named(id) => ir::Type::Named(ir::TypeId(*id)),
-            B::Array { element, length } => ir::Type::Array {
-                element: Box::new(ty(element)),
-                length: *length,
-            },
-            B::DynamicArray { element } => ir::Type::DynamicArray {
-                element: Box::new(ty(element)),
-            },
-        }
+pub(crate) fn runtime_type(t: &crate::bytecode::Type) -> ir::Type {
+    use crate::bytecode::Type as B;
+    match t {
+        B::Bool => ir::Type::Bool,
+        B::String => ir::Type::String,
+        B::Integer(t) => ir::Type::Integer(*t),
+        B::F32 => ir::Type::F32,
+        B::F64 => ir::Type::F64,
+        B::Named(id) => ir::Type::Named(ir::TypeId(*id)),
+        B::Array { element, length } => ir::Type::Array {
+            element: Box::new(runtime_type(element)),
+            length: *length,
+        },
+        B::DynamicArray { element } => ir::Type::DynamicArray {
+            element: Box::new(runtime_type(element)),
+        },
     }
+}
+
+pub(crate) fn runtime_types(types: &[crate::bytecode::TypeDefinition]) -> Vec<ir::TypeDefinition> {
     types
         .iter()
         .enumerate()
@@ -1997,7 +1998,7 @@ pub(crate) fn runtime_types(types: &[crate::bytecode::TypeDefinition]) -> Vec<ir
                 .map(|(id, f)| ir::FieldDefinition {
                     id: ir::FieldId(id),
                     name: f.name.clone(),
-                    ty: ty(&f.ty),
+                    ty: runtime_type(&f.ty),
                     default: None,
                     span: crate::source::Span::empty(0),
                 })
