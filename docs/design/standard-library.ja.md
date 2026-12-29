@@ -50,6 +50,8 @@ cargo test --locked --lib modules::compatibility
 
 ## 借りた範囲から探す（開発版）
 
+昇順の整数列から同じ値をまとめて探すときは、[`std:collections::ordered`](ordered-lookup.ja.md) の `equal_range` を使います。文字列の一部から検索キーを読むときは、[`std:num::range`](integer-parsing.ja.md) に開始位置と終了位置をバイト単位で渡せます。
+
 `import "std:collections::search" as items;` を使います。三つの関数は、渡した範囲の先頭を 0 と数えます。
 
 | 探すもの | 関数と結果 |

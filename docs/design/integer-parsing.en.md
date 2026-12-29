@@ -30,9 +30,23 @@ The 8-, 16- and 32-bit parsers use the same decimal grammar. Each checks the val
 | `parse_i32` | `ParseI32` | −2147483648 … 2147483647 |
 | `parse_u32` | `ParseU32` | 0 … 4294967295 |
 
+## Reading an integer field in place (development compiler)
+
+Use `import "std:num::range" as field;` and pass the original string with a start byte offset and an exclusive end offset. Try the [sensor example](../../examples/integer_parsing/range.ceru).
+
+| Call | Field | Result |
+| --- | --- | --- |
+| `field::parse_i64("海,-42,", 4, 7)` | `-42` | `Value{value: -42}` |
+| `field::parse_u64("海,-42,", 4, 7)` | `-42` | `OutOfRange{}` |
+| `field::parse_i64("海,-42,", 4, 8)` | `-42,` | `InvalidFormat{}` |
+
+Offsets must satisfy `0 <= start < end <= byte_len(text)`. Empty, reversed and out-of-bounds fields and offsets inside a UTF-8 character return `InvalidFormat`. Syntax errors take precedence over overflow. The results use the same `num::ParseI64` and `num::ParseU64` types as the whole-string functions.
+
+[The field parser](../../src/standard/num_range.ceru) scans the original bytes. It needs 0 B of additional array and string space and two call levels for the public function and its helper `magnitude`. If constructing the input stops execution, the diagnostic identifies the original expression and the program retains earlier output.
+
 ## Implementation and observation
 
-Syntax and range checks are implemented once in bundled [`src/standard/num.ceru`](../../src/standard/num.ceru). The normal frontend processes this module, leaving its loops, comparisons, arithmetic and enum construction visible from HIR onward. Negative accumulation with checks before multiplication and subtraction accommodates i64::MIN without intermediate overflow.
+The whole-string functions check syntax and range in [`src/standard/num.ceru`](../../src/standard/num.ceru). The normal frontend processes this module, leaving its loops, comparisons, arithmetic and enum construction visible from HIR onward. Negative accumulation with checks before multiplication and subtraction accommodates i64::MIN without intermediate overflow.
 
 `std:num` is a version-1 virtual source. Aliased imports share its type identity and SourceId within a compilation. Existing source observation APIs expose the body and distinguish its origin from user sources. Relative imports are unchanged; APIs such as `compile(&str)` do not search files or environment variables. SourceIds identify sources within a compilation, not persistent fixed numbers.
 
