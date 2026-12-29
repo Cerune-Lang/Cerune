@@ -226,8 +226,10 @@ const VM_TUPLES: u16 = 56;
 // Typed selection and aggregate comparison in constant declarations.
 const IR_CONSTANT_OPERATIONS: u16 = 64;
 const VM_CONSTANT_OPERATIONS: u16 = 57;
-const MAX_IR_FORMAT: u16 = IR_CONSTANT_OPERATIONS;
-const MAX_VM_FORMAT: u16 = VM_CONSTANT_OPERATIONS;
+const IR_CONSTANT_FUNCTIONS: u16 = 65;
+const VM_CONSTANT_FUNCTIONS: u16 = 58;
+const MAX_IR_FORMAT: u16 = IR_CONSTANT_FUNCTIONS;
+const MAX_VM_FORMAT: u16 = VM_CONSTANT_FUNCTIONS;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -1380,7 +1382,8 @@ fn encode(
     let data = records::program_arrays(
         program,
         None,
-        records::Data::new(&constants, source.text(), &inputs.imports),
+        records::Data::new(&constants, source.text(), &inputs.imports)
+            .with_functions(program.function_definitions.iter().any(|f| f.is_const)),
     )?;
     let ids = largest_ids(program);
     let format = data.formats(&records, || operation_version(program).0 >= 13);
@@ -1460,6 +1463,7 @@ struct Decoder<'a> {
     format_version: u16,
     // Only the shared constant reader can enable these two data operations.
     constant_operations: bool,
+    constant_calls: bool,
     source: &'a SourceFile,
     sources: &'a SourceMap,
     default_scope: Option<Span>,
@@ -1504,6 +1508,7 @@ impl<'a> Decoder<'a> {
             constants,
             format_version,
             constant_operations: false,
+            constant_calls: false,
             source,
             sources,
             ids,
@@ -2863,7 +2868,8 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     }
     let modular = image.format_version == IR_MODULES
         || (image.format_version > IR_MODULES && !image.imports.is_empty());
-    let data = records::Data::new(&image.constants, &image.source_text, &image.imports);
+    let data = records::Data::new(&image.constants, &image.source_text, &image.imports)
+        .with_functions(image.functions.iter().any(|f| f.signature.is_const));
     let sources = sources::restore(
         image.source_id,
         image.source_name,
@@ -3018,6 +3024,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         },
     )?;
     display::verify(&program, image.format_version, &image.records)?;
+    constants::calls::check_ir(&program)?;
     if image.format_version < IR_LARGE
         && bytes.len()
             > byte_limit(

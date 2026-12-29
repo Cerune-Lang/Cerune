@@ -24,6 +24,123 @@ fn lengths_share_existing_constant_semantics_and_array_identity() {
 }
 
 #[test]
+fn const_fn_lengths_resolve_helpers_and_constants_before_generic_instantiation() {
+    let source = r#"
+        const N: i64 = size(2);
+        const fn size(count: i64) -> i64 {
+            mut n: i64 = BASE;
+            for (mut i: i64 = 0; i < count; i = i + 1) { n = next(n); }
+            return if ENABLED && n > 0 { n } else { 1 };
+        }
+        const fn next(x: i64) -> i64 { return wrapping_add(x, i64(STEP)); }
+        const ENABLED: bool = true;
+        const STEP: u8 = 1;
+        const BASE: i64 = 1;
+        fn last<const M: i64>(v: [i64; M]) -> i64 { return v[M - 1]; }
+        fn echo<T>(x: T) -> T { return x; }
+        data: [i64; N] = [4, 5, 6];
+        print(last::<N>(data));
+        print(array_len(echo::<[i64; N]>(data)));
+        print(size(2));
+    "#;
+    compile(source).unwrap();
+    assert_eq!(run_vm(source).unwrap(), "6\n3\n3\n");
+    let ir = compile_to_ir(source).unwrap();
+    let n = ir
+        .constant_definitions
+        .iter()
+        .find(|d| d.name == "N")
+        .unwrap();
+    assert_eq!(
+        &source[n.initializer.span.start()..n.initializer.span.end()],
+        "size(2)"
+    );
+    assert!(
+        n.array_length_uses
+            .iter()
+            .any(|s| &source[s.start()..s.end()] == "N")
+    );
+}
+
+#[test]
+fn const_fn_packs_two_label_tables_with_the_same_precomputed_bit_width() {
+    use cerune_lang::{ir::ExprKind, ir_executor, runtime::trace::Event};
+
+    let source = include_str!("constants/origin_counts.ceru");
+    let ir = compile_to_ir(source).unwrap();
+    for (name, value) in [("BITS", 3), ("WORDS", 2)] {
+        let c = ir
+            .constant_definitions
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap();
+        assert_eq!(c.value.kind, ExprKind::Integer(value));
+        assert!(c.evaluation_steps.is_some());
+    }
+    let (result, trace) = ir_executor::run_with_trace(&ir, 128);
+    assert_eq!(result.unwrap(), "[3, 21, 2]\n[2, 3, 2]\n[0, 7, 0]\n");
+    assert_eq!(trace.incomplete(), None);
+    let calls = |name: &str| {
+        trace.events().iter().filter(|event| {
+            matches!(event, Event::Call { function, .. } if ir.function_definitions[function.0].name == name)
+        }).count()
+    };
+    assert_eq!(calls("bit_width"), 0);
+    // 2 組のラベルを各 7 件書き込み、各 3 か所を読み出します。
+    assert_eq!(calls("word_index"), 2 * (7 + 3));
+}
+
+#[test]
+fn const_fn_length_dependencies_include_unselected_branches_and_limit_depth() {
+    for (functions, reason, site) in [
+        (
+            "const fn size()->i64{return if true {2} else {size()};}",
+            "cyclic",
+            "size()",
+        ),
+        (
+            "const fn size()->i64{return helper();} const fn helper()->i64{return size();}",
+            "cyclic",
+            "size()",
+        ),
+        (
+            "const fn size()->i64{if false {return N;} return 2;}",
+            "cyclic",
+            "N",
+        ),
+        (
+            "const fn size()->i64{return ordinary();} fn ordinary()->i64{return 2;}",
+            "const fn",
+            "ordinary()",
+        ),
+        ("const fn size()->i64{return 0;}", "greater than zero", "N"),
+        (
+            "const fn size()->i64{return 1 / 0;}",
+            "division-by-zero",
+            "1 / 0",
+        ),
+    ] {
+        let source = format!("const N:i64=size(); {functions} type T {{ a:[i64; N] }}");
+        let error = compile_to_ir(&source).unwrap_err();
+        assert!(error.message().contains(reason), "{source}: {error:?}");
+        let span = error.primary_span().unwrap();
+        assert_eq!(&source[span.start()..span.end()], site);
+    }
+    let mut source = String::from("const N:i64=level_0(); type T { a:[i64; N] }\n");
+    for i in 0..130 {
+        source.push_str(&format!(
+            "const fn level_{i}()->i64{{return level_{}();}}\n",
+            i + 1
+        ));
+    }
+    source.push_str("const fn level_130()->i64{return 1;}");
+    let error = compile(&source).unwrap_err();
+    assert_eq!(error.message(), "array length dependency depth exceeds 128");
+    let span = error.primary_span().unwrap();
+    assert_eq!(&source[span.start()..span.end()], "level_127()");
+}
+
+#[test]
 fn used_defaults_and_aggregate_constants_can_supply_lengths() {
     let source = r#"
         fn runtime() -> i64 { print("runtime"); return 99; }

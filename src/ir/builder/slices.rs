@@ -131,6 +131,7 @@ impl Builder<'_> {
             span,
         });
         helpers.push(FunctionDefinition {
+            is_const: false,
             external: None,
             lowering: Some(super::super::LoweringKind::SliceView),
             generic_origin: None,

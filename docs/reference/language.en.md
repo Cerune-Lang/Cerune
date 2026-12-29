@@ -44,6 +44,7 @@ external_declaration :=
 
 function_definition :=
     "fn" IDENT generic_parameters? "(" parameters? ")" "->" return_type block
+  | "const" "fn" IDENT "(" parameters? ")" "->" type_ref block
 
 generic_parameters := "<" generic_parameter ("," generic_parameter)* ","? ">"
 generic_parameter := type_parameter | "const" IDENT ":" "i64"
@@ -595,6 +596,23 @@ label: string = match value {
 Constants can hold numbers, booleans, strings, fixed arrays, tuples, structs and enum values. A `match` expression or, in development builds, an `if` expression evaluates only the selected result. `&&` and `||` short-circuit. References to runtime variables and calls to ordinary functions are errors even in skipped expressions. The compiler checks and evaluates every constant, including unused ones, and reports the location of a failing expression.
 
 Constants cannot be assigned or shadowed by local bindings. Export with `pub const` and access through `alias::LIMIT`. Integer constants can also specify array type lengths; block-local declarations remain unsupported. See the [evaluation and observation contract](../design/constants.en.md) and [example](../../examples/constants.ceru).
+
+### Calling a function in a constant initializer (development builds)
+
+```cerune
+const fn blocks(n: i64) -> i64 {
+    return n / 4 + if n % 4 == 0 { 0 } else { 1 };
+}
+const COUNT: i64 = blocks(9);
+data: [i64; COUNT] = [10, 20, 30];
+print(blocks(9) == COUNT);
+```
+
+When a constant initializer calls a `const fn`, the compiler evaluates arguments from left to right and computes the return value. Here `COUNT` becomes 3, so the array holds three elements. The last line calls the same function at runtime and prints `true`. Use `pub const fn` to export a function.
+
+Parameters, results and local variables can hold integers, floating-point numbers and `bool` values. The body can use arithmetic, local assignments, branches, loops and calls to other `const fn` functions. The compiler checks all branches for I/O, external calls and cycles through constants or functions.
+
+An initializer containing function calls has a limit of 100,000 instructions per constant, including its callees. Use `emit-ir` to inspect the computed value and instruction count. See the [packet size example](../../examples/packet_sizes.ceru) and [diagnostics](../design/constants.en.md).
 
 ### Standard module constants
 

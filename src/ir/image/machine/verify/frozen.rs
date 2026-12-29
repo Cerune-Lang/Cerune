@@ -2,7 +2,7 @@
 //! and inactive enum fields. Only an exact copy may use that instruction form.
 use super::super::{FieldSlot, SourceRange, Step};
 use super::{Body, Op, VmImage};
-use crate::ir::image::{Node, VM_DATA_CONSTANTS, Value};
+use crate::ir::image::{Integer, Node, Scalar, VM_CONSTANT_FUNCTIONS, VM_DATA_CONSTANTS, Value};
 
 #[derive(Clone, Copy)]
 pub(super) struct Part {
@@ -37,17 +37,20 @@ pub(super) fn verify(
         if last >= next {
             return Err("misordered constant copies");
         }
-        let frozen = image
-            .constants
-            .get(index)
-            .and_then(|c| c.frozen.as_deref())
-            .ok_or("missing VM constant")?;
+        let c = image.constants.get(index).ok_or("missing VM constant")?;
         let (_, span) = steps[last]
             .origin
             .as_ref()
             .ok_or("missing constant use origin")?;
         let mut at = last + 1;
-        if span.is_empty() || !copy(frozen, span, steps, &mut at) {
+        let integers = image.vm_format_version == VM_CONSTANT_FUNCTIONS;
+        let matches = match (&c.frozen, &c.value, &c.array_value) {
+            (Some(value), None, None) => copy(value, span, steps, &mut at),
+            (None, Some(value), None) if integers => integer(value.op, span, steps, &mut at),
+            (None, None, Some(row)) if integers => integer_row(&row.op, span, steps, &mut at),
+            _ => return Err("missing VM constant"),
+        };
+        if span.is_empty() || !matches {
             return Err("VM instructions differ from constant");
         }
         for (offset, part) in parts[at..=last].iter_mut().enumerate() {
@@ -61,19 +64,48 @@ pub(super) fn verify(
     Ok(parts)
 }
 
-fn copy(value: &Node<Value>, span: &SourceRange, steps: &[Step], at: &mut usize) -> bool {
-    let Some(i) = at.checked_sub(1) else {
+fn previous<'a>(span: &SourceRange, steps: &'a [Step], at: &mut usize) -> Option<&'a Op> {
+    *at = at.checked_sub(1)?;
+    let step = &steps[*at];
+    (step.origin.as_ref()?.1 == *span).then_some(&step.op)
+}
+
+// Integer declarations store the type even for the dedicated i64 push instruction.
+fn integer(value: Integer, span: &SourceRange, steps: &[Step], at: &mut usize) -> bool {
+    match previous(span, steps, at) {
+        Some(Op::I64(n)) => value.ty == Scalar::I64 && value.value == i128::from(*n),
+        Some(Op::Integer(n)) => {
+            value.ty != Scalar::I64 && value.ty == n.ty && value.value == n.value
+        }
+        _ => false,
+    }
+}
+
+fn integer_row(
+    values: &[Node<Integer>],
+    span: &SourceRange,
+    steps: &[Step],
+    at: &mut usize,
+) -> bool {
+    let Some(Op::Array(array)) = previous(span, steps, at) else {
         return false;
     };
-    *at = i;
-    let step = &steps[i];
-    if step.origin.as_ref().map(|(_, s)| s) != Some(span) {
+    let element = array.element.ir();
+    values.len() == array.length
+        && values
+            .iter()
+            .rev()
+            .all(|v| v.op.ty.ir() == element && integer(v.op, span, steps, at))
+}
+
+fn copy(value: &Node<Value>, span: &SourceRange, steps: &[Step], at: &mut usize) -> bool {
+    let Some(op) = previous(span, steps, at) else {
         return false;
-    }
+    };
     // Compare the compiler spelling first. This bounds the work per use
     // even if an input repeats a reference to a malformed long float string.
     let float_text = crate::ir::builder::float_text;
-    match (&value.op, &step.op) {
+    match (&value.op, op) {
         (Value::Bool(x), Op::Bool(y)) => x == y,
         (Value::String(x), Op::String(y)) => x == y,
         (Value::I64(x), Op::I64(y)) => x == y,

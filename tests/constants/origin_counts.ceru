@@ -1,0 +1,48 @@
+// 21 バイトの命令列で、7 個のラベルがどの位置を指すか数えます。
+const ROWS: i64 = 7;
+const CODE_BYTES: i64 = 21;
+
+// 全ラベルが同じ位置を指しても、0 から 7 までは 3 ビットで表せます。
+const fn bit_width(maximum: i64) -> i64 {
+    mut n: i64 = maximum;
+    mut width: i64 = 1;
+    while n > 1 {
+        n = n / 2;
+        width = width + 1;
+    }
+    return width;
+}
+
+const BITS: i64 = bit_width(ROWS);
+const PER_WORD: i64 = 64 / BITS;
+const MASK: u64 = (1u64 << u64(BITS)) - 1;
+
+const fn word_index(offset: i64) -> i64 {
+    return offset / PER_WORD;
+}
+
+// 位置 0〜20 は最初の 64 ビットに収まります。末尾の直後の位置 21 には次の 64 ビットを使います。
+const WORDS: i64 = word_index(CODE_BYTES) + 1;
+
+fn shift(offset: i64) -> u64 {
+    return u64((offset % PER_WORD) * BITS);
+}
+
+fn pack(offsets: [i64; ROWS]) -> [u64; WORDS] {
+    mut counts: [u64; WORDS] = [0, 0];
+    for (offset: i64 in offsets) {
+        index: i64 = word_index(offset);
+        counts[index] = counts[index] + (1u64 << shift(offset));
+    }
+    return counts;
+}
+
+fn hits(counts: [u64; WORDS], offset: i64) -> u64 {
+    return (counts[word_index(offset)] >> shift(offset)) & MASK;
+}
+
+print([BITS, PER_WORD, WORDS]);
+a: [u64; WORDS] = pack([0, 0, 20, 20, 20, 21, 21]);
+b: [u64; WORDS] = pack([20, 20, 20, 20, 20, 20, 20]);
+print([hits(a, 0), hits(a, 20), hits(a, 21)]);
+print([hits(b, 0), hits(b, 20), hits(b, 21)]);

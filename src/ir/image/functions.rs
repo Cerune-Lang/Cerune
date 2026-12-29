@@ -21,6 +21,8 @@ pub(super) struct SavedFunction {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Signature {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) is_const: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     helper: Option<owners::Helper>,
     id: u32,
@@ -251,6 +253,7 @@ impl SavedFunction {
         }
         Ok(Self {
             signature: Signature {
+                is_const: f.is_const,
                 helper: owners::Helper::encode(f.lowering)?,
                 id: f.id.0.try_into().map_err(|_| "function id exceeds u32")?,
                 name: f.name.clone(),
@@ -293,6 +296,17 @@ impl Decoder<'_> {
             return Err("calls require format 4");
         }
         let id = FunctionId(call.id as usize);
+        // Constant declarations precede both function tables. Check every
+        // call against its restored signature before evaluating any of them.
+        if self.constant_calls {
+            self.require_type(call.result.ok_or("expected a constant result")?)?;
+            let arguments = call
+                .arguments
+                .into_iter()
+                .map(|arg| self.value(arg))
+                .collect::<Result<_, _>>()?;
+            return Ok((id, call.name, arguments));
+        }
         let signature = self.signatures.get(id.0).ok_or("unknown function id")?;
         if signature.name != call.name {
             return Err("function name mismatch");
@@ -404,6 +418,7 @@ impl Decoder<'_> {
         }
         self.bindings.clear();
         Ok(FunctionDefinition {
+            is_const: signature.is_const,
             external: None,
             id: FunctionId(signature.id as usize),
             name: signature.name.clone(),

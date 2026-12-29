@@ -32,6 +32,20 @@ fn contextual_let_preserves_identifiers_and_for_binding_forms() {
 }
 
 #[test]
+fn const_fn_preserves_modifiers_comments_and_constant_declarations() {
+    let source = "const/**/fn inc(x:i64)->i64{return x+1;}pub const  fn twice(x:i64)->i64{\
+                  let y:i64=inc(x);return inc(y);}pub const N:i64=twice(2);";
+    for style in STYLES {
+        let text = format(source, style).unwrap();
+        assert_eq!(format(&text, style).unwrap(), text);
+        assert!(text.starts_with("const /**/ fn inc(x: i64) -> i64 {"));
+        assert!(text.contains("\npub const fn twice(x: i64) -> i64 {"));
+        assert_eq!(text.contains("let y: i64"), style != LetStyle::Hide);
+        assert!(text.ends_with("pub const N: i64 = twice(2);\n"));
+    }
+}
+
+#[test]
 fn contextual_defer_preserves_calls_and_argument_values() {
     let source = "fn defer(n:i64)->void{print(n);}mut x:i64=1;defer defer ( x );x=2;defer(x);";
     for style in STYLES {

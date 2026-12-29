@@ -1,5 +1,5 @@
 //! Validate every dependency, including skipped operands, before recomputing
-//! the frozen value. The loader never calls a function from the image.
+//! a data expression. The bounded scalar call check lives in calls.rs.
 use super::*;
 use crate::ir::{DEFAULT_STRING_HEAP_LIMIT, FieldValueOrigin, builder::float_text};
 use crate::runtime::{
@@ -15,7 +15,7 @@ pub(super) fn check(
     references: &mut Vec<(usize, Span)>,
     records: &[records::Record],
 ) -> Result<(), &'static str> {
-    inspect(initializer, references, false)?;
+    inspect(initializer, references, false, false)?;
     let mut strings = StringHeap::new(DEFAULT_STRING_HEAP_LIMIT);
     let value = evaluate(initializer, &mut strings, records)?;
     if !agrees(&value, frozen) {
@@ -26,10 +26,11 @@ pub(super) fn check(
 
 // Decoder checked the types, field origins and declaration indices. Reject
 // operations that are legal at run time but not in a constant expression.
-fn inspect(
+pub(super) fn inspect(
     expr: &Expr,
     references: &mut Vec<(usize, Span)>,
     generated: bool,
+    allow_calls: bool,
 ) -> Result<(), &'static str> {
     let span = expr.span;
     if span.start() >= span.end() {
@@ -44,7 +45,7 @@ fn inspect(
             return Err("invalid constant operand position");
         }
         previous = child.span.end();
-        inspect(child, references, false)
+        inspect(child, references, false, allow_calls)
     };
     match &expr.kind {
         E::Integer(_) | E::Boolean(_) | E::Float { .. } | E::String(_) => {}
@@ -96,7 +97,12 @@ fn inspect(
                 if item.span != span {
                     return Err("invalid generated array position");
                 }
-                inspect(item, references, true)?;
+                inspect(item, references, true, allow_calls)?;
+            }
+        }
+        E::Call { arguments, .. } if allow_calls => {
+            for argument in arguments {
+                operand(argument)?;
             }
         }
         E::Array(items) => {
@@ -114,6 +120,7 @@ fn inspect(
                     &field.value,
                     references,
                     matches!(field.origin, FieldValueOrigin::Generated { .. }),
+                    allow_calls,
                 )?;
             }
         }

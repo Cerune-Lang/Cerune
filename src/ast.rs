@@ -126,6 +126,8 @@ pub struct ConstantDefinition {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionDefinition {
+    /// True for functions declared with `const fn`.
+    pub is_const: bool,
     /// Original host registration name, before module qualification.
     pub external: Option<String>,
     pub generic_parameters: Vec<GenericParameter>,

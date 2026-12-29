@@ -42,6 +42,11 @@ fn scalar_only(f: &FunctionDefinition) -> bool {
 }
 
 pub(super) fn lower(program: &mut Program, transfers: HashSet<BindingId>) {
+    lower_after(program, transfers, 0)
+}
+
+// The first entries are scalar functions checked by the image reader.
+pub(super) fn lower_after(program: &mut Program, transfers: HashSet<BindingId>, compiled: usize) {
     let mut needed = program.first_dynamic_array_span().is_some();
     let mut node = 0;
     let mut binding = 0;
@@ -74,11 +79,14 @@ pub(super) fn lower(program: &mut Program, transfers: HashSet<BindingId>) {
         transfers,
         node,
         binding,
-        base: program.function_definitions.len(),
-        arguments: program
-            .function_definitions
-            .iter()
-            .map(FunctionDefinition::argument_ownership)
+        base: compiled + program.function_definitions.len(),
+        arguments: std::iter::repeat_n(ArgumentOwnership::Owned, compiled)
+            .chain(
+                program
+                    .function_definitions
+                    .iter()
+                    .map(FunctionDefinition::argument_ownership),
+            )
             .collect(),
         types: program.type_definitions.clone(),
         functions: vec![],
@@ -261,6 +269,7 @@ impl Lowerer {
         let id = FunctionId(self.base + self.functions.len());
         let name = format!("$ownership{}", id.0);
         self.functions.push(FunctionDefinition {
+            is_const: false,
             external: None,
             lowering: Some(kind),
             generic_origin: None,

@@ -131,6 +131,7 @@ impl Lowerer {
         let id = FunctionId(self.base + self.functions.len());
         let name = format!("$attempt{}", id.0);
         self.functions.push(FunctionDefinition {
+            is_const: false,
             external: None,
             lowering: Some(LoweringKind::StopCapture),
             generic_origin: None,

@@ -35,6 +35,12 @@ struct Limits {
 }
 
 #[derive(Serialize)]
+struct ConstantEvaluation {
+    id: usize,
+    evaluation_steps: usize,
+}
+
+#[derive(Serialize)]
 struct Report<'a> {
     schema: &'static str,
     route: &'a str,
@@ -45,6 +51,8 @@ struct Report<'a> {
     sources: CheckedSources,
     limits: Limits,
     operations: BTreeSet<&'static str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    constant_evaluations: Vec<ConstantEvaluation>,
 }
 
 impl Report<'_> {
@@ -72,6 +80,13 @@ impl Report<'_> {
         for operation in &self.operations {
             writeln!(out, "operation\t{operation}")?;
         }
+        for entry in &self.constant_evaluations {
+            writeln!(
+                out,
+                "constant_evaluation\t{}\t{}",
+                entry.id, entry.evaluation_steps
+            )?;
+        }
         Ok(())
     }
 }
@@ -93,7 +108,7 @@ pub(crate) fn inspect(args: Vec<String>) -> Result<(), String> {
             bytes: &mut image_bytes,
         })
     })?;
-    let (format_version, semantics_version, sources, limits, operations) = match &code {
+    let (format_version, semantics_version, sources, limits, operations, constants) = match &code {
         Code::Ir(i) => (
             i.format_version(),
             i.semantics_version(),
@@ -104,6 +119,7 @@ pub(crate) fn inspect(args: Vec<String>) -> Result<(), String> {
                 array_heap_limit: i.program().array_heap_limit,
             },
             i.operations(),
+            i.program().constant_definitions.as_slice(),
         ),
         Code::Vm(i) => (
             i.format_version(),
@@ -115,8 +131,19 @@ pub(crate) fn inspect(args: Vec<String>) -> Result<(), String> {
                 array_heap_limit: i.program().array_heap_limit,
             },
             i.operations(),
+            i.constants(),
         ),
     };
+    // Match emit-ir by declaration ID while keeping constant names and values out of the report.
+    let constant_evaluations = constants
+        .iter()
+        .filter_map(|constant| {
+            Some(ConstantEvaluation {
+                id: constant.id,
+                evaluation_steps: constant.evaluation_steps?,
+            })
+        })
+        .collect();
     let report = Report {
         schema: "cerune-image-inspection-v1",
         route,
@@ -127,6 +154,7 @@ pub(crate) fn inspect(args: Vec<String>) -> Result<(), String> {
         sources: CheckedSources::from(sources),
         limits,
         operations,
+        constant_evaluations,
     };
     let mut out = io::stdout().lock();
     if json {

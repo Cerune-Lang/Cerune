@@ -25,6 +25,7 @@ pub(super) fn validate_declarations(compilation: &Compilation) -> Result<(), Dia
         let d = pending.remove(f.name.as_str()).ok_or_else(mismatch)?;
         if f.span != d.span()
             || f.name_span != d.name_span()
+            || f.is_const != d.is_const()
             || f.generic_parameters.is_empty() == d.is_generic()
         {
             return Err(mismatch());

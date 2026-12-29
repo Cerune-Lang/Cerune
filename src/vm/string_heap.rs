@@ -56,6 +56,7 @@ mod lifetime_tests {
                 &mut heap,
                 &mut crate::runtime::array_heap::ArrayHeap::new(code.array_heap_limit),
                 &mut crate::vm::ExecutionInput {
+                    steps: (),
                     trace: None,
                     calls: None,
                     fail_frame_after: None,

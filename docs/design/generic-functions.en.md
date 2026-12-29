@@ -118,7 +118,9 @@ Parameter names cannot repeat or collide with built-in types, types/functions/co
 
 Instantiation substitutes parameter, return, and body type annotations, then applies ordinary function checking. A body containing `a + b` may work for i64 but fails for string, which has no concatenation. Use `convert<T>(value)` for conversions to a type parameter. `T(value)` and `T { ... }` are not construction syntax for type parameters.
 
-Unused templates produce no executable functions. Their syntax and generic declarations are checked, but unused bodies are not guaranteed to be fully type-checked. Module name resolution and visibility checks still run during loading. A call skipped by runtime short-circuiting is still instantiated and checked. Calls from constant expressions remain prohibited.
+The compiler checks syntax and generic parameter declarations for every template. It resolves names and checks visibility when loading modules. It generates a function and checks the entire body when it instantiates a template with concrete types or lengths. This includes calls skipped by short circuiting at runtime.
+
+In the opening example, the `const N` parameter of `first<T, const N: i64>` receives an array length. The development compiler lets you compute that length with [`const fn`](constants.en.md) and name the result `COUNT`. The program calls `first::<string, COUNT>` at runtime. To call your own function in a constant initializer with the development compiler, declare it with `const fn` and specify concrete numeric or Boolean types for its arguments and result.
 
 Type/length arguments are compile-time information. Ordinary value arguments evaluate once, left to right; skipping a call through short-circuiting also skips its arguments. Parameters/results retain value-copy semantics, so changing an array or product copy cannot modify the caller's value. String bytes and immutability, exact numeric conversions, and failure conditions are unchanged.
 

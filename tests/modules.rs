@@ -1114,10 +1114,64 @@ fn function_declarations_keep_visibility_source_names_and_entry_identity() {
 }
 
 #[test]
+fn imported_const_fn_keeps_visibility_and_resolved_call_target() {
+    use cerune_lang::ast::{ExprKind, Item};
+    let w = Workspace::new();
+    w.put(
+        "sizes.ceru",
+        "const fn hidden(x:i64)->i64{return x+1;} pub const fn size(x:i64)->i64{return hidden(x);}",
+    );
+    w.put("api.ceru", r#"pub import "sizes.ceru" as sizes;"#);
+    let entry = w.put(
+        "entry.ceru",
+        r#"import "api.ceru" as api; const N:i64=api::sizes::size(2); data:[i64; N]=[1,2,3];"#,
+    );
+    let c = modules::load(&entry).unwrap();
+    let [
+        Item::ConstantDefinition(n),
+        Item::Statement(_),
+        Item::FunctionDefinition(hidden),
+        Item::FunctionDefinition(size),
+    ] = c.program.items.as_slice()
+    else {
+        panic!("expected a constant, a binding and two functions");
+    };
+    let ExprKind::Call { name, .. } = &n.value.kind else {
+        panic!("expected a direct call");
+    };
+    assert!(hidden.is_const && size.is_const);
+    assert_eq!(name, &size.name);
+    let declarations = c.function_declarations();
+    assert!(declarations.iter().all(|f| f.is_const() && !f.is_entry()));
+    assert_eq!(declarations[0].resolved_name(), hidden.name);
+    assert!(!declarations[0].is_public());
+    assert_eq!(declarations[1].resolved_name(), size.name);
+    assert!(declarations[1].is_public());
+    assert_eq!(
+        c.to_ir().unwrap().constant_definitions[0]
+            .array_length_uses
+            .len(),
+        1
+    );
+
+    let bad = w.put(
+        "bad.ceru",
+        r#"import "sizes.ceru" as sizes; const N:i64=sizes::hidden(2);"#,
+    );
+    let err = modules::load(&bad).unwrap_err();
+    assert!(
+        err.diagnostic
+            .message()
+            .contains("private function `sizes::hidden`")
+    );
+}
+
+#[test]
 fn nonmodular_declarations_keep_existing_anonymous_ir_and_private_visibility() {
     let c = modules::from_source("fn f(x:f64)->f64{return x;}").unwrap();
     let decl = &c.function_declarations()[0];
     assert_eq!(decl.name(), "f");
+    assert!(!decl.is_const());
     assert_eq!(decl.resolved_name(), "f");
     assert!(decl.is_entry());
     assert!(!decl.is_public());

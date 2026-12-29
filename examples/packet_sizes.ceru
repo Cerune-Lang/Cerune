@@ -1,23 +1,26 @@
 const HEADER: i64 = 2;
 const BLOCK: i64 = 4;
 
-// ペイロードが0〜3バイトなら、ヘッダを加えても最大2ブロックです。
-const TABLE: [i64; 4] = [
-    if HEADER + 0 <= BLOCK { BLOCK } else { 2 * BLOCK },
-    if HEADER + 1 <= BLOCK { BLOCK } else { 2 * BLOCK },
-    if HEADER + 2 <= BLOCK { BLOCK } else { 2 * BLOCK },
-    if HEADER + 3 <= BLOCK { BLOCK } else { 2 * BLOCK },
-];
+// 余りがあれば、もう1ブロック使います。
+const fn block_count(full: i64, has_remainder: bool) -> i64 {
+    return if has_remainder { full + 1 } else { full };
+}
 
-// 実行時は必要なブロック数を切り上げ、末尾の埋め合わせを含む長さを求めます。
-fn packet_size(payload: i64) -> i64 {
-    blocks: i64 = (HEADER + payload + BLOCK - 1) / BLOCK;
+const fn packet_size(payload: i64) -> i64 {
+    total: i64 = HEADER + payload;
+    blocks: i64 = block_count(total / BLOCK, total % BLOCK != 0);
     return blocks * BLOCK;
 }
 
+// コンパイル時に、ペイロードが0〜3バイトのときの送信長を表にします。
+const TABLE: [i64; 4] = [packet_size(0), packet_size(1), packet_size(2), packet_size(3)];
 print(TABLE);
+
+// 実行時に同じ関数を呼び、4件すべてを表と照合します。
 mut matches: bool = true;
 for (payload: i64, expected: i64 in TABLE) {
-    if packet_size(payload) != expected { matches = false; }
+    if packet_size(payload) != expected {
+        matches = false;
+    }
 }
 print(matches);

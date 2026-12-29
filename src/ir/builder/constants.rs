@@ -1,11 +1,45 @@
 use super::*;
 use crate::{source::Span, vm::Value};
 
+pub(in crate::ir) fn initializer_function(
+    id: FunctionId,
+    statement: NodeId,
+    span: Span,
+    initializer: Expr,
+) -> FunctionDefinition {
+    FunctionDefinition {
+        is_const: false,
+        external: None,
+        lowering: None,
+        generic_origin: None,
+        id,
+        name: "constant_evaluation".into(),
+        parameters: Vec::new(),
+        return_type: ReturnType::Value(initializer.ty.clone()),
+        span,
+        body: vec![Statement {
+            id: statement,
+            span: initializer.span,
+            kind: StatementKind::Return {
+                value: Some(initializer),
+            },
+        }],
+    }
+}
+
 impl Builder<'_> {
-    pub(super) fn prepare_constants(&self) -> Result<(), Diagnostic> {
+    pub(super) fn prepare_constants(&mut self) -> Result<(), Diagnostic> {
+        let count = self.constant_sources.len();
         let mut dependencies = Vec::new();
-        for definition in &self.constant_sources {
-            let mut pending = vec![&definition.value];
+        for index in 0..count + self.constant_functions.len() {
+            let function = index >= count;
+            let mut pending = if function {
+                let mut inputs = const_function_inputs(self.constant_functions[index - count])?;
+                inputs.reverse();
+                inputs
+            } else {
+                vec![&self.constant_sources[index].value]
+            };
             let mut references = Vec::new();
             let mut steps = 0;
             while let Some(expr) = pending.pop() {
@@ -15,6 +49,9 @@ impl Builder<'_> {
                         "constant expression expansion exceeds 100000 nodes",
                         expr.span,
                     ));
+                }
+                if function {
+                    constant_functions::scalar_expression(expr, self.model)?;
                 }
                 match &expr.kind {
                     ast::ExprKind::BorrowSlice(_) => {
@@ -57,7 +94,14 @@ impl Builder<'_> {
                     ast::ExprKind::Call {
                         name, arguments, ..
                     } => {
-                        if !matches!(name.as_str(), "byte_len" | "array_len" | "concat") {
+                        if let Some(index) = self.constant_indices.get(name.as_str()) {
+                            references.push((count + index, expr.span));
+                        } else if function {
+                            return Err(Diagnostic::new(
+                                "const fn can only call another const fn",
+                                expr.span,
+                            ));
+                        } else if !matches!(name.as_str(), "byte_len" | "array_len" | "concat") {
                             return Err(Diagnostic::new(
                                 "function calls are not allowed in constant expressions",
                                 expr.span,
@@ -108,9 +152,20 @@ impl Builder<'_> {
             }
             dependencies.push(references);
         }
-        let order = constant_order(&dependencies, |id| &self.constant_sources[id].name)?;
+        let order = constant_order(&dependencies, |id| {
+            if id < count {
+                Some(&self.constant_sources[id].name)
+            } else {
+                Some(&self.constant_functions[id - count].name)
+            }
+        })?;
         for id in order {
-            self.build_constant(id, self.constant_sources[id].name_span)?;
+            if id < count {
+                self.build_constant(id, self.constant_sources[id].name_span)?;
+            } else {
+                let body = self.build_function(self.constant_functions[id - count])?;
+                self.constant_bodies.insert(body.id, body);
+            }
         }
         Ok(())
     }
@@ -168,46 +223,71 @@ impl Builder<'_> {
                 array_heap_limit: super::super::DEFAULT_ARRAY_HEAP_LIMIT,
                 constant_definitions: Vec::new(),
                 type_definitions: types,
-                function_definitions: vec![FunctionDefinition {
-                    external: None,
-                    lowering: None,
-                    generic_origin: None,
-                    id: FunctionId(0),
-                    name: "constant_evaluation".into(),
-                    parameters: Vec::new(),
-                    return_type: ReturnType::Value(ty.clone()),
-                    span: source.span,
-                    body: vec![Statement {
-                        id: self.allocate_node_id(),
-                        span: source.value.span,
-                        kind: StatementKind::Return {
-                            value: Some(initializer.clone()),
-                        },
-                    }],
-                }],
+                function_definitions: vec![initializer_function(
+                    FunctionId(0),
+                    self.allocate_node_id(),
+                    source.span,
+                    initializer.clone(),
+                )],
                 statements: Vec::new(),
             };
+            let has_calls = constant_functions::attach(&mut program, &self.constant_bodies)?;
             super::super::aggregates::lower(&mut program)?;
             super::super::ownership::lower(&mut program, Default::default());
             let bytecode = crate::bytecode::lower(&program)?;
-            let evaluated = crate::vm::evaluate_constant(&bytecode).map_err(|error| {
-                let function_id = error.function_id().unwrap_or(0);
-                let instruction =
-                    &bytecode.functions[function_id].instructions[error.instruction_index()];
-                let span = match instruction.origin {
-                    crate::bytecode::InstructionOrigin::Source { span, .. } => span,
-                    _ => source.value.span,
-                };
-                let reason = crate::runtime::FailureCode::from_vm(error.kind())
-                    .map_or_else(|| format!("{:?}", error.kind()), |code| code.name().into());
-                Diagnostic::new(
-                    format!("constant {} evaluation failed: {reason}", source.name),
-                    span,
+            let (evaluated, evaluation_steps) = if has_calls {
+                let (value, steps) = crate::vm::evaluate_constant_with_limit(
+                    &bytecode,
+                    constant_functions::STEP_LIMIT,
                 )
-            })?;
+                .map_err(|error| {
+                    let function = &bytecode.functions[error.function_id];
+                    let span = match function.instructions[error.instruction_index].origin {
+                        crate::bytecode::InstructionOrigin::Source { span, .. } => span,
+                        _ => source.value.span,
+                    };
+                    let reason = match &error.cause {
+                        Some(e) => crate::runtime::FailureCode::from_vm(e.kind())
+                            .map_or_else(|| format!("{:?}", e.kind()), |code| code.name().into()),
+                        None => format!(
+                            "constant evaluation exceeds {} instructions",
+                            constant_functions::STEP_LIMIT
+                        ),
+                    };
+                    Diagnostic::new(
+                        format!(
+                            "constant {} evaluation failed: {reason} in {} after {} steps{}",
+                            source.name,
+                            bytecode.functions[error.source_function_id].name,
+                            error.steps,
+                            constant_functions::describe_calls(&error.call_sites)
+                        ),
+                        span,
+                    )
+                })?;
+                (value, Some(steps))
+            } else {
+                let value = crate::vm::evaluate_constant(&bytecode).map_err(|error| {
+                    let function_id = error.function_id().unwrap_or(0);
+                    let instruction =
+                        &bytecode.functions[function_id].instructions[error.instruction_index()];
+                    let span = match instruction.origin {
+                        crate::bytecode::InstructionOrigin::Source { span, .. } => span,
+                        _ => source.value.span,
+                    };
+                    let reason = crate::runtime::FailureCode::from_vm(error.kind())
+                        .map_or_else(|| format!("{:?}", error.kind()), |code| code.name().into());
+                    Diagnostic::new(
+                        format!("constant {} evaluation failed: {reason}", source.name),
+                        span,
+                    )
+                })?;
+                (value, None)
+            };
             let value = self.freeze(evaluated.clone(), &ty, source.value.span);
             self.constant_cache.borrow_mut()[id] = Some((
                 super::super::ConstantDefinition {
+                    evaluation_steps,
                     array_length_uses: Vec::new(),
                     id,
                     name: source.name.clone(),
@@ -285,10 +365,11 @@ impl Builder<'_> {
 // Each caller has already checked the declaration index at every use.
 pub(in crate::ir) fn constant_order<'a>(
     dependencies: &[Vec<(usize, Span)>],
-    name: impl Fn(usize) -> &'a str,
+    source_name: impl Fn(usize) -> Option<&'a str>,
 ) -> Result<Vec<usize>, Diagnostic> {
     // ホストの呼出しスタックを使わず、参照順に循環と深さを検査します。
     let mut states = vec![0; dependencies.len()];
+    let mut depths = vec![0; dependencies.len()];
     let mut order = Vec::new();
     for root in 0..dependencies.len() {
         if states[root] != 0 {
@@ -299,6 +380,20 @@ pub(in crate::ir) fn constant_order<'a>(
         while let Some(&(id, next)) = stack.last() {
             if next == dependencies[id].len() {
                 stack.pop();
+                // A dependency may already have been visited from another root.
+                // Count its full path and skip compiler-generated if helpers.
+                let level = usize::from(source_name(id).is_some());
+                depths[id] = level;
+                for &(child, span) in &dependencies[id] {
+                    let depth = level + depths[child];
+                    if depth > 128 {
+                        return Err(Diagnostic::new(
+                            "constant dependency depth exceeds 128",
+                            span,
+                        ));
+                    }
+                    depths[id] = depths[id].max(depth);
+                }
                 states[id] = 2;
                 order.push(id);
                 continue;
@@ -307,18 +402,15 @@ pub(in crate::ir) fn constant_order<'a>(
             let (dependency, span) = dependencies[id][next];
             if states[dependency] == 1 {
                 return Err(Diagnostic::new(
-                    format!("cyclic constant reference to {}", name(dependency)),
+                    format!(
+                        "cyclic constant reference to {}",
+                        source_name(dependency).unwrap_or("if expression")
+                    ),
                     span,
                 ));
             }
             if states[dependency] == 2 {
                 continue;
-            }
-            if stack.len() >= 128 {
-                return Err(Diagnostic::new(
-                    "constant dependency depth exceeds 128",
-                    span,
-                ));
             }
             states[dependency] = 1;
             stack.push((dependency, 0));

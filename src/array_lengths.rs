@@ -1,6 +1,6 @@
 //! 配列型の定数長を、既存の定数評価器で確定してから通常の型検査へ渡します。
 use crate::{ast::*, diagnostic::Diagnostic, source::Span};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(crate) struct LengthUse {
     pub length: usize,
@@ -10,15 +10,7 @@ pub(crate) struct LengthUse {
 
 /// 元のASTは保持し、生成経路へ渡すコピーだけを数値の長さへ解決します。
 pub(crate) fn resolve(program: &Program) -> Result<(Program, Vec<LengthUse>), Diagnostic> {
-    let mut resolver = Resolver {
-        source: program,
-        local_names: Vec::new(),
-        constants: HashMap::new(),
-        types: HashMap::new(),
-        lengths: HashMap::new(),
-        stack: Vec::new(),
-        uses: Vec::new(),
-    };
+    let mut resolver = resolver(program);
     let mut output = program.clone();
     for item in &mut output.items {
         resolver.item(item)?;
@@ -42,8 +34,24 @@ pub(crate) fn resolve_type(
     Ok(resolver.uses)
 }
 fn resolver(program: &Program) -> Resolver<'_> {
+    let mut constant_names = HashSet::new();
+    let mut declarations = HashMap::new();
+    for item in &program.items {
+        match item {
+            Item::ConstantDefinition(d) => {
+                constant_names.insert(d.name.as_str());
+            }
+            Item::FunctionDefinition(f) => {
+                declarations.insert(f.name.as_str(), f);
+            }
+            _ => {}
+        }
+    }
     Resolver {
         source: program,
+        constant_names,
+        declarations,
+        functions: HashSet::new(),
         local_names: Vec::new(),
         constants: HashMap::new(),
         types: HashMap::new(),
@@ -55,6 +63,9 @@ fn resolver(program: &Program) -> Resolver<'_> {
 
 struct Resolver<'a> {
     source: &'a Program,
+    constant_names: HashSet<&'a str>,
+    declarations: HashMap<&'a str, &'a FunctionDefinition>,
+    functions: HashSet<&'a str>,
     local_names: Vec<String>,
     constants: HashMap<String, ConstantDefinition>,
     types: HashMap<String, TypeDefinition>,
@@ -86,7 +97,7 @@ impl Resolver<'_> {
             return Ok(*value);
         }
         self.constant(name, span)?;
-        // 完了済みの依存だけを宣言順に並べます。実行文・関数は評価器へ渡しません。
+        // 長さの計算に使う定数、型、定数関数をソースの宣言順に並べます。
         let mut items = Vec::new();
         for item in &self.source.items {
             match item {
@@ -94,6 +105,9 @@ impl Resolver<'_> {
                     if let Some(d) = self.constants.get(&d.name) {
                         items.push(Item::ConstantDefinition(d.clone()));
                     }
+                }
+                Item::FunctionDefinition(f) if self.functions.contains(f.name.as_str()) => {
+                    items.push(Item::FunctionDefinition(f.clone()));
                 }
                 Item::TypeDefinition(d) => {
                     if let Some(d) = self.types.get(&d.name) {
@@ -160,6 +174,80 @@ impl Resolver<'_> {
         self.stack.pop();
         self.constants.insert(name.to_owned(), definition);
         Ok(())
+    }
+
+    // 定数関数の引数とローカル変数は定数名と重複できないため、宣言された定数だけをたどります。
+    fn include_const_fn(&mut self, name: &str, span: Span) -> Result<bool, Diagnostic> {
+        if self.functions.contains(name) {
+            return Ok(true);
+        }
+        let Some(&function) = self.declarations.get(name) else {
+            // 総称関数の長さ引数は wrapping_add などを演算子に変換する前に調べることがあります。
+            return Ok(crate::types::WrappingOp::from_name(name).is_some());
+        };
+        if !function.is_const {
+            return Ok(false);
+        }
+        self.enter(format!("const fn {name}"), span)?;
+        let mut pending = crate::ir::builder::const_function_inputs(function)?;
+        pending.reverse();
+        let mut budget = 100_000;
+        while let Some(expr) = pending.pop() {
+            if budget == 0 {
+                return Err(Diagnostic::new(
+                    "constant expression expansion exceeds 100000 nodes",
+                    expr.span,
+                ));
+            }
+            budget -= 1;
+            match &expr.kind {
+                ExprKind::Variable(name) => {
+                    if self.constant_names.contains(name.as_str()) {
+                        self.constant(name, expr.span)?;
+                    }
+                }
+                ExprKind::Call {
+                    name, arguments, ..
+                } => {
+                    if !self.include_const_fn(name, expr.span)? {
+                        return Err(Diagnostic::new(
+                            "const fn can only call another const fn",
+                            expr.span,
+                        ));
+                    }
+                    pending.extend(arguments.iter().rev());
+                }
+                ExprKind::Conditional {
+                    condition,
+                    then_value,
+                    else_value,
+                    ..
+                } => {
+                    pending.push(else_value);
+                    pending.push(then_value);
+                    pending.push(condition);
+                }
+                ExprKind::Convert { target, value, .. } => {
+                    crate::ir::builder::check_const_scalar(target)?;
+                    pending.push(value);
+                }
+                ExprKind::Unary { value, .. } => pending.push(value),
+                ExprKind::Binary { left, right, .. } | ExprKind::Logical { left, right, .. } => {
+                    pending.push(right);
+                    pending.push(left);
+                }
+                ExprKind::Boolean(_) | ExprKind::Integer(_) | ExprKind::Float { .. } => {}
+                _ => {
+                    return Err(Diagnostic::new(
+                        "const fn expressions require numbers or bool",
+                        expr.span,
+                    ));
+                }
+            }
+        }
+        self.stack.pop();
+        self.functions.insert(&function.name);
+        Ok(true)
     }
 
     fn named_type(&mut self, name: &str, span: Span) -> Result<(), Diagnostic> {
@@ -293,7 +381,9 @@ impl Resolver<'_> {
             ExprKind::Call {
                 name, arguments, ..
             } => {
-                if !matches!(name.as_str(), "byte_len" | "array_len" | "concat") {
+                if !matches!(name.as_str(), "byte_len" | "array_len" | "concat")
+                    && !self.include_const_fn(name, expr.span)?
+                {
                     return Err(Diagnostic::new(
                         "function calls are not allowed in constant expressions",
                         expr.span,

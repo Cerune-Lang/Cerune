@@ -191,7 +191,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | --- | --- |
 | [constants.ceru](constants.ceru) | u64の上限、文字列、f32・構造体・配列の定数、コピーと短絡評価 |
 | [standard_constants.ceru](standard_constants.ceru) | 標準定数を使って秒針の角度と1分間の記録に必要なバイト数を計算する |
-| [packet_sizes.ceru](packet_sizes.ceru) | 2バイトのヘッダに0〜3バイトのペイロードを加え、末尾を埋めて4バイトの倍数にした送信長を `if` 式で表にする |
+| [packet_sizes.ceru](packet_sizes.ceru) | 開発版の `const fn` で送信長を4バイトの倍数に切り上げて表にし、実行時にも同じ関数で確かめる |
 | [modules/constants.ceru](modules/constants.ceru) | 非公開の補正定数から計算した公開設定をimportして利用 |
 
 ### 構造体の更新式

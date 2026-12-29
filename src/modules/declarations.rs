@@ -11,6 +11,7 @@ pub struct FunctionDeclaration {
     public: bool,
     entry: bool,
     generic: bool,
+    is_const: bool,
 }
 
 impl FunctionDeclaration {
@@ -28,6 +29,7 @@ impl FunctionDeclaration {
             public,
             entry,
             generic: !f.generic_parameters.is_empty(),
+            is_const: f.is_const,
         }
     }
     pub fn name(&self) -> &str {
@@ -50,6 +52,9 @@ impl FunctionDeclaration {
     }
     pub fn is_generic(&self) -> bool {
         self.generic
+    }
+    pub fn is_const(&self) -> bool {
+        self.is_const
     }
 }
 

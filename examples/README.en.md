@@ -191,7 +191,7 @@ Ordinary integer overflow stops execution. [wrapping.ceru](wrapping.ceru) detect
 | --- | --- |
 | [constants.ceru](constants.ceru) | u64 limits, strings, f32/struct/array constants, independent copies, and short circuiting |
 | [standard_constants.ceru](standard_constants.ceru) | Use standard constants to calculate the angle of a second hand and the storage for one minute of readings |
-| [packet_sizes.ceru](packet_sizes.ceru) | Use `if` expressions to tabulate packet lengths for a 2-byte header and 0–3 payload bytes, padded to a multiple of 4 bytes |
+| [packet_sizes.ceru](packet_sizes.ceru) | Use `const fn` in a development build to round packet sizes up to multiples of four and check the table with the same function at runtime |
 | [modules/constants.ceru](modules/constants.ceru) | Import public settings computed using a private calibration constant |
 
 ### Product update expressions
