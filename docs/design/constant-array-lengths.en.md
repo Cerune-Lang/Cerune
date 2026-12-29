@@ -87,10 +87,10 @@ For a zero, negative, noninteger or out-of-range length, the diagnostic points t
 | --- | --- |
 | Types and expressions | The dependency chain through types, constants and functions, the depth of type computation and the depth of an expression each have a limit of 128. An expanded length expression may use 100,000 nodes per declaration. |
 | One aggregate type | At most 100,000 scalar units after expansion. For an array, multiply the scalar count of one element by the length. For `[[i64; 3]; 2]`, this gives `3 × 2 = 6`. Records add field counts, with an empty record counting as one. Enums include the tag and storage for all variants. Each string counts as one regardless of byte length. |
-| One array used by a `const fn` | At most 100,000 elements across all levels, computed from the type. For `[[i64; 3]; 2]`, two rows and six inner elements give eight. |
+| One value used by a `const fn` | Up to 100,000 record fields and fixed array elements in total across all levels. For `[[i64; 3]; 2]`, two rows and six inner elements give eight. The [temperature `Packet`](constants.en.md#keep-the-last-two-temperatures-in-a-packet) has three fields and two elements in the readings array, for a total of five. |
 | One initializer that calls a `const fn` | At most 100,000 bytecode instructions, including those in called functions. The sum of array lengths along the indices of all element assignments also has a limit of 100,000. For `a` of type `[[i64; 3]; 2]`, each `a[i][j] = x;` adds `2 + 3 = 5`. |
 
-The same type limits apply to named constants, literals and `infer`. These counts bound the compiler's work on types. Runtime memory usage is measured in bytes. The [packet offset example](constants.en.md#how-much-work-can-one-initializer-perform) shows how to count array updates and instructions.
+The same type limits apply to named constants, literals and `infer`. These counts bound the compiler's work on types. Runtime memory usage is measured in bytes. The [packet examples](constants.en.md#how-much-work-can-one-initializer-perform) show how to count array updates, record fields constructed or copied, and instructions.
 
 The original AST retains the constant name and source `Span`. Along with each constant's initializer and result, Cerune IR shows the position of `COUNT` in a type as `array-length %COUNT@ID => 3 [source=… bytes=…]`. Every executor and code generator uses the length computed at compile time. This information provides a read-only view of the calculation.
 
