@@ -369,3 +369,102 @@ fn saved_nested_writes_stop_at_the_array_update_limit() {
         assert_eq!(error, "constant array update limit exceeded");
     }
 }
+
+fn previous_expression(image: &Json, key: &str) -> Json {
+    let mut constant = image["constants"][0].clone();
+    let fields = constant.as_object_mut().unwrap();
+    let expression = fields.remove("match_expression").unwrap();
+    fields.insert(key.into(), expression);
+    constant
+}
+
+#[test]
+fn saved_match_arguments_recompute_the_selection_and_call_steps() {
+    let definitions = "const fn inc(n:i64)->i64 { return n+1; } enum T{A{x:i64},B}";
+    let choice = "match(T::A{x:2}){T::A{x:n} if n>0=>n,T::A{x:_}=>1,T::B{}=>0,}";
+
+    // Naming the match result keeps the old format. Only inc(PICK) has a step count.
+    let (old_ir, old_vm) = images(&format!(
+        "{definitions} const PICK:i64={choice}; const SIZE:i64=inc(PICK); print(SIZE);"
+    ));
+    assert_eq!(old_ir["format_version"], IR_CONSTANT_FUNCTIONS);
+    assert_eq!(old_vm["vm_format_version"], VM_CONSTANT_FUNCTIONS);
+    assert_eq!(old_ir["constants"], old_vm["constants"]);
+    assert!(old_ir["constants"][0].get("evaluation_steps").is_none());
+    let call_steps = old_ir["constants"][1]["evaluation_steps"].as_u64().unwrap();
+
+    let (ir, vm) = save(&format!(
+        "{definitions} const SIZE:i64=inc({choice}); print(SIZE);"
+    ));
+    let source = load_ir(&ir[..]).unwrap();
+    let machine = load_vm(&vm[..]).unwrap();
+    assert_eq!(source.format_version(), IR_MATCH_ARGUMENTS);
+    assert_eq!(machine.format_version(), VM_MATCH_ARGUMENTS);
+    assert_eq!(source.program().constant_definitions, machine.constants());
+    assert_eq!(ir_executor::run(source.program()).unwrap(), "3\n");
+    assert_eq!(crate::run_bytecode(machine.program()).unwrap(), "3\n");
+    let steps = machine.constants()[0].evaluation_steps.unwrap();
+    assert!(steps as u64 > call_steps);
+
+    let argument = "/constants/0/match_expression/4/call/arguments/0/4/call";
+    for (bytes, version, previous, payload) in [
+        (
+            ir,
+            "/format_version",
+            IR_CONSTANT_FUNCTIONS,
+            "/functions/5/body/0/4/bind/5/4/construct/fields/1/value/4/i64",
+        ),
+        (
+            vm,
+            "/vm_format_version",
+            VM_CONSTANT_FUNCTIONS,
+            "/functions/5/body/instructions/1/2/i64",
+        ),
+    ] {
+        let image: Json = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(image.pointer(argument).unwrap()["name"], "$match_bind5");
+        reject_edits(
+            &image,
+            &[
+                (version, json!(previous)),
+                ("/constants/0", previous_expression(&image, "expression")),
+                ("/constants/0/value/4/value", json!(4)),
+                ("/constants/0/evaluation_steps", Json::Null),
+                ("/constants/0/evaluation_steps", json!(call_steps)),
+                ("/constants/0/evaluation_steps", json!(steps + 1)),
+                (&format!("{argument}/id"), json!(1)),
+                (payload, json!(3)),
+            ],
+        );
+    }
+}
+
+#[test]
+fn skipped_match_argument_checks_the_guard_without_dividing_by_zero() {
+    let (ir, vm) = images(
+        "const fn divide(n:i64)->i64 { return 10 / n; }
+         enum T{A{x:i64},B}
+         const SAFE:i64=if true { 9 } else {
+             divide(match(T::B{}){T::A{x:n} if n>0=>n,T::A{x:_}=>1,T::B{}=>0,})
+         };
+         print(SAFE);",
+    );
+    assert_eq!(ir["constants"], vm["constants"]);
+    assert_eq!(ir["constants"][0]["value"][4]["value"], 9);
+    // Field 0 is the tag. Even a skipped guard must read x from field 1.
+    for (image, field) in [
+        (&ir, "/functions/1/body/0/4/bind/5/4/field/field"),
+        (&vm, "/functions/1/body/instructions/1/2/field/field"),
+    ] {
+        reject_edits(
+            image,
+            &[
+                (field, json!(0)),
+                (
+                    "/constants/0",
+                    previous_expression(image, "checked_expression"),
+                ),
+            ],
+        );
+    }
+}

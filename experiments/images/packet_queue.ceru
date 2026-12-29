@@ -4,14 +4,22 @@ type Packet {
     payload: [u8]
 }
 
-const fn header(number: u8, length: i64) -> [u8; 2] {
-    return [number, u8(length)];
+enum Transfer {
+    Fresh,
+    Resume { next: i64 },
+}
+
+const fn header(number: i64, length: i64) -> [u8; 2] {
+    return [u8(number), u8(length)];
 }
 
 const AB: [u8; 2] = [65u8, 66u8];
 const C: [u8; 1] = [67u8];
-const FIRST: [u8; 2] = header(7u8, array_len(AB));
-const SECOND: [u8; 2] = header(8u8, array_len(C));
+const FIRST: [u8; 2] = header(match (Transfer::Resume { next: 7 }) {
+    Transfer::Fresh {} => 1,
+    Transfer::Resume { next: n } => n,
+}, array_len(AB));
+const SECOND: [u8; 2] = header(8, array_len(C));
 first: = Packet { header: FIRST, payload: array_copy(AB) };
 second: = Packet { header: SECOND, payload: array_copy(C) };
 
