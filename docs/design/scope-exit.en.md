@@ -48,7 +48,12 @@ Cerune programs can copy a connection name or a slot number. Closing the resourc
 | A scoped construct such as `using` | Each resource type needs a known operation to run when leaving the block. |
 | Automatic cleanup at the end of an owner's lifetime (RAII) | A single owner releases the resource. Transferring ownership passes that duty to the new owner. |
 
-The development compiler accepts `defer` with existing functions. Each registration schedules a call. Registering twice with the same connection name schedules two calls. When returning a connection, decide who will close it after the handoff. [Issue #672](https://github.com/Cerune-Lang/Cerune/issues/672) tracks ownership transfer, detection of double release and reuse after release, and who waits for a cancelled operation to finish.
+The development compiler schedules one call per `defer` registration. Saving only a name can close a newer connection opened under that name before exit. Save a [close ticket](tcp-client.en.md#handing-a-connection-to-another-function) to guard against reuse. After transfer, a deferred close with the previous ticket returns `PermissionDenied` and the new holder can continue communicating.
+
+## When cleanup fails
+
+- The [file test](../../tests/file_io/mod.rs) prints 7 and schedules a save of `abc` followed by printing 9 before returning 8. If the write fails after one byte and close also fails, the output remains 7 and the file contains `a`. The record shows `WriteFailed` and `cleanup=failed`. The call points to the user's `defer` statement and the stop points to the write instruction in `std:fs`.
+- In the [FFI test](../../tests/modules/ffi.rs), a deferred function copies a C buffer and releases it. If the call returns −7 and release returns −9, `CallFailed` retains both codes. Once the function returns, the next deferred call can read the release count.
 
 ## Passing an array
 

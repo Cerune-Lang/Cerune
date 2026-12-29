@@ -22,7 +22,7 @@ The configuration is limited to 65,536 bytes. Omit a byte limit or use `null` to
 | Send | Writes in order and reports the byte count accepted by the local OS. A short write continues at the first unsent byte. Peer receipt or storage requires an application-level acknowledgement. |
 | `receive(max)` | Returns after the first read with data. With a maximum of 100, three available bytes let the client reply while the peer keeps the connection open. TCP can split a message across multiple reads. |
 | `receive_exact(count)` | Joins TCP fragments until the requested count is reached. EOF, timeout or error returns the confirmed prefix. An exact-length read finishes without probing the next byte. A later positive-length read can discover EOF. |
-| Disconnect | Closes the local socket. An explicit connect using the same name starts a fresh stream. |
+| Disconnect | Before a ticket is claimed, closes the local socket. An explicit connect using the same name starts a fresh stream. |
 
 The runtime checks permissions and byte limits before socket access. A short transfer or interruption uses the time remaining from the original operation. Empty transfers consume zero bytes. Once a read encounters EOF, later reads report EOF and the client can still send to the peer.
 
@@ -37,6 +37,39 @@ In the development version of [echo.ceru](../../examples/network/echo.ceru), `ma
 Pass the configuration above with `cerune run examples/network/echo.ceru --tcp-config tcp.json`. With no configuration, `connect` returns `Unregistered`. For a project, list `tcp-targets = ["echo"]` under the application in `Cerune.permissions.toml`. Pass the reviewed `--permissions-sha256` from `project plan` and the configuration file to `project run`. Only names listed by both the application and the operator are available.
 
 HIR, MIR, SSA and the VM can run the example. The IR and bytecode show distinct `tcp.receive` and `tcp.receive_exact` operations. In Rust, `Network::last_report()` exposes the last operation, registration index, caller NodeId, SourceId and span, counts, EOF and failure. The program owns the received bytes. The runtime reserves the result array before reading from the socket. Exceeding the array heap limit stops execution at reservation.
+
+## Handing a connection to another function
+
+In the development compiler, use `std:net::tcp::lease` when a function schedules cleanup with `defer` and later hands a connection to its caller.
+
+| Call | On success |
+| --- | --- |
+| `lease::claim(name)` | Issues a `Ticket` to close a stream opened by `connect`, `connect_tls` or `accept`. |
+| `lease::transfer(name, ticket)` | Issues a fresh ticket. Every copy of the previous number expires, including copies saved by `defer`. |
+| `lease::close(name, ticket)` | Closes this stream and returns a `tcp::Outcome`. Use `server::close_listener` to stop listening. |
+
+This function takes responsibility for an already open `echo` connection. After a successful handoff the deferred `release` prints `PermissionDenied` for the old number. The caller checks the returned status and closes the stream with the new ticket after use. If transfer fails, the original ticket remains valid and the deferred call closes the stream.
+
+```cerune
+import "std:net::tcp" as tcp;
+import "std:net::tcp::lease" as lease;
+
+fn release(ticket: lease::Ticket) -> void {
+    print(lease::close("echo", ticket).status);
+}
+
+fn handoff() -> lease::Ticket {
+    current: = lease::claim("echo");
+    if (current.status != tcp::Status::Ok {}) { return current; }
+    defer release(current);
+    return lease::transfer("echo", current);
+}
+```
+
+- A `Ticket` contains `status: tcp::Status` and `id: u64`. On failure, `id` is zero. The status describes issuance. Each operation checks the name and current number. Numbers start at 1 in each network context and increase until exhaustion returns `AllocationFailed`. They detect stale closes. The operator's configuration determines permissions and byte limits.
+- Send and receive continue to use the name. A second claim, a stale or mismatched ticket, or a plain `tcp::disconnect` on a claimed stream returns `PermissionDenied`. A disconnected stream returns `NotConnected`, and an unknown name returns `Unregistered`. Reopening the name starts an unclaimed stream.
+- While an asynchronous transfer holds the stream, all three operations return `PermissionDenied` until `poll` collects the result, even after `wait`. After a cancelled transfer is collected, the original ticket can close plain TCP. TLS discards the session on cancellation, so close returns `NotConnected`. A failed TLS shutdown notification also leaves the stream closed.
+- With `--trace-tcp`, the record contains the call site and result. Only successful claims and transfers add the issued number in `lease`. All three operations report zero requested and transferred bytes. The [executable example and test](../../tests/tcp_client/lease.rs) also check which bytes reach the next connection.
 
 ## Read the order and source location of socket operations
 
@@ -88,7 +121,11 @@ For x86-64 Windows MSVC, select `x86_64-pc-windows-msvc` when emitting and linki
 
 Before reading the socket, each generated client queries the required capacity and allocates the Cerune result array. A timeout after a partial read preserves the received bytes. Call `cerune_tcp_v1_last_report` to inspect the caller’s location and transfer counts. [Public header](../../src/runtime/net/abi/cerune_tcp_v1.h)
 
+C ABI operations 11, 12 and 13 are claim, transfer and close. Pass zero in `count` for claim or the current number for transfer and close. Operations 11 and 12 return the issued number or zero on failure in `requested`, including in `last_report`. C, LLVM and QBE require `cerune_tcp_v1_create_lease` when the module is present. Native follows reachable functions to select the [required archive](secure-clients.en.md) at link time.
+
 ## Running the WAT client
+
+Modules using close tickets request `tcp_begin_lease_v1` in place of `tcp_begin_v1`. For claim and transfer, the second result of `tcp_execute_v1` carries the issued number. An older host reports a missing import at instantiation.
 
 Pass the same endpoint configuration to the Rust reference host. The module exports only `main`.
 
@@ -99,9 +136,9 @@ cargo run --locked --manifest-path experiments/wat_host/Cargo.toml -- echo.wat -
 
 | Host imports | Values exchanged |
 | --- | --- |
-| `tcp_begin_v1`, `tcp_chunk_v1` | WAT supplies the operation, requested count and caller’s node and source range, then sends the endpoint name in chunks of up to eight bytes. The low byte comes first. |
+| `tcp_begin_v1` or `tcp_begin_lease_v1`, then `tcp_chunk_v1` | WAT supplies the operation, requested count and caller’s node and source range, then sends the endpoint name in chunks of up to eight bytes. The low byte comes first. |
 | `tcp_prepare_v1` | The host checks the registered name and permissions and returns the receive capacity and a flag requesting the send payload. WAT reserves the receive array and supplies any approved payload in chunks. |
-| `tcp_execute_v1` | WAT supplies the reserved capacity. The host performs one operation and returns the status, transferred count and EOF flag. |
+| `tcp_execute_v1` | WAT supplies the reserved capacity. The host performs one operation and returns the status, transferred count and EOF flag. For claim and transfer the second result is the issued number. |
 | `tcp_copy_v1`, `tcp_release_v1` | WAT reads up to eight bytes at a time from the completed result, then releases the host buffer. Reading a range twice leaves the next socket byte untouched. |
 
 An unconfigured host returns `Unregistered`. Configured endpoints use the same Rust runtime as the other routes. Host code can read the origin and counts again with `Session::last_report()`. The scalar WAT library reports TCP operations at their source locations during generation. [Route comparison tests](../../tests/tcp_client.rs), [runtime tests](../../src/runtime/net/tests.rs).
@@ -160,7 +197,7 @@ cerune run examples/network/echo_server.ceru --tcp-config listener.json
 | `server::listen("inbox")` | Starts listening at the configured address. Repeating the call keeps the listener and returns `Ok`. |
 | `server::accept("inbox")` | Accepts one peer. A timeout returns `TimedOut` and leaves the listener ready for another call. Before listening it returns `NotConnected`. While a peer is active it returns `AlreadyConnected`. |
 | `tcp::receive_exact`, `tcp::send`, `tcp::disconnect` | Exchange data with the accepted peer using the same name. After disconnecting, the program can accept the next peer. |
-| `server::close_listener("inbox")` | Stops listening. An accepted connection remains usable until disconnect. Closing an already closed listener returns `Ok`. |
+| `server::close_listener("inbox")` | Stops listening. An accepted connection stays open. Close it with `lease::close` if claimed, or `tcp::disconnect` otherwise. Closing an already closed listener returns `Ok`. |
 
 Import `std:net::tcp::server` as `server` and `std:net::tcp` as `tcp`. A v2 configuration lists both outbound `endpoints` and inbound `listeners`. Names must be unique across both lists. Listening on an outbound name returns `PermissionDenied`. A registered application declares incoming names under `tcp-listeners` in `Cerune.permissions.toml`. The operator supplies the permissions file's SHA-256 when running it. Loading the configuration only registers names. The first `listen` opens the port.
 

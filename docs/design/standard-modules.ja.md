@@ -17,7 +17,7 @@
 | ファイル | `std:fs`・`std:fs::bytes` |
 | 子プロセス | `std:process`・`std:process::run` |
 | データベース | `std:db`・`std:db::run` |
-| TCP | `std:net::tcp`・`std:net::tcp::server` |
+| TCP | `std:net::tcp`・`std:net::tcp::server`・`std:net::tcp::lease` |
 | HTTPS | `std:net::https` |
 | C 関数 | `std:ffi` |
 | 描画と GUI | `std:draw`・`std:draw::space`・`std:draw::batch`・`std:gui`・`std:gui::drag` |
@@ -179,7 +179,7 @@ arg_count／arg／Argumentの宣言を同梱し、同じSourceMap・名前解決
 
 `std:db` に SQL の値、行、文、コミット・取消しを表す型があります。`std:db::run` の `run` に要求を渡します。[SQLite の実行例](sqlite.ja.md)
 
-`std:net::tcp` で接続・送受信・切断を行います。待受けと接続の受付には `std:net::tcp::server` を使います。[TCP の実行例](tcp-client.ja.md)
+`std:net::tcp` で接続・送受信・切断を行います。待受けと接続の受付には `std:net::tcp::server` を使います。接続を閉じる担当を引き渡すには `std:net::tcp::lease` を使います。[TCP の実行例](tcp-client.ja.md)
 
 暗号化して送受信するには `tcp::connect_tls`、登録したパスの本文を読むには `https::get` を使います。[TLS 接続と HTTPS GET](secure-clients.ja.md)
 
