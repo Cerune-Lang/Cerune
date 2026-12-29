@@ -1,0 +1,23 @@
+type Packet {
+    number: i64,
+    label: string,
+    readings: [i64; 2],
+}
+
+// 直近の気温を 2 回分送るため、前回の値を左に移し、今回の値を右に入れます。
+const fn next_packet(previous: Packet, temperature: i64) -> Packet {
+    mut readings: [i64; 2] = previous.readings;
+    readings[0] = readings[1];
+    readings[1] = temperature;
+    return Packet { number: previous.number + 1, label: previous.label, readings: readings };
+}
+
+const FIRST: Packet = Packet { number: 7, label: "東京\0気温", readings: [18, 20] };
+const SECOND: Packet = next_packet(FIRST, 21);
+print(SECOND);
+
+// 実行時にも同じ関数を呼び、コピーを更新した後に元のパケットを確かめます。
+mut current: Packet = FIRST;
+current = next_packet(current, 21);
+print(current == SECOND);
+print(FIRST);

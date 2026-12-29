@@ -8,7 +8,7 @@ mod standard;
 
 #[test]
 fn examples_cover_types_copies_short_circuit_and_float_values() {
-    for &(source, expected) in constant_cases::CASES {
+    for &(source, expected) in constant_cases::CASES.iter().chain(constant_cases::PACKETS) {
         assert_eq!(run_vm(source).unwrap(), expected);
     }
 }

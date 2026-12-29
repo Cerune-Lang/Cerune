@@ -128,13 +128,11 @@ fn value_cases() -> Vec<(String, String)> {
             [
                 u64_cases::EXAMPLE,
                 u64_cases::BOUNDARIES,
-                string_cases::constant_cases::PACKET_SIZES,
-                string_cases::constant_cases::PACKET_OFFSETS,
-                string_cases::constant_cases::PACKET_LABELS,
                 string_cases::BYTE_LENGTH,
             ]
             .iter(),
         )
+        .chain(string_cases::constant_cases::PACKETS)
         .map(|&(source, expected)| (source.to_owned(), expected.to_owned()))
         .collect();
     cases.push((string_cases::UNUSED_DEFAULT.into(), "1\ntrue\n".into()));

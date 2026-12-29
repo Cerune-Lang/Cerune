@@ -88,6 +88,39 @@ fn const_fn_length_counts_utf8_bytes_across_string_helpers_and_named_arrays() {
 }
 
 #[test]
+fn const_fn_length_follows_record_defaults_and_updates_before_generic_instantiation() {
+    let source = r#"
+        type Buffer { bytes: [u8; SIZE] }
+        const SIZE: i64 = length(options());
+        type Options { table: Table = Table { cells: seed(BASE), ignored: 0 }, prefix: i64 }
+        type Table { cells: [i64; WIDTH], ignored: i64 = runtime() }
+        const fn length(input: Options) -> i64 {
+            updated: Options = Options { ..input, prefix: input.prefix + 1 };
+            return updated.table.cells[1] + updated.prefix;
+        }
+        const fn options() -> Options { return Options { prefix: 1 }; }
+        const fn seed(start: i64) -> [i64; WIDTH] { return [start, start + 1]; }
+        const BASE: i64 = 1;
+        const WIDTH: i64 = 2;
+        fn runtime() -> i64 { print("unused"); return 0; }
+        fn last<const N: i64>(data: [u8; N]) -> u8 { return data[N - 1]; }
+        buffer: Buffer = Buffer { bytes: [3, 4, 5, 6] };
+        print(array_len(buffer.bytes));
+        print(last::<SIZE>(buffer.bytes));
+        print(length(options()));
+    "#;
+    compile(source).unwrap();
+    assert_eq!(run_vm(source).unwrap(), "4\n6\n4\n");
+    let ir = compile_to_ir(source).unwrap();
+    let width = ir
+        .constant_definitions
+        .iter()
+        .find(|c| c.name == "WIDTH")
+        .unwrap();
+    assert_eq!(width.array_length_uses.len(), 2);
+}
+
+#[test]
 fn const_fn_length_resolves_array_types_and_calls_in_assignment_indices() {
     let source = r#"
         type Output { data: [bool; N] }
@@ -241,6 +274,31 @@ fn const_fn_length_dependencies_include_unselected_branches_and_limit_depth() {
             r#"const fn size()->i64{if false {return byte_len(concat("x",ordinary()));} return 2;} fn ordinary()->string{return "y";}"#,
             "only call another const fn",
             "ordinary()",
+        ),
+        (
+            "type R { n:i64=N, x:i64 } const fn size()->i64{if false {return (R {x:1}).n;} return 2;}",
+            "cyclic",
+            "N",
+        ),
+        (
+            "type R { n:i64=ordinary(), x:i64 } const fn size()->i64{if false {return (R {x:1}).n;} return 2;} fn ordinary()->i64{return 1;}",
+            "only call another const fn",
+            "ordinary()",
+        ),
+        (
+            "type R { data:[i64;N] } const fn size()->i64{if false {return array_len((R {data:[1]}).data);} return 1;}",
+            "cyclic",
+            "N",
+        ),
+        (
+            "type R { n:i64 } fn ordinary()->R{return R {n:1};} const fn size()->i64{return if true {2} else {(R {..ordinary(), n:3}).n};}",
+            "only call another const fn",
+            "ordinary()",
+        ),
+        (
+            "type string { n:i64=2, x:i64 } const fn size()->i64{return (string {x:1}).n;}",
+            "reserved for a built-in type",
+            "string",
         ),
         ("const fn size()->i64{return 0;}", "greater than zero", "N"),
         (
