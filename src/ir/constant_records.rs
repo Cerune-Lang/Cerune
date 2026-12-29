@@ -65,9 +65,8 @@ fn measure(
                 .get(id.0)
                 .filter(|record| record.id == *id)
                 .ok_or("unknown record type in const fn")?;
-            if record.variants.is_some() {
-                return Err("const fn does not support enum values");
-            }
+            // 列挙値にもタグと全候補のペイロードを格納します。
+            // 非選択のフィールドも初期値を持つので、宣言順に全て数えます。
             if crate::ast::is_tuple_type(&record.name) {
                 return Err("const fn does not support tuples");
             }
@@ -149,26 +148,32 @@ mod tests {
     }
 
     #[test]
+    fn arrays_check_the_tag_and_inactive_fields_of_an_enum() {
+        let ty = Type::Named(TypeId(0));
+        let mut choice = record(
+            0,
+            vec![Type::Integer(crate::types::IntegerType::I64), Type::Bool],
+        );
+        choice.variants = Some(vec!["Some".into(), "None".into()]);
+        let types = std::slice::from_ref(&choice);
+        assert_eq!(check(&array(ty.clone(), 33_333), types), Ok(()));
+        assert_eq!(check(&array(ty.clone(), 33_334), types), Err(VALUE_LIMIT));
+        choice.fields[1].ty = Type::DynamicArray {
+            element: Box::new(Type::Bool),
+        };
+        assert_eq!(check(&ty, &[choice]), Err("const fn requires fixed arrays"));
+    }
+
+    #[test]
     fn invalid_records_are_rejected_even_inside_an_array() {
         let root = array(Type::Named(TypeId(0)), 1);
         assert!(check(&root, &[]).is_err());
         assert!(check(&root, &[record(1, vec![])]).is_err());
-        let mut other = record(1, vec![]);
-        other.variants = Some(vec!["A".into()]);
         let parent = record(0, vec![Type::Named(TypeId(1))]);
-        let mut types = [parent, other];
-        assert_eq!(
-            check(&root, &types),
-            Err("const fn does not support enum values")
-        );
-        types[1] = record(
-            1,
-            vec![Type::DynamicArray {
-                element: Box::new(Type::Bool),
-            }],
-        );
-        assert_eq!(check(&root, &types), Err("const fn requires fixed arrays"));
-        types[1] = record(1, vec![Type::Integer(crate::types::IntegerType::I64)]);
+        let mut types = [
+            parent,
+            record(1, vec![Type::Integer(crate::types::IntegerType::I64)]),
+        ];
         types[1].name = "$tuple_0".into();
         assert_eq!(
             check(&root, &types),

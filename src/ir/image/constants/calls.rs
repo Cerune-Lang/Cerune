@@ -209,8 +209,9 @@ pub(in crate::ir::image) fn check(
     let mut table = vec![None; declarations.len()];
     let mut compiled = Vec::new();
     for (id, declaration) in declarations.iter().enumerate() {
-        // Only the closed set checked by matches::selected may construct
-        // an enum, read its tag and access the payload during replay.
+        // A match written directly in an initializer has its own checked
+        // list of helpers. Match expressions inside a const fn follow the
+        // same dependency walk as if expressions in that function.
         if match_helpers.contains(&id) {
             if declaration.marked
                 || !declaration.constants.is_empty()
@@ -261,11 +262,16 @@ pub(in crate::ir::image) fn check(
         }
         for &to in &declaration.calls {
             let callee = code.functions.get(to).ok_or("unknown const fn")?;
+            if match_helpers.contains(&to) {
+                return Err("const fn calls an initializer match helper");
+            }
             if !declarations[to].marked
                 && !matches!(
                     callee.lowering,
                     Some(
                         LoweringKind::IfValue
+                            | LoweringKind::MatchBinding
+                            | LoweringKind::MatchSelect
                             | LoweringKind::AggregateEquality
                             | LoweringKind::OwnershipExpression
                             | LoweringKind::OwnershipReplace

@@ -26,13 +26,13 @@ fn check_value_type(mut ty: &ast::TypeRef) -> Result<(), Diagnostic> {
         ty = element;
     }
     match &ty.kind {
-        // The resolved IR includes the fields of a named record and their types.
+        // The resolved IR includes every field of records and enum variants.
         ast::TypeRefKind::Named(_) => Ok(()),
         ast::TypeRefKind::DynamicArray { .. } => {
             Err(Diagnostic::new("const fn requires fixed arrays", ty.span))
         }
         _ => Err(Diagnostic::new(
-            "const fn requires a number, bool, string, record or fixed array",
+            "const fn requires a number, bool, string, record, enum or fixed array",
             ty.span,
         )),
     }
@@ -46,7 +46,7 @@ pub(crate) fn const_function_inputs(
     use ast::StmtKind as S;
     let ast::ReturnTypeRef::Value(result) = &function.return_type else {
         return Err(Diagnostic::new(
-            "const fn must return a number, bool, string, record or fixed array",
+            "const fn must return a number, bool, string, record, enum or fixed array",
             function.name_span,
         ));
     };
@@ -141,7 +141,9 @@ pub(super) fn check_expression(expr: &ast::Expr) -> Result<(), Diagnostic> {
     use ast::ExprKind as E;
     match &expr.kind {
         E::Convert { target, .. } => check_scalar(target),
-        E::Variable(_)
+        // A match expression binds the subject and each selected payload with Let.
+        E::Let { .. }
+        | E::Variable(_)
         | E::Construct { .. }
         | E::FieldAccess { .. }
         | E::Boolean(_)
@@ -156,7 +158,7 @@ pub(super) fn check_expression(expr: &ast::Expr) -> Result<(), Diagnostic> {
         | E::Conditional { .. }
         | E::Call { .. } => Ok(()),
         _ => Err(Diagnostic::new(
-            "const fn expressions require numbers, bool, string, records or fixed arrays",
+            "const fn expressions require numbers, bool, string, records, enums or fixed arrays",
             expr.span,
         )),
     }

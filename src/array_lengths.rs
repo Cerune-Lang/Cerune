@@ -191,11 +191,40 @@ impl<'a> Resolver<'a> {
             return Ok(false);
         }
         self.enter(format!("const fn {name}"), span)?;
-        let mut pending = crate::ir::builder::const_function_inputs(function)?;
+        enum Input<'b> {
+            Value(&'b Expr),
+            Arm(&'b MatchArm),
+            LeaveArm(usize),
+        }
+        let mut pending: Vec<_> = crate::ir::builder::const_function_inputs(function)?
+            .into_iter()
+            .rev()
+            .map(Input::Value)
+            .collect();
+        let mut bindings = Vec::new();
         let mut defaults = HashMap::new();
-        pending.reverse();
         let mut budget = 100_000;
-        while let Some(expr) = pending.pop() {
+        while let Some(input) = pending.pop() {
+            let expr = match input {
+                Input::Value(expr) => expr,
+                Input::Arm(arm) => {
+                    self.match_type(arm)?;
+                    // この枝のガードと結果式だけで、パターンから取り出した名前が使えます。
+                    pending.push(Input::LeaveArm(bindings.len()));
+                    bindings.extend(arm.bindings().into_iter().map(|(name, _)| name));
+                    if let Some(result) = &arm.result {
+                        pending.push(Input::Value(result));
+                    }
+                    if let Some(guard) = &arm.guard {
+                        pending.push(Input::Value(guard));
+                    }
+                    continue;
+                }
+                Input::LeaveArm(previous) => {
+                    bindings.truncate(previous);
+                    continue;
+                }
+            };
             if budget == 0 {
                 return Err(Diagnostic::new(
                     "constant expression expansion exceeds 100000 nodes",
@@ -205,7 +234,9 @@ impl<'a> Resolver<'a> {
             budget -= 1;
             match &expr.kind {
                 ExprKind::Variable(name) => {
-                    if self.constant_names.contains(name.as_str()) {
+                    if self.constant_names.contains(name.as_str())
+                        && !bindings.contains(&name.as_str())
+                    {
                         self.constant(name, expr.span)?;
                     }
                 }
@@ -218,7 +249,11 @@ impl<'a> Resolver<'a> {
                             expr.span,
                         ));
                     }
-                    pending.extend(arguments.iter().rev());
+                    pending.extend(arguments.iter().rev().map(Input::Value));
+                }
+                ExprKind::Match { value, arms } => {
+                    pending.extend(arms.iter().rev().map(Input::Arm));
+                    pending.push(Input::Value(value));
                 }
                 ExprKind::Conditional {
                     condition,
@@ -226,13 +261,13 @@ impl<'a> Resolver<'a> {
                     else_value,
                     ..
                 } => {
-                    pending.push(else_value);
-                    pending.push(then_value);
-                    pending.push(condition);
+                    pending.push(Input::Value(else_value));
+                    pending.push(Input::Value(then_value));
+                    pending.push(Input::Value(condition));
                 }
                 ExprKind::Convert { target, value, .. } => {
                     crate::ir::builder::check_const_scalar(target)?;
-                    pending.push(value);
+                    pending.push(Input::Value(value));
                 }
                 ExprKind::Construct {
                     type_name,
@@ -242,31 +277,25 @@ impl<'a> Resolver<'a> {
                     ..
                 } => {
                     let record = self.constructor_type(type_name, *type_name_span)?;
-                    if record.variants.is_some() {
-                        return Err(Diagnostic::new(
-                            "const fn does not support enum values",
-                            expr.span,
-                        ));
-                    }
                     self.named_type(&record.name, *type_name_span)?;
-                    if base.is_none() {
+                    if record.variants.is_none() && base.is_none() {
                         for (index, field) in record.fields.iter().enumerate().rev() {
                             if !fields.iter().any(|f| f.name == field.name)
                                 && let Some(default) = &field.default
                             {
-                                pending.push(default);
+                                pending.push(Input::Value(default));
                                 defaults.insert((record.name.as_str(), index), default);
                             }
                         }
                     }
-                    pending.extend(fields.iter().rev().map(|f| &f.value));
+                    pending.extend(fields.iter().rev().map(|f| Input::Value(&f.value)));
                     if let Some(base) = base {
-                        pending.push(base);
+                        pending.push(Input::Value(base));
                     }
                 }
-                ExprKind::Array(values) => pending.extend(values.iter().rev()),
+                ExprKind::Array(values) => pending.extend(values.iter().rev().map(Input::Value)),
                 ExprKind::Unary { value, .. } | ExprKind::FieldAccess { base: value, .. } => {
-                    pending.push(value)
+                    pending.push(Input::Value(value))
                 }
                 ExprKind::Binary { left, right, .. }
                 | ExprKind::Logical { left, right, .. }
@@ -274,8 +303,8 @@ impl<'a> Resolver<'a> {
                     base: left,
                     index: right,
                 } => {
-                    pending.push(right);
-                    pending.push(left);
+                    pending.push(Input::Value(right));
+                    pending.push(Input::Value(left));
                 }
                 ExprKind::Boolean(_)
                 | ExprKind::String(_)
@@ -283,7 +312,7 @@ impl<'a> Resolver<'a> {
                 | ExprKind::Float { .. } => {}
                 _ => {
                     return Err(Diagnostic::new(
-                        "const fn expressions require numbers, bool, string, records or fixed arrays",
+                        "const fn expressions require numbers, bool, string, records, enums or fixed arrays",
                         expr.span,
                     ));
                 }
@@ -301,6 +330,13 @@ impl<'a> Resolver<'a> {
         self.stack.pop();
         self.functions.insert(&function.name, resolved);
         Ok(true)
+    }
+
+    fn match_type(&mut self, arm: &MatchArm) -> Result<(), Diagnostic> {
+        if let Some((name, _)) = arm.variant.rsplit_once("::") {
+            self.named_type(name, arm.variant_span)?;
+        }
+        Ok(())
     }
 
     fn constructor_type(&self, name: &str, span: Span) -> Result<&'a TypeDefinition, Diagnostic> {
@@ -425,15 +461,7 @@ impl<'a> Resolver<'a> {
             ExprKind::Match { value, arms } => {
                 self.constant_expr(value, budget, depth + 1)?;
                 for arm in arms {
-                    if let Some((name, _)) = arm.variant.rsplit_once("::") {
-                        self.ty(
-                            &mut TypeRef {
-                                kind: TypeRefKind::Named(name.into()),
-                                span: arm.variant_span,
-                            },
-                            true,
-                        )?;
-                    }
+                    self.match_type(arm)?;
                     let previous = self.local_names.len();
                     self.local_names
                         .extend(arm.bindings().into_iter().map(|(name, _)| name.to_owned()));

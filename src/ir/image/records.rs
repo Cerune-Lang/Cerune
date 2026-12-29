@@ -176,7 +176,7 @@ impl ValueType {
                 .is_some_and(|layout| layout.contains_dynamic)
     }
 
-    fn record_id(self) -> Option<usize> {
+    pub(super) fn record_id(self) -> Option<usize> {
         match self {
             Self::Record { record } => Some(record),
             Self::Array(a) => a.element.record(),
@@ -386,6 +386,7 @@ pub(super) enum Data {
     MatchArguments,
     TextFunctions,
     RecordFunctions,
+    EnumFunctions,
 }
 
 impl Data {
@@ -395,6 +396,7 @@ impl Data {
             Values::Scalars => self,
             Values::Text => self.max(Self::TextFunctions),
             Values::Records => self.max(Self::RecordFunctions),
+            Values::Enums => self.max(Self::EnumFunctions),
         }
     }
 
@@ -537,6 +539,7 @@ impl Data {
             Self::MatchArguments => Some((IR_MATCH_ARGUMENTS, VM_MATCH_ARGUMENTS)),
             Self::TextFunctions => Some((IR_TEXT_FUNCTIONS, VM_TEXT_FUNCTIONS)),
             Self::RecordFunctions => Some((IR_RECORD_FUNCTIONS, VM_RECORD_FUNCTIONS)),
+            Self::EnumFunctions => Some((IR_ENUM_FUNCTIONS, VM_ENUM_FUNCTIONS)),
             Self::ConstantFunctions => Some((IR_CONSTANT_FUNCTIONS, VM_CONSTANT_FUNCTIONS)),
             Self::ConstantOperations => Some((IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),

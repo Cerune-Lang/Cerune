@@ -7,7 +7,7 @@ use super::{
     functions::SourceRange, validate_name,
 };
 use super::{ConversionSyntax, FileData, constants, element::Leaf, generics, records};
-use crate::ir::constant_usage::Values;
+use crate::ir::constant_usage::{NamedValues, Values};
 use crate::{
     bytecode::{self as bc, BytecodeProgram, InstructionKind as I, InstructionOrigin},
     ir::{ExprKind, LogicalOp, NodeId, StatementKind},
@@ -284,6 +284,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_ENUM_FUNCTIONS => super::IR_ENUM_FUNCTIONS,
         super::VM_RECORD_FUNCTIONS => super::IR_RECORD_FUNCTIONS,
         super::VM_TEXT_FUNCTIONS => super::IR_TEXT_FUNCTIONS,
         super::VM_MATCH_ARGUMENTS => super::IR_MATCH_ARGUMENTS,
@@ -392,6 +393,10 @@ impl VmImage {
         if !self.functions.iter().any(|f| f.is_const) {
             return vec![Values::Scalars; self.functions.len()];
         }
+        let named = NamedValues::new(self.records.iter().map(|record| {
+            let fields = record.field_types().filter_map(ValueType::record_id);
+            (record.variants.is_some(), fields)
+        }));
         let mut calls = Vec::new();
         let flags = self
             .functions
@@ -402,16 +407,21 @@ impl VmImage {
                     .result
                     .into_iter()
                     .chain(f.body.slots.iter().map(|s| s.ty))
-                    .map(|ty| Values::of(&ty.ir()))
+                    .map(|ty| named.of(&ty.ir()))
                     .max()
                     .unwrap_or(Values::Scalars);
                 for step in &f.body.instructions {
                     match step.op {
                         Op::Call { function, .. } => calls.push((id, function)),
-                        Op::Array(a) | Op::Index(a) | Op::Length(a) => {
-                            used = used.max(Values::of(&ValueType::Array(a).ir()))
+                        Op::Array(a)
+                        | Op::Index(a)
+                        | Op::Length(a)
+                        | Op::BorrowFixed { array: a, .. } => {
+                            used = used.max(named.of(&ValueType::Array(a).ir()))
                         }
-                        Op::Field { .. } | Op::Construct { .. } => used = Values::Records,
+                        Op::Field { record, .. } | Op::Construct { record, .. } => {
+                            used = used.max(named.get(record))
+                        }
                         Op::String(_)
                         | Op::Concat
                         | Op::Retain
@@ -1773,5 +1783,44 @@ impl Loaded<BytecodeProgram> {
     /// Keep the loaded image alongside the executable to inspect these spans.
     pub fn generic_origin(&self, name: &str) -> Option<&crate::ast::GenericOrigin> {
         self.vm_origins.get(name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::image::{load_ir, save_ir};
+    use crate::source::{SourceId, SourceMap};
+
+    fn versions(code: &str) -> (u16, u16) {
+        let sources = SourceMap::with_anonymous("types.ceru", code);
+        let source = sources.get(SourceId::ANONYMOUS).unwrap();
+        let program = crate::compile_source_to_ir(source).unwrap();
+        let depth = NonZeroU32::new(128).unwrap();
+        let ir = save_ir(&program, source, depth).unwrap();
+        let vm = save_vm(&program, source, depth).unwrap();
+        (
+            load_ir(&ir[..]).unwrap().format_version(),
+            load_vm(&vm[..]).unwrap().format_version(),
+        )
+    }
+
+    #[test]
+    fn enum_fields_in_unused_parameters_select_the_new_format() {
+        let nested = "type Batch { events: [Event; 2] }
+                      type Event { state: State }
+                      enum State { Ready, Waiting }
+                      type Point { x: i64 }
+                      const fn ignore(batches: [Batch; 2]) -> i64 { return 1; }
+                      const fn first(p: Point) -> i64 { return p.x; }";
+        assert_eq!(versions(nested), (69, 62));
+
+        let unrelated = "enum State { Ready, Waiting }
+                         type Point { x: i64 }
+                         fn unrelated(state: State) -> State { return state; }
+                         const fn first(p: Point) -> i64 { return p.x; }
+                         const N: i64 = first(Point { x: 9 });
+                         print(N);";
+        assert_eq!(versions(unrelated), (68, 61));
     }
 }

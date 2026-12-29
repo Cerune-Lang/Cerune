@@ -6,20 +6,56 @@ pub(super) enum Values {
     Scalars,
     Text,
     Records,
+    Enums,
+}
+
+fn leaf(mut ty: &Type) -> &Type {
+    while let Type::Array { element, .. } | Type::DynamicArray { element } = ty {
+        ty = element;
+    }
+    ty
+}
+
+// 型の宣言順に依存せず、列挙値をフィールドや配列要素に持つレコードまでたどります。
+pub(super) struct NamedValues(Vec<Values>);
+
+impl NamedValues {
+    pub(super) fn new<I: IntoIterator<Item = usize>>(
+        declarations: impl Iterator<Item = (bool, I)>,
+    ) -> Self {
+        let mut edges = Vec::new();
+        let kinds: Vec<_> = declarations
+            .enumerate()
+            .map(|(id, (is_enum, fields))| {
+                if is_enum {
+                    Values::Enums
+                } else {
+                    edges.extend(fields.into_iter().map(|field| (id, field)));
+                    Values::Records
+                }
+            })
+            .collect();
+        if edges.is_empty() || !kinds.contains(&Values::Enums) {
+            return Self(kinds);
+        }
+        Self(propagate(kinds, edges))
+    }
+
+    pub(super) fn get(&self, id: usize) -> Values {
+        // VM の読込み時には、この後で型番号を検査します。
+        self.0.get(id).copied().unwrap_or(Values::Records)
+    }
+
+    pub(super) fn of(&self, ty: &Type) -> Values {
+        match leaf(ty) {
+            Type::Named(id) => self.get(id.0),
+            Type::String => Values::Text,
+            _ => Values::Scalars,
+        }
+    }
 }
 
 impl Values {
-    pub(super) fn of(mut ty: &Type) -> Self {
-        while let Type::Array { element, .. } | Type::DynamicArray { element } = ty {
-            ty = element;
-        }
-        match ty {
-            Type::Named(_) => Self::Records,
-            Type::String => Self::Text,
-            _ => Self::Scalars,
-        }
-    }
-
     pub(super) fn required(program: &Program) -> Self {
         let definitions = &program.function_definitions;
         if !definitions.iter().any(|f| f.is_const) {
@@ -40,23 +76,30 @@ pub(super) fn functions(program: &Program) -> Vec<Values> {
     if !definitions.iter().any(|f| f.is_const) {
         return flags;
     }
+    let named = NamedValues::new(program.type_definitions.iter().map(|def| {
+        let fields = def.fields.iter().filter_map(|field| match leaf(&field.ty) {
+            Type::Named(id) => Some(id.0),
+            _ => None,
+        });
+        (def.variants.is_some(), fields)
+    }));
     let mut expressions = Vec::new();
     let mut statements = Vec::new();
     for (id, f) in definitions.iter().enumerate() {
         let mut used = f
             .parameters
             .iter()
-            .map(|p| Values::of(&p.ty))
+            .map(|p| named.of(&p.ty))
             .max()
             .unwrap_or(Values::Scalars);
         if let ReturnType::Value(ty) = &f.return_type {
-            used = used.max(Values::of(ty));
+            used = used.max(named.of(ty));
         }
-        if used != Values::Records {
+        if used != Values::Enums {
             visit_body(
                 &f.body,
                 &mut |expr| {
-                    used = used.max(Values::of(&expr.ty));
+                    used = used.max(named.of(&expr.ty));
                     if let ExprKind::Call { function_id, .. } = expr.kind {
                         expressions.push((id, function_id.0));
                     }
@@ -73,8 +116,8 @@ pub(super) fn functions(program: &Program) -> Vec<Values> {
     propagate(flags, expressions.into_iter().chain(statements))
 }
 
-// Each pair names a caller and its callee. A function can advance at most
-// twice, even when the input contains a cycle. The reader validates IDs.
+// 呼び出し先から呼び出し元へ、またはフィールドの型から外側の型へ伝えます。
+// 値の種類が上がるときだけ再び調べるので、循環があっても処理が終わります。
 pub(super) fn propagate(
     mut flags: Vec<Values>,
     calls: impl IntoIterator<Item = (usize, usize)>,
@@ -89,7 +132,7 @@ pub(super) fn propagate(
     }
     let mut callers = vec![Vec::new(); flags.len()];
     for (caller, callee) in calls {
-        if caller < flags.len() && flags[caller] != Values::Records && callee < flags.len() {
+        if caller < flags.len() && flags[caller] != Values::Enums && callee < flags.len() {
             callers[callee].push(caller);
         }
     }
@@ -168,6 +211,49 @@ mod tests {
                 ("size", Text)
             ]
         );
+    }
+
+    #[test]
+    fn enum_comparisons_in_helpers_promote_record_callers() {
+        let program = crate::compile_to_ir(
+            "enum State { Ready, Waiting }
+             type Point { x: i64 }
+             const fn ready(flag: bool) -> bool {
+                 return if flag { State::Ready {} == State::Waiting {} } else { true };
+             }
+             const fn test(p: Point) -> bool { return ready(p.x == 0); }
+             const fn first(p: Point) -> i64 { return p.x; }",
+        )
+        .unwrap();
+        let flags = functions(&program);
+        let usage = |name: &str| {
+            let index = program
+                .function_definitions
+                .iter()
+                .position(|f| f.name == name)
+                .unwrap();
+            flags[index]
+        };
+        assert_eq!(usage("ready"), Enums);
+        assert_eq!(usage("test"), Enums);
+        assert_eq!(usage("first"), Records);
+        assert!(program.function_definitions.iter().any(|f| {
+            f.lowering == Some(crate::ir::LoweringKind::IfValue) && flags[f.id.0] == Enums
+        }));
+    }
+
+    #[test]
+    fn nested_types_follow_forward_references_and_stop_on_cycles() {
+        let types = NamedValues::new(
+            [
+                (false, vec![1, 3]),
+                (false, vec![0, 2]),
+                (true, vec![]),
+                (false, vec![usize::MAX]),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(types.0, [Enums, Enums, Enums, Records]);
     }
 
     #[test]
