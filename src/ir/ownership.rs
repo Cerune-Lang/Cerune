@@ -25,20 +25,45 @@ fn creates_owner(kind: &ExprKind) -> bool {
 
 // Check every intermediate value. A boolean comparison can consume two strings,
 // and even a parameter that is never read may need to be released at return.
-fn scalar_only(f: &FunctionDefinition) -> bool {
+fn can_skip_ownership(f: &FunctionDefinition) -> bool {
     let scalar = |ty: &Type| matches!(ty, Type::Integer(_) | Type::Bool | Type::F32 | Type::F64);
     if !f.parameters.iter().all(|p| scalar(&p.ty))
         || matches!(&f.return_type, ReturnType::Value(ty) if !scalar(ty))
     {
         return false;
     }
-    let mut all_scalar = true;
+
+    // A read-only table of scalars has nothing to retain or release. Keep
+    // the original index and its operands even if another function allocates.
+    let mut plain_values = true;
+    let mut uses_array = false;
+    let mut local_array = false;
+    let mut mutable_array = false;
     super::visit_body(
         &f.body,
-        &mut |e| all_scalar = all_scalar && scalar(&e.ty) && !creates_owner(&e.kind),
-        &mut |_| {},
+        &mut |e| {
+            if matches!(&e.ty, Type::Array { element, .. } if scalar(element)) {
+                uses_array = true;
+            } else {
+                plain_values &= scalar(&e.ty);
+            }
+            plain_values &= !creates_owner(&e.kind);
+        },
+        &mut |s| {
+            if let StatementKind::Binding {
+                ty: Type::Array { .. },
+                mutable,
+                ..
+            } = &s.kind
+            {
+                local_array = true;
+                mutable_array |= *mutable;
+            }
+        },
     );
-    all_scalar
+    // Keep generated helpers and expression-only constant initializers on
+    // their existing paths. Saved images replay the latter instruction by instruction.
+    plain_values && (!uses_array || (f.lowering.is_none() && local_array && !mutable_array))
 }
 
 pub(super) fn lower(program: &mut Program, transfers: HashSet<BindingId>) {
@@ -95,7 +120,7 @@ pub(super) fn lower_after(program: &mut Program, transfers: HashSet<BindingId>, 
         loops: vec![],
     };
     for f in &mut program.function_definitions {
-        if scalar_only(f) {
+        if can_skip_ownership(f) {
             continue;
         }
         // 利用者の関数は準備済みの所有を受け取ります。入口で再度保持しません。
