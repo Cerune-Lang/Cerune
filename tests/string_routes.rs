@@ -71,15 +71,18 @@ fn run_success(command: &mut Command) -> Vec<u8> {
 }
 
 fn cases() -> Vec<(&'static str, String)> {
-    cases_with(string_cases::generic_cases::all())
+    cases_with(
+        string_cases::generic_cases::all()
+            .chain(std::iter::once(&string_cases::constant_cases::PACKET_SIZES)),
+    )
 }
 
 fn cases_with(
-    generics: impl Iterator<Item = &'static (&'static str, &'static str)>,
+    additional: impl Iterator<Item = &'static (&'static str, &'static str)>,
 ) -> Vec<(&'static str, String)> {
     let mut cases: Vec<_> = string_cases::CASES
         .iter()
-        .chain(generics)
+        .chain(additional)
         .map(|&(s, e)| (s, e.to_owned()))
         .collect();
     cases.push((string_cases::UNUSED_DEFAULT, "1\ntrue\n".into()));

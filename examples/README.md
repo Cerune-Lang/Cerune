@@ -191,6 +191,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | --- | --- |
 | [constants.ceru](constants.ceru) | u64の上限、文字列、f32・構造体・配列の定数、コピーと短絡評価 |
 | [standard_constants.ceru](standard_constants.ceru) | 標準定数を使って秒針の角度と1分間の記録に必要なバイト数を計算する |
+| [packet_sizes.ceru](packet_sizes.ceru) | 2バイトのヘッダに0〜3バイトのペイロードを加え、末尾を埋めて4バイトの倍数にした送信長を `if` 式で表にする |
 | [modules/constants.ceru](modules/constants.ceru) | 非公開の補正定数から計算した公開設定をimportして利用 |
 
 ### 構造体の更新式
@@ -317,6 +318,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `sum_lookup.ceru` | `空\0\r\n\n6\n未登録\n`。IRでは選択肢のタグ・対象コピー・分岐を確認 |
 | `constants.ceru` | 冒頭は`128 → 18446744073709551615 → 9`（文字列のバイト数）。配列のコピーを`99`に変えても、二つの構造体定数は`10`。IRでは定義式と評価済みの値を確認 |
 | `standard_constants.ceru` | `30 → half turn → 480` ASCII の「30」は30秒。秒針は半回転、角度を毎秒1個ずつ `f64` で記録すると480バイト |
+| `packet_sizes.ceru` | `[4, 4, 4, 8] → true`。ペイロードが3バイトなら合計5バイトに3バイト足して8バイト。実行時に `packet_size` が計算した長さと `TABLE` の全4件が一致します。 |
 | `product_update.ceru` | 元／更新後の番号は`9223372036854775808 / 9223372036854775809`、配列要素は`10 / 99` |
 | `product_update_order.ceru` | 冒頭は`base → default → replacement → 2`。既定値は元の構築時だけ実行し、更新・コピーでは再実行しない |
 | `function_arguments.ceru` | 冒頭は`引数の評価順`、`1`〜`7`、`28` |
