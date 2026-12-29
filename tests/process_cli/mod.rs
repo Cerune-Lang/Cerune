@@ -510,6 +510,7 @@ print(jobs::start(request).state);
         assert_eq!(records[0]["state"], "Pending");
         assert_eq!(records[1]["state"], "Cancelled");
         assert_eq!(records[1]["discarded"], true);
+        assert!(records[1].get("action").is_none());
         for key in ["node", "start", "end", "ticket", "timeout_ms"] {
             assert_eq!(records[0][key], records[1][key]);
         }
@@ -539,6 +540,18 @@ print(jobs::start(request).state);
             }
         }
         assert_eq!(events[1]["state"], "Ready");
+        for (event, call) in events.iter().zip([
+            "jobs::start(request)",
+            "jobs::wait(ticket.id)",
+            "jobs::poll(ticket.id)",
+            "jobs::poll(ticket.id)",
+        ]) {
+            let pos = source.find(call).unwrap();
+            assert_eq!(event["action"]["start"], pos);
+            assert_eq!(event["action"]["end"], pos + call.len());
+            assert_eq!(event["action"]["file"], event["file"]);
+        }
+        assert_eq!(events[2]["action"], events[3]["action"]);
         let invoke = |file: &std::path::Path| {
             let mut options = args.to_vec();
             options.extend(["--process-config", config.to_str().unwrap()]);

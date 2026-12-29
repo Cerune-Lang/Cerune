@@ -279,6 +279,7 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
         (Path::new("examples/split_fields.ceru"), &[][..], true),
         (Path::new("examples/line_sizes.ceru"), &[][..], true),
         (Path::new("examples/first_alert.ceru"), &[][..], true),
+        (Path::new("examples/lookup_binding.ceru"), &[][..], true),
         (predicate_stop.as_path(), &[][..], false),
         (cleanup_stop.as_path(), &[][..], false),
         (Path::new("examples/scope_exit.ceru"), &[][..], true),

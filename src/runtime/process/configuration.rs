@@ -167,12 +167,17 @@ impl Config {
         request: super::language_values::PreparedRequest,
         available: usize,
         origin: super::Origin,
+        reservation: Result<(), super::ReservationError>,
     ) -> Option<super::Outcome> {
         let mut worker = Processes::new(self.clone().backend().ok()?, self.limits().ok()?);
         worker.task = Some(control);
         worker.session = session;
         let outcome = request
-            .with_request(|req| worker.run(req, available, origin))
+            .with_request(|req| {
+                worker
+                    .run_with_reservation(req, available, origin, || reservation)
+                    .0
+            })
             .ok();
         // A cancelled pipe can have an unknown final byte count even after
         // the OS has reclaimed every handle. The worker is never reused.

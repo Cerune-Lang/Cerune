@@ -1,0 +1,57 @@
+import "std:process" as p;
+import "std:process::session" as session;
+import "std:process::task" as jobs;
+import "std:string" as text;
+import "std:task" as task;
+
+fn open_child() -> task::Ticket {
+    request: = p::Request {
+        target: "tool", arguments: array_copy(["session"]), stdin: text::to_bytes("DEMO\n"),
+        stdout_limit: 32, stderr_limit: 32, timeout_ms: 10000,
+    };
+    return session::start(request, 10, 5000);
+}
+
+fn finish(child: task::Ticket) -> void {
+    closing: = session::close_stdin(child.id);
+    print(closing == task::State::Pending {} || closing == task::State::Ready {});
+    print(jobs::wait(child.id));
+    print(jobs::wait(child.id));
+    task::Poll::<p::Outcome>::Ready { value: result } = jobs::poll(child.id) else {
+        print("missing result");
+        return;
+    };
+    print(result.report.failure);
+    print(result.report.exit);
+    print(result.stdout);
+    print(result.stderr);
+    print(result.report.stdin_accepted);
+}
+
+fn completed_copy(child: task::Ticket) -> task::Ticket {
+    defer finish(child);
+    print(session::wait_line(child.id).state);
+    return child;
+}
+
+fn main() -> void {
+    old: = completed_copy(open_child());
+    current: = open_child();
+    defer finish(current);
+
+    // The second child needs EOF before it can finish. The old ticket must
+    // neither consume its notification nor let it exit.
+    print(session::wait_line(old.id).state);
+    print(jobs::wait(old.id));
+    print(jobs::cancel(old.id));
+    print(session::close_stdin(old.id));
+    task::Poll::<p::Outcome>::Unknown {} = jobs::poll(old.id) else {
+        print("reused result");
+        return;
+    };
+    print(session::wait_line(current.id).state);
+    task::Poll::<p::Outcome>::Pending {} = jobs::poll(current.id) else {
+        print("unexpected completion");
+        return;
+    };
+}

@@ -56,7 +56,7 @@ Every variant requires an unguarded arm; even `if true` does not establish cover
 
 Statement arms use a block after `=>`; expression arms use a single expression. All result types must agree. An expected type from the surrounding context is passed to each arm; otherwise the first arm establishes the type. There are no implicit numeric conversions. Expressions support nesting, function results, generic functions, constants, and constant array lengths.
 
-In statement arms, `return`, `break`, and `continue` retain their surrounding function/loop targets. Block expressions, whole-arm wildcards, nested patterns, and implicit error propagation are not introduced.
+In the development compiler, a [pattern such as `row: (x, (_, n))`](../../tests/support/tuple_bindings.rs) makes the tuple elements available to the guard. Bind an inner enum to a name and use another `match` to inspect it. In statement arms, `return` exits the enclosing function and `break` and `continue` target the enclosing loop.
 
 ## Observe generation
 

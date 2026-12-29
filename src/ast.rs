@@ -191,7 +191,7 @@ pub struct GenericOrigin {
     pub arguments: Vec<String>,
     pub calls: Vec<GenericUse>,
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct GenericUse {
     /// True when the spans point to value arguments used to infer types and lengths.
     pub inferred: bool,

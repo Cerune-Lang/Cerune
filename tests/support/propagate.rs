@@ -4,9 +4,26 @@ use cerune_lang::{
 };
 
 #[test]
-fn short_and_explicit_forms_follow_the_same_branches() {
-    let source = include_str!("../../examples/modules/port.ceru");
-    let explicit = source
+fn a_result_requires_a_use_but_a_binding_can_keep_the_failure() {
+    let load = r#"import "std:result" as r;
+        fn load()->r::Result<i64,bool> {
+            print(1);
+            return r::Result::<i64,bool>::Err{error:true};
+        }"#;
+    let source = format!("{load} load();");
+    let error = compile_to_ir(&source).unwrap_err();
+    assert!(error.message().contains("must be used"), "{error:?}");
+    let span = error.primary_span().unwrap();
+    assert_eq!(span.start(), source.rfind("load()").unwrap());
+    let saved = format!("{load} saved: = load(); print(2);");
+    assert_eq!(run_vm(&saved).unwrap(), "1\n2\n");
+    let matched = format!("{saved} print(saved);");
+    assert_eq!(run_vm(&matched).unwrap(), "1\n2\nErr{error: true}\n");
+}
+
+fn explicit_port(source: &str) -> String {
+    assert!(source.contains("n: i64 = decimal(text)?;"));
+    source
         .replace(
             "n: i64 = decimal(text)?;",
             r#"
@@ -18,7 +35,27 @@ fn short_and_explicit_forms_follow_the_same_branches() {
                 n:i64=found;
     "#,
         )
-        .replace("value: u16(n) };", "value: u16(n) }; }, }");
+        .replace("value: u16(n) };", "value: u16(n) }; }, }")
+}
+
+#[test]
+fn port_error_propagation_keeps_the_stop_inside_decimal() {
+    let source = include_str!("../../examples/modules/port.ceru").replace(
+        "return match num::parse_i64(text)",
+        r#"print("before");
+        zero: i64 = 0;
+        print(5/zero);
+        return match num::parse_i64(text)"#,
+    );
+    let explicit = explicit_port(&source);
+    check_division_stop(&source, "5/zero");
+    check_division_stop(&explicit, "5/zero");
+}
+
+#[test]
+fn short_and_explicit_forms_follow_the_same_branches() {
+    let source = include_str!("../../examples/modules/port.ceru");
+    let explicit = explicit_port(source);
     let expected = "8080\ninvalid decimal\noutside 1..65535\noutside 1..65535\n443\n";
     assert_eq!(run_vm(&explicit).unwrap(), expected);
     for style in [
@@ -64,14 +101,17 @@ fn a_language_stop_keeps_the_arithmetic_site_and_prior_output() {
             return o::Option::<i64>::Some{value:v};
         }
         print(show(0));"#;
+    check_division_stop(src, "5/n");
+}
+
+fn check_division_stop(src: &str, expr: &str) {
     let ir = compile_to_ir(src).unwrap();
     let before = ir_executor::run(&ir).unwrap_err();
     let failure = before.runtime_failure().unwrap();
     assert_eq!(failure.code.name(), "division-by-zero");
-    assert_eq!(
-        before.origin().unwrap().span.start(),
-        src.find("5/n").unwrap()
-    );
+    let span = before.origin().unwrap().span;
+    let start = src.find(expr).unwrap();
+    assert_eq!((span.start(), span.end()), (start, start + expr.len()));
     assert_eq!(before.output(), "before\n");
     for max in [0, 1, 1000] {
         let err = ir_executor::run_with_trace(&ir, max).0.unwrap_err();
@@ -86,6 +126,12 @@ fn a_language_stop_keeps_the_arithmetic_site_and_prior_output() {
     let e = ssa_executor::run(&s).unwrap_err();
     assert_eq!(e.runtime_failure(), Some(failure));
     assert_eq!(e.output(), before.output());
+    for pass in mir::ssa::Pass::ALL {
+        let optimized = pass.apply(&s).unwrap();
+        let e = ssa_executor::run(optimized.program()).unwrap_err();
+        assert_eq!(e.runtime_failure(), Some(failure));
+        assert_eq!(e.output(), before.output());
+    }
     let e = run_bytecode(&bytecode::lower(&ir).unwrap()).unwrap_err();
     assert_eq!(e.runtime_failure(), Some(failure));
     assert_eq!(e.vm_error().output(), before.output());

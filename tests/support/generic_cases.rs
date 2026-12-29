@@ -21,6 +21,30 @@ const NUMBERS: &[(&str, &str)] = &[
 
 pub const STRINGS: &[(&str, &str)] = &[
     (
+        r#"type Samples { data:[i64] }
+        fn add(values:Samples)->Samples {
+            return Samples{data:array_append(values.data,99)};
+        }
+        original: = Samples{data:array_copy([1,2])};
+        next: = invoke(fn add,original);
+        print(next.data); print(original.data);"#,
+        "[1, 2, 99]\n[1, 2]\n",
+    ),
+    (
+        r#"enum Reading { Value { n:u8 }, Missing }
+        fn decode(p:(u8,bool))->Reading {
+            (n,valid): = p;
+            return if valid { Reading::Value{n:n} } else { Reading::Missing{} };
+        }
+        print(invoke(fn decode,(255,true)));
+        print(invoke(fn decode,(0,false)));"#,
+        "Value{n: 255}\nMissing{}\n",
+    ),
+    (
+        include_str!("../../examples/lookup_binding.ceru"),
+        "Some{value: (2, 30)}\nSome{value: (0, 10)}\nSome{value: (1, 30)}\nNone{}\n",
+    ),
+    (
         include_str!("../../examples/modules/checks.ceru"),
         r#"Ok{value: 0.30000000000000004}
 Err{error: Condition{}}

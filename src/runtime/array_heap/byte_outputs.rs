@@ -49,6 +49,12 @@ impl<T: Clone> ArrayHeap<T> {
 }
 
 impl<'a, T: Clone> ReservedByteOutputs<'a, T> {
+    /// Reserve the session's first line last. On error the guard still owns
+    /// both outputs, so dropping it releases their full capacity.
+    pub(crate) fn reserve_notification(&mut self, capacity: u64) -> Result<ArrayValue<T>> {
+        self.heap.reserve(None, capacity, 8)
+    }
+
     // Hold the two unpublished arrays while the application uses the rest of the heap.
     pub(crate) fn suspend(mut self) -> [ArrayValue<T>; 2] {
         self.arrays.take().unwrap()

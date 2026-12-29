@@ -50,18 +50,21 @@ cargo test --locked --lib modules::compatibility
 
 ## 借りた範囲から探す（開発版）
 
-`import "std:collections::search" as items;` を使います。どちらの関数も、渡した範囲の先頭を 0 と数えます。
+`import "std:collections::search" as items;` を使います。三つの関数は、渡した範囲の先頭を 0 と数えます。
 
 | 探すもの | 関数と結果 |
 | --- | --- |
 | [連続したバイト列](../../examples/line_sizes.ceru) | `items::find_range(borrow data, borrow newline)` は最初に一致した範囲の先頭と直後を `Option<(i64, i64)>` で返します。`sky` と `sea` の間に CRLF があれば `(3, 5)`、CR だけで終われば `None` です。 |
 | [基準値を超える測定値](../../examples/first_alert.ceru) | `items::position_if(borrow readings, over(18))` は判定関数が初めて `true` を返した位置を `Option<i64>` で返します。先頭から一つずつ判定し、一致したところで呼出しを終えます。空なら呼出しは 0 回です。 |
+| [同じ名前の変数](../../examples/lookup_binding.ceru) | `items::rposition_if(borrow scope, matches)` は末尾から調べ、最初に一致した位置を `Option<i64>` で返します。位置は借りた範囲の先頭を 0 として数えます。 |
 
 `find_range` は要素の `==` を使います。空の列は空の入力でも `(0, 0)` に一致します。同じ検索を繰り返すときは、空の一致で次に調べる位置を決めてください。長さ n の列から長さ m の列を探すとき、比較は最大 `(n - m + 1) × m` 回です（m ≤ n）。入れ子の配列では要素同士の比較にも時間がかかります。
 
-`position_if` には数値・真偽値・文字列を一つ取る `fn(T) -> bool` を渡せます。[実行試験](../../tests/modules/values.rs)では両方の例を配列用の上限 0 バイトで実行します。実際に呼ぶ関数の処理にも、通常と同じ呼出し深さや確保量の上限が適用されます。
+`position_if` と `rposition_if` は、調べる要素ごとに `fn(T) -> bool` を1回呼びます。空の範囲では呼出しは0回で、結果は `None` です。判定が途中で停止した場合は、その式までの出力と停止位置が残ります。
 
-[改行の例](../../examples/line_sizes.ceru)は IR と VM の両形式で保存できます。判定関数を渡す例の保存は [#734](https://github.com/Cerune-Lang/Cerune/issues/734) で追跡中です。読込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、検索の二つの関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。
+[実行試験](../../tests/modules/values.rs)では上の3例を配列用の上限 0 バイトで実行します。検索は列を借り、判定関数は要素を値で受け取ります。動的配列に `i64` が二つあるレコードを1件だけ調べる例では、前からでも後ろからでも、元の配列と引数を合わせて32バイトで動きます。
+
+[改行の例](../../examples/line_sizes.ceru)は IR と VM の両形式で保存できます。判定関数を渡す例の保存は [#734](https://github.com/Cerune-Lang/Cerune/issues/734) で追跡中です。読込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、ここで使う検索関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。`rposition_if` の追加前に `std:collections::search` を使って保存したアプリは、現在の開発版で元のソースから保存し直してください。
 
 ## 文字列を区切る（開発版）
 

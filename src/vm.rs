@@ -830,9 +830,9 @@ fn execute_frame(
     active.push(first);
     let result = (|| {
         loop {
-            let current = active.last_mut().unwrap();
+            let (current, parents) = active.split_last_mut().unwrap();
             let caller = current.frame;
-            let event = execute_until_event(program, current, output, heap, arrays, input)
+            let event = execute_until_event(program, current, parents, output, heap, arrays, input)
                 .map_err(|e| caller.at(e))?;
             match event {
                 FrameEvent::Call {
@@ -1001,9 +1001,24 @@ fn io_error(
         _ => invalid,
     }
 }
+fn report_site(
+    instruction: crate::bytecode::InstructionOrigin,
+    caller: Option<crate::bytecode::InstructionOrigin>,
+) -> Option<output::Origin> {
+    use crate::bytecode::InstructionOrigin::Source;
+    let Source { node_id, span } = instruction else {
+        return None;
+    };
+    Some(match caller {
+        Some(Source { node_id, span }) => output::Origin { node_id, span },
+        _ => output::Origin { node_id, span },
+    })
+}
+
 fn execute_until_event(
     program: &BytecodeProgram,
     activation: &mut Activation<'_>,
+    parents: &[Activation<'_>],
     output: &mut dyn Sink,
     heap: &mut StringHeap,
     arrays: &mut ArrayHeap<Value>,
@@ -1254,16 +1269,8 @@ fn execute_until_event(
                         .ok_or(VmErrorKind::StackUnderflow),
                     pc,
                 )?;
-                let crate::bytecode::InstructionOrigin::Source { node_id, span } =
-                    instruction.origin
-                else {
-                    return Err(VmError::new(VmErrorKind::InvalidFfiOperation, pc));
-                };
-                let site = input
-                    .calls
-                    .as_ref()
-                    .and_then(call::Stack::current_call)
-                    .unwrap_or(output::Origin { node_id, span });
+                let site = report_site(instruction.origin, activation.caller)
+                    .ok_or_else(|| VmError::new(VmErrorKind::InvalidFfiOperation, pc))?;
                 let definitions = crate::bytecode::runtime_types(&program.type_definitions);
                 let value = dynamic::execute(
                     *operation,
@@ -1294,16 +1301,21 @@ fn execute_until_event(
                         .ok_or(VmErrorKind::StackUnderflow),
                     pc,
                 )?;
-                let crate::bytecode::InstructionOrigin::Source { node_id, span } =
-                    instruction.origin
-                else {
-                    return Err(VmError::new(VmErrorKind::InvalidTaskOperation, pc));
+                let caller = if operation.inside_poll() {
+                    // An operation can run in a generated helper inside status or take.
+                    // Count only source functions, including the active frame.
+                    let source = |frame| matches!(frame, Frame::Function(id) if program.functions[id].lowering.is_none());
+                    parents
+                        .iter()
+                        .rev()
+                        .filter(|p| source(p.frame))
+                        .nth(usize::from(!source(frame)))
+                        .and_then(|p| p.caller)
+                } else {
+                    activation.caller
                 };
-                let site = input
-                    .calls
-                    .as_ref()
-                    .and_then(call::Stack::current_call)
-                    .unwrap_or(output::Origin { node_id, span });
+                let site = report_site(instruction.origin, caller)
+                    .ok_or_else(|| VmError::new(VmErrorKind::InvalidTaskOperation, pc))?;
                 let definitions = crate::bytecode::runtime_types(&program.type_definitions);
                 let value = input
                     .tasks
@@ -1343,16 +1355,8 @@ fn execute_until_event(
                         .ok_or(VmErrorKind::StackUnderflow),
                     pc,
                 )?;
-                let crate::bytecode::InstructionOrigin::Source { node_id, span } =
-                    instruction.origin
-                else {
-                    return Err(VmError::new(VmErrorKind::InvalidTcpOperation, pc));
-                };
-                let site = input
-                    .calls
-                    .as_ref()
-                    .and_then(call::Stack::current_call)
-                    .unwrap_or(output::Origin { node_id, span });
+                let site = report_site(instruction.origin, activation.caller)
+                    .ok_or_else(|| VmError::new(VmErrorKind::InvalidTcpOperation, pc))?;
                 let definitions = crate::bytecode::runtime_types(&program.type_definitions);
                 let value = language::execute(
                     input.network.as_deref_mut(),

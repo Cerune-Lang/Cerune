@@ -122,6 +122,15 @@ impl History {
             if fields.start > fields.end {
                 return Err(invalid());
             }
+            if let Kind::Task {
+                action: Some(action),
+                discarded,
+                ..
+            } = &fields.kind
+                && (*discarded || action.start >= action.end)
+            {
+                return Err(invalid());
+            }
             if let Kind::Tcp {
                 operation,
                 http_code,
@@ -186,5 +195,45 @@ impl History {
             }
         });
         std::iter::successors(top, |r| r.parent.map(|i| &self.records[i]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::History;
+    use serde_json::json;
+
+    #[test]
+    fn task_action_is_optional_and_only_describes_explicit_calls() {
+        let read = |row: &serde_json::Value| {
+            let end = r#"{"schema":"trace-v1","event":"end","status":"complete"}"#;
+            History::read(format!("{row}\n{end}\n").as_bytes())
+        };
+        let mut row = json!({
+            "schema":"trace-v1", "seq":1, "event":"task", "node":3, "file":0,
+            "start":4, "end":8, "operation":"process.take", "ticket":2,
+            "state":"Ready", "timeout_ms":100, "sent":0, "received":0, "stderr":0,
+            "timed_out":false, "discarded":false
+        });
+        let old = read(&row).unwrap();
+        let record = serde_json::to_value(old.at(1).unwrap()).unwrap();
+        assert!(record.get("action").is_none());
+
+        row["action"] = json!({"node":6, "file":1, "start":20, "end":27});
+        let history = read(&row).unwrap();
+        let record = serde_json::to_value(history.at(1).unwrap()).unwrap();
+        assert_eq!(record["action"], row["action"]);
+        assert_eq!(record["node"], 3);
+
+        row["discarded"] = json!(true);
+        assert!(read(&row).is_err());
+        row["discarded"] = json!(false);
+        for end in [20, 19] {
+            row["action"]["end"] = json!(end);
+            assert!(read(&row).is_err());
+        }
+        row.as_object_mut().unwrap().remove("action");
+        row["discarded"] = json!(true);
+        read(&row).unwrap();
     }
 }

@@ -509,15 +509,24 @@ impl<'a, 't> Machine<'a, 't> {
                 } else if let E::Call { function_id, .. } = &e.kind {
                     self.enter(executor, *function_id, base, Destination::Value(e))?;
                 } else {
-                    let caller = if matches!(e.kind, E::DatabaseRun { .. } | E::MonotonicNs) {
+                    // The Rust API may run without a depth limit. Its active frames
+                    // still carry the same source calls as a depth-limited run.
+                    let caller = match &e.kind {
+                        E::DatabaseRun { .. }
+                        | E::MonotonicNs
+                        | E::FfiCall { .. }
+                        | E::Tcp { .. } => Some(0),
+                        E::Task { operation, .. } => Some(usize::from(operation.inside_poll())),
+                        _ => None,
+                    }
+                    .and_then(|depth| {
                         self.active
                             .iter()
                             .rev()
-                            .find(|frame| frame.function.is_some_and(|f| f.lowering.is_none()))
+                            .filter(|frame| frame.function.is_some_and(|f| f.lowering.is_none()))
+                            .nth(depth)
                             .and_then(|frame| frame.destination.origin())
-                    } else {
-                        None
-                    };
+                    });
                     let frame = self.active.last_mut().expect("active execution frame");
                     let value = executor.apply_expr(
                         e,

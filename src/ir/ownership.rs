@@ -92,12 +92,19 @@ pub(super) fn lower(program: &mut Program, transfers: HashSet<BindingId>) {
         }
         // 利用者の関数は準備済みの所有を受け取ります。入口で再度保持しません。
         // 比較・表示・matchの生成関数は、呼び出し中だけ引数を借ります。
+        // Every arm built by Signature::dispatch calls exactly one target.
+        // The dispatcher keeps the tag and its captures (parameter zero).
+        // Each remaining parameter already owns the caller's argument copy.
+        if f.lowering == Some(LoweringKind::FunctionDispatch) {
+            l.transfers
+                .extend(f.parameters.iter().skip(1).map(|p| p.id));
+        }
         let ownership = &l.arguments[f.id.0];
         l.scopes.push(
             f.parameters
                 .iter()
                 .enumerate()
-                .filter(|(i, _)| !ownership.borrows(*i))
+                .filter(|(i, p)| !ownership.borrows(*i) && !l.transfers.contains(&p.id))
                 .map(|(_, p)| p.clone())
                 .collect(),
         );
@@ -494,12 +501,20 @@ impl Lowerer {
             self.manage(value, false, body);
         }
     }
+    fn transferred(&self, value: &Expr) -> bool {
+        matches!(&value.kind, ExprKind::Variable { id, .. } if self.transfers.contains(id))
+    }
+
     fn prepare_transfer(&mut self, value: &mut Expr, out: &mut Vec<Statement>) {
-        // A deferred argument or result is already an owner. Hand its slot
-        // directly to the call or return, without an alias or a second copy.
-        if let ExprKind::Variable { id, .. } = &value.kind
-            && self.transfers.contains(id)
+        if self.transferred(value) {
+            return;
+        }
+        // Evaluate the selected call before cleaning up its captures. Wrapping
+        // the call would turn forwarded arguments into loans and copy them again.
+        if let ExprKind::Call { arguments, .. } = &value.kind
+            && arguments.iter().any(|arg| self.transferred(arg))
         {
+            *value = self.owned(value.clone(), out);
             return;
         }
         let evaluated = self.wrap(value.clone());
@@ -741,6 +756,7 @@ impl Lowerer {
         let mut child =
             |e: &mut Expr, usage: OperandUse, this: &mut Self, body: &mut Vec<Statement>| {
                 *e = match usage {
+                    Transfer if this.transferred(e) => return,
                     Transfer | TemporaryCopy => {
                         let value = this.owned(e.clone(), body);
                         children.push((this.copy(&value), usage));

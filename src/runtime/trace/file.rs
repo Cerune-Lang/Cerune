@@ -119,6 +119,15 @@ impl<S> Fields<S> {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskAction {
+    node: usize,
+    file: usize,
+    start: usize,
+    end: usize,
+}
+
 // Preserve the trace-v1 string spelling and accept only outcomes the host can report.
 #[derive(Serialize, Deserialize)]
 enum TcpStatus {
@@ -177,6 +186,8 @@ enum Kind<S> {
         #[serde(skip_serializing_if = "Option::is_none")]
         progress_known: Option<bool>,
         discarded: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        action: Option<TaskAction>,
     },
     Tcp {
         operation: crate::runtime::net::Operation,
@@ -321,6 +332,12 @@ fn row<'a>(name: impl Fn(usize) -> &'a str, event: &'a Event) -> Fields<&'a str>
                 timed_out: r.timed_out,
                 progress_known: r.progress_known,
                 discarded: r.discarded,
+                action: r.action.map(|o| TaskAction {
+                    node: o.node_id.0,
+                    file: o.span.source_id().index(),
+                    start: o.span.start(),
+                    end: o.span.end(),
+                }),
             },
             Site {
                 node: Some(r.origin.node_id),

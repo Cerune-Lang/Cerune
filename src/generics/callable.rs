@@ -22,14 +22,36 @@ struct Target {
     captures: Vec<FieldDefinition>,
 }
 
-fn scalar(ty: &TypeRef) -> Result<String, Diagnostic> {
+fn value_name(ty: &TypeRef) -> Result<String, Diagnostic> {
     if let TypeRefKind::Named(name) = &ty.kind
-        && Type::from_name(name).is_some()
+        && !name.starts_with("$fn_")
     {
         return Ok(name.clone());
     }
     Err(Diagnostic::new(
-        "function values require numeric, bool or string arguments and results",
+        "function values require numeric, bool or string values, tuples, records or enums as arguments and results",
+        ty.span,
+    ))
+}
+
+// Length-prefix named values so one argument A_B cannot match two
+// arguments A and B. Preserve existing identifiers for scalar signatures.
+fn component(name: &str) -> String {
+    if Type::from_name(name).is_some() {
+        name.to_owned()
+    } else {
+        format!("${}_{name}", name.len())
+    }
+}
+
+fn check_capture(ty: &TypeRef) -> Result<(), Diagnostic> {
+    if let TypeRefKind::Named(name) = &ty.kind
+        && Type::from_name(name).is_some()
+    {
+        return Ok(());
+    }
+    Err(Diagnostic::new(
+        "captures require numeric, bool or string values",
         ty.span,
     ))
 }
@@ -50,6 +72,13 @@ impl Callables {
         self.signatures.get(name)
     }
 
+    pub(super) fn input(&self, callee: &TypeRef, index: usize, span: Span) -> Option<TypeRef> {
+        let TypeRefKind::Named(key) = &callee.kind else {
+            return None;
+        };
+        self.lookup(key)?.inputs.get(index).map(|n| named(n, span))
+    }
+
     pub(super) fn signature<'a>(
         &mut self,
         parameters: impl Iterator<Item = &'a TypeRef>,
@@ -59,8 +88,17 @@ impl Callables {
         let signature = Signature::new(parameters, result, span)?;
         let name = format!(
             "$fn_{}_to_{}",
-            signature.inputs.join("_"),
-            signature.output.as_deref().unwrap_or("void")
+            signature
+                .inputs
+                .iter()
+                .map(|name| component(name))
+                .collect::<Vec<_>>()
+                .join("_"),
+            signature
+                .output
+                .as_deref()
+                .map(component)
+                .unwrap_or_else(|| "void".into())
         );
         self.signatures.entry(name.clone()).or_insert(signature);
         Ok(name)
@@ -68,7 +106,7 @@ impl Callables {
 
     pub(super) fn reference(
         &mut self,
-        definition: Option<&FunctionDefinition>,
+        definition: Option<&FunctionHeader<'_>>,
         name: &str,
         span: Span,
         captured: usize,
@@ -76,7 +114,7 @@ impl Callables {
         let target = definition
             .ok_or_else(|| Diagnostic::new(format!("unknown function `{name}`"), span))?;
         if name == "main"
-            || target.external.is_some()
+            || target.external
             || !target.generic_parameters.is_empty()
             || target.parameters.iter().any(|p| p.borrow.is_some())
         {
@@ -92,7 +130,7 @@ impl Callables {
         let mut captures = Vec::with_capacity(captured.len());
         let mut fields = Vec::with_capacity(captured.len());
         for (i, p) in captured.iter().enumerate() {
-            scalar(&p.type_ref)?;
+            check_capture(&p.type_ref)?;
             let field = format!("$capture_{i}");
             captures.push(FieldDefinition {
                 name: field.clone(),
@@ -250,10 +288,10 @@ impl Signature {
         result: &ReturnTypeRef,
         span: Span,
     ) -> Result<Self, Diagnostic> {
-        let inputs = parameters.map(scalar).collect::<Result<Vec<_>, _>>()?;
+        let inputs = parameters.map(value_name).collect::<Result<Vec<_>, _>>()?;
         let output = match result {
             ReturnTypeRef::Void(_) => None,
-            ReturnTypeRef::Value(ty) => Some(scalar(ty)?),
+            ReturnTypeRef::Value(ty) => Some(value_name(ty)?),
         };
         Ok(Self {
             span,

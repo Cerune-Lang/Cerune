@@ -50,18 +50,21 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 
 ## Searching a borrowed slice (development compiler)
 
-Use `import "std:collections::search" as items;`. Both functions count from zero at the start of the supplied slice.
+Use `import "std:collections::search" as items;`. All three functions count from zero at the start of the supplied slice.
 
 | What to find | Call and result |
 | --- | --- |
 | [A sequence of bytes](../../examples/line_sizes.ceru) | `items::find_range(borrow data, borrow newline)` returns the first match as `Option<(i64, i64)>`. The pair gives the start and exclusive end. CRLF between `sky` and `sea` gives `(3, 5)`. A trailing CR alone gives `None`. |
 | [A reading above a threshold](../../examples/first_alert.ceru) | `items::position_if(borrow readings, over(18))` returns the first index that passes the predicate as `Option<i64>`. It calls the predicate once per visited item in order, stopping at the first match. An empty slice makes zero calls. |
+| [Shadowed names](../../examples/lookup_binding.ceru) | `items::rposition_if(borrow scope, matches)` scans backwards and returns the first matching index it encounters as `Option<i64>`. Indices count from zero at the start of the borrowed range. |
 
 `find_range` uses element equality (`==`). An empty needle matches at `(0, 0)` even on empty input. When searching repeatedly, choose how to advance after an empty match. Searching n items for m items takes at most `(n - m + 1) × m` element comparisons when m ≤ n. Each comparison can take longer for nested arrays.
 
-`position_if` accepts a `fn(T) -> bool` predicate on a number, boolean or string. The [execution tests](../../tests/modules/values.rs) run both examples with a zero-byte array heap limit. Ordinary call depth and allocation limits also apply inside the predicate.
+Both `position_if` and `rposition_if` call a `fn(T) -> bool` once per visited item. An empty slice returns `None` with zero calls. If a predicate stops execution, the output so far and the failing expression remain available.
 
-The [CRLF example](../../examples/line_sizes.ceru) can be saved as either IR or VM. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) tracks saving calls through predicates. The loader compares the saved standard module source with the compiler's bundled text. The new functions live in [`std:collections::search`](../../src/standard/collections_search.ceru) so existing images that import `std:collections` retain their original module text.
+The [execution tests](../../tests/modules/values.rs) run all three examples with a zero-byte array heap limit. Search borrows the slice and passes each visited item to the predicate by value. Searching a single record holding a dynamic array of two `i64` values uses 32 bytes in either direction, including the original array and the predicate argument.
+
+The [CRLF example](../../examples/line_sizes.ceru) can be saved as either IR or VM. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) tracks saving calls through predicates. The loader compares the saved standard module source with the compiler's bundled text. The new functions live in [`std:collections::search`](../../src/standard/collections_search.ceru) so existing images that import `std:collections` retain their original module text. Rebuild images that imported `std:collections::search` before the addition of `rposition_if` from the original application sources with the current development compiler.
 
 ## Splitting text (development compiler)
 

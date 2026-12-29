@@ -28,6 +28,14 @@ pub struct Origin {
     pub node_id: ir::NodeId,
     pub span: Span,
 }
+impl From<Origin> for output::Origin {
+    fn from(origin: Origin) -> Self {
+        Self {
+            node_id: origin.node_id,
+            span: origin.span,
+        }
+    }
+}
 /// 言語の異常停止と、不正なIRによる内部問題を区別します。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -749,6 +757,12 @@ impl Executor<'_, '_> {
         frame: &Frame,
         values: &mut impl Iterator<Item = Value>,
     ) -> Result<Value> {
+        let call_site = || {
+            caller.unwrap_or(Origin {
+                node_id: e.id,
+                span: e.span,
+            })
+        };
         Ok(match &e.kind {
             E::ArrayCopy { .. }
             | E::BorrowedLength { .. }
@@ -828,10 +842,7 @@ impl Executor<'_, '_> {
                 .clone(),
             E::Constant { .. } => operand(values)?,
             E::MonotonicNs => {
-                let o = caller.unwrap_or(Origin {
-                    node_id: e.id,
-                    span: e.span,
-                });
+                let o = call_site();
                 let ns = self
                     .clock
                     .read(
@@ -875,10 +886,7 @@ impl Executor<'_, '_> {
                 )
             }
             E::DatabaseRun { .. } => {
-                let origin = caller.unwrap_or(Origin {
-                    node_id: e.id,
-                    span: e.span,
-                });
+                let origin = call_site();
                 #[cfg(feature = "sqlite")]
                 if let Some(connection) = &mut self.database {
                     return crate::runtime::db::language_values::execute(
@@ -886,10 +894,7 @@ impl Executor<'_, '_> {
                         &self.program.type_definitions,
                         (&mut self.heap, &mut self.arrays),
                         trace,
-                        output::Origin {
-                            node_id: origin.node_id,
-                            span: origin.span,
-                        },
+                        origin.into(),
                         operand(values)?,
                         &e.ty,
                     )
@@ -911,14 +916,6 @@ impl Executor<'_, '_> {
                     .iter()
                     .map(|_| operand(values))
                     .collect::<Result<Vec<_>>>()?;
-                let origin = self
-                    .calls
-                    .as_ref()
-                    .and_then(call::Stack::current_call)
-                    .unwrap_or(output::Origin {
-                        node_id: e.id,
-                        span: e.span,
-                    });
                 crate::runtime::ffi::dynamic::execute(
                     *operation,
                     &mut self.arrays,
@@ -927,7 +924,7 @@ impl Executor<'_, '_> {
                     &self.program.type_definitions,
                     outcome_type,
                     &args,
-                    origin,
+                    call_site().into(),
                 )
                 .map_err(|err| match err {
                     crate::runtime::ffi::dynamic::Error::Invalid => {
@@ -947,14 +944,6 @@ impl Executor<'_, '_> {
                     .iter()
                     .map(|_| operand(values))
                     .collect::<Result<Vec<_>>>()?;
-                let origin = self
-                    .calls
-                    .as_ref()
-                    .and_then(call::Stack::current_call)
-                    .unwrap_or(output::Origin {
-                        node_id: e.id,
-                        span: e.span,
-                    });
                 self.tasks
                     .execute(
                         self.processes.as_ref(),
@@ -965,7 +954,7 @@ impl Executor<'_, '_> {
                         *operation,
                         &args,
                         &mut self.arrays,
-                        origin,
+                        call_site().into(),
                     )
                     .map_err(|err| {
                         crate::runtime::process::access::resource_error(err).map_or_else(
@@ -985,14 +974,6 @@ impl Executor<'_, '_> {
                     .iter()
                     .map(|_| operand(values))
                     .collect::<Result<Vec<_>>>()?;
-                let origin = self
-                    .calls
-                    .as_ref()
-                    .and_then(call::Stack::current_call)
-                    .unwrap_or(output::Origin {
-                        node_id: e.id,
-                        span: e.span,
-                    });
                 crate::runtime::net::language::execute(
                     self.network.as_deref_mut(),
                     trace,
@@ -1001,7 +982,7 @@ impl Executor<'_, '_> {
                     *operation,
                     &args,
                     &mut self.arrays,
-                    origin,
+                    call_site().into(),
                 )
                 .map_err(|err| match err {
                     crate::runtime::net::language::Error::Invalid => {

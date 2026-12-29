@@ -2,6 +2,63 @@ use super::value_selection::compare;
 use cerune_lang::{compile, compile_to_ir};
 
 #[test]
+fn deferred_invocation_keeps_a_signature_from_an_indexed_record_field() {
+    compare(
+        r#"type Event { id:u64 }
+        type Hooks<T> { close:[fn(T)->void;1] }
+        fn finish(x:Event)->void { print(x.id); }
+        fn index()->i64 { print(2); return 0; }
+        hooks: = Hooks::<Event>{close:[fn finish]};
+        print(1);
+        defer invoke(hooks.close[index()], Event{id:7});
+        print(3);"#,
+        "1\n2\n3\n7\n",
+    );
+}
+
+#[test]
+fn pending_tuple_names_and_repeated_field_lookups_preserve_concrete_types() {
+    compare(
+        r#"fn id<V>(x:V)->V{return x;}
+        fn keep<T,U>(x:T,other:U)->T{return x;}
+        print(keep(([(1u8,true)][0],false),(id(1u8),false)));"#,
+        "((1, true), false)\n",
+    );
+    let ir = compile_to_ir(
+        r#"type Row<T>{n:T}
+        type Hooks<T>{handlers:[fn(Row<T>)->void;1]}
+        fn read(r:Row<u8>)->void{print(r.n);}
+        h: = Hooks::<u8>{handlers:[fn read]};
+        a: = h.handlers;
+        print(array_len(a));"#,
+    )
+    .unwrap();
+    let row = ir
+        .type_definitions
+        .iter()
+        .filter_map(|ty| ty.generic_origin.as_ref())
+        .find(|origin| origin.template == "Row")
+        .unwrap();
+    assert_eq!(row.calls.len(), 2);
+}
+
+#[test]
+fn known_tuple_columns_survive_pending_types_and_lengths() {
+    compare(
+        r#"fn id<V>(x:V)->V { return x; }
+        fn read(x:u8)->u8 { return x; }
+        fn get<T,U>(p:(T,U),f:fn(T)->u8)->u8 { (a,_):=p; return invoke(f,a); }
+        fn nested<T,const N:i64>(p:((T,bool),[bool;N]),f:fn(T)->u8)->u8 {
+            ((a,_),_):=p;
+            return invoke(f,a);
+        }
+        print(get((10,id(true)),fn read));
+        print(nested(((20,false),id([true])),fn read));"#,
+        "10\n20\n",
+    );
+}
+
+#[test]
 fn callback_evidence_keeps_the_call_site_and_reuses_explicit_instances() {
     let src = r#"fn positive(x:u8)->bool { return x>0u8; }
         fn keep<T,U>(f:fn(T)->U)->fn(T)->U { return f; }
@@ -152,4 +209,164 @@ fn a_loop_and_a_predicate_find_the_same_readings_and_stop_at_the_same_item() {
         .count();
     assert_eq!(count, 2 + 2 + 5);
     assert_eq!(ir_executor::run_with_trace(&ir, 1).0.unwrap(), expected);
+}
+
+#[test]
+fn forward_tuple_callbacks_supply_the_element_types_to_invoke_and_generic_calls() {
+    compare(
+        r#"fn apply<T,U>(f:fn(T)->U, x:T)->U { return invoke(f,x); }
+        print(invoke(fn flip,(255,true)));
+        print(apply(fn flip,(7,false)));
+        saved: = fn flip;
+        print(invoke(saved,(8,false)));
+        print(apply(saved,(9,true)));
+        fn flip(pair:(u8,bool))->(bool,u8) {
+            (n,ok): = pair;
+            return (ok,n);
+        }"#,
+        "(true, 255)\n(false, 7)\n(false, 8)\n(true, 9)\n",
+    );
+}
+
+#[test]
+fn nested_calls_and_match_supply_tuple_types_without_reordering_the_calls() {
+    compare(
+        r#"enum Flag { On, Off }
+        fn apply<T,U>(x:T,f:fn(T)->U)->U { return invoke(f,x); }
+        fn keep<T>(v:T)->T { print(2); return v; }
+        fn first()->bool { print(1); return true; }
+        fn read(p:(bool,u8))->u8 { (_,n): = p; return n; }
+        fn zero(p:(bool,u8))->u8 { return 0; }
+        print(apply((first(),255),keep(fn read)));
+        f: = match (Flag::On{}) { Flag::On{} => fn read, Flag::Off{} => fn zero, };
+        print(invoke(f,(false,9)));
+        print(apply((false,10),f));
+        print(apply((true,11),match (Flag::Off{}) {
+            Flag::On{} => fn zero, Flag::Off{} => fn read,
+        }));
+        fn first_map<T,U,const N:i64>(a:[T;N],f:fn(T)->U)->U { return invoke(f,a[0]); }
+        print(first_map([(false,7)],fn read));
+        type Ops { read:fn((bool,u8))->u8 }
+        ops: = Ops{read:f};
+        print(invoke(ops.read,(true,8)));
+        print(apply((true,12),ops.read));"#,
+        "1\n2\n255\n9\n10\n11\n7\n8\n12\n",
+    );
+}
+
+#[test]
+fn tuple_hints_keep_array_element_types_and_other_tuple_parameters() {
+    compare(
+        r#"fn take<T,const N:i64>(x:([T;N],T))->T { (_,n): = x; return n; }
+        print(take(([7u8],8)));
+        fn read(p:(u8,bool))->u8 { (n,_): = p; return n; }
+        fn mix<T,U,V>(x:T,f:fn(T)->U,other:V)->U { return invoke(f,x); }
+        print(mix((9,true),fn read,(1u8,false)));
+        print(mix((10,true),fn read,(id(1u8),false)));
+        type Row<T> { value:T }
+        fn id<T>(x:T)->T { return x; }
+        (rows,_): = id(([Row::<u8>{value:1}],true));
+        print(rows[0].value);"#,
+        "8\n9\n10\n1\n",
+    );
+}
+
+#[test]
+fn a_callback_alone_can_determine_a_record_and_enum_specialization() {
+    compare(
+        r#"type Row<T> { value:T }
+        enum Reply<T> { Seen { value:T }, Empty }
+        fn keep<T>(f:fn(Row<T>)->Reply<T>)->fn(Row<T>)->Reply<T> { return f; }
+        saved: = keep(fn read);
+        reply: = invoke(saved,Row::<u8>{value:7});
+        print(reply);
+        row: = invoke(fn unwrap,reply);
+        print(row.value);
+        fn read(row:Row<u8>)->Reply<u8> {
+            return Reply::<u8>::Seen{value:row.value};
+        }
+        fn unwrap(reply:Reply<u8>)->Row<u8> {
+            Reply::<u8>::Seen{value:n} = reply else { return Row::<u8>{value:0}; };
+            return Row::<u8>{value:n};
+        }"#,
+        "Seen{value: 7}\n7\n",
+    );
+}
+
+#[test]
+fn a_record_name_with_an_underscore_cannot_alias_two_callback_parameters() {
+    compare(
+        r#"type A_B { n:i64 }
+        type A { n:i64 }
+        type B { n:i64 }
+        fn one(x:A_B)->i64 { return x.n; }
+        fn two(x:A,y:B)->i64 { return x.n+y.n; }
+        f:fn(A_B)->i64 = fn one;
+        g:fn(A,B)->i64 = fn two;
+        print(invoke(f,A_B{n:1}));
+        print(invoke(g,A{n:2},B{n:3}));"#,
+        "1\n5\n",
+    );
+}
+
+#[test]
+fn a_closure_receives_evaluated_products_once_and_returns_an_owned_record() {
+    let src = r#"type Label { text:string }
+        fn choose(prefix:string)->fn((i64,bool),Label)->Label {
+            print("choose");
+            return fn [prefix:string](pair:(i64,bool),label:Label)->Label {
+                (n,ok): = pair;
+                print(n);
+                if ok { return Label{text:concat(prefix,label.text)}; }
+                return label;
+            };
+        }
+        fn point()->(i64,bool) { print("point"); return (3,true); }
+        fn label()->Label { print("label"); return Label{text:concat("青","\0")}; }
+        result: = invoke(choose("色"),point(),label());
+        print(result.text);"#;
+    let expected = "choose\npoint\nlabel\n3\n色青\0\n";
+    compare(src, expected);
+    let ir = compile_to_ir(src).unwrap();
+    for limit in [1, 256] {
+        let (output, _) = cerune_lang::ir_executor::run_with_trace(&ir, limit);
+        assert_eq!(output.unwrap(), expected);
+    }
+}
+
+#[test]
+fn matching_fields_do_not_make_distinct_records_interchangeable_at_invoke() {
+    let src = "type Left { n:i64 } type Right { n:i64 }
+        fn read(x:Left)->i64 { return x.n; }
+        print(invoke(fn read,Right{n:3}));";
+    for error in [compile(src).unwrap_err(), compile_to_ir(src).unwrap_err()] {
+        assert!(
+            error
+                .message()
+                .contains("invoke argument 1 expects Left, found Right"),
+            "{error:?}"
+        );
+        let span = error.primary_span().unwrap();
+        assert_eq!(&src[span.start()..span.end()], "Right{n:3}");
+    }
+}
+
+#[test]
+fn product_captures_are_rejected_at_the_declared_capture_type() {
+    for (src, ty) in [
+        (
+            "type Row { n:i64 } row: = Row{n:1}; f: = fn [row:Row]()->i64{return row.n;};",
+            "Row",
+        ),
+        (
+            "pair: = (1,true); f: = fn [pair:(i64,bool)]()->bool { (_,ok): = pair; return ok; };",
+            "(i64,bool)",
+        ),
+    ] {
+        for error in [compile(src).unwrap_err(), compile_to_ir(src).unwrap_err()] {
+            let span = error.primary_span().unwrap();
+            assert_eq!(span.start(), src.rfind(ty).unwrap(), "{error:?}");
+            assert_eq!(&src[span.start()..span.end()], ty);
+        }
+    }
 }

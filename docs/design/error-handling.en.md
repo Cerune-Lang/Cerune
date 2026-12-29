@@ -25,6 +25,12 @@ A search can find a match at offset zero. [`Option<T>`](../../src/standard/optio
 
 Both types are ordinary [enums](sum-types.en.md) exported by standard modules. The existing type checker verifies that a `match` covers every variant. Callers can keep using functions that return their own types. For example, `parse_i64` identifies problems with the number, while `port` checks the range of a port number. TCP callers also need the bytes received before an interruption, so `Outcome` carries both status and data.
 
+### Why the standard modules declare these types
+
+When libraries declare their own lookalike enums, callers have to convert between distinct types. A shared declaration lets all callers use the existing rules for type arguments, copying values and releasing arrays. Current examples give little reason to add a dedicated built-in representation.
+
+In the [test of a function returning `Result`](../../tests/support/propagate.rs), writing just `load();` produces a diagnostic asking the caller to use the result. This check applies to all value-returning functions. A binding such as `saved: = load();` stores the value whether or not the caller reads it later. With `match`, binding-else and `?`, the code shows whether execution continues or returns on failure. An `unwrap` operation that turns failure into a stop remains a proposal.
+
 ## How `?` branches
 
 ```ceru

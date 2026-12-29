@@ -241,6 +241,14 @@ impl Operation {
             _ => return None,
         })
     }
+    pub(crate) fn inside_poll(self) -> bool {
+        // Both public poll functions call private status and take helpers.
+        // Attribute those two operations to the same source call to poll.
+        matches!(
+            self,
+            Self::ProcessStatus | Self::ProcessTake | Self::TcpStatus | Self::TcpTake
+        )
+    }
     pub fn name(self) -> &'static str {
         match self {
             Self::ProcessStart => "process.start",
@@ -273,7 +281,10 @@ impl Operation {
 pub struct Report {
     pub operation: Operation,
     pub ticket: u64,
+    /// Ticket registration site, or the action site if the ticket is unknown.
     pub origin: Origin,
+    /// Source call that requested this operation. Shutdown has no caller.
+    pub action: Option<Origin>,
     pub state: State,
     pub timeout_ms: u64,
     pub sent: u64,

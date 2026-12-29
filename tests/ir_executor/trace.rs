@@ -5,6 +5,98 @@ use cerune_lang::{
 };
 
 #[test]
+fn host_operations_use_the_callers_even_without_a_depth_limit() {
+    let source = r#"import "std:process::task" as jobs;
+        import "std:ffi" as ffi;
+        print(jobs::wait(41u64));
+        print(jobs::wait(42u64));
+        print(jobs::poll(41u64));
+        args: = [ffi::Value::U8 { value: 1u8 }];
+        print(ffi::call("test", borrow args).status);
+        data: = [1u8];
+        print(ffi::call_bytes("test", borrow data, 8u64).status);"#;
+    let program = compile_to_ir(source).unwrap();
+    let expected = ir_executor::run(&program).unwrap();
+    let (result, trace) = ir_executor::run_with_trace(&program, 128);
+    assert_eq!(result.unwrap(), expected);
+    assert_eq!(trace.incomplete(), None);
+    let actions: Vec<_> = trace
+        .events()
+        .iter()
+        .filter_map(|event| {
+            let (node_id, span) = match event {
+                Event::Task(report) => {
+                    assert_eq!(report.action, Some(report.origin));
+                    (report.origin.node_id, report.origin.span)
+                }
+                Event::Ffi(report) => (report.origin.node_id, report.origin.span),
+                Event::FfiBytes(report) => (report.origin.node_id, report.origin.span),
+                _ => return None,
+            };
+            assert!(
+                trace
+                    .events()
+                    .iter()
+                    .any(|event| matches!(event, Event::Call { site, .. }
+                if site.node == Some(node_id) && site.span == span))
+            );
+            Some((span.start(), span.end()))
+        })
+        .collect();
+    let spans = [
+        "jobs::wait(41u64)",
+        "jobs::wait(42u64)",
+        "jobs::poll(41u64)",
+        r#"ffi::call("test", borrow args)"#,
+        r#"ffi::call_bytes("test", borrow data, 8u64)"#,
+    ]
+    .map(|expr| {
+        let start = source.find(expr).unwrap();
+        (start, start + expr.len())
+    });
+    assert_eq!(actions, spans);
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn process_report_identifies_start_without_a_depth_limit() {
+    // No registered targets. The denied request still produces a report.
+    let config = serde_json::json!({
+        "schema": "cerune-process-v1", "platform": std::env::consts::OS,
+        "limits": {"arguments":0,"argument_bytes":0,"stdin_bytes":0,"output_bytes":0,
+                   "timeout_ms":1,"cleanup_timeout_ms":1},
+        "linux_supervisor": if cfg!(target_os="linux") { Some("/unused") } else { None },
+        "transfer_bytes":0,"targets":[]
+    })
+    .to_string();
+    let connect = || {
+        cerune_lang::runtime::process::configuration::decode(config.as_bytes())
+            .unwrap()
+            .0
+    };
+    let source = include_str!("../../examples/process_execution/async_registered.ceru").replace(
+        "print(result.report.failure);",
+        "print(result.report.origin.start);print(result.report.origin);",
+    );
+    let ir = compile_to_ir(&source).unwrap();
+    let mir = mir::lower(&ir).unwrap();
+    let ssa = mir::ssa::construct(&mir).unwrap();
+    let vm = bytecode::lower(&ir).unwrap();
+    let results = [
+        ir_executor::run_with_processes(&ir, &mut connect(), 0).unwrap(),
+        mir_executor::run_with_processes(&mir, &mut connect(), 0).unwrap(),
+        ssa_executor::run_with_processes(&ssa, &mut connect(), 0).unwrap(),
+        cerune_lang::vm::run_with_processes(&vm, &mut connect(), 0).unwrap(),
+    ];
+    let start = source.find("jobs::start(request)").unwrap();
+    assert!(
+        results[0].starts_with(&format!("before\n{start}\n")),
+        "{results:?}"
+    );
+    assert!(results.iter().all(|r| r == &results[0]), "{results:?}");
+}
+
+#[test]
 fn recursive_example_records_the_executed_path() {
     let source = include_str!("../../examples/recursion/factorial.ceru");
     let program = compile_to_ir(source).unwrap();

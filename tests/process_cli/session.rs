@@ -2,6 +2,96 @@ use super::{ROUTES, Value, Workspace, json, registered_child};
 use std::fs;
 
 #[test]
+fn failed_reservations_are_collectible_without_starting_a_child() {
+    const SOURCE: &str = r#"
+import "std:process" as p;
+import "std:process::run" as sync;
+import "std:process::task" as jobs;
+import "std:process::session" as session;
+import "std:task" as task;
+
+fn collect(id: u64) -> void {
+    print(jobs::wait(id));
+    task::Poll::<p::Outcome>::Ready { value: result } = jobs::poll(id) else { return; };
+    print(result.report.failure);
+    print(result.stdout);
+    print(result.stderr);
+    print(jobs::wait(id));
+}
+
+request: = p::Request {
+    target: "tool", arguments: array_repeat::<string>("", 0),
+    stdin: array_repeat::<u8>(0u8, 0), stdout_limit: 48, stderr_limit: 16, timeout_ms: 1000,
+};
+"#;
+    const BOTH: &str = r#"
+print(sync::run(request).report.failure);
+collect(jobs::start(request).id);
+"#;
+    const SESSION: &str = r#"
+ticket: = session::start(request, 8u64, 100u64);
+print(session::wait_line(ticket.id).state);
+collect(ticket.id);
+"#;
+    let w = Workspace::new();
+    let mut cfg = super::config(&w);
+    let transfer = 3 * 4096 + 64;
+    for (bytes, heap, allowed, session_only) in [
+        (0, 256, 63, false), // Request validation takes precedence over both capacities.
+        (0, 256, 64, false),
+        (transfer - 1, 512, 64, false),
+        (transfer + 8, 511, 64, false),
+        (transfer + 7, 576, 64, true),
+        (transfer + 8, 575, 64, true),
+    ] {
+        let failure = if allowed < 64 {
+            "Reason{code: RequestLimit{}, phase: Validate{}}\n"
+        } else {
+            "Reason{code: OutputBudget{}, phase: Reserve{}}\n"
+        };
+        let result = format!("Ready{{}}\n{failure}[]\n[]\nUnknown{{}}\n");
+        cfg["limits"]["output_bytes"] = json!(allowed);
+        cfg["transfer_bytes"] = json!(bytes);
+        w.put("budget.json", &cfg.to_string());
+        let prefix = if session_only { "" } else { BOTH };
+        // Reuse every whole slot. A leaked line or either output would prevent this.
+        let count = heap / 8;
+        let heap = heap.to_string();
+        let entry = w.put(
+            "budget.ceru",
+            &format!(
+                "{SOURCE}{prefix}{SESSION}print(array_len(array_repeat::<u8>(0u8, {count})));"
+            ),
+        );
+        let mut expected = String::new();
+        if !session_only {
+            expected.push_str(failure);
+            expected.push_str(&result);
+        }
+        expected.push_str(&format!("Unavailable{{}}\n{result}{count}\n"));
+        for (route, flags) in ROUTES {
+            let mut args = flags.to_vec();
+            args.extend([
+                "--process-config",
+                "budget.json",
+                "--array-heap-limit",
+                &heap,
+            ]);
+            let out = w.cli(route, &entry, &args);
+            assert!(
+                out.status.success() && out.stderr.is_empty(),
+                "{route} {args:?} {out:?}"
+            );
+            assert_eq!(
+                String::from_utf8(out.stdout).unwrap(),
+                expected,
+                "{route} {args:?} {bytes}"
+            );
+        }
+    }
+}
+
+#[test]
 #[cfg_attr(
     target_os = "linux",
     ignore = "requires CERUNE_TEST_PROCESS_SUPERVISOR"

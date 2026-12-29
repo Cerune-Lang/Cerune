@@ -81,6 +81,7 @@ impl Report {
             operation: op,
             ticket: 0,
             origin,
+            action: None,
             state: State::Unconfigured,
             timeout_ms: 0,
             sent: 0,
@@ -198,6 +199,7 @@ impl<V: IoValue> Tasks<V> {
             _ => true,
         });
         let mut r = Report::new(op, origin);
+        r.action = Some(origin);
         let result = match op {
             Op::ProcessStart | Op::ProcessSessionStart => {
                 if self.process.busy() {
@@ -375,56 +377,57 @@ impl<V: IoValue> Tasks<V> {
             .ok_or(INVALID)?
             .id;
         let request = PreparedRequest::new(defs, ty, arg)?;
-        let (timeout, requested_stdout, stdout, stderr) = request.with_request(|request| {
-            // Keep host rejections observable through the ordinary Outcome.
-            let (stdout, stderr) = if c.access.accepts(&request) {
-                (request.stdout_limit, request.stderr_limit)
-            } else {
-                (0, 0)
-            };
-            (request.timeout, request.stdout_limit, stdout, stderr)
+        let (timeout, stdout, stderr, accepted) = request.with_request(|request| {
+            (
+                request.timeout,
+                request.stdout_limit,
+                request.stderr_limit,
+                c.access.accepts(&request),
+            )
         })?;
-        let (mut available, origin) = (c.available, r.origin);
-        let mut worker = None;
-        let mut client = None;
-        if r.operation == Op::ProcessSessionStart {
+        let session = if r.operation == Op::ProcessSessionStart {
             let limit = args[1].unsigned(IntegerType::U64).ok_or(INVALID)?;
             let startup = Duration::from_millis(args[2].unsigned(IntegerType::U64).ok_or(INVALID)?);
-            if limit == 0
-                || limit > requested_stdout as u64
-                || startup.is_zero()
-                || startup > timeout
-            {
+            if limit == 0 || limit > stdout as u64 || startup.is_zero() || startup > timeout {
                 r.state = State::Unavailable;
                 return Ok(());
             }
-            // Account for the extra copy in flight before creating the process.
-            // The ordinary transfer reservation rejects an exhausted budget.
-            let bytes = (limit as usize).min(stdout).min(available);
-            available -= bytes;
-            let (rx, tx) = process::session::channel(bytes, startup)
-                .map_err(|_| ArrayError::AllocationFailed)?;
-            worker = Some(tx);
-            client = Some((rx, bytes));
-        }
-        let outputs = heap
-            .reserve_byte_outputs(stdout as u64, stderr as u64)?
-            .suspend();
-        if let Some((client, bytes)) = client {
-            let line = match heap.reserve(None, bytes as u64, 8) {
-                Ok(array) => array,
-                Err(error) => {
-                    drop(ReservedByteOutputs::resume(heap, outputs));
-                    return Err(error.into());
-                }
-            };
-            self.session = Some(Session {
-                client,
-                line: Some(line),
-            });
-        }
+            Some((limit as usize, startup))
+        } else {
+            None
+        };
+        let line_bytes = session.map_or(0, |(bytes, _)| bytes);
+        let available = c.available.saturating_sub(line_bytes);
+        let mut reserve = |out: usize, err: usize, line: usize| {
+            let mut outputs = heap.reserve_byte_outputs(out as u64, err as u64)?;
+            let mut worker = None;
+            if let Some((_, startup)) = session {
+                let (client, sender) = process::session::channel(line, startup)
+                    .map_err(|_| ArrayError::AllocationFailed)?;
+                self.session = Some(Session {
+                    client,
+                    line: Some(outputs.reserve_notification(line as u64)?),
+                });
+                worker = Some(sender);
+            }
+            Ok::<_, ArrayError>((outputs.suspend(), worker))
+        };
+        // The worker checks permissions and transfer space before consulting
+        // this reservation. Keep empty arrays for the ordinary failure result.
+        let prepared = if accepted
+            && process::transfers::Transfers::check_capacity(stdout, stderr, available).is_ok()
+        {
+            reserve(stdout, stderr, line_bytes).map_err(process::language_values::reservation_error)
+        } else {
+            Err(process::ReservationError::Capacity)
+        };
+        let ((outputs, worker), reservation) = match prepared {
+            Ok(buffers) => (buffers, Ok(())),
+            Err(error) => (reserve(0, 0, 0)?, Err(error)),
+        };
+        let origin = r.origin;
         r.submitted(self.process.start(origin, timeout, move |control| {
-            config.run_task(control, worker, request, available, origin)
+            config.run_task(control, worker, request, available, origin, reservation)
         }));
         if r.state == State::Pending {
             self.outputs = Some(outputs);

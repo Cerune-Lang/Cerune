@@ -57,6 +57,62 @@ fn compare(source: &str, limit: u64) -> Result<String, ir_executor::ExecutionErr
     native_arrays::compare(&program, &direct);
     direct
 }
+
+#[test]
+fn dispatch_forwards_the_callers_one_owned_copy_to_the_selected_target() {
+    // The caller and the selected function each own two i64 values.
+    let source = r#"type Box { data:[i64] }
+        fn touch(b:Box)->bool { print(2); return b.data[0]==7; }
+        fn show(b:Box)->void { print(b.data); }
+        x: = Box{data:array_copy([7,8])};
+        label: = concat("read","!");
+        verify: = fn [label:string](b:Box)->bool { print(label); return b.data[1]==8; };
+        print(1);
+        print(invoke(fn touch,x));
+        print(invoke(verify,x));
+        invoke(fn show,x);
+        print(x.data);"#;
+    for entry in ["touch(x)", "invoke(fn touch,x)"] {
+        let src = source.replace("invoke(fn touch,x)", entry);
+        assert_eq!(
+            compare(&src, 32).unwrap(),
+            "1\n2\ntrue\nread!\ntrue\n[7, 8]\n[7, 8]\n"
+        );
+        let stop = compare(&src, 31).unwrap_err();
+        let error = stop.runtime_failure().unwrap();
+        let start = src.find(entry).unwrap() + entry.find('x').unwrap();
+        assert_eq!(error.code.name(), "allocation-limit-exceeded");
+        assert_eq!(stop.output(), "1\n");
+        assert_eq!((error.span.start(), error.span.end()), (start, start + 1));
+    }
+
+    let deferred = r#"type Box { data:[i64] }
+        fn show(b:Box)->void { print(b.data); }
+        x: = Box{data:array_copy([7,8])};
+        defer invoke(fn show,x);
+        print(1);"#;
+    assert_eq!(compare(deferred, 32).unwrap(), "1\n[7, 8]\n");
+    failure(deferred, 31, "allocation-limit-exceeded", "");
+}
+
+#[test]
+fn selecting_a_deferred_callback_from_a_record_evaluates_the_index_once() {
+    let source = r#"type Event { data:[i64] }
+        type Hooks<T> { close:[fn(T)->void;1] }
+        fn finish(x:Event)->void { print(x.data); }
+        fn index()->i64 { print(2); return 0; }
+        fn id<V>(v:V)->V { return v; }
+        fn read(x:u8)->u8 { return x; }
+        fn get<T,U>(p:(T,U),f:fn(T)->u8)->u8 { (a,_):=p; return invoke(f,a); }
+        hooks: = Hooks::<Event>{close:[fn finish]};
+        x: = Event{data:array_copy([7,8])};
+        print(1);
+        defer invoke(hooks.close[index()], x);
+        print(get((10,id(true)),fn read));"#;
+    assert_eq!(compare(source, 32).unwrap(), "1\n2\n10\n[7, 8]\n");
+    failure(source, 31, "allocation-limit-exceeded", "1\n2\n");
+}
+
 #[test]
 fn tuple_payload_discards_skip_two_array_copies() {
     let direct = r#"enum Choice { Hit { pair: ([i64], i64) } }
