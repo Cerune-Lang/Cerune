@@ -63,6 +63,31 @@ fn const_fn_lengths_resolve_helpers_and_constants_before_generic_instantiation()
 }
 
 #[test]
+fn const_fn_length_counts_utf8_bytes_across_string_helpers_and_named_arrays() {
+    let source = r#"
+        type Packet { bytes: [u8; SIZE] }
+        const SIZE: i64 = size(labels("桜"));
+        const fn size(words: [string; COUNT]) -> i64 {
+            mut text: string = "";
+            for (word: string in words) { text = concat(text, word); }
+            return if text == "桜\0" { byte_len(text) } else { 1 };
+        }
+        const fn labels(first: string) -> [string; COUNT] {
+            return [first, END];
+        }
+        const END: string = "\0";
+        const COUNT: i64 = 2;
+        fn last<const N: i64>(bytes: [u8; N]) -> u8 { return bytes[N - 1]; }
+        packet: Packet = Packet { bytes: [230, 161, 156, 0] };
+        print(array_len(packet.bytes));
+        print(last::<SIZE>(packet.bytes));
+        print(size(labels("桜")));
+    "#;
+    compile(source).unwrap();
+    assert_eq!(run_vm(source).unwrap(), "4\n0\n4\n");
+}
+
+#[test]
 fn const_fn_length_resolves_array_types_and_calls_in_assignment_indices() {
     let source = r#"
         type Output { data: [bool; N] }
@@ -206,6 +231,16 @@ fn const_fn_length_dependencies_include_unselected_branches_and_limit_depth() {
             "const fn size()->i64{if false {for (n:infer in [N]) {}} return 1;}",
             "cyclic",
             "N",
+        ),
+        (
+            r#"const fn size()->i64{return byte_len(if true {"ok"} else {concat("!",text())});} const fn text()->string{return if N==2 {"x"} else {""};}"#,
+            "cyclic",
+            "N",
+        ),
+        (
+            r#"const fn size()->i64{if false {return byte_len(concat("x",ordinary()));} return 2;} fn ordinary()->string{return "y";}"#,
+            "only call another const fn",
+            "ordinary()",
         ),
         ("const fn size()->i64{return 0;}", "greater than zero", "N"),
         (

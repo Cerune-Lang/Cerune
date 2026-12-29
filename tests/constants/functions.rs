@@ -31,6 +31,51 @@ fn selected_paths_and_numeric_precision_match_runtime_calls() {
 }
 
 #[test]
+fn string_copies_and_loop_snapshots_match_runtime_calls() {
+    let source = r#"
+        const LABEL: string = join(PARTS);
+        const PARTS: [string; 2] = mark(ORIGINAL, "!");
+        const ORIGINAL: [string; 2] = ["桜", "x\0"];
+        const CHECKED: bool = check(LABEL);
+        const fn mark(input: [string; 2], suffix: string) -> [string; 2] {
+            mut output: [string; 2] = input;
+            for (i: i64, mut word: string in output) {
+                if i == 0 { output[1] = concat(word, "?"); }
+                word = if word == "" { suffix } else { concat(word, suffix) };
+                output[i] = word;
+            }
+            return output;
+        }
+        const fn join(words: [string; 2]) -> string {
+            mut text: string = "";
+            mut i: i64 = 0;
+            while i < array_len(words) {
+                prefix: string = text;
+                text = concat(prefix, words[i]);
+                i = i + 1;
+            }
+            return text;
+        }
+        const fn check(text: string) -> bool {
+            return text == "桜!x\0!" && text != "桜!x\0?" && byte_len(text) == 7
+                && text[2] == 156u8 && text[5] == 0u8
+                && ORIGINAL == ["桜", "x\0"] && ORIGINAL != PARTS;
+        }
+        print(LABEL);
+        print(CHECKED);
+        print(PARTS == mark(ORIGINAL, "!"));
+        print(LABEL == join(PARTS) && check(LABEL));
+        print(join(mark(["", "b"], "*")));
+    "#;
+    compile(source).unwrap();
+    assert_eq!(run_vm(source).unwrap(), "桜!x\0!\ntrue\ntrue\ntrue\n*b*\n");
+    let program = compile_to_ir(source).unwrap();
+    let label = &program.constant_definitions[0];
+    assert_eq!(label.value.kind, ir::ExprKind::String("桜!x\0!".into()));
+    assert!(label.evaluation_steps.is_some());
+}
+
+#[test]
 fn fixed_arrays_keep_independent_values_across_calls_and_element_writes() {
     let source = r#"
         const UPDATED: [[u8; 2]; 2] = edit(ORIGINAL, mask(true));
@@ -228,17 +273,17 @@ fn skipped_branches_and_unused_functions_are_still_checked() {
             "x",
         ),
         (
-            "const fn f(x:[string;2])->i64{return array_len(x);}",
-            "numeric or bool",
-            "string",
+            "const fn f(x:[string])->i64{return array_len(x);}",
+            "const fn requires a number, bool, string or fixed array",
+            "[string]",
         ),
         (
             "const fn f(x:[i64])->i64{return array_len(x);}",
-            "numeric or bool",
+            "const fn requires a number, bool, string or fixed array",
             "[i64]",
         ),
         (
-            r#"const WORDS:[string;1]=["x"]; const fn f()->i64{return array_len(WORDS);}"#,
+            r#"type Word { text:string } const WORDS:[Word;1]=[Word { text:"x" }]; const fn f()->i64{return array_len(WORDS);}"#,
             "const fn expressions",
             "WORDS",
         ),
@@ -263,9 +308,9 @@ fn skipped_branches_and_unused_functions_are_still_checked() {
             "f()",
         ),
         (
-            r#"const fn f()->i64{if false {for (s:string in ["x"]) {}} return 0;}"#,
-            "numeric or bool",
-            "string",
+            r#"fn effect()->string{print(0);return "x";} const fn f()->i64{if false {for (s:string in ["x"]) {return byte_len(concat(s,effect()));}} return 0;}"#,
+            "only call another const fn",
+            "effect()",
         ),
         (
             "const fn f(a:[i64;1])->i64{for (n:infer in borrow a) {} return 0;}",
@@ -278,14 +323,19 @@ fn skipped_branches_and_unused_functions_are_still_checked() {
             "array_copy([1])",
         ),
         (
-            "const fn f(s: string) -> i64 { return 1; }",
-            "numeric or bool",
-            "string",
+            r#"const fn f(s:string)->string{return if true {s} else {concat(s,42)};}"#,
+            "concat expects string, found i64",
+            "42",
         ),
         (
-            r#"const fn f() -> string { return "text"; }"#,
-            "numeric or bool",
-            "string",
+            r#"const WORD:string=f(); const fn f()->string{return if true {"ok"} else {concat(WORD,"!")};}"#,
+            "cyclic constant",
+            "WORD",
+        ),
+        (
+            r#"const fn f()->string{mut s:string="x"; if false {s[0]=65u8;} return s;}"#,
+            "cannot index assignment target of type string",
+            "[0]",
         ),
     ] {
         for error in [
@@ -297,6 +347,55 @@ fn skipped_branches_and_unused_functions_are_still_checked() {
             assert_eq!(&source[span.start()..span.end()], expression, "{source}");
         }
     }
+}
+
+#[test]
+fn constant_string_limits_count_released_concatenations_and_repeated_result_elements() {
+    let block = r#"
+        const fn block() -> string {
+            mut text: string = "x";
+            for (mut i: i64 = 0; i < 17; i = i + 1) { text = concat(text, text); }
+            return text;
+        }
+    "#;
+    // block で 256 KiB − 2 バイト、measure で 256 KiB を 255 回連結します。
+    // 残り 2 バイトのところで 3 バイトを連結すると、最後の式を指して停止します。
+    let measure = r#"
+        const fn measure(text: string) -> i64 {
+            mut bytes: i64 = 0;
+            for (mut i: i64 = 0; i < 255; i = i + 1) {
+                bytes = bytes + byte_len(concat(text, text));
+            }
+            return bytes + byte_len(concat("a", "bb"));
+        }
+        const SIZE: i64 = measure(block());
+    "#;
+    let source = format!("{block}{measure}");
+    let error = compile_to_ir(&source).unwrap_err();
+    assert!(
+        error
+            .message()
+            .contains("constant string concatenations exceed 67108864 bytes"),
+        "{error:?}"
+    );
+    let span = error.primary_span().unwrap();
+    assert_eq!(&source[span.start()..span.end()], r#"concat("a", "bb")"#);
+
+    // 同じ 128 KiB の文字列を 513 か所へ保存すると、結果が 64 MiB を超えます。
+    let values = vec!["text"; 513].join(",");
+    let source = format!(
+        "{block} const fn fill(text:string)->[string;513]{{return [{values}];}}
+         const WORDS:[string;513]=fill(block());"
+    );
+    let error = compile_to_ir(&source).unwrap_err();
+    assert!(
+        error
+            .message()
+            .contains("strings in the constant result exceed 67108864 bytes in total"),
+        "{error:?}"
+    );
+    let span = error.primary_span().unwrap();
+    assert_eq!(&source[span.start()..span.end()], "fill(block())");
 }
 
 #[test]
@@ -335,6 +434,12 @@ fn nested_calls_report_the_same_failing_operation_as_the_vm() {
     for (ty, operation, arg, reason) in [
         ("i64", "10 / x", "0", "division-by-zero"),
         ("u8", "x + 1", "255", "integer-overflow"),
+        (
+            "u8",
+            r#""桜"[i64(x)]"#,
+            "3",
+            "integer-conversion-out-of-range",
+        ),
     ] {
         let functions = format!(
             "// 計算\r\nconst fn inner(x: {ty}) -> {ty} {{ return {operation}; }}

@@ -180,6 +180,60 @@ fn packet_offsets_trace_contains_only_the_two_runtime_calls() {
 }
 
 #[test]
+fn packet_label_trace_starts_with_the_runtime_comparison() {
+    use cerune_lang::ir::ExprKind;
+
+    let (source, expected) = super::string_cases::constant_cases::PACKET_LABELS;
+    let program = compile_to_ir(source).unwrap();
+    let [_, labels, total] = program.constant_definitions.as_slice() else {
+        panic!("expected KINDS, LABELS and TOTAL")
+    };
+    for (constant, expression) in [
+        (labels, "packet_labels(KINDS)"),
+        (total, "label_bytes(LABELS)"),
+    ] {
+        let span = constant.initializer.span;
+        assert_eq!(&source[span.start()..span.end()], expression);
+        assert!(constant.evaluation_steps.is_some());
+    }
+    let ExprKind::Array(values) = &labels.value.kind else {
+        panic!("expected a fixed array of packet labels")
+    };
+    assert_eq!(values.len(), 2);
+    assert_eq!(values[0].kind, ExprKind::String("東京\0気温".into()));
+    assert_eq!(values[1].kind, ExprKind::String("東京\0風".into()));
+    assert_eq!(total.value.kind, ExprKind::Integer(23));
+
+    let (output, trace) = ir_executor::run_with_trace(&program, 256);
+    assert_eq!(output.unwrap(), expected);
+    assert_eq!(trace.incomplete(), None);
+    let calls: Vec<_> = trace
+        .events()
+        .iter()
+        .filter_map(|event| {
+            let Event::Call { function, site } = event else {
+                return None;
+            };
+            let f = &program.function_definitions[function.0];
+            f.is_const.then_some((f.name.as_str(), site.span.start()))
+        })
+        .collect();
+    // 同じ呼び出しが初期式と比較式に現れます。後ろの比較式から実行が始まります。
+    let comparison = source.rfind("packet_labels(KINDS)").unwrap();
+    let item = source.find("packet_label(kind)").unwrap();
+    let rain = source.find(r#"packet_label("雨")"#).unwrap();
+    assert_eq!(
+        calls,
+        [
+            ("packet_labels", comparison),
+            ("packet_label", item),
+            ("packet_label", item),
+            ("packet_label", rain),
+        ]
+    );
+}
+
+#[test]
 fn recursive_example_records_the_executed_path() {
     let source = include_str!("../../examples/recursion/factorial.ceru");
     let program = compile_to_ir(source).unwrap();

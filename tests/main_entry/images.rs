@@ -4,6 +4,11 @@ use std::{
     process::{Command, Output},
 };
 
+#[allow(dead_code)]
+#[path = "../support/constant_cases.rs"]
+mod constant_cases;
+use constant_cases::{PACKET_LABELS, PACKET_OFFSETS, PACKET_SIZES};
+
 fn cli(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_cerune"))
         .current_dir(root)
@@ -15,7 +20,6 @@ fn cli(root: &Path, args: &[&str]) -> Output {
 #[test]
 fn cli_and_library_share_images_and_replay_without_the_source_file() {
     const SUM: &str = include_str!("../../experiments/images/triangular.ceru");
-    const PACKET_OFFSETS: &str = include_str!("../../examples/packet_offsets.ceru");
     // The failing expression itself has a NodeId above the old limit.
     let late_stop = format!("{}print(1 / 0);", "print(1);".repeat(32));
     let prior_output = "1\n".repeat(32);
@@ -43,16 +47,9 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             true,
             "true\n3\n",
         ),
-        (
-            include_str!("../../examples/packet_sizes.ceru"),
-            true,
-            "[4, 4, 4, 8]\ntrue\n",
-        ),
-        (
-            PACKET_OFFSETS,
-            true,
-            "[0, 4, 8, 12, 20]\ntrue\n[0, 4, 12, 16, 24]\n[4, 4, 4, 8]\n",
-        ),
+        (PACKET_SIZES.0, true, PACKET_SIZES.1),
+        (PACKET_OFFSETS.0, true, PACKET_OFFSETS.1),
+        (PACKET_LABELS.0, true, PACKET_LABELS.1),
         (wide_index.as_str(), false, "7\n"),
         (
             include_str!("../../examples/constants.ceru"),
@@ -944,21 +941,38 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             let (ast, sources) =
                 cerune_lang::modules::parse_inline_with_sources("demo.ceru", src).unwrap();
             let program = cerune_lang::ir::builder::build(&ast).unwrap();
-            if src == PACKET_OFFSETS {
+            if src == PACKET_OFFSETS.0 || src == PACKET_LABELS.0 {
                 let inspected = cli(dir, &["inspect-image", route, route, "--json"]);
                 assert!(
                     inspected.status.success() && inspected.stderr.is_empty(),
                     "{inspected:?}"
                 );
                 let report: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
-                let offsets = &program.constant_definitions[1];
-                let steps = offsets.evaluation_steps.unwrap();
-                assert_eq!(offsets.name, "OFFSETS");
-                assert!(steps > 0);
                 assert_eq!(report["route"], route);
+                let names: &[&str] = if src == PACKET_LABELS.0 {
+                    assert_eq!(
+                        report["format_version"],
+                        if route == "ir" { 67 } else { 60 }
+                    );
+                    assert!(!report.to_string().contains("東京"));
+                    &["LABELS", "TOTAL"]
+                } else {
+                    &["OFFSETS"]
+                };
+                let evaluations: Vec<_> = names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| {
+                        let constant = &program.constant_definitions[i + 1];
+                        assert_eq!(constant.name, *name);
+                        let steps = constant.evaluation_steps.unwrap();
+                        assert!(steps > 0);
+                        serde_json::json!({"id": constant.id, "evaluation_steps": steps})
+                    })
+                    .collect();
                 assert_eq!(
                     report["constant_evaluations"],
-                    serde_json::json!([{"id": offsets.id, "evaluation_steps": steps}])
+                    serde_json::json!(evaluations)
                 );
             }
             let api = if route == "ir" {
@@ -969,6 +983,9 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             } else {
                 let loaded = cerune_lang::ir::image::load_vm(&original[..]).unwrap();
                 assert_eq!(loaded.call_depth_limit(), limit);
+                if src == PACKET_LABELS.0 {
+                    assert_eq!(loaded.constants(), program.constant_definitions.as_slice());
+                }
                 assert_eq!(
                     cerune_lang::bytecode::format_program(loaded.program()),
                     cerune_lang::bytecode::format_program(

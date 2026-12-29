@@ -13,6 +13,7 @@ mod compact_rows;
 mod constant_calls;
 mod constant_integer_uses;
 mod constant_owners;
+mod constant_text;
 mod conversions;
 mod data_constants;
 mod defer;

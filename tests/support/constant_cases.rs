@@ -10,6 +10,17 @@ pub const PACKET_OFFSETS: (&str, &str) = (
     "[0, 4, 8, 12, 20]\ntrue\n[0, 4, 12, 16, 24]\n[4, 4, 4, 8]\n",
 );
 
+// 観測所名と項目名の間にある NUL も含めて、気温の 13 バイトと風の 10 バイトを数えます。
+pub const PACKET_LABELS: (&str, &str) = (
+    include_str!("../../experiments/images/packet_labels.ceru"),
+    concat!(
+        "[\"東京\\0気温\", \"東京\\0風\"]\n",
+        "23\ntrue\n",
+        "[\"東京\\0気温\", \"東京\\0雨\"]\n",
+        "[\"東京\\0気温\", \"東京\\0風\"]\n",
+    ),
+);
+
 // 定数は既知の答えと実行時の同じ演算の両方へ照合します。
 pub const CASES: &[(&str, &str)] = &[
     (
@@ -84,4 +95,5 @@ pub const CASES: &[(&str, &str)] = &[
     ),
     PACKET_SIZES,
     PACKET_OFFSETS,
+    PACKET_LABELS,
 ];

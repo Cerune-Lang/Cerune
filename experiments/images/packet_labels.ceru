@@ -1,0 +1,29 @@
+// 観測所名と観測項目の間に NUL を 1 バイト入れます。
+const fn packet_label(kind: string) -> string {
+    return concat("東京\0", kind);
+}
+
+const fn packet_labels(kinds: [string; 2]) -> [string; 2] {
+    mut labels: [string; 2] = kinds;
+    for (i: i64, kind: string in kinds) {
+        labels[i] = packet_label(kind);
+    }
+    return labels;
+}
+
+const fn label_bytes(labels: [string; 2]) -> i64 {
+    return byte_len(labels[0]) + byte_len(labels[1]);
+}
+
+const KINDS: [string; 2] = ["気温", "風"];
+const LABELS: [string; 2] = packet_labels(KINDS);
+const TOTAL: i64 = label_bytes(LABELS);
+print(LABELS);
+print(TOTAL);
+print(packet_labels(KINDS) == LABELS);
+
+// コピーの 2 個目を雨に替えて、元の配列と見比べます。
+mut changed: [string; 2] = LABELS;
+changed[1] = packet_label("雨");
+print(changed);
+print(LABELS);
