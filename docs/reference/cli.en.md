@@ -219,7 +219,7 @@ The development compiler uses the first matching row from the top. A `const fn` 
 
 | Feature | IR | VM |
 | --- | --- | --- |
-| [Pass a named function such as `fn by_name` and call it with `invoke`](../../examples/symbol_order.ceru) | 70 | 63 |
+| Call a [named function](../../examples/symbol_order.ceru) or an [anonymous function](../../examples/thresholds.ceru) with `invoke` | 70 | 63 |
 | [A `const fn` uses an enum, including one in an array or record](../design/owned-routes.en.md#count-the-missing-bytes-in-a-packet) | 69 | 62 |
 | [A `const fn` uses a record declared with `type` in a parameter, result or expression](../design/owned-routes.en.md#reload-a-packet-of-temperature-readings) | 68 | 61 |
 | [A `const fn` uses a string or a fixed array of strings in a parameter, result or expression](../design/owned-routes.en.md#reload-an-array-of-packet-labels) | 67 | 60 |
@@ -237,9 +237,9 @@ The development compiler uses the first matching row from the top. A `const fn` 
 | Bundled modules totaling over 32 KiB | 51 | 45 |
 | Only the IR 35 JSON exceeds 1 MiB and fits in 2 MiB, as in the [packet reader](../design/owned-routes.en.md#decode-a-selected-range-of-bytes) | 55 | 30 (1 MiB limit) |
 
-In IR 70 and VM 63, the development compiler can save calls through `invoke` to named functions that return a value and capture no outer variables. A function can take zero arguments or a mix of argument types. Each function type used with `invoke` must have a single possible target. The parameter types in order and the return type determine the function type.
+The development compiler can save calls through `invoke` in IR 70 and VM 63 when the function returns a value and each function type has a single possible target. The parameter types in order and the return type determine the function type. A function can take zero arguments or a mix of argument types.
 
-This example passes `fn by_name` to `sort::stable_indices_by` to sort by name. Both `run-image` commands print the two `"add"` entries in their original order, line 7 followed by line 12.
+This example passes the named function `fn by_name` to `sort::stable_indices_by` to sort by name. Both `run-image` commands print the two `"add"` entries in their original order, line 7 followed by line 12.
 
 ```sh
 cerune build ir examples/symbol_order.ceru --include-sources -o symbol_order.ir.json
@@ -247,6 +247,10 @@ cerune run-image ir symbol_order.ir.json
 cerune build vm examples/symbol_order.ceru --include-sources -o symbol_order.vm.json
 cerune run-image vm symbol_order.vm.json
 ```
+
+To capture numbers, booleans or strings in an anonymous function, list each variable by name and type in `[]`. Replace every occurrence of `symbol_order` in the commands above with `thresholds` to try the [readings example](../../examples/thresholds.ceru). Both `above(18)` and `above(22)` use the same function body with different thresholds. The program prints the number of readings above each threshold, `4` followed by `2`.
+
+Image support is still pending for multiple targets of one function type, calls through function values that return `void`, and `attempt`. Run these programs from source with `cerune run`.
 
 Save the packet example with `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json`. Run `cerune inspect-image vm packet.vm.json` and look for `58` in the `format_version` row.
 

@@ -76,7 +76,9 @@ Both `position_if` and `rposition_if` call a `fn(T) -> bool` once per visited it
 
 The [execution tests](../../tests/modules/values.rs) run all three examples with a zero-byte array heap limit. Search borrows the slice and passes each visited item to the predicate by value. Searching a single record holding a dynamic array of two `i64` values uses 32 bytes in either direction, including the original array and the predicate argument.
 
-The [CRLF example](../../examples/line_sizes.ceru) can be saved as either IR or VM. The development compiler can also save calls to a single named predicate per signature. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) tracks the example that captures a threshold. The loader compares the saved standard module source with the compiler's bundled text. The new functions live in [`std:collections::search`](../../src/standard/collections_search.ceru) so existing images that import `std:collections` retain their original module text. Rebuild images that imported `std:collections::search` before the addition of `rposition_if` from the original application sources with the current development compiler.
+The development compiler can save all three examples as IR and VM images. The two that pass predicates use [IR 70 and VM 63](../reference/cli.en.md#run-a-saved-program). In the readings example, `over(18)` captures the threshold `18`. In the variable search, the anonymous function in `lookup` captures a name such as `"color"`. The [replay tests](../../src/ir/image/tests/captured_dispatch.rs) check that the searches return the same indices after loading.
+
+The loader compares the saved standard module source with the compiler's bundled text. The new functions live in [`std:collections::search`](../../src/standard/collections_search.ceru) so existing images that import `std:collections` retain their original module text. Rebuild images that imported `std:collections::search` before the addition of `rposition_if` from the original application sources with the current development compiler.
 
 ## Looking up symbols by their original numbers (development compiler)
 

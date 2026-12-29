@@ -26,7 +26,7 @@ The [follow-up list for #81](https://github.com/Cerune-Lang/Cerune/issues/81#iss
 | Backend registration | Proposal [#732](https://github.com/Cerune-Lang/Cerune/issues/732) would list registered targets, available operations and required tools. |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
-| IR/VM `build`, `inspect-image` (development), `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Development builds also support [tuples](#save-and-run-a-tuple) and [calls through function values](#pass-and-call-a-named-function). [#729](https://github.com/Cerune-Lang/Cerune/issues/729) covers source inclusion and compatible versions for distribution. |
+| IR/VM `build`, `inspect-image` (development), `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Development builds also support [tuples](#save-and-run-a-tuple) and [calls through function values](#pass-and-call-a-function-value). [#729](https://github.com/Cerune-Lang/Cerune/issues/729) covers source inclusion and compatible versions for distribution. |
 
 Ownership of a route depends on Cerune managing conditions, artifacts, compatibility, failures, and execution, not on the absence of external tools. **Owned, implemented, available in this environment, buildable for the target, and executable here are separate states.** Route and artifact kind are also distinct.
 
@@ -173,8 +173,8 @@ The [v0.12.0 table](https://github.com/Cerune-Lang/Cerune/blob/v0.12.0/docs/desi
 | [Arguments to constant functions](#pass-the-selected-integer-to-a-constant-function) | A constant initializer can pass the `i64` selected by a `match` on an enum value to a `const fn`. |
 | [Constant functions that use strings](#reload-an-array-of-packet-labels) | Parameters and results can have types such as `string` and `[string; 2]`. Use `concat` to join strings and `byte_len` to count bytes in the function body. |
 | [Constant functions that use records](#reload-a-packet-of-temperature-readings) | A function can take a record declared with `type`, read its fields and return a new record. |
-| [Calling a named function](#pass-and-call-a-named-function) | Each function type called through `invoke` has one named candidate with no captures and a return value. Arguments and results can be numbers, booleans, strings, tuples, records or enums. |
-| Current limits | The writer rejects a `concat` result inside a two-dimensional enum field such as `[[string; 1]; 1]`. [#733](https://github.com/Cerune-Lang/Cerune/issues/733) covers network, database and C calls. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) tracks calls with multiple candidates, captured variables, calls through `invoke` that return `void` and `attempt`. |
+| [Calling a function value](#pass-and-call-a-function-value) | Each function type called through `invoke` has one target that returns a value. It can be a named function or a closure that captures numbers, booleans or strings. Arguments and results can be numbers, booleans, strings, tuples, records or enums. |
+| Current limits | The writer rejects a `concat` result inside a two-dimensional enum field such as `[[string; 1]; 1]`. [#733](https://github.com/Cerune-Lang/Cerune/issues/733) covers network, database and C calls. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) tracks calls with multiple candidates, calls through `invoke` that return `void` and `attempt`. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
 ### Compare aggregate values in a saved program
@@ -847,7 +847,7 @@ v0.12.0 writes formats through IR 26 and VM 21. Use the development compiler for
 | [A `const fn` uses a string or a fixed array of strings in a parameter, result or expression](#reload-an-array-of-packet-labels) (development compiler) | 67 | 60 |
 | [A `const fn` uses a record declared with `type` in a parameter, result or expression](#reload-a-packet-of-temperature-readings) (development compiler) | 68 | 61 |
 | [A `const fn` uses an enum, including one in an array or record](#count-the-missing-bytes-in-a-packet) (development compiler) | 69 | 62 |
-| [Call a named function that returns a value with `invoke`](#pass-and-call-a-named-function) (development compiler) | 70 | 63 |
+| [Call a function that returns a value with `invoke`](#pass-and-call-a-function-value) (development compiler) | 70 | 63 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -1159,7 +1159,7 @@ cerune run-image vm packet_record.vm.json
 
 Each reader evaluates `next_packet(FIRST, 21)` again and compares the number `8`, label `"東京\0気温"` and readings `[20, 21]` with the fields saved for `SECOND`. At runtime the program calls the same function to update `current`. The [second output line](constants.en.md#keep-the-last-two-temperatures-in-a-packet), `true`, confirms that `current` matches `SECOND`.
 
-### Pass and call a named function
+### Pass and call a function value
 
 Use `fn first_line` to pass a function as a value. Call it with `invoke(fn first_line)`. This example passes the integer returned by `first_line` and the string `"add"` to `entry`, then prints `(7, "add")`.
 
@@ -1180,9 +1180,24 @@ cerune run-image vm symbols.vm.json
 
 Both runs start with `(1, "add", 7)` and `(4, "add", 12)`. The two entries for `add` keep their original order at indices 1 and 4. The last line prints `symbols[0]`, showing that `size` from line 3 is still the first entry.
 
-The development compiler can save calls through `invoke` when each function type has one named candidate. In this example the only function passed as a `fn(Symbol, Symbol) -> bool` is `by_name`. IR 70 and VM 63 store the candidate name and the helper `$invoke_0` that forwards the arguments. Entering `by_name` adds one level of call depth.
+The development compiler can save calls through `invoke` when each function type has one possible target. In this example the only function passed as a `fn(Symbol, Symbol) -> bool` is `by_name`. IR 70 and VM 63 store the candidate name and the helper `$invoke_0` that forwards the arguments. Entering `by_name` adds one level of call depth.
 
 Both arguments have type `Symbol`. Swapping them would still pass a type check, but would reverse the name order. Each reader checks that the helper calls the named function and passes all arguments in the order it received them. The [loader and execution tests](../../src/ir/image/tests/named_dispatch.rs) check that changing the target or reversing the arguments stops loading before execution.
+
+#### Use one function body with two thresholds
+
+In the [readings example](../../examples/thresholds.ceru), `above(18)` and `above(22)` create two function values. They share a single closure body, so the same `invoke` can call either one.
+
+```sh
+cerune build ir examples/thresholds.ceru --include-sources -o thresholds.ir.json
+cerune run-image ir thresholds.ir.json
+cerune build vm examples/thresholds.ceru --include-sources -o thresholds.vm.json
+cerune run-image vm thresholds.vm.json
+```
+
+Each run captures the two thresholds as it executes. It prints `4` for the number of readings above 18 and `2` for those above 22. The call to `count` uses the first level of call depth and the closure uses the second. A limit of one stops execution at `invoke` on line 10 before either count appears.
+
+Both `limit` and the reading have type `i64`. Each loader checks that the helper extracts captures in declaration order and passes them before the arguments supplied by the caller. In the [library search example](../../examples/first_alert.ceru), the application declares the capture and the standard module contains `invoke`. The [tests for both formats](../../src/ir/image/tests/captured_dispatch.rs) also check that a changed declaration site, reordered values or a missing string release stops loading before execution.
 
 ### Copy dynamic rows inside fixed arrays
 

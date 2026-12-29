@@ -76,7 +76,9 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 
 [実行試験](../../tests/modules/values.rs)では上の3例を配列用の上限 0 バイトで実行します。検索は列を借り、判定関数は要素を値で受け取ります。動的配列に `i64` が二つあるレコードを1件だけ調べる例では、前からでも後ろからでも、元の配列と引数を合わせて32バイトで動きます。
 
-[改行の例](../../examples/line_sizes.ceru)は IR と VM の両形式で保存できます。開発版では、同じ引数型と戻り値型に対して呼出し先が一つに決まる名前付きの判定関数も保存できます。測定値の例でしきい値を取り込む関数は [#734](https://github.com/Cerune-Lang/Cerune/issues/734) で扱います。読込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、ここで使う検索関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。`rposition_if` の追加前に `std:collections::search` を使って保存したアプリは、現在の開発版で元のソースから保存し直してください。
+開発版では、上の 3 例を IR と VM の両形式で保存できます。判定関数を渡す 2 例には [IR 70 と VM 63](../reference/cli.ja.md#保存した計算を実行する) を使います。測定値を調べる `over(18)` はしきい値 `18` を、変数を探す `lookup` は `"color"` などの名前を無名関数に取り込みます。[再実行の試験](../../src/ir/image/tests/captured_dispatch.rs)では、保存後も同じ位置が見つかることを確かめます。
+
+読み込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、ここで使う検索関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。`rposition_if` の追加前に `std:collections::search` を使って保存したアプリは、現在の開発版で元のソースから保存し直してください。
 
 ## 元の番号でシンボルを参照する（開発版）
 
