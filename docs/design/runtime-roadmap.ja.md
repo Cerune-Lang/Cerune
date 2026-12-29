@@ -23,6 +23,7 @@
 | 時間を測る | `time` | [反復計測](../../experiments/timing/README.md)で所要時間を読み、同じ時刻列で実行を再現する。 |
 | 計算結果を検査する | `test` | [中点の例](../../examples/modules/checks.ceru)で誤差を調べ、許容差を超えた理由を返す。 |
 | C 関数を呼ぶ | `ffi` | [登録先](c-ffi.ja.md)を名前で選び、成否、処理数、解放結果を読む。 |
+| 同じ名前の出現順を保って並べる | `string::order`, `collections::sort` | [名前順の添字](../../examples/symbol_order.ceru)で元の配列から行番号を読む。 |
 | 文字列を区切る | `string::split` | [項目ごとのバイト数](../../examples/split_fields.ceru)を求め、連続する区切りの間と末尾の空の項目も数える。 |
 | 整数を表示用の文字列にする | `num::format` | [コードの位置と大きさ](../../examples/integer_format.ceru)を16進と10進で1行にまとめる。 |
 | 値を読む | `string`, `num`, `num::range`, `num::float` | [借りたバイト列を UTF-8 として検査](strings.ja.md)し、最初の誤りの位置を調べる。バイト数や Unicode スカラー値の個数を求め、整数と浮動小数点数を読む。 |

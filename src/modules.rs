@@ -318,6 +318,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
         "std:collections::search",
         include_str!("standard/collections_search.ceru"),
     ),
+    (
+        "std:collections::sort",
+        include_str!("standard/collections_sort.ceru"),
+    ),
     ("std:db", include_str!("standard/db.ceru")),
     ("std:db::run", include_str!("standard/db_run.ceru")),
     ("std:draw", include_str!("standard/draw.ceru")),
@@ -389,6 +393,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
             "pub fn validate_utf8_slice(borrow bytes: [u8]) -> i64 ",
             include_str!("standard/utf8_validation.ceru.inc"),
         ),
+    ),
+    (
+        "std:string::order",
+        include_str!("standard/string_order.ceru"),
     ),
     (
         "std:string::split",
