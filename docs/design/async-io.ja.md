@@ -143,4 +143,6 @@ Windows で読取りを取り消すと、OS が最終バイト数を返せない
 | 回収した番号をもう一度使った | 状態は `Unknown`。両方の位置がその操作を指す |
 | 終了時に実行器が回収した | `discarded: true`。起動した式だけが残る |
 
+Rust から `run_with_processes` で実行すると、呼出し深さの上限を指定しない場合も `result.report.origin` で `jobs::start(request)` の位置を確認できます。[4経路の試験](../../tests/ir_executor/trace.rs)では、起動を許可する対象を空にし、起動できなかった要求の位置と停止せずに続けたときの出力を照合します。
+
 以前の記録に `action` がない場合も読み込めます。自動回収かどうかは `discarded` で判定します。

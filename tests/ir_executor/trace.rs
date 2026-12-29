@@ -57,6 +57,45 @@ fn host_operations_use_the_callers_even_without_a_depth_limit() {
     assert_eq!(actions, spans);
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn process_report_identifies_start_without_a_depth_limit() {
+    // No registered targets. The denied request still produces a report.
+    let config = serde_json::json!({
+        "schema": "cerune-process-v1", "platform": std::env::consts::OS,
+        "limits": {"arguments":0,"argument_bytes":0,"stdin_bytes":0,"output_bytes":0,
+                   "timeout_ms":1,"cleanup_timeout_ms":1},
+        "linux_supervisor": if cfg!(target_os="linux") { Some("/unused") } else { None },
+        "transfer_bytes":0,"targets":[]
+    })
+    .to_string();
+    let connect = || {
+        cerune_lang::runtime::process::configuration::decode(config.as_bytes())
+            .unwrap()
+            .0
+    };
+    let source = include_str!("../../examples/process_execution/async_registered.ceru").replace(
+        "print(result.report.failure);",
+        "print(result.report.origin.start);print(result.report.origin);",
+    );
+    let ir = compile_to_ir(&source).unwrap();
+    let mir = mir::lower(&ir).unwrap();
+    let ssa = mir::ssa::construct(&mir).unwrap();
+    let vm = bytecode::lower(&ir).unwrap();
+    let results = [
+        ir_executor::run_with_processes(&ir, &mut connect(), 0).unwrap(),
+        mir_executor::run_with_processes(&mir, &mut connect(), 0).unwrap(),
+        ssa_executor::run_with_processes(&ssa, &mut connect(), 0).unwrap(),
+        cerune_lang::vm::run_with_processes(&vm, &mut connect(), 0).unwrap(),
+    ];
+    let start = source.find("jobs::start(request)").unwrap();
+    assert!(
+        results[0].starts_with(&format!("before\n{start}\n")),
+        "{results:?}"
+    );
+    assert!(results.iter().all(|r| r == &results[0]), "{results:?}");
+}
+
 #[test]
 fn recursive_example_records_the_executed_path() {
     let source = include_str!("../../examples/recursion/factorial.ceru");

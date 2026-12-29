@@ -415,14 +415,10 @@ fn operation<'a, R: Copy>(
                 .ok_or_else(|| Fault::invalid("FFI operation lacks source origin"))?;
             let definitions = mir::runtime_types(executor.types());
             let state = executor.state();
-            let site = state
-                .calls
-                .as_ref()
-                .and_then(call::Stack::current_call)
-                .unwrap_or(output::Origin {
-                    node_id: o.node_id,
-                    span: o.span,
-                });
+            let site = output::Origin {
+                node_id: o.node_id,
+                span: o.span,
+            };
             crate::runtime::ffi::dynamic::execute(
                 *operation,
                 &mut state.arrays,
@@ -454,14 +450,10 @@ fn operation<'a, R: Copy>(
                 .ok_or_else(|| Fault::invalid("task operation lacks source origin"))?;
             let definitions = mir::runtime_types(executor.types());
             let state = executor.state();
-            let site = state
-                .calls
-                .as_ref()
-                .and_then(|calls| operation.action_origin(calls))
-                .unwrap_or(output::Origin {
-                    node_id: o.node_id,
-                    span: o.span,
-                });
+            let site = output::Origin {
+                node_id: o.node_id,
+                span: o.span,
+            };
             state
                 .tasks
                 .execute(
@@ -494,14 +486,10 @@ fn operation<'a, R: Copy>(
                 .ok_or_else(|| Fault::invalid("TCP operation lacks source origin"))?;
             let definitions = mir::runtime_types(executor.types());
             let state = executor.state();
-            let site = state
-                .calls
-                .as_ref()
-                .and_then(call::Stack::current_call)
-                .unwrap_or(output::Origin {
-                    node_id: o.node_id,
-                    span: o.span,
-                });
+            let site = output::Origin {
+                node_id: o.node_id,
+                span: o.span,
+            };
             crate::runtime::net::language::execute(
                 state.network.as_deref_mut(),
                 state.trace.as_mut(),
@@ -861,6 +849,25 @@ impl<R: Copy> ReturnTo<R> {
         result.map_err(|e: Fault| e.at(self.location, self.origin))
     }
 }
+// Report the source call even when the host runs without a depth limit.
+// A failure in the operation itself keeps the instruction's diagnostic site.
+pub(crate) fn report_origin<R>(
+    i: &I<R>,
+    origin: mir::Origin,
+    caller: Option<mir::SourceOrigin>,
+    parent: impl FnOnce() -> Option<mir::SourceOrigin>,
+) -> mir::Origin {
+    let I::Assign { value, .. } = i else {
+        return origin;
+    };
+    let site = match value {
+        O::Task { operation, .. } if operation.inside_poll() => parent(),
+        O::Task { .. } | O::Tcp { .. } | O::FfiCall { .. } => caller,
+        _ => return origin,
+    };
+    site.map(mir::Origin::Source).unwrap_or(origin)
+}
+
 pub(crate) fn execution_origin<R>(
     i: &I<R>,
     origin: mir::Origin,

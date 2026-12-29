@@ -512,8 +512,11 @@ impl<'a, 't> Machine<'a, 't> {
                     // The Rust API may run without a depth limit. Its active frames
                     // still carry the same source calls as a depth-limited run.
                     let caller = match &e.kind {
-                        E::DatabaseRun { .. } | E::MonotonicNs | E::FfiCall { .. } => Some(0),
-                        E::Task { operation, .. } => Some(operation.caller_depth()),
+                        E::DatabaseRun { .. }
+                        | E::MonotonicNs
+                        | E::FfiCall { .. }
+                        | E::Tcp { .. } => Some(0),
+                        E::Task { operation, .. } => Some(usize::from(operation.inside_poll())),
                         _ => None,
                     }
                     .and_then(|depth| {

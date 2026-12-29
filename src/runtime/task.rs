@@ -241,17 +241,13 @@ impl Operation {
             _ => return None,
         })
     }
-    pub(crate) fn action_origin(self, calls: &super::call::Stack) -> Option<Origin> {
-        calls.origin_at(self.caller_depth())
-    }
-    pub(crate) fn caller_depth(self) -> usize {
+    pub(crate) fn inside_poll(self) -> bool {
         // Both public poll functions call private status and take helpers.
         // Attribute those two operations to the same source call to poll.
-        let inside_poll = matches!(
+        matches!(
             self,
             Self::ProcessStatus | Self::ProcessTake | Self::TcpStatus | Self::TcpTake
-        );
-        usize::from(inside_poll)
+        )
     }
     pub fn name(self) -> &'static str {
         match self {

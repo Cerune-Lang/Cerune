@@ -101,20 +101,6 @@ impl Stack {
         self.active.push(frame);
         Ok(())
     }
-    pub(crate) fn current_call(&self) -> Option<crate::runtime::output::Origin> {
-        self.origin_at(0)
-    }
-    pub(super) fn origin_at(&self, from_top: usize) -> Option<crate::runtime::output::Origin> {
-        self.active
-            .iter()
-            .rev()
-            .nth(from_top)?
-            .origin
-            .map(|o| crate::runtime::output::Origin {
-                node_id: o.node_id,
-                span: o.span,
-            })
-    }
     pub fn leave(&mut self) {
         self.active.pop().expect("balanced source function calls");
     }

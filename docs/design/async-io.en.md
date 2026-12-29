@@ -143,4 +143,6 @@ The [ticket example](../../tests/process_cli/handoff.ceru) starts a child in `op
 | What happens to a collected ticket? | The state is `Unknown` and both locations point to the attempted operation. |
 | What did the executor collect on exit? | `discarded: true` marks automatic collection. Only the start location remains. |
 
+When calling `run_with_processes` from Rust without a depth limit, read `result.report.origin` to locate `jobs::start(request)`. The [four-executor test](../../tests/ir_executor/trace.rs) registers no targets and compares the location of the denied request and the output as execution continues.
+
 Older traces without `action` remain readable. Use `discarded` to identify automatic collection.

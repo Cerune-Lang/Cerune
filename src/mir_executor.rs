@@ -593,7 +593,7 @@ impl<'a, 'o> Executor<'a, 'o> {
         semantics::reserve(&mut active, 1)?;
         active.push(self.activation(id, args, None)?);
         let result = (|| {
-            while let Some(frame) = active.last_mut() {
+            while let Some((frame, parents)) = active.split_last_mut() {
                 let block = frame
                     .function
                     .blocks
@@ -656,7 +656,20 @@ impl<'a, 'o> Executor<'a, 'o> {
                             instruction.origin,
                             frame.caller,
                         );
-                        semantics::instruction(self, &instruction.kind, origin, &mut frame.data)
+                        let site = semantics::report_origin(
+                            &instruction.kind,
+                            origin,
+                            frame.caller,
+                            || {
+                                parents
+                                    .iter()
+                                    .rev()
+                                    .filter(|p| p.function.lowering.is_none())
+                                    .nth(usize::from(frame.function.lowering.is_some()))
+                                    .and_then(|p| p.caller)
+                            },
+                        );
+                        semantics::instruction(self, &instruction.kind, site, &mut frame.data)
                             .map_err(|e| e.at(location, origin))?;
                     }
                     continue;

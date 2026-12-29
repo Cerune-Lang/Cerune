@@ -974,14 +974,6 @@ impl Executor<'_, '_> {
                     .iter()
                     .map(|_| operand(values))
                     .collect::<Result<Vec<_>>>()?;
-                let origin = self
-                    .calls
-                    .as_ref()
-                    .and_then(call::Stack::current_call)
-                    .unwrap_or(output::Origin {
-                        node_id: e.id,
-                        span: e.span,
-                    });
                 crate::runtime::net::language::execute(
                     self.network.as_deref_mut(),
                     trace,
@@ -990,7 +982,7 @@ impl Executor<'_, '_> {
                     *operation,
                     &args,
                     &mut self.arrays,
-                    origin,
+                    call_site().into(),
                 )
                 .map_err(|err| match err {
                     crate::runtime::net::language::Error::Invalid => {
