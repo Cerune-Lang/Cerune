@@ -11,6 +11,7 @@ pub(super) use program::verify;
 pub(super) enum Helper {
     Expression,
     Dispatch,
+    StopCapture,
     MatchBinding,
     MatchSelect,
     IfValue,
@@ -27,6 +28,7 @@ impl Helper {
         matches!(
             self,
             Self::Equality
+                | Self::StopCapture
                 | Self::Display
                 | Self::Expression
                 | Self::MatchBinding
@@ -53,7 +55,7 @@ impl Helper {
             Some(LoweringKind::OwnershipRelease) => Some(Self::Release),
             Some(LoweringKind::SliceView) => Some(Self::SliceView),
             Some(LoweringKind::FunctionDispatch) => Some(Self::Dispatch),
-            Some(LoweringKind::StopCapture) => return Err("images do not support stop capture"),
+            Some(LoweringKind::StopCapture) => Some(Self::StopCapture),
             Some(LoweringKind::AggregateEquality) => Some(Self::Equality),
         })
     }
@@ -61,6 +63,7 @@ impl Helper {
     pub fn kind(self) -> LoweringKind {
         match self {
             Self::Dispatch => LoweringKind::FunctionDispatch,
+            Self::StopCapture => LoweringKind::StopCapture,
             Self::SliceView => LoweringKind::SliceView,
             Self::Equality => LoweringKind::AggregateEquality,
             Self::Display => LoweringKind::AggregateDisplay,
@@ -94,6 +97,13 @@ impl Helper {
                 Ok(())
             };
         };
+        if kind == Self::StopCapture {
+            if !matches!(result, Some(ValueType::Record { .. })) || name != format!("$attempt{id}")
+            {
+                return Err("invalid attempt signature");
+            }
+            return Ok(());
+        }
         if kind == Self::Dispatch {
             return dispatch_record(params).map(|_| ());
         }

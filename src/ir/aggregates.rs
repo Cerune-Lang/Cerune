@@ -3,6 +3,7 @@ use super::*;
 use crate::source::Span;
 
 mod recovery;
+pub(in crate::ir) use recovery::{integer_checks, integer_conversion_checks, negation_check};
 
 pub(super) fn lower(program: &mut Program) -> Result<(), crate::diagnostic::Diagnostic> {
     lower_after(program, 0)
@@ -560,6 +561,7 @@ impl Lowerer {
     }
 }
 
+#[derive(Default)]
 struct Lowerer {
     node: usize,
     binding: usize,

@@ -132,6 +132,7 @@ pub(super) fn inspect(steps: &[Step], records: &[Record]) -> Result<Vec<Position
                         | Op::Break(_)
                         | Op::Continue(_)
                         | Op::JumpIfFalse(_)
+                        | Op::CaptureCheck(_)
                 )
             {
                 return Err("invalid instruction inside short circuit");

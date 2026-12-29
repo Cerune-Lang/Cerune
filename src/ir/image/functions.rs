@@ -428,12 +428,18 @@ impl Decoder<'_> {
         {
             return Err("missing final return");
         }
+        self.protected_return = signature.helper == Some(owners::Helper::StopCapture)
+            || signature.parameter_names().last() == Some("$capture_failures");
+        if self.protected_return && self.format_version != IR_STOP_CAPTURE {
+            return Err("protected return requires IR format 71");
+        }
         self.in_function = true;
         let body = body
             .into_iter()
             .map(|s| self.statement(s, signature.result))
             .collect::<Result<Vec<_>, _>>()?;
         self.in_function = false;
+        self.protected_return = false;
         self.capture_record = None;
         // The executor attributes a clock event to the caller of the bundled function.
         if matches!(self.source.kind(), crate::source::SourceKind::Standard { identifier, .. } if identifier == "std:time")
@@ -509,6 +515,13 @@ pub(super) fn check_helpers(
     let mut calls = vec![Vec::new(); functions.len()];
     let mut site = 0;
     for f in functions {
+        if f.lowering == Some(crate::ir::LoweringKind::StopCapture) {
+            if version < IR_STOP_CAPTURE || f.name != format!("$attempt{}", f.id.0) {
+                return Err("invalid stop capture helper");
+            }
+        } else if f.name.starts_with("$attempt") {
+            return Err("unmarked stop capture helper");
+        }
         if f.lowering == Some(FunctionDispatch) {
             if version < IR_FUNCTION_DISPATCH {
                 return Err("function dispatch requires IR format 70");

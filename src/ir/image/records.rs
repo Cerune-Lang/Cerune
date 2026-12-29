@@ -11,7 +11,7 @@ const MAX_DEPTH: usize = 8;
 mod display;
 mod variants;
 pub(super) use display::{Part, check_display};
-pub(super) use variants::{Fact, Input, tag_test};
+pub(super) use variants::{Fact, Input, failure_code, tag_test};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -151,6 +151,36 @@ fn check_candidate_count(count: usize) -> Result<(), &'static str> {
 impl Record {
     pub(super) fn name(&self) -> &str {
         &self.name
+    }
+
+    pub(super) fn is_stop_result(&self, stop: usize) -> bool {
+        let [tag, ok, err] = self.fields.as_slice() else {
+            return false;
+        };
+        let ValueType::Scalar(ty) = ok.ty else {
+            return false;
+        };
+        let qualified = crate::modules::qualified_name(
+            crate::source::SourceId::from_index(self.span.file as usize),
+            "Result",
+        );
+        let internal = self.name.strip_prefix("$protected_result_");
+        let result = match internal {
+            Some(name) => name == <&'static str>::from(ty),
+            None => self
+                .name
+                .strip_prefix("$enum_")
+                .and_then(|s| s.split_once('_'))
+                .is_some_and(|(n, name)| n.parse::<usize>().is_ok() && name == qualified),
+        };
+        result
+            && ty != Scalar::String
+            && matches!(self.variants.as_deref(),Some([a,b]) if a=="Ok" && b=="Err")
+            && tag.name == "$tag"
+            && tag.ty == Scalar::I64.into()
+            && ok.name == "$Ok$value"
+            && err.name == "$Err$error"
+            && err.ty == (ValueType::Record { record: stop })
     }
 
     fn is_tuple(&self) -> bool {
@@ -501,6 +531,7 @@ pub(super) enum Data {
     RecordFunctions,
     EnumFunctions,
     FunctionDispatch,
+    StopCapture,
 }
 
 impl Data {
@@ -655,6 +686,7 @@ impl Data {
             Self::RecordFunctions => Some((IR_RECORD_FUNCTIONS, VM_RECORD_FUNCTIONS)),
             Self::EnumFunctions => Some((IR_ENUM_FUNCTIONS, VM_ENUM_FUNCTIONS)),
             Self::FunctionDispatch => Some((IR_FUNCTION_DISPATCH, VM_FUNCTION_DISPATCH)),
+            Self::StopCapture => Some((IR_STOP_CAPTURE, VM_STOP_CAPTURE)),
             Self::ConstantFunctions => Some((IR_CONSTANT_FUNCTIONS, VM_CONSTANT_FUNCTIONS)),
             Self::ConstantOperations => Some((IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
@@ -715,7 +747,9 @@ pub(super) fn program_arrays(
     use crate::ir::LoweringKind;
     let mut required = Data::Basic;
     for f in &program.function_definitions {
-        if f.lowering == Some(LoweringKind::FunctionDispatch) {
+        if f.lowering == Some(LoweringKind::StopCapture) {
+            required = required.max(Data::StopCapture);
+        } else if f.lowering == Some(LoweringKind::FunctionDispatch) {
             // Check the candidate count before either writer encodes the variants.
             let Some(Type::Named(id)) = f.parameters.first().map(|p| &p.ty) else {
                 return Err("missing dispatch signature");
@@ -1033,6 +1067,7 @@ impl Decoder<'_> {
         allow_fill: bool,
     ) -> Result<(Type, ExprKind), &'static str> {
         let def = get(self.records, record)?;
+        let stop = self.stop.filter(|_| self.capture_value == Some(id));
         if fields.len() > def.fields.len() {
             return Err("too many initializers");
         }
@@ -1060,7 +1095,15 @@ impl Decoder<'_> {
                 let definition_span = declared.span.decode(declared.span.source(self.sources)?)?;
                 (value, FieldValueOrigin::Default { definition_span })
             } else {
+                let root = self.capture_value;
+                if field.generated
+                    && field.field == 2
+                    && stop.is_some_and(|s| attempt::result(self.records, record, s))
+                {
+                    self.capture_value = Some(NodeId(field.value.id as usize));
+                }
                 let value = self.value_in_field(field.value, field.generated)?;
+                self.capture_value = root;
                 if value.ty != declared.ty.ir() {
                     return Err("field type mismatch");
                 }
@@ -1114,6 +1157,7 @@ impl Decoder<'_> {
                 base.is_some(),
                 &inputs,
                 self.layouts[record].contains_dynamic,
+                stop.map(|stop| (self.records, record, stop, &range)),
             )?
         };
         self.construct_values.insert(id, fact);

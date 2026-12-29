@@ -1,0 +1,266 @@
+//! Compare generated integer checks with the operand slots used by the
+//! protected instruction. The saved instructions still perform every check.
+use super::super::super::{BinaryOp, IntegerType};
+use super::*;
+use crate::{
+    ir::{BindingId, Expr, ExprKind, LogicalOp, Parameter, aggregates},
+    source::Span,
+};
+
+fn binary(op: &Op) -> Option<(BinaryOp, Scalar)> {
+    Some(match *op {
+        Op::Add(ty) => (BinaryOp::Add, ty),
+        Op::LessI64 => (BinaryOp::Less, Scalar::I64),
+        Op::Less(ty) => (BinaryOp::Less, ty),
+        Op::Binary { operator, ty } => (operator, ty),
+        _ => return None,
+    })
+}
+
+fn arithmetic(op: &Op) -> bool {
+    use BinaryOp::*;
+    matches!(op, Op::Negate(Scalar::Integer(_)))
+        || matches!(op, Op::ConvertInteger{from:Scalar::Integer(a),to:Scalar::Integer(b)}
+            if a.minimum() < b.minimum() || a.maximum() > b.maximum())
+        || matches!(
+            binary(op),
+            Some((
+                Add | Subtract | Multiply | Divide | Remainder | ShiftLeft | ShiftRight,
+                Scalar::Integer(_)
+            ))
+        )
+}
+
+// Read one generated expression backwards from the branch consuming it.
+// Recursion follows only the predicates built by the compiler.
+fn predicate(steps: &[Step], end: usize, expr: &Expr) -> Option<usize> {
+    let pc = end.checked_sub(1)?;
+    match &expr.kind {
+        ExprKind::Variable { id, .. } if matches!(steps[pc].op,Op::Load(i) if i==id.0) => Some(pc),
+        ExprKind::Integer(value) => match steps[pc].op {
+            Op::I64(n) if i128::from(n) == *value && expr.ty == Scalar::I64.ir() => Some(pc),
+            Op::Integer(n) if n.value == *value && n.ty.ir() == expr.ty => Some(pc),
+            _ => None,
+        },
+        ExprKind::Binary { op, left, right }
+            if binary(&steps[pc].op) == Some((*op, Scalar::from_ir(&left.ty).ok()?)) =>
+        {
+            predicate(steps, predicate(steps, pc, right)?, left)
+        }
+        ExprKind::Logical {
+            op: LogicalOp::And,
+            left,
+            right,
+        } => {
+            let test = predicate(steps, pc.checked_sub(1)?, right)?.checked_sub(1)?;
+            if !matches!(steps[test].op,Op::AndThen(to) if to==pc) {
+                return None;
+            }
+            predicate(steps, test, left)
+        }
+        ExprKind::Logical {
+            op: LogicalOp::Or,
+            left,
+            right,
+        } => {
+            let first = predicate(steps, end, right)?;
+            let test = first.checked_sub(3)?;
+            if !matches!(steps[test].op,Op::OrElse(to) if to==first)
+                || !matches!(steps[first-1].op,Op::Jump(to) if to==end)
+            {
+                return None;
+            }
+            predicate(steps, test, left)
+        }
+        _ => None,
+    }
+}
+
+fn operand(body: &Body, pc: usize, ty: Scalar) -> Result<Parameter, &'static str> {
+    let Op::Load(slot) = body.instructions[pc].op else {
+        return Err("missing VM checked operand");
+    };
+    if !body
+        .slots
+        .get(slot)
+        .is_some_and(|s| s.name == "$operand" && s.ty == ValueType::Scalar(ty) && !s.mutable)
+    {
+        return Err("invalid VM checked operand");
+    }
+    Ok(Parameter {
+        borrow: None,
+        id: BindingId(slot),
+        name: String::new(),
+        ty: ty.ir(),
+        span: Span::empty(0),
+    })
+}
+
+// Reject other operations that could raise a recoverable stop if a check were removed.
+fn unsupported(op: &Op) -> bool {
+    match *op {
+        Op::StringIndex
+        | Op::Index(_)
+        | Op::DynamicIndex(_)
+        | Op::IndexCheck
+        | Op::RangeCheck
+        | Op::CheckElement(_)
+        | Op::CheckPath { .. } => true,
+        Op::ConvertNumeric { from, to, mode } => attempt::conversion_needs_check(from, to, mode),
+        _ => false,
+    }
+}
+
+pub(super) fn inspect(
+    body: &Body,
+    mode: Option<usize>,
+    output: usize,
+    stop: usize,
+    logical: &mut [logical::Position],
+    checked: &mut Checked,
+) -> Result<(), &'static str> {
+    let steps = &body.instructions;
+    if steps.iter().any(|s| unsupported(&s.op)) {
+        return Err("unsupported protected VM operation");
+    }
+    let mut verified = HashSet::new();
+    let operations: HashMap<_, _> = steps
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| arithmetic(&s.op).then_some((s.origin.as_ref()?.0, i)))
+        .collect();
+    for (pc, step) in steps.iter().enumerate() {
+        if !matches!(step.op, Op::CaptureCheck(_)) || checked.checks.contains(&pc) {
+            continue;
+        }
+        let Some([code, node]) = steps.get(pc + 3..pc + 5) else {
+            continue;
+        };
+        let Op::String(_) = code.op else { continue };
+        let Op::Integer(n) = node.op else {
+            return Err("missing VM stop node");
+        };
+        let node = usize::try_from(n.value).map_err(|_| "invalid VM stop node")?;
+        let target = operations
+            .get(&node)
+            .copied()
+            .filter(|&i| i >= pc + 11)
+            .ok_or("missing VM guarded instruction")?;
+        let span = site(&steps[target])?;
+        let (first, checks) = match &steps[target].op {
+            Op::ConvertInteger {
+                from,
+                to: Scalar::Integer(to),
+            } => {
+                let x = operand(body, target - 1, *from)?;
+                (
+                    target - 1,
+                    aggregates::integer_conversion_checks(&x, *to, Span::empty(0)),
+                )
+            }
+            Op::Negate(ty) => {
+                let x = operand(body, target - 1, *ty)?;
+                let check = aggregates::negation_check(&x, Span::empty(0))
+                    .ok_or("invalid VM guarded negation")?;
+                (target - 1, vec![check])
+            }
+            op => {
+                let (op, ty) = binary(op).ok_or("unexpected VM guarded instruction")?;
+                let a = operand(body, target - 2, ty)?;
+                let b = operand(body, target - 1, ty)?;
+                if a.id.0 >= b.id.0 {
+                    return Err("invalid VM arithmetic operand order");
+                }
+                (
+                    target - 2,
+                    aggregates::integer_checks(op, &a, &b, Span::empty(0)),
+                )
+            }
+        };
+        if !same(&steps[first..target], span) || !verified.insert(target) {
+            return Err("invalid VM arithmetic operand origin");
+        }
+        let mut previous = None;
+        let mut test = pc;
+        for (condition, reason) in checks {
+            if let Some(end) = previous {
+                test = (end..target)
+                    .find(|&i| matches!(steps[i].op, Op::CaptureCheck(_)))
+                    .ok_or("missing VM arithmetic check")?;
+            }
+            let end = test + 11;
+            if end > first
+                || !matches!(steps[test].op,Op::CaptureCheck(to) if to==end)
+                || !matches!(steps[test + 1].op, Op::I64(1))
+                || !matches!(&steps[test+3].op,Op::String(s) if s==reason.name())
+                || !matches!(steps[test+4].op,Op::Integer(i) if i.ty==Scalar::Integer(IntegerType::U64)&&i.value==n.value)
+                || !generated(&steps[test + 8], stop, 5)
+                || !generated(&steps[test + 9], output, 3)
+                || !matches!(steps[test + 10].op, Op::Return(true))
+            {
+                return Err("invalid VM stop return");
+            }
+            let mut start = predicate(
+                steps,
+                test.checked_sub(if mode.is_some() { 2 } else { 0 })
+                    .ok_or("missing VM stop mode")?,
+                &condition,
+            )
+            .ok_or("invalid VM integer guard")?;
+            if let Some(flag) = mode {
+                start = start.checked_sub(2).ok_or("missing VM stop mode")?;
+                if !matches!(steps[start].op,Op::Load(i) if i==flag)
+                    || !matches!(steps[start+1].op,Op::AndThen(to) if to==test-1)
+                {
+                    return Err("invalid VM integer guard mode");
+                }
+            }
+            if previous.is_some_and(|end| start != end) || !same(&steps[start..end], span) {
+                return Err("invalid VM guard order or origin");
+            }
+            if previous.is_none() {
+                checked.interior.extend(start + 1..=target);
+            }
+            // A generated check uses the same source span on both sides of
+            // each short circuit. Its matched operands cannot be field defaults.
+            for (i, p) in logical.iter_mut().enumerate().take(test).skip(start) {
+                p.default_before = None;
+                verified.insert(i);
+            }
+            checked.checks.insert(test);
+            checked.constructors.extend([test + 8, test + 9]);
+            checked.returns.insert(test + 10);
+            previous = Some(end);
+        }
+        let last = previous.ok_or("missing VM arithmetic check")?;
+        if steps[last..first].iter().any(|s| {
+            matches!(
+                s.op,
+                Op::Call { .. }
+                    | Op::Jump(_)
+                    | Op::JumpIfFalse(_)
+                    | Op::CaptureCheck(_)
+                    | Op::AndThen(_)
+                    | Op::OrElse(_)
+                    | Op::For(_)
+                    | Op::Break(_)
+                    | Op::Continue(_)
+                    | Op::Return(_)
+                    | Op::Print(_)
+                    | Op::Write { .. }
+                    | Op::Flush
+                    | Op::Assign(_)
+            )
+        }) {
+            return Err("control transfer between VM check and operation");
+        }
+    }
+    if steps
+        .iter()
+        .enumerate()
+        .any(|(i, s)| arithmetic(&s.op) && !verified.contains(&i))
+    {
+        return Err("missing VM integer guard");
+    }
+    Ok(())
+}

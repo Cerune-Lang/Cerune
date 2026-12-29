@@ -10,7 +10,9 @@ mod arrays;
 mod calls;
 mod conditions;
 mod conversions;
+pub(in crate::ir) use arithmetic::integer_checks;
 use calls::ProtectedCalls;
+pub(in crate::ir) use conversions::integer_conversion_checks;
 
 struct Capture<'a> {
     template: &'a Expr,
@@ -22,6 +24,13 @@ enum CapturedValue {
     Success(Expr),
     Failure(RuntimeFailure),
     Forward(Expr),
+}
+
+pub(in crate::ir) fn negation_check(
+    operand: &Parameter,
+    span: Span,
+) -> Option<(Expr, FailureCode)> {
+    Lowerer::default().negation_check(operand, span)
 }
 
 fn scalar_zero(ty: &Type) -> ExprKind {
@@ -208,26 +217,9 @@ impl Lowerer {
             } => {
                 let child = self.protected_number(*child, capture, body)?;
                 let operand = self.capture_operand(child, body);
-                // Compare in the original type. Only bounds inside its range can be crossed.
-                for (op, limit, required) in [
-                    (BinaryOp::Less, to.minimum(), from.minimum() < to.minimum()),
-                    (
-                        BinaryOp::Greater,
-                        to.maximum(),
-                        from.maximum() > to.maximum(),
-                    ),
-                ] {
-                    if required {
-                        let outside = self.compare_integer(&operand, op, limit, span);
-                        self.return_if_failure(
-                            outside,
-                            FailureCode::IntegerConversionOutOfRange,
-                            site,
-                            capture,
-                            body,
-                        )?;
-                    }
-                }
+                self.emit_integer_conversion_checks(&operand, to, span, |lowerer, test, code| {
+                    lowerer.return_if_failure(test, code, site, capture, body)
+                })?;
                 value.kind = ExprKind::ConvertInteger {
                     value: Box::new(self.var(&operand, span)),
                     from,
@@ -242,10 +234,9 @@ impl Lowerer {
                 let child = self.protected_number(*child, capture, body)?;
                 let operand = self.capture_operand(child, body);
                 if op == UnaryOp::Negate
-                    && let Some(ty) = integer
+                    && let Some((test, code)) = self.negation_check(&operand, span)
                 {
-                    let min = self.equals_integer(&operand, ty.minimum(), span);
-                    self.return_if_failure(min, FailureCode::IntegerOverflow, site, capture, body)?;
+                    self.return_if_failure(test, code, site, capture, body)?;
                 }
                 value.kind = ExprKind::Unary {
                     op,
@@ -381,6 +372,18 @@ impl Lowerer {
 
     fn equals_integer(&mut self, p: &Parameter, n: i128, span: Span) -> Expr {
         self.compare_integer(p, BinaryOp::Equal, n, span)
+    }
+
+    fn negation_check(&mut self, operand: &Parameter, span: Span) -> Option<(Expr, FailureCode)> {
+        let Type::Integer(ty) = operand.ty else {
+            return None;
+        };
+        ty.is_signed().then(|| {
+            (
+                self.equals_integer(operand, ty.minimum(), span),
+                FailureCode::IntegerOverflow,
+            )
+        })
     }
 
     fn return_if_failure(

@@ -101,6 +101,7 @@ fn expression_start(
             Op::Jump(_) if logical[start].helper => {}
             Op::Jump(_)
             | Op::JumpIfFalse(_)
+            | Op::CaptureCheck(_)
             | Op::For(_)
             | Op::Break(_)
             | Op::Continue(_)
@@ -229,7 +230,7 @@ pub(super) fn inspect(
         for (pc, other) in steps.iter().enumerate() {
             let to = match other.op {
                 Op::Jump(to) if !logical[pc].helper => to,
-                Op::JumpIfFalse(to) | Op::For(to) => to,
+                Op::JumpIfFalse(to) | Op::CaptureCheck(to) | Op::For(to) => to,
                 _ => continue,
             };
             if (!whole.contains(&pc) && start < to && to < exit)

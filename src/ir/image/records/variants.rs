@@ -1,7 +1,30 @@
-//! Every enum constructor writes the tag, explicit payload in source order,
-//! then zeros for the other variants. Check the same facts at an IR constructor
-//! and on the VM operand stack. No user function can supply an inactive value.
+//! Source constructors write the tag, the selected fields in source order,
+//! then zeros for the other variants. Generated attempt results use declaration
+//! order. Check both forms in the IR and on the VM operand stack.
 use super::*;
+use crate::runtime::FailureCode;
+
+// The checks in ir::aggregates::recovery can emit these Stop codes.
+pub(in crate::ir::image) fn failure_code(name: &str) -> Option<FailureCode> {
+    use FailureCode::*;
+    [
+        IntegerOverflow,
+        DivisionByZero,
+        DivisionOverflow,
+        RemainderByZero,
+        InvalidShiftCount,
+        IntegerConversionOutOfRange,
+        ConversionOutOfRange,
+        ConversionInexact,
+        ConversionNotFinite,
+        ConversionNaN,
+        ConversionNegativeZero,
+        ArrayIndexOutOfBounds,
+        ArrayRangeOutOfBounds,
+    ]
+    .into_iter()
+    .find(|code| code.name() == name)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::ir::image) enum Fact {
@@ -16,6 +39,9 @@ pub(in crate::ir::image) enum Fact {
     // Only a literal i64 can be a tag. For other types zero denotes a
     // literal false, empty string, positive zero or all-zero fixed array.
     Literal(usize),
+    StopCode,
+    // A checked Stop constructor or the error forwarded from a protected call.
+    CapturedStop,
     // An all-generated product used only to fill an inactive payload.
     Fill,
 }
@@ -44,6 +70,29 @@ impl Fact {
     pub(in crate::ir::image) fn zero(yes: bool) -> Self {
         if yes { Self::Literal(0) } else { Self::Unknown }
     }
+
+    pub(in crate::ir::image) fn string(s: &str) -> Self {
+        if s.is_empty() {
+            Self::Literal(0)
+        } else if failure_code(s).is_some() {
+            Self::StopCode
+        } else {
+            Self::Unknown
+        }
+    }
+
+    pub(in crate::ir::image) fn projection(
+        records: &[Record],
+        record: usize,
+        field: usize,
+        stop: usize,
+    ) -> Self {
+        if field == 2 && attempt::result(records, record, stop) {
+            Self::CapturedStop
+        } else {
+            Self::Unknown
+        }
+    }
 }
 
 impl Decoder<'_> {
@@ -62,7 +111,12 @@ impl Decoder<'_> {
             ExprKind::ArrayAllocate { length, .. } => Fact::allocation(self.fact(length)),
             ExprKind::Float { text } => Fact::zero(text.parse::<f64>() == Ok(0.0)),
             ExprKind::Boolean(b) => Fact::zero(!b),
-            ExprKind::String(s) => Fact::zero(s.is_empty()),
+            ExprKind::String(s) => Fact::string(s),
+            ExprKind::FieldAccess {
+                type_id, field_id, ..
+            } => self.stop.map_or(Fact::Unknown, |stop| {
+                Fact::projection(self.records, type_id.0, field_id.0, stop)
+            }),
             ExprKind::Array(items) => {
                 Fact::zero(items.iter().all(|v| self.fact(v) == Fact::Literal(0)))
             }
@@ -86,6 +140,33 @@ pub(in crate::ir::image) struct Input {
     pub generated: bool,
     pub default: bool,
     pub fact: Fact,
+}
+
+fn captured_stop(inputs: &[Input], site: &SourceRange) -> Result<Fact, &'static str> {
+    let [code, node, file, start, end] = inputs else {
+        return Err("incomplete generated Stop");
+    };
+    if code.fact != Fact::StopCode
+        || !matches!(node.fact, Fact::Literal(id) if id < ir_node_limit(IR_STOP_CAPTURE))
+        || site.is_empty()
+        || file.fact != Fact::Literal(site.file_id())
+        || start.fact != Fact::Literal(site.start as usize)
+        || end.fact != Fact::Literal(site.end as usize)
+    {
+        return Err("invalid generated Stop code or location");
+    }
+    Ok(Fact::CapturedStop)
+}
+
+fn captured_result(inputs: &[Input]) -> Result<Fact, &'static str> {
+    let [tag, value, error] = inputs else {
+        return Err("incomplete generated Result");
+    };
+    match (tag.fact, value.fact, error.fact) {
+        (Fact::Literal(0), value, Fact::Fill) if value != Fact::Fill => Ok(Fact::Unknown),
+        (Fact::Literal(1), Fact::Literal(0), Fact::CapturedStop) => Ok(Fact::Unknown),
+        _ => Err("invalid generated Result payload"),
+    }
 }
 
 // Generated for both a guarded match and a display branch.
@@ -253,6 +334,7 @@ impl Record {
         base: bool,
         inputs: &[Input],
         copies_arrays: bool,
+        capture: Option<(&[Record], usize, usize, &SourceRange)>,
     ) -> Result<Fact, &'static str> {
         if self.is_tuple() && (base || inputs.iter().enumerate().any(|(i, field)| field.id != i)) {
             return Err("tuple fields must be initialized in order");
@@ -281,13 +363,26 @@ impl Record {
         if !base && seen.len() != self.fields.len() {
             return Err("incomplete record");
         }
-        let zero_fill = !base
+        let generated = !base
             && !inputs.is_empty()
-            && inputs.iter().enumerate().all(|(i, x)| {
-                x.id == i
-                    && x.generated
-                    && matches!(x.fact, Fact::Literal(0) | Fact::EmptyArray | Fact::Fill)
-            });
+            && inputs
+                .iter()
+                .enumerate()
+                .all(|(i, x)| x.id == i && x.generated && !x.default);
+        let zero_fill = generated
+            && inputs
+                .iter()
+                .all(|x| matches!(x.fact, Fact::Literal(0) | Fact::EmptyArray | Fact::Fill));
+        // Only a verified attempt return can generate an active field.
+        // In particular Ok(0) looks just like an inactive, zero-filled Result.
+        if generated && let Some((records, record, stop, site)) = capture {
+            if record == stop && !zero_fill {
+                return captured_stop(inputs, site);
+            }
+            if attempt::result(records, record, stop) {
+                return captured_result(inputs);
+            }
+        }
         let Some(names) = &self.variants else {
             if zero_fill {
                 return Ok(Fact::Fill);
@@ -295,16 +390,14 @@ impl Record {
             // Deep copies rebuild every field in declaration order. Ownership
             // verification separately requires a transfer for each managed input.
             if copies_arrays
-                && !base
-                && inputs.iter().enumerate().all(|(i, x)| {
-                    x.id == i
-                        && x.generated
-                        && !x.default
-                        && match self.fields[i].ty {
-                            ValueType::Dynamic { .. } => x.fact == Fact::CopiedArray,
-                            _ => x.fact != Fact::Fill,
-                        }
-                })
+                && generated
+                && inputs
+                    .iter()
+                    .enumerate()
+                    .all(|(i, x)| match self.fields[i].ty {
+                        ValueType::Dynamic { .. } => x.fact == Fact::CopiedArray,
+                        _ => x.fact != Fact::Fill,
+                    })
             {
                 return Ok(Fact::Unknown);
             }
