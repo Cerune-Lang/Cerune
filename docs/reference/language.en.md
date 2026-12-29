@@ -610,7 +610,9 @@ print(blocks(9) == COUNT);
 
 When a constant initializer calls a `const fn`, the compiler evaluates arguments from left to right and computes the return value. Here `COUNT` becomes 3, so the array holds three elements. The last line calls the same function at runtime and prints `true`. Use `pub const fn` to export a function.
 
-Parameters, results and local variables can hold integers, floating-point numbers and `bool` values. The body can use arithmetic, local assignments, branches, loops and calls to other `const fn` functions. The compiler checks all branches for I/O, external calls and cycles through constants or functions.
+The argument to `blocks` can also be [an integer selected by matching an enum value](../design/owned-routes.en.md#pass-the-selected-integer-to-a-constant-function).
+
+Parameters, results and local variables can hold integers, floating-point numbers, `bool` values and fixed arrays of these types. The body can use arithmetic, local assignments, branches, loops and calls to other `const fn` functions. The compiler checks all branches for I/O, external calls and cycles through constants or functions.
 
 An initializer containing function calls has a limit of 100,000 instructions per constant, including its callees. Use `emit-ir` to inspect the computed value and instruction count. See the [packet size example](../../examples/packet_sizes.ceru) and [diagnostics](../design/constants.en.md).
 

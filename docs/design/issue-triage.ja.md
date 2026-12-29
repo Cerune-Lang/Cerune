@@ -68,6 +68,7 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 | 62 / 55 | [商と余りを選ぶ例](../../examples/value_selection.ceru)で条件の位置、真偽と選んだ側の出力をたどる |
 | 63 / 56 | [桁を取り出す例](../../examples/tuple_bindings.ceru)でタプルの型と要素の順序を保存し、分解後に `(12, 51)`、`[49, 50, 51]` を得る |
 | 65 / 58 | [`const fn` で作った送信長の表](owned-routes.ja.md#関数で計算した表を読み戻す)を読み込むとき、初期化式を再計算して値と命令数を照合する |
+| 66 / 59 | [送信待ちのパケット](../../experiments/images/packet_queue.ceru)で、[`match` が選んだ番号を `header` に渡し、読込み時に `[7, 2]` を再計算する](owned-routes.ja.md#選んだ整数を定数関数に渡す) |
 
 開発版では `inspect-image` で[同梱ソース、保存時の上限、入出力の命令](owned-routes.ja.md#保存した命令とソースを実行前に調べる)を実行前に確認できます。
 
@@ -81,7 +82,7 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 - **レコードのコピー**　[CLI の試験](../../tests/main_entry/images.rs)では、文字列と数値の行を持つレコード、数値の行を2つ持つレコードをそれぞれコピーしてから、元の値を丸ごと置き換えます。前者のコピーには `"xy"` と `[[2]]`、後者には `[[3]]` と `[[2]]` が残ります。
 - **送信待ちのパケット**　[キューの例](../../experiments/images/packet_queue.ceru)では、2バイトのヘッダーと可変長のデータを持つパケットを入れるため、キューに1件分の空きを予約します。追加の結果は1件目が `true`、2件目が `false` です。キューには1件目のヘッダー `[7, 2]` とデータ `[65, 66]` が残ります。
 
-レコードのコピーとキューへの追加は、元のソースと保存した IR・VM で出力と実行履歴が一致します。[#728 で報告された例](https://github.com/Cerune-Lang/Cerune/issues/728#issuecomment-8161292636)のように、列挙値の `[string; 2]` に `concat("a", "b")` と `"B"` を入れた場合も、開発版で保存できます。どの実行方法でも `Some{names: ["ab", "B"]}` を表示します。定数の初期化式で `match` と関数呼び出しを一緒に使う例は [#747](https://github.com/Cerune-Lang/Cerune/issues/747) で扱います。
+レコードのコピーとキューへの追加は、元のソースと保存した IR・VM で出力と実行履歴が一致します。[#728 で報告された例](https://github.com/Cerune-Lang/Cerune/issues/728#issuecomment-8161292636)のように、列挙値の `[string; 2]` に `concat("a", "b")` と `"B"` を入れた場合も、開発版で保存できます。どの実行方法でも `Some{names: ["ab", "B"]}` を表示します。
 
 ## 0.x で確かめる順序
 

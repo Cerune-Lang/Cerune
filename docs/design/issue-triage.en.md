@@ -68,6 +68,7 @@ The CLI and Rust API read the same [IR and VM images](owned-routes.en.md). The n
 | 62 / 55 | Trace the condition, its result and the selected output in the [division example](../../examples/value_selection.ceru). |
 | 63 / 56 | Preserve the tuple type and field order in the [digit example](../../examples/tuple_bindings.ceru) and print `(12, 51)` then `[49, 50, 51]` after unpacking. |
 | 65 / 58 | On loading a [table of packet sizes computed with `const fn`](owned-routes.en.md#rechecking-a-table-computed-with-functions), recompute the initializer and compare its value and instruction count. |
+| 66 / 59 | In the [packet queue](../../experiments/images/packet_queue.ceru), [pass the number selected by `match` to `header` and recompute `[7, 2]` when loading](owned-routes.en.md#pass-the-selected-integer-to-a-constant-function). |
 
 The development command `inspect-image` lists [sources, limits and I/O instructions](owned-routes.en.md#inspect-instructions-and-sources-before-running) before execution.
 
@@ -81,7 +82,7 @@ The development command `inspect-image` lists [sources, limits and I/O instructi
 - **Record copies** in the [CLI tests](../../tests/main_entry/images.rs) pair a string with a row of numbers in one record and store two rows of numbers in another. After replacing both originals, the first copy still holds `"xy"` and `[[2]]`, and the second holds `[[3]]` and `[[2]]`.
 - **Queued packets** have a two-byte header and a variable-length payload. The [queue example](../../experiments/images/packet_queue.ceru) reserves space for one packet. The first push returns `true` and the second returns `false`. The queue keeps the first packet with header `[7, 2]` and payload `[65, 66]`.
 
-For the record and queue examples, replaying the saved IR and VM reproduces the source output and trace. The development compiler can also save the [example from #728](https://github.com/Cerune-Lang/Cerune/issues/728#issuecomment-8161292636) that stores the result of `concat("a", "b")` and `"B"` in an enum field of type `[string; 2]`. The source, saved IR and saved VM all print `Some{names: ["ab", "B"]}`. [#747](https://github.com/Cerune-Lang/Cerune/issues/747) covers combining `match` and a function call in one constant initializer.
+For the record and queue examples, replaying the saved IR and VM reproduces the source output and trace. The development compiler can also save the [example from #728](https://github.com/Cerune-Lang/Cerune/issues/728#issuecomment-8161292636) that stores the result of `concat("a", "b")` and `"B"` in an enum field of type `[string; 2]`. The source, saved IR and saved VM all print `Some{names: ["ab", "B"]}`.
 
 ## Order of checks for 0.x
 

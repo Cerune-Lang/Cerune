@@ -135,7 +135,7 @@ Run `cerune emit-ir examples/packet_sizes.ceru` to inspect the expressions and t
 
 The compiler registers names and types, checks declarations and evaluates the required expressions and functions in the VM. Cerune IR records each constant's type, initializer, value and source span. Each use has the constant ID and its own `NodeId` and `Span`. Bytecode and generated artifacts use the computed value. The names preserved in debug information depend on the target format.
 
-The development compiler uses [IR 65 and VM 58](owned-routes.en.md#rechecking-a-table-computed-with-functions) when saving a program with `const fn`, including functions that take arrays. Each fixed dimension can hold 1 to 128 elements under the [existing image limits](owned-routes.en.md#supported-programs).
+The development compiler uses [IR 65 and VM 58](owned-routes.en.md#rechecking-a-table-computed-with-functions) for the examples that compute fixed arrays with `const fn`. When a single initializer [passes an integer selected by `match` to a `const fn`](owned-routes.en.md#pass-the-selected-integer-to-a-constant-function), it uses IR 66 and VM 59. The loader repeats the selection and the call. Each fixed dimension can hold 1 to 128 elements under the [existing image limits](owned-routes.en.md#supported-programs).
 
 ## Examples and validation
 
