@@ -344,6 +344,25 @@ fn main() -> void { line: io::ReadLine = io::read_line(1); }"#,
     );
 }
 
+fn failed_vm_tests(w: &Workspace) -> String {
+    let text = w.cli(
+        "project",
+        Path::new("test"),
+        &[
+            "--manifest",
+            "Cerune.toml",
+            "--tests",
+            "tests.toml",
+            "--allow-read",
+            ".",
+            "--route",
+            "vm",
+        ],
+    );
+    assert!(!text.status.success());
+    String::from_utf8(text.stdout).unwrap()
+}
+
 #[test]
 fn output_reports_first_changed_extra_or_missing_byte_and_continues() {
     let w = Workspace::new();
@@ -367,6 +386,45 @@ fn output_reports_first_changed_extra_or_missing_byte_and_continues() {
         assert!(result.get("stdout_line_ending").is_none());
     }
     assert_eq!(report["tests"]["d"]["result"]["status"], "PASS");
+
+    let text = failed_vm_tests(&w);
+    assert_eq!(text.matches("stdout differs at byte").count(), 3);
+    for detail in [
+        "stdout differs at byte 3 (line 1, byte 4, expected output ended)",
+        "stdout differs at byte 4 (line 2, byte 1, actual output ended)",
+        "stdout differs at byte 3 (line 1, byte 4)",
+    ] {
+        assert!(text.contains(detail), "{text}");
+    }
+    assert!(!text.contains("桜"));
+}
+
+#[test]
+fn output_difference_can_fall_inside_a_utf8_character_after_crlf_and_nul() {
+    let w = Workspace::new();
+    w.put("Cerune.toml", PROJECT);
+    w.put(
+        "src/main.ceru",
+        r#"fn main() -> void { print("private\r"); print("桜\0あ"); }"#,
+    );
+    let out = run(&w, &case("bytes", "vm", r"private\r\n桜\u0000い\n"), ".");
+    assert!(!out.status.success());
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let result = &report["tests"]["bytes"]["result"];
+    assert_eq!(result["stdout_bytes"], 17);
+    assert_eq!(result["first_difference"], 15);
+    assert!(result.get("stdout_line_ending").is_none());
+    assert!(result["diagnostic"].is_null());
+    let text = failed_vm_tests(&w);
+    // あ と い は UTF-8 の先頭 2 バイトが共通です。
+    assert!(
+        text.contains("stdout differs at byte 15 (line 2, byte 7)"),
+        "{text}"
+    );
+    for fragment in ["private", "桜", "あ", "い"] {
+        assert!(!text.contains(fragment));
+        assert!(!report.to_string().contains(fragment));
+    }
 }
 
 #[test]
@@ -399,22 +457,7 @@ fn output_identifies_the_first_line_ending_change_without_printing_the_text() {
         );
         assert!(result["diagnostic"].is_null());
     }
-    let text = w.cli(
-        "project",
-        Path::new("test"),
-        &[
-            "--manifest",
-            "Cerune.toml",
-            "--tests",
-            "tests.toml",
-            "--allow-read",
-            ".",
-            "--route",
-            "vm",
-        ],
-    );
-    assert!(!text.status.success());
-    let stdout = String::from_utf8(text.stdout).unwrap();
+    let stdout = failed_vm_tests(&w);
     assert!(stdout.contains("stdout differs at byte 12"), "{stdout}");
     assert!(stdout.contains("line 2, expected CRLF, got LF"), "{stdout}");
     assert!(!stdout.contains("private"));

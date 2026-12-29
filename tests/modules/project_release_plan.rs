@@ -61,6 +61,39 @@ fn plans_from_named_manifests_without_sources_or_build_files() {
     assert!(!invoke(&w, "unknown-target").status.success());
 }
 
+#[cfg(any(unix, windows))]
+#[test]
+fn release_plan_records_the_same_candidate_bytes_for_all_stdout_forms() {
+    let w = Workspace::new();
+    w.put("inputs/product.toml", PROJECT);
+    w.put("inputs/distribution.toml", RELEASE);
+    w.put("inputs/cases.toml", CASES);
+    let plan = || -> Value {
+        let out = invoke(&w, "x86_64-unknown-linux-gnu");
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let original = plan();
+    w.put("inputs/expected/line.stdout", "5\n");
+    for expectation in [
+        r#"stdout_lines = ["5"]"#,
+        r#"stdout_file = "expected/line.stdout""#,
+    ] {
+        w.put(
+            "inputs/cases.toml",
+            &CASES.replace(r#"stdout = "5\n""#, expectation),
+        );
+        assert_eq!(plan(), original, "{expectation}");
+    }
+
+    // 候補の実行と必須テストの再実行には、同じ改行を含む期待値を記録します。
+    w.put("inputs/expected/line.stdout", "5\r\n");
+    let mut changed = original;
+    changed["candidate"]["expect"]["stdout"] = json!("5\r\n");
+    changed["required_tests"][0]["expect"]["stdout"] = json!("5\r\n");
+    assert_eq!(plan(), changed);
+}
+
 #[test]
 fn rejects_invalid_or_unrelated_release_declarations_before_reporting_a_plan() {
     let w = Workspace::new();

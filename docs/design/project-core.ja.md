@@ -475,7 +475,7 @@ cerune project release package --receipt inspect.json --build built --archive co
 
 ## 登録したテストの計画を読む
 
-[テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらも指定した2個の設定ファイルを各65,536バイトまで読みます。SQLite または TCP のテストデータを使う登録アプリのケースでは、同じディレクトリの `Cerune.permissions.toml` も読みます。ソースが未作成でも計画を確認できます。
+[テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらも指定した 2 個の設定ファイルを各 65,536 バイトまで読みます。開発版で `stdout_file` を指定したケースでは、期待する出力のファイルも読みます。SQLite または TCP のテストデータを使う登録アプリのケースでは、同じディレクトリの `Cerune.permissions.toml` も読みます。ソースが未作成でも計画を確認できます。
 
 ```sh
 cerune project test list --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
@@ -490,7 +490,62 @@ cerune project test plan --manifest examples/project/Cerune.toml --tests example
 
 テスト設定に `schema = 1` を指定し、`[tests.<ケース名>]` の `target` に登録済みの `test` または `application` ターゲットを指定します。ケース名はターゲット名と同じ文字が使えます。1経路なら `route = "vm"` のように指定します。省略時は `hir` です。複数経路では `routes` に実行順を書きます。`route` と `routes` の併記、空の配列、経路の重複は設定エラーです。`args` は文字列の配列（既定は空配列）、`stdin` はUTF-8で渡す文字列（既定は空入力でEOF）です。引数は既存の実行時の件数・バイト数上限とNUL検査に従います。
 
-正常終了を期待するケースでは `[tests.<ケース名>.expect]` に `termination = "normal"` と `stdout` を書きます。期待出力はTOML文字列を復号したUTF-8の全バイトです。末尾のLFも `"true\n"` のように書きます。末尾に `--json` を付けると、`list` は `cerune-project-test-list-v1` で登録したケースを表示します。`plan` は入力と期待値も表示します。`routes` を使う設定では `cerune-project-test-plan-v2` の各ケースに実行順の配列が入り、単一経路の従来の設定では `cerune-project-test-plan-v1` の `route` が読めます。
+正常終了を期待する場合は `[tests.<ケース名>.expect]` に `termination = "normal"` と期待する標準出力を書きます。`list` の末尾に `--json` を付けると、登録したケースを `cerune-project-test-list-v1` で表示します。`plan` は入力と期待値も表示します。`routes` を使う設定では `cerune-project-test-plan-v2` の各ケースに実行順の配列が入り、単一経路の従来の設定では `cerune-project-test-plan-v1` の `route` が読めます。
+
+### 複数行の標準出力を指定する
+
+[時刻を指定して合計を求める例](../../examples/project_timing/Cerune.test.toml)の `elapsed` は、`sum`、合計 `5550`、経過時間 `77` を 1 行ずつ表示します。各行末に LF が 1 バイトずつ付くので、出力は合計 12 バイトです。従来の書き方では `stdout = "sum\n5550\n77\n"` です。開発版では同じ期待値を次のようにも書けます。
+
+```toml
+[tests.elapsed.expect]
+termination = "normal"
+stdout_lines = ["sum", "5550", "77"]
+```
+
+`[tests.<ケース名>.expect]` ごとに `stdout`、`stdout_lines`、`stdout_file` のうち 1 項目だけを指定します。`termination = "runtime-stop"` の場合も、停止までに表示する内容を同じ方法で指定します。
+
+| 確かめたい出力 | 書き方 | 照合する内容 |
+| --- | --- | --- |
+| 末尾の改行まで指定する | `stdout = "a\r\nb"` | `a` の後に CRLF、`b` の直後で終了 |
+| 行ごとに LF を付ける（開発版） | `stdout_lines = ["a", "b"]` | `"a\nb\n"`。最後の行にも LF が付く |
+| 空行を含める（開発版） | `stdout_lines = ["a", "", "b"]` | `"a\n\nb\n"`。空文字 1 個が空行 1 行になる |
+| 出力が 0 バイトであることを確かめる | `stdout = ""` または開発版の `stdout_lines = []` | 空文字列。`stdout_lines = [""]` なら LF が 1 バイト |
+| 長い出力をファイルで管理する（開発版） | `stdout_file = "expected/session.stdout"` | ファイルにある UTF-8 の全バイト |
+
+`stdout_lines` の各要素には 1 行の本文を書きます。TOML の文字列を復号した後に CR や LF を含む要素は設定エラーになります。改行の種類を指定する場合や、最後の行を改行なしで終える場合は `stdout` か `stdout_file` を使います。
+
+`stdout` では TOML の複数行文字列も使えます。次の例を LF で保存すると、上の `elapsed` と同じ 12 バイトになります。
+
+```toml
+stdout = """
+sum
+5550
+77
+"""
+```
+
+TOML は開始の `"""` 直後の改行を取り除きます。`77` と閉じる `"""` の間の改行は出力に含まれます。末尾を改行なしにするには、最終行を `77"""` と書きます。
+
+開発版でこの複数行文字列を CRLF で保存して試すと、期待値は `"sum\r\n5550\r\n77\r\n"` の 15 バイトになりました。設定ファイルの改行が LF でも CRLF でも同じ 12 バイトを期待するには、`stdout` に `\n` と書くか `stdout_lines` を使います。
+
+リポジトリのルートから次を実行すると、計画の `tests.elapsed.expect.stdout` と VM での照合結果を確認できます。計画の JSON には、どの書き方でも `stdout` に展開した全文が載ります。共有できるテスト用の値を使ってください。
+
+```sh
+cd examples/project_timing
+cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml --json
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --case elapsed --route vm --json
+```
+
+### 長い出力をファイルに置く（開発版）
+
+[Ribuné のテスト設定](https://github.com/Cerune-Lang/Ribune/blob/6d7616120329570faf3fa41bf1448dc051563800/Cerune.test.toml)の `parser` は、96 行、586 バイトを 1 個の `stdout` に書いています。先頭の 48 行は `true` で、49 行目から `main-parameters`、`duplicate-function`、`mixed-main` と続きます。開発版でこの内容をファイルに移すときは、計画の JSON から `tests.parser.expect.stdout` を文字列として読み取り、末尾の LF を含む全 96 行を `expected/parser.stdout` に保存します。`[tests.parser.expect]` の出力の指定は `stdout_file = "expected/parser.stdout"` に置き換えます。
+
+| 確認すること | 書き方と上限 |
+| --- | --- |
+| 場所 | `--tests` に指定したファイルと同じディレクトリに `expected` を作り、その直下に通常ファイルを置く。`expected` とファイルは実体を用意し、シンボリックリンクや複数のハードリンクを避ける |
+| 名前 | `expected/` に続けて、半角英数字、`_`、`-` を 1 文字以上使い、末尾に `.stdout` を付ける。拡張子を含めて 255 バイトまで。[ファイル名の規則](file-io.ja.md)に従い `NUL` や `COM1` などの予約名を避ける |
+| 内容 | UTF-8 で保存する。先頭の BOM、CR、LF、末尾の改行もバイト単位で照合する |
+| 容量 | 1 ファイルあたり 65,536 バイトまで。1 つのテスト設定で合計 1 MiB まで。同じファイルを 2 ケースで使うと、そのバイト数を 2 回足す |
 
 ### 既存のプロジェクトにテストを置く
 
@@ -577,15 +632,35 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 | `next-negative` | VM | `-1\n`（3バイト） | PASS |
 | `next-overflow` | HIR・MIR・SSA・VM | 指定した位置で停止する前に `counting\n`（9バイト） | PASS |
 
-Ceruneはケースと経路の組ごとに子プロセスを起動します。子プロセスは `project check` と同じ読取り許可で入口とimport先を検査し、そのソースから生成したプログラムを実行します。プログラムにはケースの引数とUTF-8の標準入力を渡し、入力が尽きるとEOFを返します。ファイル操作と外部プロセスの接続は未設定です。標準出力は届いた順にバイト単位で照合します。末尾の改行が足りない場合も、最初に異なる位置を先頭から0始まりで記録します。
+Ceruneはケースと経路の組ごとに子プロセスを起動します。子プロセスは `project check` と同じ読取り許可で入口とimport先を検査し、そのソースから生成したプログラムを実行します。プログラムにはケースの引数とUTF-8の標準入力を渡し、入力が尽きるとEOFを返します。ファイル操作と外部プロセスの接続は未設定です。標準出力は届いた順にバイト単位で照合します。
 
-開発版では、最初の差が LF と CRLF のとき、`project test` と `project matrix run` は出力の行番号（1始まり）と双方の改行を示します。たとえば `stdout differs at byte 34` に続いて `line 1, expected CRLF, got LF` が出たら、テスト設定の複数行文字列や Git の改行設定を確認してください。JSON の `result` にはこのときだけ `stdout_line_ending` が加わります。
+### 標準出力で最初に違った位置を読む
 
-```json
-{"line":1,"expected":"CRLF","actual":"LF"}
+開発版の `project test` と `project matrix run` は、期待値と実際の出力を UTF-8 のバイト単位で比べます。たとえば `"桜!\nresult=2\n"` を期待して `"桜!\nresult=3\n"` が出ると、次のように表示されます。
+
+```text
+stdout differs at byte 12 (line 2, byte 8)
 ```
 
-配布候補の実行ファイルを照合するときも、この差を報告します。判定には元のバイト列を使います。改行の不足や末尾の CR だけが異なる場合は、従来どおりバイト位置を確認してください。
+先頭からの位置は 0 から、行番号と行内のバイト位置は 1 から数えます。`桜` は UTF-8 で 3 バイトなので、1 行目の `桜!\n` は 5 バイトです。続く `result=` の 7 バイトまでが一致し、`5 + 7 = 12` の位置、つまり 2 行目の 8 バイト目で数字が変わっています。
+
+| 最初に違う箇所 | 表示の例 | 確認すること |
+| --- | --- | --- |
+| 実際の出力が先に終わった | `line 4, byte 1, actual output ended` | `elapsed` で `77` の行の後に空行を 1 行期待したところ、実際の出力は 3 行で終わった |
+| 期待値が先に終わった | `line 3, byte 3, expected output ended` | `77` で終わる期待値に対し、実際の出力にはその後に LF がある |
+| 改行の種類が違う | `line 2, expected CRLF, got LF` | 2 行目の末尾で、期待値の CRLF と実際の LF が食い違った。TOML の複数行文字列、期待値のファイル、Git の改行設定を調べる |
+
+`--json` では `result.first_difference` に先頭からの位置、`result.stdout_bytes` に実際の出力バイト数が入ります。最初の違いが LF と CRLF のときだけ、`result.stdout_line_ending` に次のような情報が加わります。
+
+```json
+{"line":2,"expected":"CRLF","actual":"LF"}
+```
+
+配布候補の実行ファイルも、改行を含む元のバイト列で照合します。改行の不足や末尾の CR だけが異なるときは、表示された行とバイト位置を確かめます。
+
+### テスト結果の判定を読む
+
+各ケースの結果で、終了のしかたと標準出力の両方を確認できます。
 
 | 判定 | 読み方 |
 | --- | --- |
@@ -626,9 +701,9 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 [この例](../../examples/project_line_size/Cerune.test.toml)では、`eof` は HIR のみ、`utf8-line` は HIR と VM に登録されています。VM を選ぶと全3件のうち `utf8-line` の1件が残ります。絞り込みを指定した実行では、全件が一致しても結果の形式は `cerune-project-test-selection-v1` です。
 
-`preview` は設定ファイルを読み、ケース名、ターゲット名、入口、経路、件数を表示します。JSON の形式は `cerune-project-test-preview-v1` です。引数、入力データ、期待値まで確認するときは `plan` を使います。
+`preview` は設定と `stdout_file` で指定したファイルを読み、ケース名、ターゲット名、入口、経路、件数を表示します。JSON の形式は `cerune-project-test-preview-v1` です。引数、入力データ、期待値まで確認するときは `plan` を使います。
 
-実行時に `--plan-sha256` に続けてプレビューの `plan_sha256` を渡すと、プロジェクトと全ケースの登録内容を照合します。選択外の期待値などが変わった場合も実行前に停止します。絞り込み条件は毎回コマンドで選びます。ソースと依存ロックの内容は実行時に確認します。
+実行時に `--plan-sha256` に続けてプレビューの `plan_sha256` を渡すと、プロジェクトと全ケースの登録内容を照合します。選択外のケースや `stdout_file` の内容などが変わった場合も実行前に停止します。`stdout` を `stdout_lines` に書き換えても、展開した文字列と他の設定が同じなら `plan_sha256` は同じです。絞り込み条件は毎回コマンドで選びます。ソースと依存ロックの内容は実行時に確認します。
 
 ## 指定したケースと経路を順番に試す
 
@@ -640,7 +715,7 @@ cerune project matrix plan --manifest Cerune.toml --tests Cerune.test.toml --mat
 cerune project matrix run --manifest Cerune.toml --tests Cerune.test.toml --matrix Cerune.matrix.toml --allow-read .
 ```
 
-`plan` は設定3ファイルを読み、入口・実行順・今回省いたケースと経路・計画の SHA-256 を表示します。`run` に `--plan-sha256 <表示された値>` を加えると、テスト入力・期待値や経路の順番が変わったときは実行前に止まります。
+`plan` は設定 3 ファイルと、`stdout_file` で指定したファイルを読み、入口・実行順・今回省いたケースと経路・計画の SHA-256 を表示します。`run` に `--plan-sha256 <表示された値>` を加えると、テスト入力・期待値や経路の順番が変わったときは実行前に止まります。
 
 1件ずつ新しいプロセスでテストします。登録上限は128件、制限時間は1件10秒、全体120秒です。各経路には同じケースの引数と標準入力を渡します。外部ファイルや子プロセスの実行先は接続しません。2回の桁あふれはいずれも `counting\n` を出力した後、`src/counter.ceru` の1行41列で `integer-overflow` になれば合格です。1件失敗しても残りの結果を記録し、コマンドは終了コード1を返します。
 
@@ -702,7 +777,7 @@ required-tests = ["count-unit", "next-negative", "next-overflow"]
 candidate-test = "next-negative"
 ```
 
-`examples/project` で次のコマンドを実行すると、カウンタの配布計画がJSONで表示されます。Windows x64を対象にする場合は `--target x86_64-pc-windows-msvc` を指定します。計画の表示で読むのは指定した3ファイルだけです。
+`examples/project` で次のコマンドを実行すると、カウンタの配布計画がJSONで表示されます。Windows x64を対象にする場合は `--target x86_64-pc-windows-msvc` を指定します。この例で計画の表示に使うのは指定した 3 ファイルです。開発版で `stdout_file` を指定したケースでは、期待する出力のファイルも読みます。
 
 ```sh
 cerune project release plan --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release.toml --target x86_64-unknown-linux-gnu

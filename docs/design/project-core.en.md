@@ -475,7 +475,7 @@ The profile selects transformations. Combining `--ssa` with `--profile` is an er
 
 ## Inspect declared test cases
 
-The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two supplied configuration files, up to 65,536 bytes each. An application case with a SQLite or TCP fixture also reads the project’s `Cerune.permissions.toml`. You can inspect a plan before creating the sources.
+The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two supplied configuration files, up to 65,536 bytes each. Development builds also read the expected output files named in `stdout_file`. An application case with a SQLite or TCP fixture also reads the project’s `Cerune.permissions.toml`. You can inspect a plan before creating the sources.
 
 ```sh
 cerune project test list --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
@@ -490,7 +490,62 @@ cerune project test plan --manifest examples/project/Cerune.toml --tests example
 
 Set `schema = 1`. In each `[tests.<case>]`, `target` names a declared `test` or `application` target. Case names follow target naming rules. Use `route` for one executor (default `hir`), or list executors in execution order under `routes`. An empty list, duplicate routes, or supplying both fields is a configuration error. The optional `args` string array defaults to an empty vector and the optional `stdin` string defaults to empty UTF-8 input followed by EOF. Arguments use the existing runtime count, byte and embedded-NUL checks.
 
-For normal completion, set `termination = "normal"` and `stdout` in `[tests.<case>.expect]`. The expected bytes are the UTF-8 encoding of the decoded TOML string, including any final LF. For example, use `"true\n"`. Append `--json` for the `cerune-project-test-list-v1` inventory. The plan includes inputs and expectations. When any case uses `routes`, `cerune-project-test-plan-v2` shows an ordered array for every case. Existing single-route manifests produce `cerune-project-test-plan-v1` with a scalar `route`.
+For normal completion, set `termination = "normal"` and specify the expected standard output in `[tests.<case>.expect]`. Append `--json` for the `cerune-project-test-list-v1` inventory. The plan includes inputs and expectations. When any case uses `routes`, `cerune-project-test-plan-v2` shows an ordered array for every case. Existing single-route manifests produce `cerune-project-test-plan-v1` with a scalar `route`.
+
+### Specify multiple lines of expected output
+
+The `elapsed` case in the [timing example](../../examples/project_timing/Cerune.test.toml) prints `sum`, the total `5550` and the elapsed time `77` on successive lines. Each line ends with a one-byte LF, for a total of 12 bytes. The original syntax is `stdout = "sum\n5550\n77\n"`. In a development build you can express the same expectation as follows.
+
+```toml
+[tests.elapsed.expect]
+termination = "normal"
+stdout_lines = ["sum", "5550", "77"]
+```
+
+Specify exactly one of `stdout`, `stdout_lines` and `stdout_file` in each `[tests.<case>.expect]`. For `termination = "runtime-stop"`, use the same options to specify the output before the stop.
+
+| What to check | Setting | Expected bytes |
+| --- | --- | --- |
+| Exact line endings | `stdout = "a\r\nb"` | CRLF after `a`, ending immediately after `b` |
+| LF after each line (development build) | `stdout_lines = ["a", "b"]` | `"a\nb\n"`, including the final LF |
+| An empty line (development build) | `stdout_lines = ["a", "", "b"]` | `"a\n\nb\n"`, with one blank line between `a` and `b` |
+| Zero bytes of output | `stdout = ""` or, in a development build, `stdout_lines = []` | An empty string. A single empty entry in `stdout_lines = [""]` produces one LF. |
+| Long output stored in a file (development build) | `stdout_file = "expected/session.stdout"` | Every UTF-8 byte in the file |
+
+Each entry in `stdout_lines` represents the body of one line. An entry containing CR or LF after TOML decoding is a configuration error. To specify a particular line ending or omit the last newline, use `stdout` or `stdout_file`.
+
+The `stdout` field also accepts TOML multiline strings. Saving this example with LF line endings gives the same 12 bytes as `elapsed` above.
+
+```toml
+stdout = """
+sum
+5550
+77
+"""
+```
+
+TOML strips the newline immediately after the opening `"""`. The newline between `77` and the closing `"""` is part of the expected output. To omit the final newline, write `77"""` on the last line.
+
+Saving this multiline string with CRLF produced a 15-byte expectation in the development build, `"sum\r\n5550\r\n77\r\n"`. To expect the same 12 bytes with either LF or CRLF in the manifest, write `\n` in `stdout` or use `stdout_lines`.
+
+From the repository root, run these commands to inspect `tests.elapsed.expect.stdout` in the plan and check the VM result. The JSON plan includes the full text in `stdout` for all three forms. Use test data suitable for sharing.
+
+```sh
+cd examples/project_timing
+cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml --json
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --case elapsed --route vm --json
+```
+
+### Store long output in a file (development build)
+
+The `parser` case in [Ribuné’s test manifest](https://github.com/Cerune-Lang/Ribune/blob/6d7616120329570faf3fa41bf1448dc051563800/Cerune.test.toml) puts 96 lines totaling 586 bytes in a single `stdout` string. The first 48 lines read `true`. Lines 49–51 read `main-parameters`, `duplicate-function` and `mixed-main`. To move this expectation into a file in a development build, decode `tests.parser.expect.stdout` from the JSON plan and save all 96 lines, including the final LF, in `expected/parser.stdout`. In `[tests.parser.expect]`, replace the output setting with `stdout_file = "expected/parser.stdout"`.
+
+| What to check | Requirements and limits |
+| --- | --- |
+| Location | Create `expected` beside the file passed to `--tests`. Place a regular file directly in that directory. Use a real directory and file, avoiding symbolic links and multiple hard links. |
+| File name | After `expected/`, use one or more ASCII letters, digits, `_` or `-` and append `.stdout`. The name including the extension can take up to 255 bytes. Avoid [reserved file names](file-io.en.md) such as `NUL` or `COM1`. |
+| Contents | Save as UTF-8. The comparison includes a leading BOM, CR, LF and any final newline. |
+| Size | Up to 65,536 bytes per file and 1 MiB across the test manifest. Each case counts the file’s bytes toward the total, including cases sharing a file. |
 
 ### Add tests to an existing project
 
@@ -577,15 +632,35 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 | `next-negative` | VM | `-1\n` (3 bytes) | PASS |
 | `next-overflow` | HIR, MIR, SSA, VM | `counting\n` (9 bytes) before the expected stop | PASS |
 
-For each route of each case, Cerune starts a fresh worker, checks the registered entry and its imports using the same source permissions as `project check`, and runs that compilation. The program receives the case’s arguments and UTF-8 stdin followed by EOF. Its file and subprocess connections are unconfigured. The worker compares stdout as bytes arrive. A mismatch records the first differing byte offset (counting from zero), including a missing or extra final LF.
+For each route of each case, Cerune starts a fresh worker, checks the registered entry and its imports using the same source permissions as `project check`, and runs that compilation. The program receives the case’s arguments and UTF-8 stdin followed by EOF. Its file and subprocess connections are unconfigured. The worker compares stdout as bytes arrive.
 
-In development builds, when the first difference is LF versus CRLF, `project test` and `project matrix run` show the output line (starting at 1) and both line endings. For example, if `stdout differs at byte 34` is followed by `line 1, expected CRLF, got LF`, check the multiline expectation in the test manifest and Git’s line ending settings. Only this kind of mismatch adds `stdout_line_ending` to the JSON `result`.
+### Locate the first difference in standard output
 
-```json
-{"line":1,"expected":"CRLF","actual":"LF"}
+Development builds of `project test` and `project matrix run` compare expected and actual output byte by byte in UTF-8. For example, expecting `"桜!\nresult=2\n"` and getting `"桜!\nresult=3\n"` gives this message.
+
+```text
+stdout differs at byte 12 (line 2, byte 8)
 ```
 
-The same hint appears when checking a candidate executable. The original bytes determine the verdict. For a missing newline or a lone trailing CR, use the byte offset as before.
+The offset from the start of the output counts from zero. Line numbers and byte positions within a line count from one. The character `桜` occupies three UTF-8 bytes, making `桜!\n` five bytes. The next seven bytes, `result=`, also match. The digit differs at offset `5 + 7 = 12`, the eighth byte of line 2.
+
+| First difference | Example message | What to check |
+| --- | --- | --- |
+| The actual output ends first | `line 4, byte 1, actual output ended` | The expectation for `elapsed` includes an extra blank line after `77`. The program stops after three lines. |
+| The expected output ends first | `line 3, byte 3, expected output ended` | The expectation ends at `77` and the program writes another LF. |
+| Different line endings | `line 2, expected CRLF, got LF` | The second line ends in LF where CRLF was expected. Check the TOML multiline string, the expected output file and Git’s line ending settings. |
+
+With `--json`, `result.first_difference` gives the offset from the start and `result.stdout_bytes` gives the number of bytes written. Only a first difference of LF versus CRLF adds `result.stdout_line_ending`, as shown here.
+
+```json
+{"line":2,"expected":"CRLF","actual":"LF"}
+```
+
+The comparison for a candidate executable also uses the original bytes, including line endings. For a missing newline or a lone trailing CR, check the reported line and byte position.
+
+### Read the test results
+
+The result for each case covers both termination and standard output.
 
 | Result | Meaning |
 | --- | --- |
@@ -626,9 +701,9 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 In [this suite](../../examples/project_line_size/Cerune.test.toml), `eof` runs on HIR and `utf8-line` runs on HIR and VM. Selecting VM keeps one of the three runs, `utf8-line` on VM. A filtered run reports `cerune-project-test-selection-v1` even when every run matches.
 
-`preview` reads the configuration files and shows case names, target names, entries, routes and counts. Its JSON schema is `cerune-project-test-preview-v1`. Use `plan` to inspect arguments, inputs and expected results.
+`preview` reads the configuration files and the files specified by `stdout_file`. It shows case names, target names, entries, routes and counts. Its JSON schema is `cerune-project-test-preview-v1`. Use `plan` to inspect arguments, inputs and expected results.
 
-Pass the preview’s `plan_sha256` to `--plan-sha256` at execution time to check the project and all registered cases. Even a change to an expected result outside the selection stops the run before execution. The command line chooses the filters each time. Source contents and the dependency lock are checked at execution time.
+Pass the preview’s `plan_sha256` to `--plan-sha256` at execution time to check the project and all registered cases. A change to expected output, including a file named in `stdout_file` or a case outside the selection, stops the run before execution. Replacing `stdout` with `stdout_lines` preserves `plan_sha256` when the resulting text and the rest of the settings stay the same. The command line chooses the filters each time. Source contents and the dependency lock are checked at execution time.
 
 ## Run selected cases and routes in order
 
@@ -640,7 +715,7 @@ cerune project matrix plan --manifest Cerune.toml --tests Cerune.test.toml --mat
 cerune project matrix run --manifest Cerune.toml --tests Cerune.test.toml --matrix Cerune.matrix.toml --allow-read .
 ```
 
-`plan` reads the three manifests and shows the entries, run order, omitted case/route pairs and plan SHA-256. Pass `--plan-sha256 <displayed digest>` to `run` to catch changes to inputs, expectations or route order before starting a worker.
+`plan` reads the three manifests and the files specified by `stdout_file`. It shows the entries, run order, omitted case/route pairs and plan SHA-256. Pass `--plan-sha256 <displayed digest>` to `run` to catch changes to inputs, expectations or route order before starting a worker.
 
 Jobs run sequentially in fresh processes. A matrix holds up to 128 jobs, with 10 seconds per job and 120 seconds overall. Each route receives the case's arguments and standard input. Runtime files and child processes are disconnected. Both overflow jobs pass when they print `counting\n` and stop with `integer-overflow` at line 1, column 41 of `src/counter.ceru`. After a failed job the remaining results are still recorded, and the command exits with code 1.
 
@@ -702,7 +777,7 @@ required-tests = ["count-unit", "next-negative", "next-overflow"]
 candidate-test = "next-negative"
 ```
 
-Run this command in `examples/project` to print the counter plan as JSON. For Windows x64, specify `--target x86_64-pc-windows-msvc`. Displaying the plan reads only the three named files.
+Run this command in `examples/project` to print the counter plan as JSON. For Windows x64, specify `--target x86_64-pc-windows-msvc`. The plan for this example reads the three named files. Development builds also read any files specified by `stdout_file` when planning a release.
 
 ```sh
 cerune project release plan --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release.toml --target x86_64-unknown-linux-gnu

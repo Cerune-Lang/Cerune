@@ -1,3 +1,4 @@
+use crate::project::stdout::{Comparison, Report};
 use crate::project::tcp_fixture::TcpFixture;
 use crate::project::testing::{Case, SqliteFixture};
 use cerune_lang::codegen::x86_64::Target;
@@ -13,13 +14,15 @@ use std::{
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-// The first extra byte proves a mismatch. Keeping it also bounds each pipe reader.
-fn capture(pipe: impl Read + Send + 'static, limit: usize) -> mpsc::Receiver<io::Result<Vec<u8>>> {
+// Read at most one byte beyond the expectation. Compare each chunk on
+// the reader thread so the supervisor only receives the result.
+fn compare(pipe: impl Read + Send + 'static, expected: &str) -> mpsc::Receiver<io::Result<Report>> {
     let (tx, rx) = mpsc::channel();
+    let expected = expected.as_bytes().to_owned();
     thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let read = pipe.take(limit as u64 + 1).read_to_end(&mut bytes);
-        let _ = tx.send(read.map(|_| bytes));
+        let mut cmp = Comparison::new(&expected);
+        let read = io::copy(&mut pipe.take(expected.len() as u64 + 1), &mut cmp);
+        let _ = tx.send(read.map(|_| cmp.finish()));
     });
     rx
 }
@@ -140,25 +143,18 @@ pub(in crate::project::release) fn replay(
         .spawn()
         .map_err(|e| format!("candidate launch: {e}"))?;
     let deadline = Instant::now() + TIMEOUT;
-    let stdout = capture(child.stdout.take().unwrap(), expected_stdout.len());
-    let stderr = capture(child.stderr.take().unwrap(), 0);
+    let stdout = compare(child.stdout.take().unwrap(), expected_stdout);
+    let stderr = compare(child.stderr.take().unwrap(), "");
     let run = || -> Result<Value, String> {
-        let receive = |pipe: mpsc::Receiver<io::Result<Vec<u8>>>| {
+        let receive = |pipe: mpsc::Receiver<io::Result<Report>>| {
             pipe.recv_timeout(deadline.saturating_duration_since(Instant::now()))
                 .map_err(|_| "candidate output deadline reached".to_owned())?
                 .map_err(|e| e.to_string())
         };
-        let out = receive(stdout)?;
-        let mut cmp = crate::project::stdout::Comparison::new(expected_stdout.as_bytes());
-        cmp.observe(&out);
-        if let Some(offset) = cmp.first_difference() {
-            let mut message = format!("candidate stdout differs at byte {offset}");
-            if let Some(ending) = cmp.line_ending {
-                message.push_str(&format!(" ({ending})"));
-            }
-            return Err(message);
+        if let Some(message) = receive(stdout)?.message(expected_stdout) {
+            return Err(format!("candidate {message}"));
         }
-        if !receive(stderr)?.is_empty() {
+        if !receive(stderr)?.matched() {
             return Err("candidate wrote unexpected stderr".into());
         }
         loop {
@@ -166,9 +162,8 @@ pub(in crate::project::release) fn replay(
                 if !status.success() {
                     return Err(format!("candidate stopped with {status}"));
                 }
-                return Ok(
-                    json!({"exit_code":status.code(),"stdout":String::from_utf8(out).expect("matched UTF-8 expectation"),"stderr":""}),
-                );
+                // Every byte matched, so the expectation is also the observed stdout.
+                return Ok(json!({"exit_code":status.code(),"stdout":expected_stdout,"stderr":""}));
             }
             if Instant::now() >= deadline {
                 return Err("candidate exit deadline reached".into());
@@ -194,5 +189,33 @@ pub(in crate::project::release) fn replay(
             Ok(observed)
         }
         (Err(error), _) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn candidate_pipes_compare_split_line_endings_and_stop_after_one_extra_byte() {
+        let expected = "one\ntwo\n";
+        let pipe = b"one\ntwo\r".as_slice().chain(b"\n".as_slice());
+        let report = compare(pipe, expected)
+            .recv_timeout(TIMEOUT)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            report.message(expected).unwrap(),
+            "stdout differs at byte 7 (line 2, expected LF, got CRLF)"
+        );
+
+        let report = compare(io::repeat(b'x'), "xxx")
+            .recv_timeout(TIMEOUT)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            report.message("xxx").unwrap(),
+            "stdout differs at byte 3 (line 1, byte 4, expected output ended)"
+        );
     }
 }

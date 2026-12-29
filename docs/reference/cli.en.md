@@ -126,6 +126,8 @@ cerune project lock --manifest <path> --allow-read <project-directory> (--check 
 
 Development builds add `project test preview`, `--target` for a registered target name and `--plan-sha256` to check the entire suite’s declarations before execution. For names beginning with `-`, use `--case=-edge` or `--target=-demo`. See [registering tests](../design/project-core.en.md#add-tests-to-an-existing-project) and [previewing a selection](../design/project-core.en.md#preview-a-selection-development-build).
 
+In `Cerune.test.toml`, specify expected output with `stdout` under `[tests.<case>.expect]`. Development builds let you choose one of `stdout`, `stdout_lines` or `stdout_file`. See [multiple lines of expected output](../design/project-core.en.md#specify-multiple-lines-of-expected-output) for examples with LF and with no final newline. The `expect.stdout` field in `project test plan --json` includes the full expected text, including the contents of any specified output file.
+
 The `[native build options]` in `project build native` accept the same library options as `build native`. Supply the static libraries for the operations the program uses, such as subprocesses, SQLite or TCP.
 
 ```text
