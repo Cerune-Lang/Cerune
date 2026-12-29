@@ -49,7 +49,9 @@ tests/*.rs を追加
       担当表を検査 → 各ジョブを実行 → ci-gate が全グループの成功を確認
 ```
 
-たとえば、Native のオブジェクト生成は `native`、生成物を通じて SQLite に書き込み、TCP で返信する試験は `cross-io` が担当します。後者は同じジョブ内の他のリンク処理が終わってから実行します。Windows では SQLite 試験の同時実行数を1に保ちます。
+たとえば、Native のオブジェクト生成は `native` が担当します。Native の生成物で SQLite に書き込み、TCP で返信する試験は `cross-io` が担当し、同じジョブの他のリンク処理が終わってから実行します。Windows の `cross-io` と `core` では、同じ実行機で別々のデータベースへの書き込みが重なりにくいよう、ジョブごとに `sqlite` の試験を1件ずつ実行します。
+
+[パケット保存の試験](../../tests/sqlite/project.rs)では、アプリが4バイトを受け取り、`INSERT` と `COMMIT` を終えてから同じ4バイトを返します。[PR #750](https://github.com/Cerune-Lang/Cerune/pull/750) の統合後、Windows の `core` で返信を待つテスト側に受信タイムアウト（エラー 10060）が発生しました。実行順を変えた後も、[通信の制限時間は5秒](../../src/project/tcp_fixture.rs)のまま、返信、ゼロ除算の停止位置、停止前の標準出力、`packets` 表の内容を照合します。
 
 1. [CI の定義](../../.github/workflows/ci.yml)に対象を追加します。新しい最上位ジョブには `ci-gate.needs` への追加も必要です。
 2. 下のコマンドで割当を確認します。Linux のサニタイザー、Windows の QBE、macOS の WAT は専用の設定でも同じ対象を検査します。
