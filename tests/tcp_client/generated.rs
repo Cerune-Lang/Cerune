@@ -67,6 +67,9 @@ fn wat_client_matches_the_interpreted_exchange() {
     for reply in [Reply::Complete, Reply::MissingGreeting, Reply::EarlyEof] {
         traced_echo_exchange(&mut run(), reply);
     }
+    emit(&super::lease::source(dir.path()), &["--with-trace"]);
+    super::lease::exchange(run);
+
     // A UTF-8 name and a 17-byte payload both cross the eight-byte Wasm import chunks.
     let entry = dir.path().join("multiple-chunks.ceru");
     let name = "折り返し先";
@@ -269,9 +272,21 @@ fn native_release_runs_the_packaged_echo_and_checks_the_link_inputs() {
         assert!(!packaged.exists());
     }
     #[cfg(feature = "tls")]
-    {
+    for with_ticket in [false, true] {
+        let package = tempfile::tempdir_in(dir).unwrap();
+        let dir = package.path();
+        let built = dir.join("built");
         let packaged = dir.join("secure-package");
-        let source = Path::new(EXAMPLE).with_file_name("https.ceru");
+        let (source, constructor) = if with_ticket {
+            let source = dir.join("tls-lease.ceru");
+            fs::write(&source, super::tls::TICKET).unwrap();
+            (source, "cerune_tcp_v1_create_tls_lease")
+        } else {
+            (
+                Path::new(EXAMPLE).with_file_name("https.ceru"),
+                "cerune_tcp_v1_create_tls",
+            )
+        };
         checked(
             build(&source, &built)
                 .arg("--tcp-runtime")
@@ -282,9 +297,10 @@ fn native_release_runs_the_packaged_echo_and_checks_the_link_inputs() {
         let network = &runtime["tcp_runtime"];
         assert_eq!(network["configuration"]["schema"], "cerune-tcp-config-v3");
         assert_eq!(network["configuration"]["embedded"], false);
+        assert_eq!(network["required_abi"]["constructor"], constructor);
         assert_eq!(
-            network["required_abi"]["constructor"],
-            "cerune_tcp_v1_create_tls"
+            network,
+            &record(built.join("link-plan.json"))["tcp_runtime"]
         );
         assert_eq!(network, &record(built.join("manifest.json"))["tcp_runtime"]);
         checked(
@@ -304,7 +320,13 @@ fn native_release_runs_the_packaged_echo_and_checks_the_link_inputs() {
             network
         );
         let client = moved.join(released["entry"].as_str().unwrap());
-        super::tls::packaged_get(Command::new(client).arg("--cerune-runtime-v1"));
+        let mut command = Command::new(client);
+        command.arg("--cerune-runtime-v1");
+        if with_ticket {
+            super::tls::packaged_ticket(&mut command);
+        } else {
+            super::tls::packaged_get(&mut command);
+        }
     }
 }
 
@@ -598,6 +620,20 @@ void inspect_tcp(cerune_tcp_context_v1 *ctx, uint64_t live, const void *config) 
     for reply in [Reply::Complete, Reply::MissingGreeting, Reply::EarlyEof] {
         traced_echo_exchange(Command::new(&executable).arg("--cerune-runtime-v1"), reply);
     }
+
+    checked(
+        Command::new(env!("CARGO_BIN_EXE_cerune"))
+            .arg(emit)
+            .arg(super::lease::source(dir.path()))
+            .args(["--target", &target, "--with-trace", "-o"])
+            .arg(&artifact),
+    );
+    let executable = link(&artifact, (extension != "c").then_some(runtime.as_path()));
+    super::lease::exchange(|| {
+        let mut cmd = Command::new(&executable);
+        cmd.arg("--cerune-runtime-v1");
+        cmd
+    });
 
     // One entry parses file and TCP settings, initializes the subprocess context,
     // and hands the arguments after the delimiter to the Cerune program.

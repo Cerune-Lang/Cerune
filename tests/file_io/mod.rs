@@ -145,6 +145,103 @@ fn read_failures_and_limits_have_identical_progress_and_origins() {
 }
 
 #[test]
+fn deferred_write_stops_at_the_first_failure_and_closes_once() {
+    let source = r#"import "std:fs" as fs;
+fn done() -> void { print(9); }
+fn save() -> i64 {
+    defer done();
+    defer fs::write_new("out", "abc", 3);
+    print(7);
+    return 8;
+}
+print(save());"#;
+    let compiled = modules::from_source(source).unwrap();
+    let standard = compiled
+        .sources
+        .files()
+        .find(|f| f.name() == "std:fs")
+        .unwrap();
+    let program = compiled.to_ir().unwrap();
+    // The call points at defer. Failure inside write_new points at the bundled operation.
+    let (_, trace) = ir_executor::run_with_trace(&program, 128);
+    assert!(trace.events().iter().any(|event| {
+        let language::runtime::trace::Event::Call { site, .. } = event else {
+            return false;
+        };
+        compiled.sources.slice(site.span) == Some(r#"defer fs::write_new("out", "abc", 3);"#)
+    }));
+    for (partial, close_error, failure) in [
+        (false, false, None),
+        (false, true, Some(Code::CloseFailed)),
+        (true, false, Some(Code::WriteFailed)),
+        (true, true, Some(Code::WriteFailed)),
+    ] {
+        let cleanup = if close_error {
+            Cleanup::Failed
+        } else {
+            Cleanup::Closed
+        };
+        let phase = if partial { Phase::Write } else { Phase::Close };
+        let mut baseline = None;
+        for route in 0..4 {
+            for limit in [0, 4] {
+                let memory = Memory::default();
+                memory.0.borrow_mut().close_error = close_error;
+                if partial {
+                    memory
+                        .0
+                        .borrow_mut()
+                        .writes
+                        .extend([Step::Count(1), Step::Fail]);
+                }
+                let mut files = Files::with_trace_limit(memory.clone(), limit);
+                let result = execute(route, &program, &mut files);
+                if let Some(code) = failure {
+                    let (error, output) = result.unwrap_err();
+                    assert_eq!(output, "7\n");
+                    assert_eq!(error.code, code);
+                    assert_eq!(error.details.cleanup, cleanup);
+                    assert_eq!(error.details.phase, phase);
+                    assert_eq!(files.failure(), Some(error));
+                    assert_eq!(error.details.transferred, if partial { 1 } else { 3 });
+                    let span = error.details.origin.span;
+                    assert_eq!(span.source_id(), standard.id());
+                    assert_eq!(
+                        &standard.text()[span.start()..span.end()],
+                        "__cerune_file_write_new(name, text, max_bytes);"
+                    );
+                    assert_eq!(*baseline.get_or_insert(error), error);
+                } else {
+                    assert_eq!(result.unwrap(), "7\n9\n8\n");
+                }
+                let state = memory.0.borrow();
+                assert_eq!(
+                    state.files["out"],
+                    if partial { &b"a"[..] } else { &b"abc"[..] }
+                );
+                let expected = if partial {
+                    &["open:create:out", "write:3", "write:2", "close"][..]
+                } else {
+                    &["open:create:out", "write:3", "close"][..]
+                };
+                assert_eq!(state.calls, expected);
+                assert_eq!(files.events().len(), usize::from(limit != 0));
+                if let Some(event) = files.events().first() {
+                    assert_eq!(event.failure, failure);
+                    assert_eq!(
+                        (event.details.phase, event.details.cleanup),
+                        (phase, cleanup)
+                    );
+                    if let Some(error) = baseline {
+                        assert_eq!(event.details, error.details);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn failed_writes_keep_partial_file_and_do_not_execute_later_operations() {
     for (step, code, written, known) in [
         (Step::Fail, Code::WriteFailed, 1, true),

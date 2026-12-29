@@ -449,6 +449,84 @@ fn dynamic_missing_configuration_is_an_observable_value() {
 }
 
 #[test]
+fn deferred_owned_output_reports_both_failures_before_the_next_cleanup() {
+    let w = Workspace::new();
+    let lib = probe::build(&w.0);
+    let config = json!({"schema":"cerune-ffi-v1","functions":[
+        {"name":"release_only","abi":"cerune-owned-v1","library":lib,"symbol":"copy_owned","release":"release_error","context":"private_context"},
+        {"name":"both","abi":"cerune-owned-v1","library":lib,"symbol":"copy_owned","release":"release_error","context":"partial"},
+        {"name":"count_calls","abi":"C","library":lib,"symbol":"count_calls","parameters":[],"result":"u64"},
+        {"name":"count_releases","abi":"C","library":lib,"symbol":"count_releases","parameters":[],"result":"u64"}
+    ]});
+    let cfg = w.put("cleanup.json", &config.to_string());
+    let source = r#"import "std:ffi" as ffi;
+extern "C" fn count_calls() -> u64;
+extern "C" fn count_releases() -> u64;
+fn counts() -> void { print(count_calls()); print(count_releases()); }
+fn inspect(name: string) -> void {
+    bytes: = [80u8, 0u8, 255u8, 65u8];
+    result: = ffi::call_bytes(name, borrow bytes, 4u64);
+    print(result.status);
+    print(result.code);
+    print(result.release_called);
+    print(result.release_code);
+    print(array_len(result.bytes));
+}
+fn run(name: string) -> void {
+    defer counts();
+    defer inspect(name);
+    counts();
+}
+run("release_only");
+run("both");"#;
+    let entry = w.put("cleanup.ceru", source);
+    let mut baseline = None;
+    for (i, &(route, flags)) in ROUTES.iter().enumerate() {
+        let trace = w.0.join(format!("cleanup-{i}.jsonl"));
+        let mut args = flags.to_vec();
+        args.extend(["--ffi-config", cfg.to_str().unwrap()]);
+        for traced in [false, true] {
+            if traced {
+                args.extend(["--trace", trace.to_str().unwrap()]);
+            }
+            let out = w.cli(route, &entry, &args);
+            assert!(
+                out.status.success(),
+                "{route}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert_eq!(
+                String::from_utf8(out.stdout).unwrap(),
+                "0\n0\nReleaseFailed{}\n0\ntrue\n-9\n4\n1\n1\n1\n1\nCallFailed{}\n-7\ntrue\n-9\n2\n2\n2\n"
+            );
+        }
+        let text = std::fs::read_to_string(trace).unwrap();
+        assert!(!text.contains("private_context") && !text.contains("probe."));
+        let events: Vec<_> = text
+            .lines()
+            .map(|s| serde_json::from_str::<serde_json::Value>(s).unwrap())
+            .filter(|e| e["event"] == "ffi-bytes")
+            .collect();
+        assert_eq!(events.len(), 2);
+        for (event, (code, copied)) in events.iter().zip([(0, 4), (-7, 2)]) {
+            assert_eq!(event["code"], code);
+            assert_eq!(event["copied"], copied);
+            assert_eq!(
+                event["status"],
+                if code == 0 {
+                    "ffi-release-failed"
+                } else {
+                    "ffi-call-failed"
+                }
+            );
+            assert_eq!(event["release_code"], -9);
+            assert_eq!(event["start"], source.find("ffi::call_bytes").unwrap());
+        }
+        assert_eq!(baseline.get_or_insert(events.clone()), &events);
+    }
+}
+
+#[test]
 fn byte_calls_report_progress_and_lifetime_without_exposing_input() {
     let w = Workspace::new();
     let lib = probe::build(&w.0);

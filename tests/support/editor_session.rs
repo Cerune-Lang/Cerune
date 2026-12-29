@@ -262,6 +262,27 @@ fn offline_tcp_inspection_displays_only_valid_operations_and_results() {
     let summary: Value = serde_json::from_slice(&valid.stdout).unwrap();
     assert_eq!(summary["event"]["status"], "HttpTruncated");
     assert_eq!(summary["event"]["http_code"], 200);
+    let claim =
+        json!({"operation":"claim","http_code":null,"lease":1,"requested":0,"transferred":0});
+    let valid = inspect(claim.clone());
+    assert!(valid.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&valid.stdout).unwrap()["event"]["lease"],
+        1
+    );
+    for (field, value) in [
+        ("lease", json!(0)),
+        ("lease", Value::Null),
+        ("status", json!("PermissionDenied")),
+        ("endpoint", Value::Null),
+        ("requested", json!(1)),
+        ("eof", json!(true)),
+        ("operation", json!("close")),
+    ] {
+        let mut invalid = claim.clone();
+        invalid[field] = value;
+        assert!(!inspect(invalid.clone()).status.success(), "{invalid}");
+    }
     for patch in [
         json!({"status":"test-marker"}),
         json!({"operation":"test-marker"}),
