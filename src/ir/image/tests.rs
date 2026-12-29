@@ -51,6 +51,7 @@ mod strings;
 mod tuples;
 mod utf8;
 mod variants;
+mod void_dispatch;
 
 fn load(reader: impl Read) -> Result<(Program, SourceMap, NonZeroU32), &'static str> {
     let image = load_ir(reader)?;

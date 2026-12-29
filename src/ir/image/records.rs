@@ -725,9 +725,6 @@ pub(super) fn program_arrays(
                 .get(id.0)
                 .ok_or("unknown dispatch signature")?;
             check_candidate_count(signature.variants.as_ref().map_or(0, Vec::len))?;
-            if !matches!(f.return_type, crate::ir::ReturnType::Value(_)) {
-                return Err("saved function values must return a value");
-            }
             required = required.max(Data::FunctionDispatch);
         } else if f.lowering == Some(LoweringKind::IfValue) {
             required = required.max(Data::ValueSelection);

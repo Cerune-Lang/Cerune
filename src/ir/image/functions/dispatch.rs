@@ -4,6 +4,7 @@ use super::*;
 use crate::ir::{BranchOrigin, LoweringKind};
 
 type Check<T = ()> = Result<T, &'static str>;
+type Invocation<'a> = (&'a FunctionDefinition, &'a [Expr]);
 
 // The match and the call come from invoke. Each field read, copy and drop
 // instead uses the name in the closure's capture list.
@@ -33,10 +34,7 @@ impl Slot {
     }
 }
 
-fn call<'a>(
-    e: &'a Expr,
-    functions: &'a [FunctionDefinition],
-) -> Check<(&'a FunctionDefinition, &'a [Expr])> {
+fn call<'a>(e: &'a Expr, functions: &'a [FunctionDefinition]) -> Check<Invocation<'a>> {
     let ExprKind::Call {
         function_id,
         arguments,
@@ -236,6 +234,11 @@ impl<'a> Body<'a> {
             }
             return Ok(bound);
         }
+        self.copy_helper(init, source, field, managed)?;
+        Ok(bound)
+    }
+
+    fn copy_helper(&self, init: &Expr, source: Slot, field: Option<usize>, managed: bool) -> Check {
         let f = ownership_helper(init, self.functions, &[source])?;
         let mut body = Body::new(f, self.functions);
         let mut read = body.read(Slot::parameter(&f.parameters[0]))?;
@@ -247,11 +250,10 @@ impl<'a> Body<'a> {
             read = selected;
         }
         let copy = body.copy(read, managed)?;
-        if !copy.reads(body.returned(bound.site)?) {
+        if !copy.reads(body.returned(init.span)?) {
             return Err("wrong dispatch projection result");
         }
-        body.finish()?;
-        Ok(bound)
+        body.finish()
     }
 
     fn argument_copies(&mut self, inputs: &mut [Slot]) -> Check {
@@ -346,8 +348,68 @@ struct Dispatch<'a> {
 }
 
 impl Dispatch<'_> {
+    fn invoke<'a>(&self, body: &mut Body<'a>, captures: &mut [Slot]) -> Check<Invocation<'a>> {
+        let site = self.function.span;
+        let local: Vec<_> = captures
+            .iter()
+            .rev()
+            .copied()
+            .filter(|s| self.expanded && s.string)
+            .collect();
+
+        // A void call prepares each captured argument independently, even
+        // when there are no user arguments. Only the arm's own locals drop here.
+        if self.function.return_type == ReturnType::Void {
+            if self.expanded {
+                for capture in captures {
+                    let (copy, init) = body.binding(Binding::Owned)?;
+                    body.copy_helper(init, *capture, None, capture.string)?;
+                    *capture = copy;
+                }
+            }
+            let statement = body.next()?;
+            let StatementKind::Call {
+                function_id,
+                arguments,
+                ..
+            } = &statement.kind
+            else {
+                return Err("expected void dispatch call");
+            };
+            if statement.span != site {
+                return Err("invalid void dispatch origin");
+            }
+            body.release(&local)?;
+            let target = body
+                .functions
+                .get(function_id.0)
+                .ok_or("unknown dispatch function")?;
+            return Ok((target, arguments));
+        }
+
+        let invocation = if !self.expanded {
+            body.returned(site)?
+        } else if self.inputs.is_empty() {
+            // With no forwarded argument, prepare_transfer wraps the whole
+            // result. The helper borrows the captures, then copies them.
+            let wrapper = body.result(site, &local, self.outer)?;
+            let helper = ownership_helper(wrapper, body.functions, captures)?;
+            let mut inner = Body::new(helper, body.functions);
+            for (slot, p) in captures.iter_mut().zip(&helper.parameters) {
+                *slot = Slot::parameter(p);
+            }
+            inner.argument_copies(captures)?;
+            let result = inner.result(site, &[], &[])?;
+            inner.finish()?;
+            result
+        } else {
+            body.argument_copies(captures)?;
+            body.result(site, &local, self.outer)?
+        };
+        call(invocation, body.functions)
+    }
+
     fn arm(&self, body: &mut Body<'_>, candidate: &owners::Candidate<'_>) -> Check {
-        let functions = body.functions;
         let f = self.function;
         let inputs = &f.parameters[1..];
         let mut captures = Vec::with_capacity(candidate.types.len());
@@ -364,37 +426,10 @@ impl Dispatch<'_> {
             captures.push(slot);
         }
 
-        let invocation = if !self.expanded {
-            body.returned(f.span)?
-        } else {
-            let local: Vec<_> = captures
-                .iter()
-                .rev()
-                .copied()
-                .filter(|s| s.string)
-                .collect();
-            if inputs.is_empty() {
-                // With no forwarded argument, prepare_transfer wraps the whole
-                // call. The helper borrows the captures, then copies them.
-                let wrapper = body.result(f.span, &local, self.outer)?;
-                let helper = ownership_helper(wrapper, functions, &captures)?;
-                let mut inner = Body::new(helper, functions);
-                for (slot, p) in captures.iter_mut().zip(&helper.parameters) {
-                    *slot = Slot::parameter(p);
-                }
-                inner.argument_copies(&mut captures)?;
-                let result = inner.result(f.span, &[], &[])?;
-                inner.finish()?;
-                result
-            } else {
-                body.argument_copies(&mut captures)?;
-                body.result(f.span, &local, self.outer)?
-            }
-        };
+        let (target, args) = self.invoke(body, &mut captures)?;
 
         // Decoder::call checks the ID and argument types. Require the original
         // bindings in declaration order, including captures before user inputs.
-        let (target, args) = call(invocation, functions)?;
         if target.lowering.is_some()
             || target.name != candidate.name
             || (target.is_const && records::closure_name(candidate.name))
@@ -442,8 +477,9 @@ pub(super) fn check(
     let Some(tag) = f.parameters.first() else {
         return Err("missing function tag");
     };
-    let ReturnType::Value(result) = &f.return_type else {
-        return Err("dispatch must return a value");
+    let result = match &f.return_type {
+        ReturnType::Value(ty) => Some(ValueType::from_ir(ty)?),
+        ReturnType::Void => None,
     };
     if f.is_const
         || f.span.start() >= f.span.end()
@@ -463,7 +499,7 @@ pub(super) fn check(
         return Err("missing dispatch type");
     };
     let record = records.get(record).ok_or("missing dispatch type")?;
-    let candidates = owners::check_dispatch(&params, Some(ValueType::from_ir(result)?), records)?;
+    let candidates = owners::check_dispatch(&params, result, records)?;
     let (last, branches) = candidates
         .split_last()
         .ok_or("missing dispatch candidate")?;

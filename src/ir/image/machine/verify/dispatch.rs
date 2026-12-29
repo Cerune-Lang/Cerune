@@ -1,5 +1,5 @@
-//! The dispatcher tests each tag in declaration order and returns from the
-//! selected arm. The last candidate receives the remaining calls.
+//! The dispatcher tests tags in declaration order. A value call returns
+//! from the selected arm. A void call joins the common cleanup after it.
 use super::super::{
     BinaryOp, Helper, Op, Procedure, Scalar, SourceRange, Step, ValueType, VmImage,
 };
@@ -217,8 +217,25 @@ impl<'a> Code<'a> {
         Ok(())
     }
 
+    fn position(&self) -> usize {
+        self.function.body.instructions.len() - self.steps.len()
+    }
+
     fn end(self) -> Check {
-        if !self.steps.is_empty() || self.slot != self.function.body.slots.len() {
+        // Bytecode lowering appends one synthetic return to a void body.
+        let valid = match self.function.result {
+            Some(_) => self.steps.is_empty(),
+            None => matches!(
+                self.steps,
+                [Step {
+                    op: Op::Return(false),
+                    origin: None,
+                    if_condition: None,
+                    ..
+                }]
+            ),
+        };
+        if !valid || self.slot != self.function.body.slots.len() {
             return Err("unexpected VM dispatch instructions or slots");
         }
         Ok(())
@@ -234,34 +251,42 @@ struct Capture<'a> {
     ty: ValueType,
     span: &'a SourceRange,
     slot: usize,
+    argument: usize,
 }
 
-// With owned arguments, the caller first makes one copy per capture. With
-// zero explicit arguments this same sequence lives inside a result helper.
+impl Capture<'_> {
+    fn prepare(&mut self, code: &mut Code<'_>) -> Check {
+        code.load(self.argument, self.span)?;
+        self.argument = if code.function.result.is_some() {
+            code.copy(self.ty, self.span)?
+        } else {
+            // A void call evaluates each transfer separately at the capture.
+            let (_, mut helper) = code.expression(1, self.ty, self.span)?;
+            let source = helper.slot("$owned", self.ty)?;
+            helper.load(source, self.span)?;
+            let copy = helper.copy(self.ty, self.span)?;
+            helper.load(copy, self.span)?;
+            helper.finish()?;
+            code.store("$owned", self.ty, self.span)?
+        };
+        Ok(())
+    }
+}
+
 fn forward<'a>(
     code: &mut Code<'a>,
-    captures: &[Capture<'_>],
+    captures: &mut [Capture<'_>],
     args: &[ValueType],
     copy: bool,
 ) -> Check<&'a Procedure> {
     let site = &code.function.declaration;
-    let first = code.slot;
     if copy {
-        for (i, capture) in captures.iter().enumerate() {
-            // A nullary result helper receives the captures as its parameters.
-            let source = if args.is_empty() { i } else { capture.slot };
-            code.load(source, capture.span)?;
-            code.copy(capture.ty, capture.span)?;
+        for capture in captures.iter_mut() {
+            capture.prepare(code)?;
         }
     }
-    for (i, capture) in captures.iter().enumerate() {
-        // A borrowed read and its owned copy occupy consecutive slots.
-        let slot = if copy {
-            first + 2 * i + 1
-        } else {
-            capture.slot
-        };
-        code.load(slot, capture.span)?;
+    for capture in captures.iter() {
+        code.load(capture.argument, capture.span)?;
     }
     for i in 1..=args.len() {
         code.load(i, site)?;
@@ -274,7 +299,6 @@ struct Invocation<'a> {
     record: usize,
     matched: usize,
     args: &'a [ValueType],
-    result: ValueType,
     owned: bool,
     strings: bool,
 }
@@ -345,25 +369,42 @@ impl Invocation<'_> {
                 code.field(self.record, field_id, span)?;
             }
             let slot = code.store(&format!("$capture_{i}"), ty, span)?;
-            captures.push(Capture { ty, span, slot });
+            captures.push(Capture {
+                ty,
+                span,
+                slot,
+                argument: slot,
+            });
         }
         Ok(captures)
     }
 
+    fn release_tag(&self, code: &mut Code<'_>) -> Check {
+        if self.owned && self.strings {
+            let site = &code.function.declaration;
+            code.manager(self.matched, Helper::Release, site)?;
+            code.manager(0, Helper::Release, site)?;
+        }
+        Ok(())
+    }
+
     fn arm(&self, code: &mut Code<'_>, candidate: &owners::Candidate<'_>) -> Check<Option<usize>> {
         let site = &code.function.declaration;
-        let captures = self.captures(code, candidate)?;
+        let mut captures = self.captures(code, candidate)?;
         let mut checked_wrapper = None;
-        let target = if self.owned && self.args.is_empty() {
+        let target = if let Some(result) = code.function.result
+            && self.owned
+            && self.args.is_empty()
+        {
             for capture in &captures {
                 code.load(capture.slot, capture.span)?;
             }
-            let (id, mut helper) = code.expression(captures.len(), self.result, site)?;
-            for capture in &captures {
-                helper.slot("$owned", capture.ty)?;
+            let (id, mut helper) = code.expression(captures.len(), result, site)?;
+            for capture in &mut captures {
+                capture.argument = helper.slot("$owned", capture.ty)?;
             }
-            let target = forward(&mut helper, &captures, self.args, true)?;
-            let slot = helper.store("$owned", self.result, site)?;
+            let target = forward(&mut helper, &mut captures, self.args, true)?;
+            let slot = helper.store("$owned", result, site)?;
             helper.load(slot, site)?;
             helper.finish()?;
             if !captures.is_empty() {
@@ -371,12 +412,12 @@ impl Invocation<'_> {
             }
             target
         } else {
-            forward(code, &captures, self.args, self.owned)?
+            forward(code, &mut captures, self.args, self.owned)?
         };
         if target.helper.is_some()
             || target.name != candidate.name
             || (target.is_const && records::closure_name(candidate.name))
-            || target.result != Some(self.result)
+            || target.result != code.function.result
             || target.parameter_count != captures.len() + self.args.len()
             || target
                 .body
@@ -394,25 +435,30 @@ impl Invocation<'_> {
             return Err("invalid VM dispatch target");
         }
 
-        if self.owned {
-            let output = code.store("$owned", self.result, site)?;
-            if self.strings {
-                // The arm owns its projected strings. Every arm also releases
-                // both copies of the tag, even if this candidate took no strings.
-                for capture in captures.iter().rev() {
-                    if capture.ty == STRING {
-                        code.load(capture.slot, capture.span)?;
-                        if !matches!(code.next(capture.span)?, Op::Release) {
-                            return Err("missing VM capture release");
-                        }
+        let output = if let Some(result) = code.function.result
+            && self.owned
+        {
+            Some(code.store("$owned", result, site)?)
+        } else {
+            None
+        };
+        if self.owned && self.strings {
+            for capture in captures.iter().rev() {
+                if capture.ty == STRING {
+                    code.load(capture.slot, capture.span)?;
+                    if !matches!(code.next(capture.span)?, Op::Release) {
+                        return Err("missing VM capture release");
                     }
                 }
-                code.manager(self.matched, Helper::Release, site)?;
-                code.manager(0, Helper::Release, site)?;
             }
-            code.load(output, site)?;
         }
-        code.return_value()?;
+        if code.function.result.is_some() {
+            self.release_tag(code)?;
+            if let Some(slot) = output {
+                code.load(slot, site)?;
+            }
+            code.return_value()?;
+        }
         Ok(checked_wrapper)
     }
 }
@@ -426,7 +472,6 @@ pub(super) fn check(
     let [tag @ ValueType::Record { record }, args @ ..] = params else {
         return Err("missing VM dispatch tag");
     };
-    let result = f.result.ok_or("missing VM dispatch result")?;
     let candidates = owners::check_dispatch(params, f.result, &image.records)?;
     let strings = candidates.iter().any(|c| c.types.contains(&STRING));
     let site = &f.declaration;
@@ -452,11 +497,11 @@ pub(super) fn check(
         record: *record,
         matched,
         args,
-        result,
         owned: ownership_lowered,
         strings,
     };
     let mut wrappers = Vec::new();
+    let mut join = None;
     for (index, candidate) in candidates.iter().enumerate() {
         let next = if index + 1 < candidates.len() {
             Some(call.branch(&mut code, index)?)
@@ -464,10 +509,26 @@ pub(super) fn check(
             None
         };
         wrappers.extend(call.arm(&mut code, candidate)?);
-        // A failed test skips the whole arm, including its return and cleanup.
-        if next.is_some_and(|to| to != f.body.instructions.len() - code.steps.len()) {
-            return Err("wrong VM dispatch branch target");
+        if let Some(next) = next {
+            if f.result.is_none() {
+                // The general verifier pairs this jump's node with the test.
+                let Op::Jump(to) = code.next(site)? else {
+                    return Err("missing VM dispatch jump");
+                };
+                if join.replace(*to).is_some_and(|end| end != *to) {
+                    return Err("inconsistent VM dispatch join");
+                }
+            }
+            if next != code.position() {
+                return Err("wrong VM dispatch branch target");
+            }
         }
+    }
+    if f.result.is_none() {
+        if join.is_some_and(|end| end != code.position()) {
+            return Err("wrong VM dispatch join");
+        }
+        call.release_tag(&mut code)?;
     }
     code.end()?;
     Ok(wrappers)

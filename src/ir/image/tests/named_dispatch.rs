@@ -177,19 +177,6 @@ fn each_invoke_site_can_select_a_different_named_function() {
 }
 
 #[test]
-fn saves_reject_void_calls() {
-    let code = "fn show(n: i64) -> void { print(n); } invoke(fn show, 7);";
-    let map = SourceMap::with_anonymous("sample.ceru", code);
-    let source = map.get(crate::source::SourceId::ANONYMOUS).unwrap();
-    let program = crate::compile_source_to_ir(source).unwrap();
-    assert_eq!(ir_executor::run(&program).unwrap(), "7\n");
-    let limit = NonZeroU32::new(128).unwrap();
-    let reason = Some("saved function values must return a value");
-    assert_eq!(save_ir(&program, source, limit).err(), reason);
-    assert_eq!(save_vm(&program, source, limit).err(), reason);
-}
-
-#[test]
 fn both_readers_check_the_named_target_and_argument_order() {
     let (ir, vm) = images(
         "

@@ -95,7 +95,7 @@ impl Helper {
             };
         };
         if kind == Self::Dispatch {
-            return dispatch_signature(params, result).map(|_| ());
+            return dispatch_record(params).map(|_| ());
         }
         let branch = match kind {
             Self::MatchBinding => Some("$match_bind"),
@@ -163,17 +163,11 @@ impl Helper {
     }
 }
 
-fn dispatch_signature(
-    params: &[ValueType],
-    result: Option<ValueType>,
-) -> Result<(usize, ValueType), &'static str> {
+fn dispatch_record(params: &[ValueType]) -> Result<usize, &'static str> {
     let [ValueType::Record { record }, ..] = params else {
         return Err("expected a function value as the first dispatch parameter");
     };
-    Ok((
-        *record,
-        result.ok_or("saved function values must return a value")?,
-    ))
+    Ok(*record)
 }
 
 pub(super) struct Candidate<'a> {
@@ -189,7 +183,7 @@ pub(super) fn check_dispatch<'a>(
     result: Option<ValueType>,
     records: &'a [records::Record],
 ) -> Result<Vec<Candidate<'a>>, &'static str> {
-    let (id, result) = dispatch_signature(params, result)?;
+    let id = dispatch_record(params)?;
     let named = |i: usize| records.get(i).ok_or("missing dispatch type");
     let tag = named(id)?;
     if !tag.is_function_value() {
@@ -213,13 +207,13 @@ pub(super) fn check_dispatch<'a>(
             .ok_or("invalid function value signature")?;
         Ok(part)
     };
-    let output = type_name(result)?;
+    let output = result.map(&mut type_name).transpose()?;
     let inputs = params[1..]
         .iter()
         .copied()
         .map(type_name)
         .collect::<Result<Vec<_>, _>>()?;
-    if tag.name() != crate::generics::signature_name(inputs.into_iter(), Some(output)) {
+    if tag.name() != crate::generics::signature_name(inputs.into_iter(), output) {
         return Err("invalid function value signature");
     }
     tag.candidate_fields()
