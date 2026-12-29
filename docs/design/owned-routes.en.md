@@ -165,12 +165,12 @@ The [v0.12.0 table](https://github.com/Cerune-Lang/Cerune/blob/v0.12.0/docs/desi
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit, including [copies inside fixed arrays](#copy-dynamic-rows-inside-fixed-arrays). |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | [Tuples](#save-and-run-a-tuple) | Pairs such as `(1, true)`, singletons such as `(4,)`, nesting, function results and destructuring. Tuples and records together allow up to eight levels and 4,096 elements per expanded value. |
-| `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums. The compiler can copy enum values with a `[string; 2]` payload of string literals. |
+| `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums. The development compiler can also copy an enum whose `[string; 2]` field holds a `concat` result. |
 | Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. The development compiler allows up to 192 KiB of user sources for [multi-file apps](#save-a-multi-file-application) and up to 32 KiB per bundled module, 64 KiB combined. The [format](#which-format-stores-65-print-statements) sets a JSON limit of up to 8 MiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, conversions between integers, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. It also saves booleans, strings, floats, fixed arrays, records and enum values. Initializers can use simple `match` expressions on enums, `f64(5)`, `byte_len("ab")` and `array_len` on a named array constant or a literal such as `array_len([1, 2])`. |
 | [Comparisons and branches in constants](#load-comparisons-and-branches-in-constants) | `==` and `!=` on fixed arrays, records and enum values, and `if` expressions. |
-| Current limits | The writer rejects [some copies of records that contain dynamic rows](#copy-dynamic-rows-inside-fixed-arrays) and `concat` results in fixed arrays of strings inside enums. [#733](https://github.com/Cerune-Lang/Cerune/issues/733) covers network, database and C calls. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) covers function dispatch and `attempt`. |
+| Current limits | The writer rejects a `concat` result inside a two-dimensional enum field such as `[[string; 1]; 1]`. [#733](https://github.com/Cerune-Lang/Cerune/issues/733) covers network, database and C calls. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) covers function dispatch and `attempt`. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
 ### Compare aggregate values in a saved program
@@ -1106,7 +1106,24 @@ At `b: = a;`, the original row and its copy each need eight bytes. [CLI tests](.
 | `15` | Prints `[[[2]]]` and stops with `allocation-limit-exceeded` while copying into `b`. |
 | `16` | Prints `[[[2]]]`, `[[[2]]]`, then `[[[9]]]`. Updating `a` leaves `b` unchanged. |
 
-Two record copies still fail with `invalid fixed row copy source` before the writer creates a file. One copies `type P { title: string, s: [[i64]; 1] }` with a `concat` result in `title`. The other copies both rows in `type P { t: [[i64]; 1], s: [[i64]; 1] }`.
+The development compiler can copy a string alongside a row, or several rows of the same type. For example, in `type P { t: [[i64]; 1], s: [[i64]; 1] }`, the original rows need 16 bytes and the copies need another 16. With a 31-byte limit, execution stops while copying the second row. The loader checks which field each row came from and whether the loop copies every element.
+
+An enum with a `[string; 2]` field containing two literals still uses IR 22 and VM 17 in the literal-only example. [Building the first string with `concat`](../../src/ir/image/tests/enum_arrays.rs) uses IR 35 and VM 30 to record the retain and release operations for the active variant.
+
+Try the [packet queue](../../experiments/images/packet_queue.ceru) to see fixed and dynamic arrays in the same record. Save the IR and run it from the file. To use the VM, replace `ir` with `vm` in both commands.
+
+```sh
+cerune build ir experiments/images/packet_queue.ceru --include-sources -o queue.json
+cerune run-image ir queue.json
+```
+
+```text
+true
+false
+[{header: [7, 2], payload: [65, 66]}]
+```
+
+The queue has room for one packet. The first push copies the two bytes of `header` (packet number and payload length) by value and copies each byte of `payload` into a new array. The next push returns `false` and leaves the first packet in the queue. The [loader tests](../../src/ir/image/tests/enum_arrays.rs) also check that swapping two fields of the same type causes rejection before execution.
 
 ### When IR 60 or VM 53 exceeds 8 MiB
 
