@@ -44,7 +44,7 @@
 | [#675](https://github.com/Cerune-Lang/Cerune/issues/675) 文字列と書式 | 開発版の [`join`](../../examples/string_join.ceru) で文字列をつなぎ、[`find_in` と `range_equals`](../../examples/string_range.ceru) で部分文字列を作らずに検索・比較できる。[1,000 件のコピー量と時間](strings.ja.md)を比較した。[Paletta の公開関数の照合](../../experiments/containers/README.md)は JSON 内の位置を使い、2 関数の例で配列上限が 5,280 B から 2,032 B に下がった。[桁の範囲](integer-parsing.ja.md)を渡すと元の行から直接整数を読める。 | 数値の書式と書記素単位の操作を検討する。 |
 | [#676](https://github.com/Cerune-Lang/Cerune/issues/676) 並行処理と同期 | [子プロセスと TCP](async-io.ja.md) で、受付番号を使って結果を確認し、待機や取消を指定できる。 | 一般の関数を並行に実行するときの値の受渡し、同期、親の終了時に子を回収する方法を検討する。 |
 | [#677](https://github.com/Cerune-Lang/Cerune/issues/677) ファイルとストリーム | [指定ディレクトリ](file-io.ja.md)でテキストやバイト列の読取り、新規ファイルへの保存ができる。 | 一覧取得、上書き、削除に必要な権限と、部分読取り・書込みの結果を OS ごとに調べる。 |
-| [#678](https://github.com/Cerune-Lang/Cerune/issues/678) コンパイル時の計算 | 開発版の [`const fn`](constants.ja.md) で[送信長の表](../../examples/packet_sizes.ceru)を作り、実行時に同じ関数で照合できる。整数定数は[配列の長さ](constant-array-lengths.ja.md)にも使える。[PR #749](https://github.com/Cerune-Lang/Cerune/pull/749) の例は送信長の固定長配列から開始位置の配列を返す。[パケット名の例](../../experiments/images/packet_labels.ceru)は文字列とその固定長配列、[気温の記録例](../../experiments/images/packet_record.ceru)はレコードを引数や戻り値に使う。 | [表引きと再計算](../../experiments/timing/README.md#表から送信長を読む場合と毎回計算する場合)を比べる。[#747](https://github.com/Cerune-Lang/Cerune/issues/747) では列挙値を `const fn` の引数と戻り値に使う例を検討する。 |
+| [#678](https://github.com/Cerune-Lang/Cerune/issues/678) コンパイル時の計算 | 開発版の [`const fn`](constants.ja.md) で[送信長の表](../../examples/packet_sizes.ceru)を作り、実行時に同じ関数で照合できる。整数定数は[配列の長さ](constant-array-lengths.ja.md)にも使える。[PR #749](https://github.com/Cerune-Lang/Cerune/pull/749) の例は送信長の固定長配列から開始位置の配列を返す。[パケット名の例](../../experiments/images/packet_labels.ceru)は文字列とその固定長配列、[気温の記録例](../../experiments/images/packet_record.ceru)はレコードを引数や戻り値に使う。[受信状態の例](../../experiments/images/packet_status.ceru)では、列挙値に残りのバイト数を持たせ、`match` で読み取る（[#747](https://github.com/Cerune-Lang/Cerune/issues/747)）。 | [表引きと再計算](../../experiments/timing/README.md#表から送信長を読む場合と毎回計算する場合)を比べる。 |
 | [#687](https://github.com/Cerune-Lang/Cerune/issues/687) TOML | [プロジェクトの設定](project-core.ja.md)を例に、アプリで扱いたい項目を調べる。 | 値の往復と、コメントや順序を保つ編集の需要を確認する。 |
 | [#688](https://github.com/Cerune-Lang/Cerune/issues/688) CSV | 計測や数値計算の表を入力例にする。 | 引用符内の改行、空欄、先頭ゼロを含む表を読み、元の行・列とメモリ使用量を確認する。 |
 | [#689](https://github.com/Cerune-Lang/Cerune/issues/689) CBOR・MessagePack | バイト列を含む検証記録で形式の候補を比較する。 | JSON で Base64 を使う場合も含めて、値の往復、出力サイズ、時間を測る。 |
@@ -71,6 +71,7 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 | 66 / 59 | [送信待ちのパケット](../../experiments/images/packet_queue.ceru)で、[`match` が選んだ番号を `header` に渡し、読込み時に `[7, 2]` を再計算する](owned-routes.ja.md#選んだ整数を定数関数に渡す) |
 | 67 / 60 | [パケット名の配列を読み戻す](owned-routes.ja.md#パケット名の配列を読み戻す)とき、NUL で観測所名と観測項目を区切った 2 個の名前と、合計 23 バイトの長さを再計算する |
 | 68 / 61 | [気温を記録したパケットを読み戻す](owned-routes.ja.md#気温を記録したパケットを読み戻す)とき、`next_packet(FIRST, 21)` を再計算し、8 番のパケットに気温 `[20, 21]` が入ることを確認する |
+| 69 / 62 | [受信状態を読み戻す](owned-routes.ja.md#届いたバイト数から残りを求める)とき、5 バイトと 8 バイトを受け取った場合に、残りが `[3, 0]` になることを確認する |
 
 開発版では `inspect-image` で[同梱ソース、保存時の上限、入出力の命令](owned-routes.ja.md#保存した命令とソースを実行前に調べる)を実行前に確認できます。
 

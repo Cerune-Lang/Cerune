@@ -612,7 +612,7 @@ When a constant initializer calls a `const fn`, the compiler evaluates arguments
 
 The argument to `blocks` can also be [an integer selected by matching an enum value](../design/owned-routes.en.md#pass-the-selected-integer-to-a-constant-function).
 
-Use integers, floating-point numbers, `bool` and `string` for parameters, results and local variables. You can combine these types in fixed arrays and records declared with `type`. The body can use arithmetic, local assignments, branches, loops and calls to other `const fn` functions. The compiler checks all branches for I/O, external calls and cycles through constants or functions.
+Use integers, floating-point numbers, `bool` and `string` for parameters, results and local variables. You can combine these types in fixed arrays, records declared with `type` and enums declared with `enum`. The body can use arithmetic, local assignments, branches, loops and calls to other `const fn` functions. The compiler checks all branches for I/O, external calls and cycles through constants or functions.
 
 The following example uses `concat` to join the station name and the measurement for each of two packet labels.
 
@@ -627,9 +627,15 @@ print(LABELS[1] == "東京\0風"); // true
 
 `byte_len` counts six bytes for `東京`, one for NUL and three for `風`. The `==` and `!=` operators compare all bytes, including those after NUL. In the [full example](../../experiments/images/packet_labels.ceru), a constant function takes a `[string; 2]` array, updates a copy and returns it.
 
-In the [temperature example](../../experiments/images/packet_record.ceru), `const fn next_packet(previous: Packet, temperature: i64) -> Packet` takes the previous packet and a new temperature. It reads the array in `previous.readings` and returns a new `Packet` with the two latest readings. Each field must also have a type supported by `const fn`. Use an ordinary `fn` for operations on enum values, tuples and dynamic arrays.
+In the [temperature example](../../experiments/images/packet_record.ceru), `const fn next_packet(previous: Packet, temperature: i64) -> Packet` takes the previous packet and a new temperature. It reads the array in `previous.readings` and returns a new `Packet` with the two latest readings.
 
-An initializer that calls a `const fn` can execute up to 100,000 instructions per constant, including its callees. Each value can contain up to 100,000 record fields and fixed array elements in total, including nested values. The initializer can also construct or copy up to 100,000 record fields in total across constant functions and their helpers. The total bytes produced by `concat` in constant functions and the total string bytes in the final value each have a 64 MiB limit. Use `emit-ir` to inspect the computed value and instruction count. See the [packet size example](../../examples/packet_sizes.ceru) and [how the compiler counts instructions, fields and bytes](../design/constants.en.md#how-much-work-can-one-initializer-perform).
+In the [packet reception example](../../experiments/images/packet_status.ceru), after five of eight bytes arrive, `packet_status(5)` returns `PacketStatus::Need { bytes: 3 }`. The function `missing_bytes` takes this enum value and retrieves 3 with the `match` arm `PacketStatus::Need { bytes: n } => n`. The binding `n` is available in that arm's guard and result expression.
+
+Every field of a record or any enum variant must have a type supported as a `const fn` parameter. Use an ordinary `fn` for operations on tuples and dynamic arrays.
+
+An initializer that calls a `const fn` can execute up to 100,000 instructions per constant, including its callees. Each value can contain up to 100,000 record fields, enum fields and fixed array elements in total, including nested values. The initializer can also construct or copy up to 100,000 fields in total across constant functions and their helpers. Enum values count the tag and the fields of every variant. Even `PacketStatus::Complete {}` counts as two fields, the tag and the unused `bytes` field initialized to zero.
+
+The total bytes produced by `concat` in constant functions and the total string bytes in the final value each have a 64 MiB limit. Use `emit-ir` to inspect the computed value and instruction count. See the [packet size example](../../examples/packet_sizes.ceru) and [how the compiler counts instructions, fields and bytes](../design/constants.en.md#how-much-work-can-one-initializer-perform).
 
 ### Standard module constants
 
