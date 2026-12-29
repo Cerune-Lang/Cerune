@@ -40,17 +40,18 @@ values: [i64; COUNT] = [10, 20, 30];
 print(array_len(values)); // 3
 ```
 
-In the development compiler, [`const fn` (#678)](https://github.com/Cerune-Lang/Cerune/issues/678) can also take and return [fixed arrays by value (#747)](https://github.com/Cerune-Lang/Cerune/issues/747).
+In the development compiler, [`const fn` (#678)](https://github.com/Cerune-Lang/Cerune/issues/678) can also take and return strings and [fixed arrays by value (#747)](https://github.com/Cerune-Lang/Cerune/issues/747).
 
 | Purpose | Syntax |
 | --- | --- |
-| Specify parameter and result types | Use integers, `f32`, `f64`, `bool` or fixed arrays of these types. Arrays can nest, as in `[[i64; 3]; 2]`. Use `return` to supply the result. |
+| Specify parameter and result types | Use integers, `f32`, `f64`, `bool`, `string` or fixed arrays of these types. Arrays can nest, as in `[[i64; 3]; 2]`. Use `return` to supply the result. |
 | Remember an intermediate result | Declare a local with `let pairs: i64 = rows * 2;`. The `let` prefix is optional. Mark the local `mut` to assign a new value later. |
+| Build and inspect a string | Use `concat(a, b)` to join two strings and `byte_len(text)` to count UTF-8 bytes. The `==` and `!=` operators compare all bytes, including any after NUL. |
 | Inspect an array | Use `array_len(a)` for the length and `a[i]` for an element. The `==` and `!=` operators compare arrays of the same type in index order. |
 | Update an array | Assign to `a[i]` or `a[i][j]` in a local array declared with `mut`. Updating a local copy of an argument preserves the caller's original value. |
 | Choose a branch or repeat a calculation | Use `if` statements and expressions, `while`, a `for` loop with an initializer, condition and update, `for … in` over fixed arrays, `break` and `continue`. |
 | Read the elements in order | Use `for (value: infer in values)` to receive each element by value. Use `for (i: i64, value: infer in values)` to receive the index too. The loop evaluates the array once at the start. It reads those initial values even if the body updates the original array. |
-| Share calculations | Read numeric or Boolean constants and fixed arrays of those values. Call other `const fn` functions directly by name. Use `pub const fn` to make a function available to other files. |
+| Share calculations | Read numeric, Boolean or string constants and fixed arrays of those values. Call other `const fn` functions directly by name. Use `pub const fn` to make a function available to other files. |
 
 An array length must be a positive integer. See [array lengths and constant dependencies](constant-array-lengths.en.md) for accepted values and the checks the compiler makes when resolving a type.
 
@@ -96,6 +97,20 @@ Run `cerune run examples/packet_offsets.ceru`. After printing the table computed
 | `[0, 4, 12, 16, 24]` | Setting `sizes[1] = 8;` adds four bytes to the second packet. The third packet now starts at offset 12 instead of 8. |
 | `[4, 4, 4, 8]` | The original `SIZES` still holds the four packet sizes after the update to its copy. |
 
+## Build packet labels from a station name and a measurement
+
+[packet_labels.ceru](../../experiments/images/packet_labels.ceru) builds labels for temperature (`気温`) and wind (`風`) readings from a station in Tokyo (`東京`). The function `packet_label` uses `concat("東京\0", kind)` to put one NUL byte between the station name and the measurement. The function `packet_labels` replaces each measurement in a copy of `KINDS` with its label and returns a `[string; 2]` array.
+
+Run `cerune run experiments/images/packet_labels.ceru` to see the five lines below. Printing the array shows NUL as `\0` so you can see where the station name ends.
+
+| Output | What it tells you |
+| --- | --- |
+| `["東京\0気温", "東京\0風"]` | The compiler computed `LABELS` by calling `packet_labels(KINDS)`. Both labels begin with six bytes for `東京` and one byte for NUL. |
+| `23` | `label_bytes` adds the lengths returned by `byte_len`. With six bytes for `気温` and three for `風`, the total is `(7 + 6) + (7 + 3) = 23` bytes. |
+| `true` | The runtime comparison `packet_labels(KINDS) == LABELS` confirms that both labels match the ones computed at compile time. |
+| `["東京\0気温", "東京\0雨"]` | The program copies `LABELS` into `changed` and replaces the second label with `packet_label("雨")` for rain. |
+| `["東京\0気温", "東京\0風"]` | The second label in the original `LABELS` still ends in `風`. |
+
 ## Which expressions does the compiler check and which does it evaluate?
 
 `const SIZE: i64 = if true { 4 } else { 1 / 0 };` gives 4. Both `if` and `match` evaluate only the selected result, and `false && (1 / 0 == 0)` skips the right operand. The compiler checks names, types, permitted operations and cycles throughout the expression, including skipped branches. For example, replacing `1 / 0` with `SIZE` creates a cycle because the initializer refers back to itself. The compiler also reports cycles between functions declared with `const fn`.
@@ -113,12 +128,16 @@ Evaluation uses the VM's numeric operations, conversions and bounds checks. Floa
 | Bytecode instructions executed for an initializer containing a `const fn` call | 100,000 per initializer. The total includes instructions executed in called functions and each repetition of a loop. |
 | Sum of array lengths along the indices of each element assignment | 100,000 per initializer. Add the length at each level whether or not the implementation copies the array. |
 | Elements in one array used by a `const fn` | 100,000, calculated from the type. Count the outer elements and every element of each nested array. |
+| Total bytes produced by `concat` inside a `const fn` and functions it calls | 64 MiB per initializer. Count every result, including intermediate strings created in loops and in compiler-generated helper functions. |
+| Total string bytes in the final value of an initializer that calls a `const fn` | 64 MiB per initializer. Count each occurrence of a string, even when several array elements hold the same string. |
 
 For `TABLE`, a single count covers the construction of all four elements and every call to `packet_size` and `block_count`. Evaluation can finish on instruction 100,000. If it needs another instruction, the compiler stops at that instruction. A runtime call to the same function runs as an ordinary function call.
 
 Computing `OFFSETS` requires four assignments to an array of length 5, so the sum of lengths is `5 × 4 = 20`. If `a` has type `[[i64; 3]; 2]`, each assignment `a[i][j] = x;` adds the outer length 2 and the inner length 3, for a total of 5. Evaluation stops at the assignment that would take the sum above 100,000. Run `cerune emit-ir examples/packet_offsets.ceru` to see the number of instructions executed in `evaluation steps=`. The development build used here reported `evaluation steps=111` for this example.
 
 For the same type `[[i64; 3]; 2]`, the compiler counts the elements of the entire array by adding the two rows and all three elements in each row. That gives `2 + 2 × 3 = 8` elements.
+
+For `LABELS`, the two calls to `concat` produce 13 and 10 bytes, for a total of 23 bytes. Suppose the function instead builds the 13-byte label once, stores it in `name` and returns `[name, name]`. The compiler counts 13 bytes of concatenation and 26 bytes in the result.
 
 To inspect the call sequence, make a copy of `packet_sizes.ceru` and replace the `return` statement in `block_count` with `return full / 0;`. Evaluation fails on the first element of `TABLE`, and the `division-by-zero` diagnostic points to `full / 0`. The diagnostic gives the constant name, failure reason, function and instruction count, followed by the call sites. Each `call` entry identifies a file by its `source` number and a byte range by `bytes`. Follow the entries in order from `packet_size(0)` to `block_count(…)`.
 
@@ -135,7 +154,13 @@ Run `cerune emit-ir examples/packet_sizes.ceru` to inspect the expressions and t
 
 The compiler registers names and types, checks declarations and evaluates the required expressions and functions in the VM. Cerune IR records each constant's type, initializer, value and source span. Each use has the constant ID and its own `NodeId` and `Span`. Bytecode and generated artifacts use the computed value. The names preserved in debug information depend on the target format.
 
-The development compiler uses [IR 65 and VM 58](owned-routes.en.md#rechecking-a-table-computed-with-functions) for the examples that compute fixed arrays with `const fn`. When a single initializer [passes an integer selected by `match` to a `const fn`](owned-routes.en.md#pass-the-selected-integer-to-a-constant-function), it uses IR 66 and VM 59. The loader repeats the selection and the call. Each fixed dimension can hold 1 to 128 elements under the [existing image limits](owned-routes.en.md#supported-programs).
+The table shows the IR and VM format versions the development compiler uses to save each example. On loading, the reader evaluates the initializers again and compares the results with the saved values. Each fixed array dimension can hold [1 to 128 elements](owned-routes.en.md#supported-programs).
+
+| Example | IR | VM |
+| --- | ---: | ---: |
+| [Compute packet sizes and offsets as arrays of integers](owned-routes.en.md#rechecking-a-table-computed-with-functions) | 65 | 58 |
+| [Pass an integer selected by `match` to a `const fn` in the same initializer](owned-routes.en.md#pass-the-selected-integer-to-a-constant-function) | 66 | 59 |
+| [Use a `const fn` to build packet labels and return an array of strings](../../experiments/images/packet_labels.ceru) | 67 | 60 |
 
 ## Examples and validation
 
