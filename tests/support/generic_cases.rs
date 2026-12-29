@@ -11,6 +11,10 @@ const NUMBERS: &[(&str, &str)] = &[
         include_str!("../../examples/value_selection.ceru"),
         "divide\n3\n2\n0\n17\n",
     ),
+    (
+        include_str!("../../examples/ordered_lookup.ceru"),
+        "(1, 4)\n15\n(4, 4)\n(0, 2)\n",
+    ),
     (include_str!("../../examples/thresholds.ceru"), "4\n2\n"),
     (include_str!("../../examples/count_matching.ceru"), "4\n2\n"),
     (

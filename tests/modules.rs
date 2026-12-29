@@ -71,6 +71,10 @@ mod upgrade_v011;
 #[path = "modules/upgrade_v012.rs"]
 mod upgrade_v012;
 
+#[path = "modules/field_lookup.rs"]
+mod field_lookup;
+#[path = "modules/ordered_lookup.rs"]
+mod ordered_lookup;
 #[path = "modules/time.rs"]
 mod time;
 #[path = "modules/values.rs"]

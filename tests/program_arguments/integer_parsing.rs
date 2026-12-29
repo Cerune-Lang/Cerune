@@ -101,14 +101,75 @@ pub(super) fn cases() -> Vec<(ir::Program, Vec<&'static str>, String)> {
         values.len(),
         literals.join(",")
     );
-    let mut cases = vec![(
-        hir(&source),
+    let numbers: String = values
+        .iter()
+        .map(|s| expected(s) + &expected_u64(s))
+        .collect();
+    let mut cases = vec![(hir(&source), vec![], numbers.clone())];
+    // Parse the same fields inside a larger line. The prefix takes four UTF-8 bytes.
+    let lines: Vec<_> = literals
+        .iter()
+        .map(|literal| format!("\"海,{},\"", &literal[1..literal.len() - 1]))
+        .collect();
+    let mut fields = hir(&format!(
+        r#"import "std:num::range" as field;
+        lines: [string; {}] = [{}];
+        for (line: string in borrow lines) {{
+            end: i64 = byte_len(line) - 1;
+            print(field::parse_i64(line, 4, end));
+            print(field::parse_u64(line, 4, end));
+        }}"#,
+        lines.len(),
+        lines.join(",")
+    ));
+    fields.array_heap_limit = 0;
+    fields.string_heap_limit = 0;
+    cases.push((fields, vec![], numbers));
+
+    let mut bounds = hir(r#"import "std:num::range" as field;
+        fn left() -> i64 { print("start"); return 3; }
+        fn right() -> i64 { print("end"); return 6; }
+        fn line() -> string { print("text"); return "海-42🌙"; }
+        print(field::parse_i64(line(), left(), right()));
+        print(field::parse_u64("海-42🌙", 3, 6));
+        ranges: [(i64, i64); 7] = [(1,6), (3,7), (6,3), (3,3), (-1,6), (3,11),
+                                    (-9223372036854775808,9223372036854775807)];
+        for (pair: (i64, i64) in borrow ranges) {
+            (a, b): = pair;
+            print(field::parse_i64("海-42🌙", a, b));
+            print(field::parse_u64("海-42🌙", a, b));
+        }"#);
+    bounds.array_heap_limit = 0;
+    bounds.string_heap_limit = 0;
+    cases.push((
+        bounds,
         vec![],
-        values
-            .iter()
-            .map(|s| expected(s) + &expected_u64(s))
-            .collect(),
-    )];
+        format!(
+            "text\nstart\nend\nValue{{value: -42}}\nOutOfRange{{}}\n{}",
+            "InvalidFormat{}\n".repeat(14)
+        ),
+    ));
+    cases.push((
+        hir(include_str!("../../examples/integer_parsing/range.ceru")),
+        vec![],
+        "Value{value: -42}\nValue{value: 18446744073709551615}\nInvalidFormat{}\nOutOfRange{}\n"
+            .into(),
+    ));
+    let mut stock = hir(include_str!("../../examples/lookup_field.ceru"));
+    stock.array_heap_limit = 0;
+    stock.string_heap_limit = 0;
+    cases.push((
+        stock,
+        vec![],
+        concat!(
+            "{warehouse: 10, rows: 3, net: 9}\n",
+            "(\"invalid format\", 5, 11)\n",
+            "{warehouse: 11, rows: 0, net: 0}\n",
+            "(\"out of range\", 19, 39)\n",
+            "{warehouse: 12, rows: 2, net: 0}\n",
+        )
+        .into(),
+    ));
     let mut owned = hir(r#"import "std:num" as num;
         fn text() -> string { print("once"); return concat("12", "3"); }
         fn value() -> i64 { match num::parse_i64(text()) {
@@ -367,30 +428,34 @@ fn integer_parsing_virtual_sources_types_and_observation() {
 #[test]
 fn integer_parsing_resource_failure_remains_a_stop_with_user_origin() {
     use cerune_lang::{ir_executor, mir_executor, ssa_executor, vm};
-    let source = r#"import "std:num" as num; print("before"); print(num::parse_i64(concat("12", "3"))); print("after");"#;
-    let compilation = modules::from_source(source).unwrap();
-    let mut p = compilation.to_ir().unwrap();
-    p.string_heap_limit = 2;
-    let direct = ir_executor::run(&p).unwrap_err();
-    let failure = direct.runtime_failure().unwrap();
-    assert_eq!(
-        failure.code,
-        cerune_lang::runtime::FailureCode::AllocationLimitExceeded
-    );
-    assert_eq!(
-        compilation.sources.slice(failure.span).unwrap(),
-        "concat(\"12\", \"3\")"
-    );
-    assert_eq!(direct.output(), "before\n");
-    let m = mir::lower(&p).unwrap();
-    let a = mir_executor::run(&m).unwrap_err();
-    let b = ssa_executor::run(&mir::ssa::construct(&m).unwrap()).unwrap_err();
-    let c = vm::run(&bytecode::lower(&p).unwrap()).unwrap_err();
-    assert_eq!(a.runtime_failure().unwrap(), failure);
-    assert_eq!(b.runtime_failure().unwrap(), failure);
-    assert_eq!(c.kind(), vm::VmErrorKind::AllocationLimitExceeded);
-    for output in [a.output(), b.output(), c.output()] {
-        assert_eq!(output, "before\n");
+    for source in [
+        r#"import "std:num" as num; print("before"); print(num::parse_i64(concat("12", "3"))); print("after");"#,
+        r#"import "std:num::range" as field; print("before"); print(field::parse_i64(concat("12", "3"),0,3)); print("after");"#,
+    ] {
+        let compilation = modules::from_source(source).unwrap();
+        let mut p = compilation.to_ir().unwrap();
+        p.string_heap_limit = 2;
+        let direct = ir_executor::run(&p).unwrap_err();
+        let failure = direct.runtime_failure().unwrap();
+        assert_eq!(
+            failure.code,
+            cerune_lang::runtime::FailureCode::AllocationLimitExceeded
+        );
+        assert_eq!(
+            compilation.sources.slice(failure.span).unwrap(),
+            "concat(\"12\", \"3\")"
+        );
+        assert_eq!(direct.output(), "before\n");
+        let m = mir::lower(&p).unwrap();
+        let a = mir_executor::run(&m).unwrap_err();
+        let b = ssa_executor::run(&mir::ssa::construct(&m).unwrap()).unwrap_err();
+        let c = vm::run(&bytecode::lower(&p).unwrap()).unwrap_err();
+        assert_eq!(a.runtime_failure().unwrap(), failure);
+        assert_eq!(b.runtime_failure().unwrap(), failure);
+        assert_eq!(c.kind(), vm::VmErrorKind::AllocationLimitExceeded);
+        for output in [a.output(), b.output(), c.output()] {
+            assert_eq!(output, "before\n");
+        }
     }
 }
 
