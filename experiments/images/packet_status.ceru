@@ -1,0 +1,35 @@
+enum PacketStatus {
+    Need { bytes: i64 },
+    Complete,
+}
+
+const PACKET_BYTES: i64 = 8;
+
+// パケットが途中まで届いたら、残りのバイト数を Need に入れます。
+const fn packet_status(received: i64) -> PacketStatus {
+    if received < PACKET_BYTES {
+        return PacketStatus::Need { bytes: PACKET_BYTES - received };
+    }
+    return PacketStatus::Complete {};
+}
+
+const fn missing_bytes(status: PacketStatus) -> i64 {
+    return match status {
+        PacketStatus::Need { bytes: n } => n,
+        PacketStatus::Complete {} => 0,
+    };
+}
+
+const PARTIAL: PacketStatus = packet_status(5);
+const COMPLETE: PacketStatus = packet_status(8);
+const REMAINING: [i64; 2] = [missing_bytes(PARTIAL), missing_bytes(COMPLETE)];
+print(PARTIAL);
+print(COMPLETE);
+print(REMAINING);
+
+// 実行時にも 5 バイト受け取ったところから始め、残りの 3 バイトを足します。
+mut received: i64 = 5;
+remaining: i64 = missing_bytes(packet_status(received));
+print(remaining == REMAINING[0]);
+received = received + remaining;
+print(packet_status(received) == COMPLETE);

@@ -150,6 +150,70 @@ fn record_default_failure_points_to_the_field_expression_only_when_selected() {
 }
 
 #[test]
+fn enum_payloads_in_record_arrays_match_runtime_calls() {
+    let source = r#"
+        enum Kind { Word { text: string, widths: [i64; 2] }, Empty }
+        type Token { kind: Kind }
+        const fn word(label: string) -> Kind {
+            if label == "" { return Kind::Empty {}; }
+            return Kind::Word { text: concat(label, "!"), widths: [byte_len(label), 1] };
+        }
+        const fn caption(kind: Kind) -> string {
+            return match kind {
+                Kind::Word { text: result, widths: sizes } if sizes[0] > sizes[1] => result,
+                Kind::Word { text: _, widths: _ } => "short",
+                Kind::Empty {} => "empty",
+            };
+        }
+        const TOKENS: [Token; 2] = [Token { kind: word("桜") }, Token { kind: word("") }];
+        const fn count() -> i64 { return array_len(TOKENS); }
+        const COUNT: i64 = count();
+        const LABELS: [string; 3] = [
+            caption(TOKENS[0].kind), caption(TOKENS[1].kind), caption(word("a"))
+        ];
+        print(COUNT);
+        print(LABELS);
+        print(LABELS == [caption(word("桜")), caption(word("")), caption(word("a"))]);
+    "#;
+    compile(source).unwrap();
+    assert_eq!(
+        run_vm(source).unwrap(),
+        "2\n[\"桜!\", \"empty\", \"short\"]\ntrue\n"
+    );
+}
+
+#[test]
+fn match_guard_runs_only_for_the_selected_variant_and_preserves_the_fault_span() {
+    let declarations = r#"
+        enum Rate { Sample { divisor: i64 }, Missing }
+        const fn ratio(value: Rate) -> i64 {
+            return match value {
+                Rate::Sample { divisor: d } if 12 / d >= 3 => 1,
+                Rate::Sample { divisor: _ } => 2,
+                Rate::Missing {} => 0,
+            };
+        }
+    "#;
+    let safe = format!(
+        "{declarations} const OK:i64=ratio(Rate::Missing {{}}); print(OK); print(ratio(Rate::Missing {{}}));"
+    );
+    assert_eq!(run_vm(&safe).unwrap(), "0\n0\n");
+    let bad = format!("{declarations} const BAD:i64=ratio(Rate::Sample {{divisor:0}});");
+    let error = compile_to_ir(&bad).unwrap_err();
+    assert!(error.message().contains("division-by-zero"), "{error:?}");
+    let span = error.primary_span().unwrap();
+    assert_eq!(&bad[span.start()..span.end()], "12 / d");
+    let Err(RunError::Execution(runtime)) = run_vm(&format!(
+        "{declarations} print(ratio(Rate::Sample {{divisor:0}}));"
+    )) else {
+        panic!("expected the same failure at runtime")
+    };
+    let fault = runtime.runtime_failure().unwrap();
+    assert_eq!(fault.code.name(), "division-by-zero");
+    assert_eq!(fault.span, span);
+}
+
+#[test]
 fn fixed_arrays_keep_independent_values_across_calls_and_element_writes() {
     let source = r#"
         const UPDATED: [[u8; 2]; 2] = edit(ORIGINAL, mask(true));
@@ -357,9 +421,24 @@ fn skipped_branches_and_unused_functions_are_still_checked() {
             "[i64]",
         ),
         (
-            "enum Kind { Word } type Token { kind:Kind } const TOKENS:[Token;1]=[Token { kind:Kind::Word {} }]; const fn f()->i64{return array_len(TOKENS);}",
-            "const fn does not support enum values",
-            "TOKENS",
+            "enum Packet { Data { bytes:[u8] }, Empty } const fn f(x:Packet)->i64{return 1;}",
+            "const fn requires fixed arrays",
+            "Packet",
+        ),
+        (
+            "enum E{On,Off} fn effect()->i64{print(1);return 2;} const fn f()->i64{return match (E::On {}) {E::On{}=>1,E::Off{}=>effect(),};}",
+            "only call another const fn",
+            "effect()",
+        ),
+        (
+            "enum E{On,Off} fn effect()->bool{print(1);return true;} const fn f()->i64{return match (E::Off {}) {E::On{} if effect()=>1,E::On{}=>2,E::Off{}=>0,};}",
+            "only call another const fn",
+            "effect()",
+        ),
+        (
+            "enum E{On,Off} const N:i64=f(); const fn f()->i64{return match (E::On {}) {E::On{}=>1,E::Off{}=>N,};}",
+            "cyclic constant",
+            "N",
         ),
         (
             "type Row { data:[i64] } type Table { rows:[Row;2] } const fn f(x:Table)->i64{return 1;}",

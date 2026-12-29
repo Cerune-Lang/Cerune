@@ -21,21 +21,96 @@ fn replay(code: &str, expected: &str, versions: (u16, u16)) -> (Json, Json) {
 #[test]
 fn ir_checks_types_in_a_marked_body_even_after_return() {
     let mut program = crate::compile_to_ir(
-        "enum State { Ready, Waiting }
-         fn extra() -> bool {
+        "fn extra() -> bool {
             return true;
-            return State::Ready {} == State::Waiting {};
+            return (1, true) == (2, false);
          }
          print(extra());",
     )
     .unwrap();
-    // No argument or local slot names State. Only the discarded expression
+    // No argument or local slot has tuple type. Only the discarded expression
     // mentions it, so inspecting the lowered bytecode alone would miss it.
     program.function_definitions[0].is_const = true;
     assert_eq!(
         super::super::constants::calls::check_ir(&program, &std::collections::HashSet::new())
             .unwrap_err(),
         "unsupported operation in const fn"
+    );
+}
+
+#[test]
+fn enum_calls_check_tags_payloads_and_steps_before_execution() {
+    let (ir, vm) = replay(
+        "enum Choice { Hit { n: i64 }, Empty }
+         const fn keep(x: Choice) -> Choice { return x; }
+         const fn count(x: Choice) -> i64 {
+            return match x { Choice::Hit { n: v } => v, Choice::Empty {} => 0, };
+         }
+         const SAVED: Choice = keep(Choice::Hit { n: 7 });
+         const COUNT: i64 = count(SAVED);
+         print(COUNT); print(count(Choice::Empty {}));",
+        "7\n0\n",
+        (IR_ENUM_FUNCTIONS, VM_ENUM_FUNCTIONS),
+    );
+    let argument = "/constants/0/expression/4/call/arguments/0/4/construct/fields";
+    let result = "/constants/0/frozen/4/construct/fields";
+    let steps = ir["constants"][1]["evaluation_steps"].as_u64().unwrap();
+    for (image, header, previous) in [
+        (&ir, "/format_version", IR_RECORD_FUNCTIONS),
+        (&vm, "/vm_format_version", VM_RECORD_FUNCTIONS),
+    ] {
+        reject_edits(
+            image,
+            &[
+                (header, json!(previous)),
+                (&format!("{argument}/0/value/4/i64"), json!(9)),
+                (&format!("{argument}/1/value/4/i64"), json!(8)),
+                (&format!("{result}/0/value/4/i64"), json!(1)),
+                (&format!("{result}/1/value/4/i64"), json!(5)),
+                ("/constants/1/evaluation_steps", json!(steps + 1)),
+                ("/constants/1/value/4/value", json!(6)),
+            ],
+        );
+    }
+}
+
+#[test]
+fn replay_follows_a_match_and_string_ownership_inside_a_const_fn() {
+    replay(
+        r#"enum Message { Ok { name: string }, Empty }
+           const fn label(x: Message) -> string {
+               return match x {
+                   Message::Ok { name: s } => concat(s, "!"),
+                   Message::Empty {} => "empty",
+               };
+           }
+           const NAME: string = label(Message::Ok { name: "東京" });
+           print(NAME); print(label(Message::Empty {}));"#,
+        "東京!\nempty\n",
+        (IR_ENUM_FUNCTIONS, VM_ENUM_FUNCTIONS),
+    );
+}
+
+#[test]
+fn replay_finds_enums_inside_a_record_and_inside_a_numeric_function() {
+    replay(
+        "enum E { A { n: i64 }, B }
+         type Box { item: E }
+         const fn keep(x: Box) -> Box { return x; }
+         const A: Box = keep(Box { item: E::B {} });
+         print(A);",
+        "{item: B{}}\n",
+        (IR_ENUM_FUNCTIONS, VM_ENUM_FUNCTIONS),
+    );
+    replay(
+        "enum E { A { n: i64 }, B }
+         const fn f(x: i64) -> i64 {
+             return match (E::A { n: x }) { E::A { n: t } => t + 1, E::B {} => 0, };
+         }
+         const K: i64 = f(8);
+         print(K);",
+        "9\n",
+        (IR_ENUM_FUNCTIONS, VM_ENUM_FUNCTIONS),
     );
 }
 

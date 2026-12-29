@@ -31,8 +31,20 @@ pub const PACKET_RECORD: (&str, &str) = (
     ),
 );
 
+// 8 バイトのパケットを 5 バイト受信した時点と、受信を終えた時点の残りを比べます。
+pub const PACKET_STATUS: (&str, &str) = (
+    include_str!("../../experiments/images/packet_status.ceru"),
+    "Need{bytes: 3}\nComplete{}\n[3, 0]\ntrue\ntrue\n",
+);
+
 // 定数は既知の答えと実行時の同じ演算の両方へ照合します。
-pub const PACKETS: &[(&str, &str)] = &[PACKET_SIZES, PACKET_OFFSETS, PACKET_LABELS, PACKET_RECORD];
+pub const PACKETS: &[(&str, &str)] = &[
+    PACKET_SIZES,
+    PACKET_OFFSETS,
+    PACKET_LABELS,
+    PACKET_RECORD,
+    PACKET_STATUS,
+];
 
 pub const CASES: &[(&str, &str)] = &[
     (

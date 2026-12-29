@@ -121,6 +121,42 @@ fn const_fn_length_follows_record_defaults_and_updates_before_generic_instantiat
 }
 
 #[test]
+fn const_fn_length_reads_enum_payloads_before_generic_instantiation() {
+    let source = r#"
+        type Buffer { bytes: [u8; SIZE] }
+        const SIZE: i64 = width(describe(true));
+        enum Layout { Data { widths: [i64; COUNT] }, Empty }
+        const fn describe(on: bool) -> Layout {
+            if on { return Layout::Data { widths: [1, 3] }; }
+            return Layout::Empty {};
+        }
+        const fn width(layout: Layout) -> i64 {
+            return match layout {
+                Layout::Data { widths: values } if values[0] > 0 => values[0] + values[1],
+                Layout::Data { widths: _ } => 1,
+                Layout::Empty {} => 1,
+            };
+        }
+        const COUNT: i64 = 2;
+        fn last<const N: i64>(data: [u8; N]) -> u8 { return data[N - 1]; }
+        buffer: Buffer = Buffer { bytes: [1, 2, 3, 9] };
+        print(array_len(buffer.bytes));
+        print(last::<SIZE>(buffer.bytes));
+        print(width(describe(true)));
+        print(width(describe(false)));
+    "#;
+    compile(source).unwrap();
+    assert_eq!(run_vm(source).unwrap(), "4\n9\n4\n1\n");
+    let ir = compile_to_ir(source).unwrap();
+    let count = ir
+        .constant_definitions
+        .iter()
+        .find(|c| c.name == "COUNT")
+        .unwrap();
+    assert_eq!(count.array_length_uses.len(), 1);
+}
+
+#[test]
 fn const_fn_length_resolves_array_types_and_calls_in_assignment_indices() {
     let source = r#"
         type Output { data: [bool; N] }
@@ -299,6 +335,26 @@ fn const_fn_length_dependencies_include_unselected_branches_and_limit_depth() {
             "type string { n:i64=2, x:i64 } const fn size()->i64{return (string {x:1}).n;}",
             "reserved for a built-in type",
             "string",
+        ),
+        (
+            "enum E{Data{a:[i64;N]},Empty} const fn size()->i64{v:E=E::Empty{};return 2;}",
+            "cyclic",
+            "N",
+        ),
+        (
+            "enum E{Ready,Empty} const fn size()->i64{return match (E::Ready {}) {E::Ready{}=>2,E::Empty{}=>N,};}",
+            "cyclic",
+            "N",
+        ),
+        (
+            "enum E{Ready,Empty} const fn size()->i64{return match (E::Ready {}) {E::Ready{}=>2,E::Empty{} if ordinary()=>1,E::Empty{}=>3,};} fn ordinary()->bool{print(1);return true;}",
+            "only call another const fn",
+            "ordinary()",
+        ),
+        (
+            "enum E{Data{n:i64},Empty} const fn size()->i64{return match (E::Data{n:0}) {E::Data{n:d}=>4/d,E::Empty{}=>1,};}",
+            "division-by-zero",
+            "4/d",
         ),
         ("const fn size()->i64{return 0;}", "greater than zero", "N"),
         (
