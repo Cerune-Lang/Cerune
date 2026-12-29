@@ -1,0 +1,63 @@
+// Parse an ASCII decimal field at UTF-8 byte offsets [start, end).
+import "std:num" as num;
+import "std:num::limits" as limits;
+import "std:ascii" as ascii;
+
+const CUTOFF: u64 = limits::U64_MAX / 10;
+const LAST_DIGIT: u64 = limits::U64_MAX % 10;
+const MIN_MAGNITUDE: u64 = u64(limits::I64_MAX) + 1;
+
+fn magnitude(text: string, start: i64, end: i64) -> num::ParseU64 {
+    if start < 0 || end <= start || end > byte_len(text) {
+        return num::ParseU64::InvalidFormat {};
+    }
+    mut i: i64 = start;
+    if text[i] == ascii::MINUS { i = i + 1; }
+    if i == end { return num::ParseU64::InvalidFormat {}; }
+
+    mut value: u64 = 0;
+    mut outside: bool = false;
+    // A non-digit anywhere takes precedence over overflow, just as in std:num.
+    while i < end {
+        byte: u8 = text[i];
+        if byte < ascii::ZERO || byte > ascii::NINE {
+            return num::ParseU64::InvalidFormat {};
+        }
+        digit: u64 = u64(byte - ascii::ZERO);
+        if !outside {
+            if value > CUTOFF || (value == CUTOFF && digit > LAST_DIGIT) {
+                outside = true;
+            } else {
+                value = value * 10 + digit;
+            }
+        }
+        i = i + 1;
+    }
+    if outside { return num::ParseU64::OutOfRange {}; }
+    return num::ParseU64::Value { value: value };
+}
+
+pub fn parse_u64(text: string, start: i64, end: i64) -> num::ParseU64 {
+    result: = magnitude(text, start, end);
+    num::ParseU64::Value { value: n } = result else { return result; };
+    if n != 0 && text[start] == ascii::MINUS {
+        return num::ParseU64::OutOfRange {};
+    }
+    return result;
+}
+
+pub fn parse_i64(text: string, start: i64, end: i64) -> num::ParseI64 {
+    match magnitude(text, start, end) {
+        num::ParseU64::InvalidFormat {} => { return num::ParseI64::InvalidFormat {}; },
+        num::ParseU64::OutOfRange {} => { return num::ParseI64::OutOfRange {}; },
+        num::ParseU64::Value { value: n } => {
+            negative: bool = text[start] == ascii::MINUS;
+            if negative && n == MIN_MAGNITUDE {
+                return num::ParseI64::Value { value: limits::I64_MIN };
+            }
+            if n >= MIN_MAGNITUDE { return num::ParseI64::OutOfRange {}; }
+            if negative { return num::ParseI64::Value { value: -i64(n) }; }
+            return num::ParseI64::Value { value: i64(n) };
+        },
+    }
+}

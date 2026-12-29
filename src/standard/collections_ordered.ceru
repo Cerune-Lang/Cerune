@@ -1,0 +1,16 @@
+import "std:collections" as collections;
+
+// In ascending order, equal keys occupy [first, end) relative to this slice.
+// When the key is absent, both positions are its insertion point.
+pub fn equal_range<T: Integer>(borrow items: [T], key: T) -> (i64, i64) {
+    first: i64 = collections::lower_bound(borrow items, key);
+
+    // Comparing the key directly also works for the largest integer of each type.
+    mut low: i64 = first;
+    mut high: i64 = array_len(items);
+    while low < high {
+        mid: i64 = low + (high - low) / 2;
+        if key < items[mid] { high = mid; } else { low = mid + 1; }
+    }
+    return (first, low);
+}

@@ -1,0 +1,11 @@
+import "std:num::range" as field;
+import "std:num" as num;
+
+// A sensor line contains a UTF-8 label, a signed reading and an unsigned sequence number.
+line: = "海,-42,18446744073709551615";
+reading: num::ParseI64 = field::parse_i64(line, 4, 7);
+sequence: num::ParseU64 = field::parse_u64(line, 8, byte_len(line));
+print(reading);
+print(sequence);
+print(field::parse_i64(line, 1, 7));
+print(field::parse_i64(line, 8, byte_len(line)));
