@@ -23,7 +23,7 @@ Normal examples are the `.ceru` files in this directory.
 | [build_native](build_native/README.en.md) | Build an executable with an explicit target/Clang; arguments, array copies, and generation records |
 | [arguments](arguments/README.en.md) | Program arguments, empty values, UTF-8 bytes and seed selection; all existing routes |
 | [formatting](formatting/README.en.md) | Optional let, infer omission, [nested comments](formatting/comments.ceru) and execution before and after formatting |
-| [integer_parsing](integer_parsing/README.en.md) | Explicit i64 parsing, invalid syntax and range errors |
+| [integer_parsing](integer_parsing/README.en.md) | Read integers from a whole string or a field and handle invalid syntax and overflow |
 | [files](files/README.en.md) | Save and read back text, write binary integer fields, copy an ELF object, and look up a relocation's symbol name |
 | [stdin](stdin/README.en.md) | Actual stdin lines/blank lines/EOF, prompt flush, UTF-8 byte counts; compared across routes |
 | [Drawing and GUI](gui/README.en.md) | Draw radial patterns, project a cube, try buttons and save settings |
@@ -239,6 +239,8 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [split_fields.ceru](split_fields.ceru) | Use the development compiler to split `tags=海::🌙::::A::` into a name and field sizes in bytes, including empty and trailing fields |
 | [line_sizes.ceru](line_sizes.ceru) | Find CRLF and return byte counts on each side with the development compiler |
 | [first_alert.ceru](first_alert.ceru) | Find the first reading above a threshold, counting from the start of the borrowed slice, with the development compiler |
+| [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights (development compiler) |
+| [lookup_field.ceru](lookup_field.ceru) | Read warehouse numbers from a line and compare stock totals from binary search and a full scan (development compiler) |
 | [lookup_binding.ceru](lookup_binding.ceru) | Look up the most recent binding and return its index and slot with the development compiler |
 | [sample_window.ceru](sample_window.ceru) | Sum a borrowed window, find an item and replay a seeded sequence |
 | [path_record.ceru](path_record.ceru) | Find NUL, slice UTF-8 and inspect a file name and extension |
@@ -330,6 +332,8 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
+| `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
+| `lookup_field.ceru` | `{warehouse: 10, rows: 3, net: 9} → ("invalid format", 5, 11) → {warehouse: 11, rows: 0, net: 0} → ("out of range", 19, 39) → {warehouse: 12, rows: 2, net: 0}` |
 | `lookup_binding.ceru` | `Some{value: (2, 30)} → Some{value: (0, 10)} → Some{value: (1, 30)} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |
 | `path_record.ceru` | `12 → src/星.ceru → none → 星.ceru → ceru → true → true → true` |

@@ -12,6 +12,12 @@
 
 `cargo run -- run examples/integer_parsing/unsigned.ceru` では、`-0`、i64 の上限を超える値、u64 の最大値、その次の値、負数、末尾が不正な入力を順に試せます。
 
+開発版では [range.ceru](range.ceru) で `海,-42,18446744073709551615` の一部を直接読みます。`海` は UTF-8 で3バイト、コンマは1バイトなので、温度は位置4から7の手前までです。
+
+```sh
+cargo run -- run examples/integer_parsing/range.ceru --array-heap-limit 0 --string-heap-limit 0
+```
+
 [詳細契約](../../docs/design/integer-parsing.ja.md) / [CLI引数とseed](../arguments/README.md)
 
 `cargo run -- run examples/integer_parsing/widths.ceru` では、温度のように負値を取る `i8` の値を `match` で取り出し、ほかの5型でも範囲と書式を試せます。

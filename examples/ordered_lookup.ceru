@@ -1,0 +1,17 @@
+import "std:collections::ordered" as ordered;
+
+// Each delivery has a minute and a weight in kilograms.
+const COUNT: i64 = 6;
+minutes: [u16; COUNT] = [9, 10, 10, 10, 12, 14];
+weights: [i64; COUNT] = [9, 4, 3, 8, 1, 2];
+
+(first, end): = ordered::equal_range(borrow minutes, 10u16);
+print((first, end));
+mut total: i64 = 0;
+for (weight: i64 in borrow weights[first .. end]) {
+    total = total + weight;
+}
+print(total);
+
+print(ordered::equal_range(borrow minutes, 11u16));
+print(ordered::equal_range(borrow minutes[2 .. 5], 10u16));

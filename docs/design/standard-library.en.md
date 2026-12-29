@@ -50,6 +50,8 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 
 ## Searching a borrowed slice (development compiler)
 
+Use [`std:collections::ordered`](ordered-lookup.en.md) to find a run of equal keys in a sorted integer slice with `equal_range`. To read a key from a field in a string, pass its start and end byte offsets to [`std:num::range`](integer-parsing.en.md).
+
 Use `import "std:collections::search" as items;`. All three functions count from zero at the start of the supplied slice.
 
 | What to find | Call and result |

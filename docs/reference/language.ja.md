@@ -661,6 +661,8 @@ print(item.amount);
 
 `import "std:num" as num;`で`num::parse_i64(text: string) -> num::ParseI64`を使えます。結果は`Value { value: i64 }`・`InvalidFormat {}`・`OutOfRange {}`です。ASCIIの`-?[0-9]+`だけを全文検査し、その後i64の範囲を検査します。先頭0を許し、`-0`は0です。`+`、空白、改行、NUL、全角数字などは受理せず、入力を変更・正規化しません。
 
+開発版では `import "std:num::range" as field;` を使うと、`field::parse_i64(text, start, end)` と `field::parse_u64(text, start, end)` で UTF-8 のバイト位置 `start` から `end` の手前までを読み取れます。空欄や不正な範囲の結果は `InvalidFormat` です。
+
 全既存経路に対応します。判定処理は同梱のCeruneソースで、生成過程も観測できます。[詳細契約](../design/integer-parsing.ja.md)・[基本例](../../examples/integer_parsing/README.md)を参照してください。
 
 ### 文字列のバイト読出しと厳密UTF-8復元

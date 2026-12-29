@@ -18,13 +18,13 @@
 | 描く | `draw`, `draw::space`, `draw::batch`, `gui`, `gui::drag` | [画面と入力](gui.ja.md)を再生し、同じ表示先で画素を照合する。 |
 | バイト列を読む・書く | `bytes` | 借りた範囲で先頭や末尾の一致と、最初に一致する位置を調べる。[整数を下位バイトから読み書きする](../../examples/files/little_endian_fields.ceru)。 |
 | 定数を使う | `num::limits`, `num::float::limits`, `math::constants`, `time::units`, `bytes::units`, `ascii` | [1 時間 30 分を分に換算する例](../reference/language.ja.md#標準モジュールの定数)で型と値を確認する。時計への接続は不要。 |
-| 数値を処理する | `math`, `collections`, `collections::search`, `random` | [測定値の一部](../../examples/sample_window.ceru)を集計し、同じ乱数列を再現する。 |
+| 数値を処理する | `math`, `collections`, `collections::ordered`, `collections::search`, `random` | [測定値の一部](../../examples/sample_window.ceru)を集計し、同じ乱数列を再現する。 |
 | 名前を調べる | `path` | [文字列とパスの例](../../examples/path_record.ceru)でファイル名と拡張子を読む。 |
 | 時間を測る | `time` | [反復計測](../../experiments/timing/README.md)で所要時間を読み、同じ時刻列で実行を再現する。 |
 | 計算結果を検査する | `test` | [中点の例](../../examples/modules/checks.ceru)で誤差を調べ、許容差を超えた理由を返す。 |
 | C 関数を呼ぶ | `ffi` | [登録先](c-ffi.ja.md)を名前で選び、成否、処理数、解放結果を読む。 |
 | 文字列を区切る | `string::split` | [項目ごとのバイト数](../../examples/split_fields.ceru)を求め、連続する区切りの間と末尾の空の項目も数える。 |
-| 値を読む | `string`, `num`, `num::float` | [借りたバイト列を UTF-8 として検査](strings.ja.md)し、最初の誤りの位置を調べる。バイト数や Unicode スカラー値の個数を求め、整数と浮動小数点数を読む。 |
+| 値を読む | `string`, `num`, `num::range`, `num::float` | [借りたバイト列を UTF-8 として検査](strings.ja.md)し、最初の誤りの位置を調べる。バイト数や Unicode スカラー値の個数を求め、整数と浮動小数点数を読む。 |
 | 入力を指定する | `io`, `env` | [行と EOF](line-input.ja.md)を判別し、引数を取得する。Windows の直接コンソール入力は未対応。 |
 | 保存・起動する | `fs`, `fs::bytes`, `process`, `process::run` | [指定したディレクトリ](file-io.ja.md)で読み、新規に保存する。[登録済みの子プロセス](subprocesses.ja.md)の結果を調べる。 |
 | 行を更新する | `db`, `db::run` | [SQLite](sqlite.ja.md) で値をバインドし、コミットとロールバックを試す。 |

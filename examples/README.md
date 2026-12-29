@@ -23,7 +23,7 @@
 | [arguments](arguments/README.md) | プログラム引数・空文字・UTF-8バイト数・seed指定。全既存経路対応 |
 | [build_native](build_native/README.md) | Native実行ファイルのbuild・引数付き実行・リンク記録の観測 |
 | [formatting](formatting/README.md) | optional let・infer省略・[入れ子のコメント](formatting/comments.ceru)・整形前後の実行結果 |
-| [integer_parsing](integer_parsing/README.md) | 明示的なi64読取り・書式不正・範囲外 |
+| [integer_parsing](integer_parsing/README.md) | 文字列全体や指定した範囲からの整数読取り・書式不正・範囲外 |
 | [files](files/README.md) | テキストの保存と読戻し、整数のバイナリ書込み、ELFヘッダのコピーと再配置の読取り |
 | [stdin](stdin/README.md) | 実stdinの行・空行・EOF、promptのflush、UTF-8バイト数。全経路で比較 |
 | [描画と GUI](gui/README.md) | 手描きの模様、立方体の投影、ボタン、設定保存を試す |
@@ -239,6 +239,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [split_fields.ceru](split_fields.ceru) | 開発版で `tags=海::🌙::::A::` から名前と各項目のバイト数を取り出す。途中と末尾の空欄も数える |
 | [line_sizes.ceru](line_sizes.ceru) | 開発版で CRLF を検索し、改行の前後のバイト数を組にして返す |
 | [first_alert.ceru](first_alert.ceru) | 開発版で基準値を超える最初の測定値を探し、借りた範囲の先頭から数えた位置を返す |
+| [ordered_lookup.ceru](ordered_lookup.ceru) | 同じ分に届いた荷物を二分探索でまとめて探し、重さを合計する（開発版） |
+| [lookup_field.ceru](lookup_field.ceru) | 読点で区切った倉庫番号を読み、二分探索と全件走査で入出庫の集計を比べる（開発版） |
 | [lookup_binding.ceru](lookup_binding.ceru) | 開発版で同じ名前の変数を末尾から探し、位置と格納先の番号を返す |
 | [sample_window.ceru](sample_window.ceru) | 配列の一部を借りて合計・位置を調べ、初期値から数列を再現する |
 | [path_record.ceru](path_record.ceru) | NULを探し、UTF-8文字列を切り出してファイル名と拡張子を読む |
@@ -330,6 +332,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
+| `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
+| `lookup_field.ceru` | `{warehouse: 10, rows: 3, net: 9} → ("invalid format", 5, 11) → {warehouse: 11, rows: 0, net: 0} → ("out of range", 19, 39) → {warehouse: 12, rows: 2, net: 0}` |
 | `lookup_binding.ceru` | `Some{value: (2, 30)} → Some{value: (0, 10)} → Some{value: (1, 30)} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |
 | `path_record.ceru` | `12 → src/星.ceru → none → 星.ceru → ceru → true → true → true` |

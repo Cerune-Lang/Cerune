@@ -1,0 +1,52 @@
+import "std:string::split" as split;
+import "std:option" as opt;
+import "std:num::range" as field;
+import "std:num" as num;
+import "std:collections::ordered" as ordered;
+
+type Stock { warehouse: u64, rows: i64, net: i64 }
+
+// A full scan also works when the rows arrive in any order.
+fn scan(borrow ids: [u64], borrow changes: [i64], key: u64) -> (i64, i64) {
+    mut rows: i64 = 0;
+    mut net: i64 = 0;
+    for (i: i64, id: u64 in borrow ids) {
+        if id == key {
+            rows = rows + 1;
+            net = net + changes[i];
+        }
+    }
+    return (rows, net);
+}
+
+// Receipts add stock and shipments remove it. Keep rows sorted by warehouse.
+// Warehouse 11 has no rows. The two rows for 12 cancel each other out.
+ids: [u64; 6] = [4, 10, 10, 10, 12, 12];
+changes: [i64; 6] = [1, 4, -3, 8, 2, -2];
+request: = "10、未定、11、18446744073709551616、12";
+size: = byte_len(request);
+mut start: i64 = 0;
+while true {
+    (end, next): = match split::range(request, start, size, "、") {
+        opt::Option::<(i64, i64)>::Some { value: bounds } => bounds,
+        opt::Option::<(i64, i64)>::None {} => (size, size),
+    };
+    // Report bad fields by their byte range in the original request.
+    match field::parse_u64(request, start, end) {
+        num::ParseU64::Value { value: key } => {
+            (first, limit): = ordered::equal_range(borrow ids, key);
+            mut net: i64 = 0;
+            for (change: i64 in borrow changes[first .. limit]) { net = net + change; }
+            rows: = limit - first;
+            if scan(borrow ids, borrow changes, key) != (rows, net) {
+                print("lookup mismatch");
+                break;
+            }
+            print(Stock { warehouse: key, rows: rows, net: net });
+        },
+        num::ParseU64::InvalidFormat {} => { print(("invalid format", start, end)); },
+        num::ParseU64::OutOfRange {} => { print(("out of range", start, end)); },
+    }
+    if end == size { break; }
+    start = next;
+}

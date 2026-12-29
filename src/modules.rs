@@ -311,6 +311,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ),
     ("std:collections", include_str!("standard/collections.ceru")),
     (
+        "std:collections::ordered",
+        include_str!("standard/collections_ordered.ceru"),
+    ),
+    (
         "std:collections::search",
         include_str!("standard/collections_search.ceru"),
     ),
@@ -346,6 +350,7 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
         include_str!("standard/net_tcp_task.ceru"),
     ),
     ("std:num", include_str!("standard/num.ceru")),
+    ("std:num::range", include_str!("standard/num_range.ceru")),
     ("std:num::limits", include_str!("standard/num_limits.ceru")),
     ("std:num::float", include_str!("standard/num_float.ceru")),
     (

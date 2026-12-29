@@ -661,6 +661,8 @@ Use `parse_i8`, `parse_u8`, `parse_i16`, `parse_u16`, `parse_i32` and `parse_u32
 
 Import `"std:num" as num` and call `num::parse_i64(text: string) -> num::ParseI64`. Results are `Value { value: i64 }`, `InvalidFormat {}` and `OutOfRange {}`. Validate the complete ASCII grammar `-?[0-9]+` before checking the i64 range. Leading zeros are allowed and `-0` is zero. `+`, whitespace, line endings, NUL and non-ASCII digits are rejected without mutation or normalization.
 
+With the development compiler, `import "std:num::range" as field;` provides `field::parse_i64(text, start, end)` and `field::parse_u64(text, start, end)`. Both read UTF-8 bytes from `start` up to but excluding `end`. Empty fields and invalid ranges return `InvalidFormat`.
+
 All existing routes support it. Bundled Cerune source implements the checks and keeps their generation observable. See the [contract](../design/integer-parsing.en.md) and [basic example](../../examples/integer_parsing/README.en.md).
 
 ### String byte access and strict UTF-8 decoding
