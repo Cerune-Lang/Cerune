@@ -51,7 +51,7 @@ impl Builder<'_> {
                     ));
                 }
                 if function {
-                    constant_functions::scalar_expression(expr, self.model)?;
+                    constant_functions::check_expression(expr, self.model)?;
                 }
                 match &expr.kind {
                     ast::ExprKind::BorrowSlice(_) => {
@@ -96,9 +96,9 @@ impl Builder<'_> {
                     } => {
                         if let Some(index) = self.constant_indices.get(name.as_str()) {
                             references.push((count + index, expr.span));
-                        } else if function {
+                        } else if function && name != "array_len" {
                             return Err(Diagnostic::new(
-                                "const fn can only call another const fn",
+                                "const fn can only call another const fn or array_len",
                                 expr.span,
                             ));
                         } else if !matches!(name.as_str(), "byte_len" | "array_len" | "concat") {
@@ -164,6 +164,7 @@ impl Builder<'_> {
                 self.build_constant(id, self.constant_sources[id].name_span)?;
             } else {
                 let body = self.build_function(self.constant_functions[id - count])?;
+                constant_functions::check_array_sizes(self.constant_functions[id - count], &body)?;
                 self.constant_bodies.insert(body.id, body);
             }
         }
@@ -249,6 +250,10 @@ impl Builder<'_> {
                     let reason = match &error.cause {
                         Some(e) => crate::runtime::FailureCode::from_vm(e.kind())
                             .map_or_else(|| format!("{:?}", e.kind()), |code| code.name().into()),
+                        None if error.array_update_limit => format!(
+                            "constant array updates exceed {} element slots",
+                            crate::vm::CONSTANT_ARRAY_UPDATE_LIMIT
+                        ),
                         None => format!(
                             "constant evaluation exceeds {} instructions",
                             constant_functions::STEP_LIMIT

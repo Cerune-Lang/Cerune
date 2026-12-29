@@ -676,14 +676,15 @@ pub(crate) struct ConstantEvalError {
     pub(crate) source_function_id: usize,
     pub(crate) instruction_index: usize,
     pub(crate) call_sites: Vec<InstructionOrigin>,
-    /// 命令数の上限で停止したときは None です。
+    pub(crate) array_update_limit: bool,
+    /// 定数計算の上限で停止したときは None です。
     pub(crate) cause: Option<VmError>,
 }
 
 // 通常の実行では () を使い、命令を数える処理をコンパイル時に取り除きます。
 trait StepCounter {
     #[inline(always)]
-    fn step(&mut self) -> bool {
+    fn step(&mut self, _instruction: &InstructionKind) -> bool {
         true
     }
     fn stopped(&mut self, _program: &BytecodeProgram, _active: &[Activation<'_>], _pc: usize) {}
@@ -691,8 +692,13 @@ trait StepCounter {
 
 impl StepCounter for () {}
 
+// Each indexed write may have to copy every row on its path. Count the
+// slots even when Rc happens to own the row exclusively.
+pub(crate) const CONSTANT_ARRAY_UPDATE_LIMIT: usize = 100_000;
+
 #[derive(Default)]
 struct ConstantSteps {
+    updated_slots: usize,
     limit: usize,
     taken: usize,
     stopped: Option<(usize, usize)>,
@@ -701,9 +707,19 @@ struct ConstantSteps {
 }
 
 impl StepCounter for &mut ConstantSteps {
-    fn step(&mut self) -> bool {
+    fn step(&mut self, instruction: &InstructionKind) -> bool {
         if self.taken == self.limit {
             return false;
+        }
+        if let InstructionKind::ArrayAssign { path, .. } = instruction {
+            for access in path {
+                self.updated_slots = self
+                    .updated_slots
+                    .saturating_add(access.length.unwrap_or(0));
+                if self.updated_slots > CONSTANT_ARRAY_UPDATE_LIMIT {
+                    return false;
+                }
+            }
         }
         self.taken += 1;
         true
@@ -761,6 +777,7 @@ pub(crate) fn evaluate_constant_at(
         };
     Err(Box::new(ConstantEvalError {
         steps: steps.taken,
+        array_update_limit: steps.updated_slots > CONSTANT_ARRAY_UPDATE_LIMIT,
         function_id,
         source_function_id: steps.source_function_id,
         instruction_index,
@@ -1164,7 +1181,7 @@ fn execute_until_event(
         let instruction = instructions
             .get(pc)
             .ok_or_else(|| VmError::new(VmErrorKind::InstructionOutOfBounds, pc))?;
-        if !input.steps.step() {
+        if !input.steps.step(&instruction.kind) {
             return Ok(FrameEvent::StepLimit(pc));
         }
 
