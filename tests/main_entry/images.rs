@@ -7,7 +7,7 @@ use std::{
 #[allow(dead_code)]
 #[path = "../support/constant_cases.rs"]
 mod constant_cases;
-use constant_cases::{PACKET_LABELS, PACKET_OFFSETS, PACKET_SIZES};
+use constant_cases::{PACKET_LABELS, PACKET_OFFSETS, PACKET_RECORD, PACKET_SIZES, PACKET_STATUS};
 
 fn cli(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_cerune"))
@@ -50,6 +50,8 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
         (PACKET_SIZES.0, true, PACKET_SIZES.1),
         (PACKET_OFFSETS.0, true, PACKET_OFFSETS.1),
         (PACKET_LABELS.0, true, PACKET_LABELS.1),
+        (PACKET_RECORD.0, true, PACKET_RECORD.1),
+        (PACKET_STATUS.0, true, PACKET_STATUS.1),
         (wide_index.as_str(), false, "7\n"),
         (
             include_str!("../../examples/constants.ceru"),
@@ -941,7 +943,14 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             let (ast, sources) =
                 cerune_lang::modules::parse_inline_with_sources("demo.ceru", src).unwrap();
             let program = cerune_lang::ir::builder::build(&ast).unwrap();
-            if src == PACKET_OFFSETS.0 || src == PACKET_LABELS.0 {
+            if [
+                PACKET_OFFSETS.0,
+                PACKET_LABELS.0,
+                PACKET_RECORD.0,
+                PACKET_STATUS.0,
+            ]
+            .contains(&src)
+            {
                 let inspected = cli(dir, &["inspect-image", route, route, "--json"]);
                 assert!(
                     inspected.status.success() && inspected.stderr.is_empty(),
@@ -949,7 +958,20 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
                 );
                 let report: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
                 assert_eq!(report["route"], route);
-                let names: &[&str] = if src == PACKET_LABELS.0 {
+                let names: &[&str] = if src == PACKET_STATUS.0 {
+                    assert_eq!(
+                        report["format_version"],
+                        if route == "ir" { 69 } else { 62 }
+                    );
+                    &["PARTIAL", "COMPLETE", "REMAINING"]
+                } else if src == PACKET_RECORD.0 {
+                    assert_eq!(
+                        report["format_version"],
+                        if route == "ir" { 68 } else { 61 }
+                    );
+                    assert!(!report.to_string().contains("東京"));
+                    &["SECOND"]
+                } else if src == PACKET_LABELS.0 {
                     assert_eq!(
                         report["format_version"],
                         if route == "ir" { 67 } else { 60 }
@@ -983,7 +1005,7 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             } else {
                 let loaded = cerune_lang::ir::image::load_vm(&original[..]).unwrap();
                 assert_eq!(loaded.call_depth_limit(), limit);
-                if src == PACKET_LABELS.0 {
+                if [PACKET_LABELS.0, PACKET_RECORD.0, PACKET_STATUS.0].contains(&src) {
                     assert_eq!(loaded.constants(), program.constant_definitions.as_slice());
                 }
                 assert_eq!(

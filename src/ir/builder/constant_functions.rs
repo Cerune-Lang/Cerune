@@ -12,7 +12,7 @@ pub(crate) fn check_scalar(ty: &ast::TypeRef) -> Result<(), Diagnostic> {
         return Ok(());
     }
     Err(Diagnostic::new(
-        "const fn requires a number, bool, string or fixed array of these values",
+        "const fn conversion requires a scalar type",
         ty.span,
     ))
 }
@@ -25,7 +25,17 @@ fn check_value_type(mut ty: &ast::TypeRef) -> Result<(), Diagnostic> {
     {
         ty = element;
     }
-    check_scalar(ty)
+    match &ty.kind {
+        // The resolved IR includes every field of records and enum variants.
+        ast::TypeRefKind::Named(_) => Ok(()),
+        ast::TypeRefKind::DynamicArray { .. } => {
+            Err(Diagnostic::new("const fn requires fixed arrays", ty.span))
+        }
+        _ => Err(Diagnostic::new(
+            "const fn requires a number, bool, string, record, enum or fixed array",
+            ty.span,
+        )),
+    }
 }
 
 // Array length resolution and ordinary constant evaluation follow the same
@@ -36,12 +46,18 @@ pub(crate) fn const_function_inputs(
     use ast::StmtKind as S;
     let ast::ReturnTypeRef::Value(result) = &function.return_type else {
         return Err(Diagnostic::new(
-            "const fn must return a number, bool, string or fixed array",
+            "const fn must return a number, bool, string, record, enum or fixed array",
             function.name_span,
         ));
     };
     check_value_type(result)?;
     for p in &function.parameters {
+        if let Some(span) = p.borrow {
+            return Err(Diagnostic::new(
+                "const fn requires parameters passed by value",
+                span,
+            ));
+        }
         check_value_type(&p.type_ref)?;
     }
     let mut inputs = Vec::new();
@@ -121,27 +137,16 @@ pub(crate) fn const_function_inputs(
     Ok(inputs)
 }
 
-pub(super) fn check_expression(expr: &ast::Expr, model: &SemanticModel) -> Result<(), Diagnostic> {
+pub(super) fn check_expression(expr: &ast::Expr) -> Result<(), Diagnostic> {
     use ast::ExprKind as E;
-    if let E::Convert { target, .. } = &expr.kind {
-        check_scalar(target)?;
-    }
-    let allowed = match &expr.kind {
-        E::Variable(name) => model.constants.get(name).is_none_or(|(_, ty)| {
-            let mut ty = ty;
-            while let semantic::Type::Array { element, .. } = ty {
-                ty = element;
-            }
-            matches!(
-                ty,
-                semantic::Type::Integer(_)
-                    | semantic::Type::Bool
-                    | semantic::Type::String
-                    | semantic::Type::F32
-                    | semantic::Type::F64
-            )
-        }),
-        E::Boolean(_)
+    match &expr.kind {
+        E::Convert { target, .. } => check_scalar(target),
+        // A match expression binds the subject and each selected payload with Let.
+        E::Let { .. }
+        | E::Variable(_)
+        | E::Construct { .. }
+        | E::FieldAccess { .. }
+        | E::Boolean(_)
         | E::String(_)
         | E::Array(_)
         | E::Index { .. }
@@ -150,57 +155,40 @@ pub(super) fn check_expression(expr: &ast::Expr, model: &SemanticModel) -> Resul
         | E::Unary { .. }
         | E::Logical { .. }
         | E::Binary { .. }
-        | E::Convert { .. }
         | E::Conditional { .. }
-        | E::Call { .. } => true,
-        _ => false,
-    };
-    if !allowed {
-        return Err(Diagnostic::new(
-            "const fn expressions require numbers, bool, string or fixed arrays of these values",
+        | E::Call { .. } => Ok(()),
+        _ => Err(Diagnostic::new(
+            "const fn expressions require numbers, bool, string, records, enums or fixed arrays",
             expr.span,
-        ));
+        )),
     }
-    Ok(())
 }
 
-// A frozen array stores one expression for every element, including each
-// nested array. For [[i64; 3]; 2] that is 2 rows plus 2 * 3 integers.
-fn check_array_size(mut ty: &Type, span: crate::source::Span) -> Result<(), Diagnostic> {
-    let mut level = 1usize;
-    let mut total = 0usize;
-    while let Type::Array { element, length } = ty {
-        level = level.saturating_mul(*length);
-        total = total.saturating_add(level);
-        if total > 100_000 {
-            return Err(Diagnostic::new(
-                "const fn array exceeds 100000 elements including nested arrays",
-                span,
-            ));
-        }
-        ty = element;
-    }
-    Ok(())
-}
-
-pub(super) fn check_array_sizes(
+// Inspect inferred locals and intermediate values as well as the signature.
+// A field read can return a number even when its record contains a dynamic array.
+pub(super) fn check_types(
     source: &ast::FunctionDefinition,
     function: &FunctionDefinition,
+    types: &[TypeDefinition],
 ) -> Result<(), Diagnostic> {
+    let check = |ty: &Type, span| {
+        crate::ir::constant_records::check(ty, types)
+            .map_err(|reason| Diagnostic::new(reason, span))
+    };
     for (declared, parameter) in source.parameters.iter().zip(&function.parameters) {
-        check_array_size(&parameter.ty, declared.type_ref.span)?;
+        check(&parameter.ty, declared.type_ref.span)?;
     }
     if let (ast::ReturnTypeRef::Value(declared), ReturnType::Value(ty)) =
         (&source.return_type, &function.return_type)
     {
-        check_array_size(ty, declared.span)?;
+        check(ty, declared.span)?;
     }
     let mut result = Ok(());
     crate::ir::visit_body(
         &function.body,
         &mut |expr| {
             if result.is_ok() {
-                result = check_array_size(&expr.ty, expr.span);
+                result = check(&expr.ty, expr.span);
             }
         },
         &mut |_| {},

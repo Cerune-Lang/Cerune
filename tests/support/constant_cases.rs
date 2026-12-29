@@ -21,7 +21,31 @@ pub const PACKET_LABELS: (&str, &str) = (
     ),
 );
 
+// 気温が 21 度になると、8 番には [20, 21] が入り、7 番には [18, 20] が残ります。
+pub const PACKET_RECORD: (&str, &str) = (
+    include_str!("../../experiments/images/packet_record.ceru"),
+    concat!(
+        "{number: 8, label: \"東京\\0気温\", readings: [20, 21]}\n",
+        "true\n",
+        "{number: 7, label: \"東京\\0気温\", readings: [18, 20]}\n",
+    ),
+);
+
+// 8 バイトのパケットを 5 バイト受信した時点と、受信を終えた時点の残りを比べます。
+pub const PACKET_STATUS: (&str, &str) = (
+    include_str!("../../experiments/images/packet_status.ceru"),
+    "Need{bytes: 3}\nComplete{}\n[3, 0]\ntrue\ntrue\n",
+);
+
 // 定数は既知の答えと実行時の同じ演算の両方へ照合します。
+pub const PACKETS: &[(&str, &str)] = &[
+    PACKET_SIZES,
+    PACKET_OFFSETS,
+    PACKET_LABELS,
+    PACKET_RECORD,
+    PACKET_STATUS,
+];
+
 pub const CASES: &[(&str, &str)] = &[
     (
         include_str!("../../examples/constants.ceru"),
@@ -93,7 +117,4 @@ pub const CASES: &[(&str, &str)] = &[
             "[3600, 60000, 1000000, 1000000000]\n",
         ),
     ),
-    PACKET_SIZES,
-    PACKET_OFFSETS,
-    PACKET_LABELS,
 ];

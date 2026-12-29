@@ -40,18 +40,22 @@ values: [i64; COUNT] = [10, 20, 30];
 print(array_len(values)); // 3
 ```
 
-In the development compiler, [`const fn` (#678)](https://github.com/Cerune-Lang/Cerune/issues/678) can also take and return strings and [fixed arrays by value (#747)](https://github.com/Cerune-Lang/Cerune/issues/747).
+In the development compiler, [`const fn` (#678)](https://github.com/Cerune-Lang/Cerune/issues/678) can [take and return strings, fixed arrays, records and enum values (#747)](https://github.com/Cerune-Lang/Cerune/issues/747).
 
 | Purpose | Syntax |
 | --- | --- |
-| Specify parameter and result types | Use integers, `f32`, `f64`, `bool`, `string` or fixed arrays of these types. Arrays can nest, as in `[[i64; 3]; 2]`. Use `return` to supply the result. |
+| Specify parameter and result types | Use integers, `f32`, `f64`, `bool`, `string`, and combinations of these types in fixed arrays, records and enums. Arrays can nest, as in `[[i64; 3]; 2]`. Use `return` to supply the result. |
 | Remember an intermediate result | Declare a local with `let pairs: i64 = rows * 2;`. The `let` prefix is optional. Mark the local `mut` to assign a new value later. |
 | Build and inspect a string | Use `concat(a, b)` to join two strings and `byte_len(text)` to count UTF-8 bytes. The `==` and `!=` operators compare all bytes, including any after NUL. |
 | Inspect an array | Use `array_len(a)` for the length and `a[i]` for an element. The `==` and `!=` operators compare arrays of the same type in index order. |
+| Read and construct a record | Read a field with `previous.number`. Use `Packet { number: previous.number + 1, label: previous.label, readings: readings }` to build a new packet. |
+| Construct and read an enum value | Write `PacketStatus::Need { bytes: 3 }` to record the number of bytes still needed. In a `match` expression, the arm `PacketStatus::Need { bytes: n } => n` retrieves that number. |
 | Update an array | Assign to `a[i]` or `a[i][j]` in a local array declared with `mut`. Updating a local copy of an argument preserves the caller's original value. |
 | Choose a branch or repeat a calculation | Use `if` statements and expressions, `while`, a `for` loop with an initializer, condition and update, `for … in` over fixed arrays, `break` and `continue`. |
 | Read the elements in order | Use `for (value: infer in values)` to receive each element by value. Use `for (i: i64, value: infer in values)` to receive the index too. The loop evaluates the array once at the start. It reads those initial values even if the body updates the original array. |
-| Share calculations | Read numeric, Boolean or string constants and fixed arrays of those values. Call other `const fn` functions directly by name. Use `pub const fn` to make a function available to other files. |
+| Share calculations | Read constants of any supported parameter type. Call other `const fn` functions directly by name. Use `pub const fn` to make a function available to other files. |
+
+Every field of a record or any enum variant must have a type supported as a constant function parameter. Use an ordinary `fn` to work directly with tuples or dynamic arrays.
 
 An array length must be a positive integer. See [array lengths and constant dependencies](constant-array-lengths.en.md) for accepted values and the checks the compiler makes when resolving a type.
 
@@ -111,6 +115,50 @@ Run `cerune run experiments/images/packet_labels.ceru` to see the five lines bel
 | `["東京\0気温", "東京\0雨"]` | The program copies `LABELS` into `changed` and replaces the second label with `packet_label("雨")` for rain. |
 | `["東京\0気温", "東京\0風"]` | The second label in the original `LABELS` still ends in `風`. |
 
+## Keep the last two temperatures in a packet
+
+[packet_record.ceru](../../experiments/images/packet_record.ceru) groups a packet number (`number`), a measurement label (`label`) and the two latest temperatures (`readings`) in a `Packet` record. Packet 7 holds 18 and 20 degrees. When the station reports 21 degrees, packet 8 should hold 20 and 21.
+
+The function `next_packet` copies `previous.readings`, moves 20 from the right slot to the left and writes 21 on the right. It adds one to the packet number, keeps the label and returns a new `Packet`.
+
+Run `cerune run experiments/images/packet_record.ceru` to see the following three lines.
+
+| Output | What it tells you |
+| --- | --- |
+| `{number: 8, label: "東京\0気温", readings: [20, 21]}` | The compiler built this packet with `const SECOND: Packet = next_packet(FIRST, 21);`. |
+| `true` | At runtime the program copies `FIRST` into `current` and updates it with `current = next_packet(current, 21);`. Every field matches `SECOND`. |
+| `{number: 7, label: "東京\0気温", readings: [18, 20]}` | The original `FIRST` still holds both readings from packet 7. |
+
+## Find how many bytes of a packet are still missing
+
+[packet_status.ceru](../../experiments/images/packet_status.ceru) simulates receiving an eight-byte packet. The function `packet_status` builds an enum value from the number of bytes received. After five bytes it returns `PacketStatus::Need { bytes: 3 }`. After all eight it returns `PacketStatus::Complete {}`.
+
+The following function checks the status with a `match` expression. The `Need` arm binds the value of `bytes` to `n` and returns it. The `Complete` arm returns zero.
+
+```cerune
+enum PacketStatus {
+    Need { bytes: i64 },
+    Complete,
+}
+
+const fn missing_bytes(status: PacketStatus) -> i64 {
+    return match status {
+        PacketStatus::Need { bytes: n } => n,
+        PacketStatus::Complete {} => 0,
+    };
+}
+```
+
+Run `cerune run experiments/images/packet_status.ceru` to see these five lines.
+
+| Output | What it tells you |
+| --- | --- |
+| `Need{bytes: 3}` | `PARTIAL` is the status after receiving five bytes. The packet still needs `8 - 5 = 3` bytes. |
+| `Complete{}` | `COMPLETE` is the status after receiving all eight bytes. |
+| `[3, 0]` | The compiler called `missing_bytes` on both values to build the array `REMAINING`. |
+| `true` | At runtime, after five bytes arrive, the program checks that the missing byte count equals `REMAINING[0]`. |
+| `true` | Adding the last three bytes gives a status equal to `COMPLETE`. |
+
 ## Which expressions does the compiler check and which does it evaluate?
 
 `const SIZE: i64 = if true { 4 } else { 1 / 0 };` gives 4. Both `if` and `match` evaluate only the selected result, and `false && (1 / 0 == 0)` skips the right operand. The compiler checks names, types, permitted operations and cycles throughout the expression, including skipped branches. For example, replacing `1 / 0` with `SIZE` creates a cycle because the initializer refers back to itself. The compiler also reports cycles between functions declared with `const fn`.
@@ -126,8 +174,10 @@ Evaluation uses the VM's numeric operations, conversions and bounds checks. Floa
 | Longest chain of constant and `const fn` declarations, including any previously evaluated part of the chain | 128 levels |
 | Nodes in an expanded expression, including defaults | 100,000 per declaration. A record expands only the field defaults it uses. |
 | Bytecode instructions executed for an initializer containing a `const fn` call | 100,000 per initializer. The total includes instructions executed in called functions and each repetition of a loop. |
+| Record and enum fields constructed or copied in a `const fn` and its compiler-generated helpers | 100,000 per initializer. Count each execution of an instruction, including every iteration of a loop. |
 | Sum of array lengths along the indices of each element assignment | 100,000 per initializer. Add the length at each level whether or not the implementation copies the array. |
-| Elements in one array used by a `const fn` | 100,000, calculated from the type. Count the outer elements and every element of each nested array. |
+| Record fields, enum fields and fixed array elements in one value used by a `const fn` | 100,000 in total, calculated from the type. Count each field and array element at every level of nesting. |
+| Type nesting depth in a `const fn` | Up to 128 levels along the longest path. Following `readings` gives three levels, `Packet` → `[i64; 2]` → `i64`. |
 | Total bytes produced by `concat` inside a `const fn` and functions it calls | 64 MiB per initializer. Count every result, including intermediate strings created in loops and in compiler-generated helper functions. |
 | Total string bytes in the final value of an initializer that calls a `const fn` | 64 MiB per initializer. Count each occurrence of a string, even when several array elements hold the same string. |
 
@@ -135,7 +185,24 @@ For `TABLE`, a single count covers the construction of all four elements and eve
 
 Computing `OFFSETS` requires four assignments to an array of length 5, so the sum of lengths is `5 × 4 = 20`. If `a` has type `[[i64; 3]; 2]`, each assignment `a[i][j] = x;` adds the outer length 2 and the inner length 3, for a total of 5. Evaluation stops at the assignment that would take the sum above 100,000. Run `cerune emit-ir examples/packet_offsets.ceru` to see the number of instructions executed in `evaluation steps=`. The development build used here reported `evaluation steps=111` for this example.
 
-For the same type `[[i64; 3]; 2]`, the compiler counts the elements of the entire array by adding the two rows and all three elements in each row. That gives `2 + 2 × 3 = 8` elements.
+For the same type `[[i64; 3]; 2]`, the compiler counts the elements of the entire array by adding the two rows and all three elements in each row. That gives `2 + 2 × 3 = 8` elements. A `Packet` counts as five items, three fields (`number`, `label` and `readings`) plus the two elements in `readings`.
+
+Run `cerune emit-ir experiments/images/packet_status.ceru` with the development compiler to compare `PARTIAL` and `COMPLETE`. The field `$tag` identifies the active variant and `$Need$bytes` holds the `bytes` field of `Need`. The two fields hold 0 and 3 for `PARTIAL`, and 1 and 0 for `COMPLETE`. The compiler initializes the unused `bytes` field to zero for `Complete`. Both variants count as two fields when measuring the type. Each instruction that constructs or copies a `PacketStatus` also counts two fields.
+
+When copying a record, the VM counts `readings` as one reference to the array. Reading a `Packet` therefore adds three fields, `number`, `label` and `readings`. Run `cerune emit-bytecode experiments/images/packet_record.ceru` to find `load 0` at the start of `next_packet`. This instruction reads the `previous` argument.
+
+Now consider two packets grouped in `type Pair { earlier: Packet, later: Packet }`. Each row shows how much one execution of the VM instruction adds to the field count.
+
+| VM instruction | `emit-bytecode` output | Fields added |
+| --- | --- | --- |
+| `Construct` | `construct`, `construct.from_base` | Constructing a `Pair` adds both direct fields, `earlier` and `later`, including any inherited via `..base`. Each instruction that constructs a `Packet` adds three. |
+| `Load` | `load` | Reading a `Pair` from a variable adds its two direct fields and the fields of both nested packets, `2 + 2 × 3 = 8`. |
+| `Index` | `array.get` | Reading a `Pair` from an array adds eight fields, just like `Load`. |
+| `ArrayAssign` | `array.assign` | Updating one element of `[Pair; 4]` counts a copy of the entire row. Multiply its length by the field count for one `Pair`, giving `4 × 8 = 32`. |
+
+In the [repeated read test](../../tests/constants/functions.rs), `copies` executes `snapshot: Table = data;` in a loop. A `Table` has ten rows, each holding six `Cell` records with three fields apiece. Counting the fields that hold the rows and cells as well gives `10 × (1 + 6 × (1 + 3)) = 250` fields per read.
+
+In the development build tested here, each iteration read the `Table` once in `copies` and three times in a compiler-generated helper. That adds `250 × 4 = 1,000` fields per iteration. The declaration `const N: i64 = copies(TABLE, 100);` finishes at exactly 100,000 fields. Changing the count to 101 stops evaluation at `data` in `snapshot: Table = data;`. At runtime, `print(copies(TABLE, 101));` prints `101`.
 
 For `LABELS`, the two calls to `concat` produce 13 and 10 bytes, for a total of 23 bytes. Suppose the function instead builds the 13-byte label once, stores it in `name` and returns `[name, name]`. The compiler counts 13 bytes of concatenation and 26 bytes in the result.
 
@@ -161,6 +228,8 @@ The table shows the IR and VM format versions the development compiler uses to s
 | [Compute packet sizes and offsets as arrays of integers](owned-routes.en.md#rechecking-a-table-computed-with-functions) | 65 | 58 |
 | [Pass an integer selected by `match` to a `const fn` in the same initializer](owned-routes.en.md#pass-the-selected-integer-to-a-constant-function) | 66 | 59 |
 | [Use a `const fn` to build packet labels and return an array of strings](../../experiments/images/packet_labels.ceru) | 67 | 60 |
+| [Take a `Packet` with an array of temperatures and return the next `Packet`](owned-routes.en.md#reload-a-packet-of-temperature-readings) | 68 | 61 |
+| [Return a `PacketStatus` and use `match` in another `const fn` to find the missing byte count](../../experiments/images/packet_status.ceru) | 69 | 62 |
 
 ## Examples and validation
 

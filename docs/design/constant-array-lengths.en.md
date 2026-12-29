@@ -55,6 +55,20 @@ The compiler uses `CHANNELS` to resolve the parameter type to `[bool; 3]`. The `
 
 Changing the parameter type to `[bool; ACTIVE]` creates a cycle. Computing `ACTIVE` requires a call to `active_count`, whose parameter type now depends on `ACTIVE`. The compiler reports the cycle. It also follows named lengths in return types and local variables.
 
+## Size an array for the rest of a packet (development compiler)
+
+In [packet_status.ceru](../../experiments/images/packet_status.ceru), `PARTIAL` is the enum value for an eight-byte packet after five bytes have arrived. Append these three lines to the example to store the last three bytes in an array.
+
+```cerune
+const N: i64 = missing_bytes(PARTIAL);
+tail: [u8; N] = [6, 7, 8];
+print(array_len(tail)); // 3
+```
+
+The `match` expression in `missing_bytes` selects `PacketStatus::Need { bytes: n } => n`. The arm binds the field to the local name `n`. The constant `N` holds the function's result, 3. Change `PARTIAL` to `COMPLETE` and the function returns 0. The compiler points to `N` in `[u8; N]` because the length must be positive.
+
+Restore `missing_bytes(PARTIAL)` and change `PacketStatus::Complete {} => 0` in the function to `PacketStatus::Complete {} => N`. The compiler checks references in every guard and result expression, including those in skipped arms. It reports the cycle `N` → `missing_bytes` → `N`.
+
 ## Size an array of label counts
 
 The [label count example](../../tests/constants/origin_counts.ceru) models a 21-byte instruction sequence of the kind Symnexa processes. It records the number of labels pointing to each byte offset from 0 through 20 and to offset 21, just past the final byte.
@@ -75,7 +89,7 @@ After resolving names, the compiler follows the constants and types needed to co
 
 For example, in `const N: i64 = array_len(DATA); const DATA: [i64; N] = [1];` the compiler resolves the array type before checking the initializer `[1]`. That type already needs `N`, so the compiler reports the cycle `N` → `DATA` → `N`. It checks references and permitted operations even in short-circuited operands.
 
-When a length calculation constructs a record or enum value, it evaluates only the field defaults it uses. The development compiler also follows constants and calls in each `const fn` body. Reading `COUNT` inside `next`, for example, creates the cycle `COUNT` → `next` → `COUNT`. The compiler checks and evaluates unused constants too.
+When a length calculation constructs a record, it evaluates only the field defaults it uses. For an enum, the compiler resolves array lengths in the fields of every variant. The development compiler also follows constants and calls in each `const fn` body. Reading `COUNT` inside `next`, for example, creates the cycle `COUNT` → `next` → `COUNT`. The compiler checks and evaluates unused constants too.
 
 A public type can use a private length constant in the same file because the type carries the resolved number. The constant's name remains private. Arrays exposed to other files use public element types.
 
@@ -87,10 +101,10 @@ For a zero, negative, noninteger or out-of-range length, the diagnostic points t
 | --- | --- |
 | Types and expressions | The dependency chain through types, constants and functions, the depth of type computation and the depth of an expression each have a limit of 128. An expanded length expression may use 100,000 nodes per declaration. |
 | One aggregate type | At most 100,000 scalar units after expansion. For an array, multiply the scalar count of one element by the length. For `[[i64; 3]; 2]`, this gives `3 × 2 = 6`. Records add field counts, with an empty record counting as one. Enums include the tag and storage for all variants. Each string counts as one regardless of byte length. |
-| One array used by a `const fn` | At most 100,000 elements across all levels, computed from the type. For `[[i64; 3]; 2]`, two rows and six inner elements give eight. |
+| One value used by a `const fn` | Up to 100,000 record fields, enum fields and fixed array elements in total across all levels. Both variants of `PacketStatus` count as two fields, the tag and `bytes`. For `[[i64; 3]; 2]`, two rows and six inner elements give eight. The [temperature `Packet`](constants.en.md#keep-the-last-two-temperatures-in-a-packet) has three fields and two elements in the readings array, for a total of five. |
 | One initializer that calls a `const fn` | At most 100,000 bytecode instructions, including those in called functions. The sum of array lengths along the indices of all element assignments also has a limit of 100,000. For `a` of type `[[i64; 3]; 2]`, each `a[i][j] = x;` adds `2 + 3 = 5`. |
 
-The same type limits apply to named constants, literals and `infer`. These counts bound the compiler's work on types. Runtime memory usage is measured in bytes. The [packet offset example](constants.en.md#how-much-work-can-one-initializer-perform) shows how to count array updates and instructions.
+The same type limits apply to named constants, literals and `infer`. These counts bound the compiler's work on types. Runtime memory usage is measured in bytes. The [packet examples](constants.en.md#how-much-work-can-one-initializer-perform) show how to count array updates, record and enum fields constructed or copied, and instructions.
 
 The original AST retains the constant name and source `Span`. Along with each constant's initializer and result, Cerune IR shows the position of `COUNT` in a type as `array-length %COUNT@ID => 3 [source=… bytes=…]`. Every executor and code generator uses the length computed at compile time. This information provides a read-only view of the calculation.
 

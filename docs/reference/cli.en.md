@@ -215,10 +215,12 @@ Run the [distance example](../../examples/ffi/hypot.ceru) from source with an [F
 
 In the development compiler, `build vm` and `project build vm` count VM instructions and storage slots for parameters, locals and temporary values per function. If either count exceeds the image format's limit, the CLI reports the function name (`entry` for top-level code), counts and limits. For example, if you see `function "summarize" has 257 slots (limit 256)`, move some of the work in `summarize` into a smaller function.
 
-The development compiler uses the first matching row from the top. For example, [packet_sizes.ceru](../../examples/packet_sizes.ceru) builds an integer array with `const fn`, so the compiler saves it in IR 65 and VM 58. The [packet label example](../../experiments/images/packet_labels.ceru) builds an array of strings with `const fn`, so it uses IR 67 and VM 60.
+The development compiler uses the first matching row from the top. A `const fn` builds an array of integers in the [packet size example](../../examples/packet_sizes.ceru) (IR 65 and VM 58) and an array of strings in the [packet label example](../../experiments/images/packet_labels.ceru) (IR 67 and VM 60). The [temperature example](../../experiments/images/packet_record.ceru) uses a record to hold both a label and an array of readings, so the compiler selects IR 68 and VM 61.
 
 | Feature | IR | VM |
 | --- | --- | --- |
+| [A `const fn` uses an enum, including one in an array or record](../design/owned-routes.en.md#count-the-missing-bytes-in-a-packet) | 69 | 62 |
+| [A `const fn` uses a record declared with `type` in a parameter, result or expression](../design/owned-routes.en.md#reload-a-packet-of-temperature-readings) | 68 | 61 |
 | [A `const fn` uses a string or a fixed array of strings in a parameter, result or expression](../design/owned-routes.en.md#reload-an-array-of-packet-labels) | 67 | 60 |
 | [A constant initializer passes an integer selected by `match` to a `const fn`](../design/owned-routes.en.md#pass-the-selected-integer-to-a-constant-function) | 66 | 59 |
 | [A `const fn` declaration](../design/owned-routes.en.md#rechecking-a-table-computed-with-functions) | 65 | 58 |
@@ -244,7 +246,7 @@ When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds t
 
 Generated helpers can trigger IR 60 and VM 53 even for small sources. For example, a program using operations supported by IR 43 and VM 37 switches at 2,049 functions. See [function and ID limits](../design/owned-routes.en.md#when-function-counts-or-ids-grow).
 
-IR 47–54, 56–67 and VM 41–60 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a development compiler that reads the selected format for replay.
+IR 47–54, 56–69 and VM 41–62 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a development compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
@@ -252,7 +254,7 @@ To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved
 
 To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
 
-Development formats IR 48, 51–54, 56–57, 59–67 and VM 42, 45–50, 52–60 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
+Development formats IR 48, 51–54, 56–57, 59–69 and VM 42, 45–50, 52–62 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
 
 ## Run source from standard input
 

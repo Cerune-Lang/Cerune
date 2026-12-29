@@ -89,11 +89,7 @@ fn build_with_model(
         .iter()
         .map(|value| value.as_ref().unwrap().0.clone())
         .collect();
-    builder.type_definitions = model
-        .type_definitions
-        .iter()
-        .map(|definition| builder.build_type_definition(definition))
-        .collect::<Result<_, _>>()?;
+    builder.build_field_defaults()?;
 
     let mut function_definitions: Vec<_> = program
         .items
@@ -185,7 +181,11 @@ impl<'a> Builder<'a> {
             transfers: HashSet::new(),
             loop_base: 0,
             exit_nodes: 0,
-            type_definitions: Vec::new(),
+            type_definitions: model
+                .type_definitions
+                .iter()
+                .map(Self::type_layout)
+                .collect(),
             scopes: vec![HashMap::new()],
             next_binding_id: Cell::new(0),
             expression_bindings: RefCell::new(Vec::new()),
@@ -283,37 +283,42 @@ impl<'a> Builder<'a> {
         result
     }
 
-    fn build_type_definition(
-        &self,
-        definition: &semantic::TypeDefinition,
-    ) -> Result<TypeDefinition, Diagnostic> {
-        let bindings = HashMap::new();
-        let fields = definition
-            .fields
-            .iter()
-            .map(|field| {
-                Ok(FieldDefinition {
-                    id: FieldId(field.id.0),
-                    name: field.name.clone(),
-                    ty: ir_type(field.ty.clone()),
-                    default: field
-                        .default
-                        .as_ref()
-                        .map(|value| self.build_expr(value, Some(field.ty.clone()), &bindings))
-                        .transpose()?,
-                    span: field.span,
-                })
-            })
-            .collect::<Result<_, Diagnostic>>()?;
-
-        Ok(TypeDefinition {
+    // 定数関数の検査と評価には、各フィールドの名前、型、宣言順を使います。
+    fn type_layout(definition: &semantic::TypeDefinition) -> TypeDefinition {
+        TypeDefinition {
             generic_origin: None,
             variants: definition.variants.clone(),
             id: TypeId(definition.id.0),
             name: definition.name.clone(),
-            fields,
+            fields: definition
+                .fields
+                .iter()
+                .map(|field| FieldDefinition {
+                    id: FieldId(field.id.0),
+                    name: field.name.clone(),
+                    ty: ir_type(field.ty.clone()),
+                    default: None,
+                    span: field.span,
+                })
+                .collect(),
             span: definition.span,
-        })
+        }
+    }
+
+    // 定数評価では build_construct が省略されたフィールドの既定値だけを展開します。
+    // 全ての定数がそろうと、型定義に書かれた既定値も IR に残せます。
+    fn build_field_defaults(&mut self) -> Result<(), Diagnostic> {
+        let bindings = HashMap::new();
+        for definition in &self.model.type_definitions {
+            for field in &definition.fields {
+                if let Some(value) = &field.default {
+                    let default = self.build_expr(value, Some(field.ty.clone()), &bindings)?;
+                    self.type_definitions[definition.id.0].fields[field.id.0].default =
+                        Some(default);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn build_statements(&mut self, statements: &[ast::Stmt]) -> Result<Vec<Statement>, Diagnostic> {

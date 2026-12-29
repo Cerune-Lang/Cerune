@@ -76,6 +76,144 @@ fn string_copies_and_loop_snapshots_match_runtime_calls() {
 }
 
 #[test]
+fn record_defaults_updates_and_array_copies_match_runtime_calls() {
+    let source = r#"
+        type Reading {
+            name: string, samples: [i64; 2] = seed(BASE), scale: f32 = 1.5f32,
+            valid: bool = true, marker: i64 = runtime()
+        }
+        type Packet { reading: Reading, ratio: f64 }
+        const ROWS: [Packet; 2] = change([ORIGINAL, ORIGINAL]);
+        const ORIGINAL: Packet = make("海");
+        const CHECKED: bool = check(ROWS);
+        const fn make(name: string) -> Packet {
+            return Packet { ratio: 0.5, reading: Reading { marker: 7, name: name } };
+        }
+        const fn change(input: [Packet; 2]) -> [Packet; 2] {
+            mut rows: infer = input;
+            for (i: i64, row: Packet in input) {
+                if i == 0 { continue; }
+                old: Reading = row.reading;
+                mut samples: [i64; 2] = old.samples;
+                samples[1] = samples[0] + samples[1];
+                next: Reading = Reading { ..old, samples: samples, name: concat(old.name, "!") };
+                rows[i] = Packet { ..row, reading: next };
+            }
+            return rows;
+        }
+        const fn check(rows: [Packet; 2]) -> bool {
+            return rows[0] == ORIGINAL && rows[1] != ORIGINAL
+                && rows[1].reading.valid && rows[1].reading.scale == 1.5f32
+                && rows[1].ratio == 0.5 && rows[1].reading.marker == 7;
+        }
+        const fn seed(n: i64) -> [i64; 2] { return [n, n + 1]; }
+        const BASE: i64 = 3;
+        fn runtime() -> i64 { print("runtime"); return 0; }
+        print(ROWS[1].reading.name);
+        print(ROWS[1].reading.samples);
+        print(ORIGINAL.reading.name);
+        print(ORIGINAL.reading.samples);
+        print(CHECKED);
+        print(ROWS == change([make("海"), ORIGINAL]));
+    "#;
+    compile(source).unwrap();
+    assert_eq!(
+        run_vm(source).unwrap(),
+        "海!\n[3, 7]\n海\n[3, 4]\ntrue\ntrue\n",
+    );
+}
+
+#[test]
+fn record_default_failure_points_to_the_field_expression_only_when_selected() {
+    let declarations = r#"
+        type Cell { active: bool, n: i64 = 1 / 0 }
+        const fn cell(ok: bool) -> Cell {
+            if ok { return Cell { active: true, n: 7 }; }
+            return Cell { active: false };
+        }
+    "#;
+    let safe = format!("{declarations} const OK:Cell=cell(true); print(OK.n);");
+    assert_eq!(run_vm(&safe).unwrap(), "7\n");
+    let bad = format!("{declarations} const BAD:Cell=cell(false);");
+    let error = compile_to_ir(&bad).unwrap_err();
+    assert!(error.message().contains("division-by-zero"), "{error:?}");
+    let span = error.primary_span().unwrap();
+    assert_eq!(&bad[span.start()..span.end()], "1 / 0");
+    let Err(RunError::Execution(runtime)) =
+        run_vm(&format!("{declarations} print(cell(false).n);"))
+    else {
+        panic!("expected the same failure at runtime")
+    };
+    let fault = runtime.runtime_failure().unwrap();
+    assert_eq!(fault.code.name(), "division-by-zero");
+    assert_eq!(fault.span, span);
+}
+
+#[test]
+fn enum_payloads_in_record_arrays_match_runtime_calls() {
+    let source = r#"
+        enum Kind { Word { text: string, widths: [i64; 2] }, Empty }
+        type Token { kind: Kind }
+        const fn word(label: string) -> Kind {
+            if label == "" { return Kind::Empty {}; }
+            return Kind::Word { text: concat(label, "!"), widths: [byte_len(label), 1] };
+        }
+        const fn caption(kind: Kind) -> string {
+            return match kind {
+                Kind::Word { text: result, widths: sizes } if sizes[0] > sizes[1] => result,
+                Kind::Word { text: _, widths: _ } => "short",
+                Kind::Empty {} => "empty",
+            };
+        }
+        const TOKENS: [Token; 2] = [Token { kind: word("桜") }, Token { kind: word("") }];
+        const fn count() -> i64 { return array_len(TOKENS); }
+        const COUNT: i64 = count();
+        const LABELS: [string; 3] = [
+            caption(TOKENS[0].kind), caption(TOKENS[1].kind), caption(word("a"))
+        ];
+        print(COUNT);
+        print(LABELS);
+        print(LABELS == [caption(word("桜")), caption(word("")), caption(word("a"))]);
+    "#;
+    compile(source).unwrap();
+    assert_eq!(
+        run_vm(source).unwrap(),
+        "2\n[\"桜!\", \"empty\", \"short\"]\ntrue\n"
+    );
+}
+
+#[test]
+fn match_guard_runs_only_for_the_selected_variant_and_preserves_the_fault_span() {
+    let declarations = r#"
+        enum Rate { Sample { divisor: i64 }, Missing }
+        const fn ratio(value: Rate) -> i64 {
+            return match value {
+                Rate::Sample { divisor: d } if 12 / d >= 3 => 1,
+                Rate::Sample { divisor: _ } => 2,
+                Rate::Missing {} => 0,
+            };
+        }
+    "#;
+    let safe = format!(
+        "{declarations} const OK:i64=ratio(Rate::Missing {{}}); print(OK); print(ratio(Rate::Missing {{}}));"
+    );
+    assert_eq!(run_vm(&safe).unwrap(), "0\n0\n");
+    let bad = format!("{declarations} const BAD:i64=ratio(Rate::Sample {{divisor:0}});");
+    let error = compile_to_ir(&bad).unwrap_err();
+    assert!(error.message().contains("division-by-zero"), "{error:?}");
+    let span = error.primary_span().unwrap();
+    assert_eq!(&bad[span.start()..span.end()], "12 / d");
+    let Err(RunError::Execution(runtime)) = run_vm(&format!(
+        "{declarations} print(ratio(Rate::Sample {{divisor:0}}));"
+    )) else {
+        panic!("expected the same failure at runtime")
+    };
+    let fault = runtime.runtime_failure().unwrap();
+    assert_eq!(fault.code.name(), "division-by-zero");
+    assert_eq!(fault.span, span);
+}
+
+#[test]
 fn fixed_arrays_keep_independent_values_across_calls_and_element_writes() {
     let source = r#"
         const UPDATED: [[u8; 2]; 2] = edit(ORIGINAL, mask(true));
@@ -274,18 +412,68 @@ fn skipped_branches_and_unused_functions_are_still_checked() {
         ),
         (
             "const fn f(x:[string])->i64{return array_len(x);}",
-            "const fn requires a number, bool, string or fixed array",
+            "const fn requires fixed arrays",
             "[string]",
         ),
         (
             "const fn f(x:[i64])->i64{return array_len(x);}",
-            "const fn requires a number, bool, string or fixed array",
+            "const fn requires fixed arrays",
             "[i64]",
         ),
         (
-            r#"type Word { text:string } const WORDS:[Word;1]=[Word { text:"x" }]; const fn f()->i64{return array_len(WORDS);}"#,
-            "const fn expressions",
-            "WORDS",
+            "enum Packet { Data { bytes:[u8] }, Empty } const fn f(x:Packet)->i64{return 1;}",
+            "const fn requires fixed arrays",
+            "Packet",
+        ),
+        (
+            "enum E{On,Off} fn effect()->i64{print(1);return 2;} const fn f()->i64{return match (E::On {}) {E::On{}=>1,E::Off{}=>effect(),};}",
+            "only call another const fn",
+            "effect()",
+        ),
+        (
+            "enum E{On,Off} fn effect()->bool{print(1);return true;} const fn f()->i64{return match (E::Off {}) {E::On{} if effect()=>1,E::On{}=>2,E::Off{}=>0,};}",
+            "only call another const fn",
+            "effect()",
+        ),
+        (
+            "enum E{On,Off} const N:i64=f(); const fn f()->i64{return match (E::On {}) {E::On{}=>1,E::Off{}=>N,};}",
+            "cyclic constant",
+            "N",
+        ),
+        (
+            "type Row { data:[i64] } type Table { rows:[Row;2] } const fn f(x:Table)->i64{return 1;}",
+            "const fn requires fixed arrays",
+            "Table",
+        ),
+        (
+            "type Row { n:i64 } const fn f(borrow rows:[Row])->i64{return array_len(rows);}",
+            "const fn requires parameters passed by value",
+            "borrow",
+        ),
+        (
+            "const fn f(pair:(i64,bool))->i64{return 1;}",
+            "const fn does not support tuples",
+            "(i64,bool)",
+        ),
+        (
+            "type Cell { n:i64 } const fn f(x:[Cell;50001])->i64{return 0;}",
+            "const fn value exceeds 100000 fields and array elements",
+            "[Cell;50001]",
+        ),
+        (
+            "fn effect()->i64{print(1); return 2;} type R { n:i64=effect(), x:i64 } const fn f()->i64{if false {return (R {x:1}).n;} return 0;}",
+            "only call another const fn",
+            "effect()",
+        ),
+        (
+            "type R { n:i64=f(), x:i64 } const fn f()->i64{if false {return (R {x:1}).n;} return 0;}",
+            "cyclic constant",
+            "f()",
+        ),
+        (
+            "type R { n:i64 } fn ordinary()->R{return R {n:1};} const fn f()->i64{return if true {0} else {(R {..ordinary(), n:2}).n};}",
+            "only call another const fn",
+            "ordinary()",
         ),
         (
             "const fn f()->i64{return array_len(array_copy([1]));}",
@@ -396,6 +584,49 @@ fn constant_string_limits_count_released_concatenations_and_repeated_result_elem
     );
     let span = error.primary_span().unwrap();
     assert_eq!(&source[span.start()..span.end()], "fill(block())");
+}
+
+#[test]
+fn repeated_record_loads_count_nested_fields_during_constant_evaluation() {
+    // Row は 6 × (1 + 3) = 24 フィールド、Table は 10 × (1 + 24) = 250 フィールド。
+    // 1 周で本体と補助関数が計 4 回読み、100 周で上限の 100,000 個になります。
+    let body = r#"
+        type Cell { x: i64, y: i64, z: i64 }
+        type Row { a: Cell, b: Cell, c: Cell, d: Cell, e: Cell, f: Cell }
+        type Table {
+            a: Row, b: Row, c: Row, d: Row, e: Row,
+            f: Row, g: Row, h: Row, i: Row, j: Row
+        }
+        const CELL: Cell = Cell { x: 1, y: 2, z: 3 };
+        const ROW: Row = Row { a: CELL, b: CELL, c: CELL, d: CELL, e: CELL, f: CELL };
+        const TABLE: Table = Table {
+            a: ROW, b: ROW, c: ROW, d: ROW, e: ROW,
+            f: ROW, g: ROW, h: ROW, i: ROW, j: ROW
+        };
+        const fn copies(data: Table, n: i64) -> i64 {
+            mut i: i64 = 0;
+            while i < n {
+                snapshot: Table = data;
+                i = i + 1;
+            }
+            return i;
+        }
+    "#;
+    let source =
+        format!("{body} const N: i64 = copies(TABLE, 100); print(N); print(copies(TABLE, 101));");
+    assert_eq!(run_vm(&source).unwrap(), "100\n101\n");
+
+    let failing = format!("{body} const N: i64 = copies(TABLE, 101);");
+    let error = compile_to_ir(&failing).unwrap_err();
+    assert!(
+        error
+            .message()
+            .contains("constant evaluation exceeds 100000 record fields in copies"),
+        "{error:?}"
+    );
+    let span = error.primary_span().unwrap();
+    let start = failing.find("data;").unwrap();
+    assert_eq!((span.start(), span.end()), (start, start + "data".len()));
 }
 
 #[test]

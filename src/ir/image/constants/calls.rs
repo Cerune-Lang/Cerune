@@ -18,7 +18,7 @@ pub(in crate::ir::image) struct Declaration {
 }
 
 impl Declaration {
-    fn from_ir(f: &ir::FunctionDefinition) -> Self {
+    fn from_ir(f: &ir::FunctionDefinition, types: &[ir::TypeDefinition]) -> Self {
         use ir::{ExprKind as E, StatementKind as S};
         let mut constants = Vec::new();
         let mut calls = Vec::new();
@@ -27,26 +27,37 @@ impl Declaration {
         let mut statements = true;
         ir::visit_body(
             &f.body,
-            &mut |e| match e.kind {
-                E::Constant { id, .. } => constants.push(id),
-                E::Call { function_id, .. } => calls.push(function_id.0),
-                E::String(_)
-                | E::StringConcat { .. }
-                | E::StringByteLength { .. }
-                | E::StringByteAt { .. }
-                | E::Boolean(_)
-                | E::Integer(_)
-                | E::Float { .. }
-                | E::Variable { .. }
-                | E::Unary { .. }
-                | E::Logical { .. }
-                | E::Binary { .. }
-                | E::ConvertInteger { .. }
-                | E::ConvertNumeric { .. }
-                | E::Array(_)
-                | E::Index { .. }
-                | E::ArrayLength { .. } => {}
-                _ => expressions = false,
+            &mut |e| {
+                // Lowering can discard declarations after a return. Check the
+                // type here while the full saved expression is still available.
+                if matches!(e.ty, ir::Type::Named(_) | ir::Type::Array { .. })
+                    && (f.is_const || f.lowering.is_some())
+                {
+                    expressions &= ir::constant_records::check(&e.ty, types).is_ok();
+                }
+                match e.kind {
+                    E::Constant { id, .. } => constants.push(id),
+                    E::Call { function_id, .. } => calls.push(function_id.0),
+                    E::Construct { .. }
+                    | E::FieldAccess { .. }
+                    | E::String(_)
+                    | E::StringConcat { .. }
+                    | E::StringByteLength { .. }
+                    | E::StringByteAt { .. }
+                    | E::Boolean(_)
+                    | E::Integer(_)
+                    | E::Float { .. }
+                    | E::Variable { .. }
+                    | E::Unary { .. }
+                    | E::Logical { .. }
+                    | E::Binary { .. }
+                    | E::ConvertInteger { .. }
+                    | E::ConvertNumeric { .. }
+                    | E::Array(_)
+                    | E::Index { .. }
+                    | E::ArrayLength { .. } => {}
+                    _ => expressions = false,
+                }
             },
             &mut |s| {
                 if let S::Call { function_id, .. } = s.kind {
@@ -98,7 +109,7 @@ pub(in crate::ir::image) fn check_ir(
     let declarations = program
         .function_definitions
         .iter()
-        .map(Declaration::from_ir)
+        .map(|f| Declaration::from_ir(f, &program.type_definitions))
         .collect();
     let code = bc::lower(program).map_err(|_| "invalid constant function body")?;
     check(
@@ -107,31 +118,37 @@ pub(in crate::ir::image) fn check_ir(
         &program.type_definitions,
         declarations,
         match_helpers,
-        &ir::constant_text::functions(program),
+        &ir::constant_usage::functions(program),
     )
 }
 
-fn calculation_type(mut ty: &bc::Type) -> bool {
-    while let bc::Type::Array { element, .. } = ty {
-        ty = element;
-    }
-    matches!(
-        ty,
-        bc::Type::Integer(_) | bc::Type::F32 | bc::Type::F64 | bc::Type::Bool | bc::Type::String
-    )
+fn calculation_type(ty: &bc::Type, types: &[ir::TypeDefinition]) -> bool {
+    ir::constant_records::check(&bc::runtime_type(ty), types).is_ok()
 }
 
 // The ordinary image reader has checked operand types, jumps and slots.
 // This narrower list also excludes effects in unreachable instructions.
-fn local(op: &I) -> bool {
+fn local(op: &I, types: &[ir::TypeDefinition]) -> bool {
     match op {
-        I::ConstructArray { element, .. }
-        | I::Index { element, .. }
-        | I::ArrayLength { element, .. } => return calculation_type(element),
+        I::Construct { type_id, .. } | I::FieldGet { type_id, .. } => {
+            return calculation_type(&bc::Type::Named(*type_id), types);
+        }
+        I::ConstructArray { element, length }
+        | I::Index { element, length }
+        | I::ArrayLength { element, length } => {
+            return ir::constant_records::check(
+                &ir::Type::Array {
+                    element: Box::new(bc::runtime_type(element)),
+                    length: *length,
+                },
+                types,
+            )
+            .is_ok();
+        }
         I::ArrayCheck { path, .. } | I::ArrayAssign { path, .. } => {
             return path
                 .iter()
-                .all(|at| at.length.is_some() && calculation_type(&at.element));
+                .all(|at| at.length.is_some() && calculation_type(&at.element, types));
         }
         _ => {}
     }
@@ -184,7 +201,7 @@ pub(in crate::ir::image) fn check(
     types: &[ir::TypeDefinition],
     declarations: Vec<Declaration>,
     match_helpers: &HashSet<usize>,
-    text_functions: &[bool],
+    function_values: &[ir::constant_usage::Values],
 ) -> Result<(), &'static str> {
     let count = constants.len();
     let mut edges = vec![Vec::new(); count + declarations.len()];
@@ -192,8 +209,9 @@ pub(in crate::ir::image) fn check(
     let mut table = vec![None; declarations.len()];
     let mut compiled = Vec::new();
     for (id, declaration) in declarations.iter().enumerate() {
-        // Only the closed set checked by matches::selected may construct
-        // an enum, read its tag and access the payload during replay.
+        // A match written directly in an initializer has its own checked
+        // list of helpers. Match expressions inside a const fn follow the
+        // same dependency walk as if expressions in that function.
         if match_helpers.contains(&id) {
             if declaration.marked
                 || !declaration.constants.is_empty()
@@ -220,9 +238,9 @@ pub(in crate::ir::image) fn check(
         table[id] = Some(compiled.len());
         let f = &code.functions[id];
         if f.external.is_some()
-            || !f.slots.iter().all(|s| calculation_type(&s.ty))
+            || !f.slots.iter().all(|s| calculation_type(&s.ty, types))
             || !match &f.return_type {
-                bc::ReturnType::Value(ty) => calculation_type(ty),
+                bc::ReturnType::Value(ty) => calculation_type(ty, types),
                 bc::ReturnType::Void => matches!(
                     f.lowering,
                     Some(LoweringKind::OwnershipRetain | LoweringKind::OwnershipRelease)
@@ -232,7 +250,7 @@ pub(in crate::ir::image) fn check(
             return Err("invalid const fn signature");
         }
         let declaration = &declarations[id];
-        if !declaration.valid || !f.instructions.iter().all(|step| local(&step.kind)) {
+        if !declaration.valid || !f.instructions.iter().all(|step| local(&step.kind, types)) {
             return Err("unsupported operation in const fn");
         }
         let deps = &mut edges[count + id];
@@ -244,11 +262,16 @@ pub(in crate::ir::image) fn check(
         }
         for &to in &declaration.calls {
             let callee = code.functions.get(to).ok_or("unknown const fn")?;
+            if match_helpers.contains(&to) {
+                return Err("const fn calls an initializer match helper");
+            }
             if !declarations[to].marked
                 && !matches!(
                     callee.lowering,
                     Some(
                         LoweringKind::IfValue
+                            | LoweringKind::MatchBinding
+                            | LoweringKind::MatchSelect
                             | LoweringKind::AggregateEquality
                             | LoweringKind::OwnershipExpression
                             | LoweringKind::OwnershipReplace
@@ -275,7 +298,7 @@ pub(in crate::ir::image) fn check(
     for (index, c) in constants.iter().enumerate() {
         let mut init = c.initializer.clone();
         let mut called = false;
-        let mut calls_text = false;
+        let mut calls_managed = false;
         let mut invalid = false;
         ir::aggregates::visit_expr(&mut init, &mut |e| match &mut e.kind {
             ExprKind::Constant { id, .. } => edges[index].push((*id, e.span)),
@@ -305,7 +328,8 @@ pub(in crate::ir::image) fn check(
                 edges[index].push((count + id, e.span));
                 *function_id = ir::FunctionId(*target);
                 called |= declarations[id].marked;
-                calls_text |= text_functions[id];
+                calls_managed |= declarations[id].marked
+                    && function_values[id] != ir::constant_usage::Values::Scalars;
             }
             _ => {}
         });
@@ -317,7 +341,7 @@ pub(in crate::ir::image) fn check(
             wrappers.push((
                 c,
                 expected,
-                calls_text,
+                calls_managed,
                 builder::initializer_function(id, init.id, c.span, init),
             ));
         }
@@ -346,7 +370,7 @@ pub(in crate::ir::image) fn check(
     // Compile each initializer in isolation, as the source compiler does.
     // A concat in one initializer must not add ownership instructions to
     // array comparisons in another. Reuse the checked function table.
-    for (c, expected, calls_text, init) in wrappers {
+    for (c, expected, calls_managed, init) in wrappers {
         if !(1..=builder::STEP_LIMIT).contains(&expected) {
             return Err("invalid constant instruction count");
         }
@@ -354,7 +378,7 @@ pub(in crate::ir::image) fn check(
         program.function_definitions.push(init);
         ir::aggregates::lower_after(&mut program, first)
             .map_err(|_| "invalid constant expression")?;
-        ir::ownership::lower_initializer(&mut program, first, calls_text);
+        ir::ownership::lower_initializer(&mut program, first, calls_managed);
         let mut calculation = bc::lower(&program).map_err(|_| "invalid constant bytecode")?;
         compiled.append(&mut calculation.functions);
         calculation.functions = compiled;
@@ -364,6 +388,8 @@ pub(in crate::ir::image) fn check(
                     "constant string concatenation limit exceeded"
                 } else if error.string_result_limit {
                     "constant string result limit exceeded"
+                } else if error.record_field_limit {
+                    "constant record field limit exceeded"
                 } else if error.array_update_limit {
                     "constant array update limit exceeded"
                 } else {
