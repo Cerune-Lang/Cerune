@@ -179,3 +179,33 @@ cerune emit-c experiments/timing/string_range.ceru -o target/string-range.c
 clang -O2 target/string-range.c -o target/string-range.exe
 ./target/string-range.exe
 ```
+
+## Read eight inventory changes as integers
+
+The [benchmark](integer_fields.ceru) records the byte positions of the commas after a warehouse name and its stock changes. Both `check` and `measure` first compare each field's result from [`slice`](../../src/standard/string.ceru) followed by [`parse_i64`](../../src/standard/num.ceru) with the result from [`std:num::range::parse_i64`](../../src/standard/num_range.ceru) on the original line.
+
+```text
+東京,12,-4,7,,9x,9223372036854775808,-3,0015
+```
+
+Five entries sum to 27. The empty field and `9x` have invalid syntax. The 19-digit number exceeds the maximum `i64` value. Parsing continues after each error. Run the following commands in `experiments/timing` with a development build.
+
+```sh
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --case integer-fields
+cerune run-vm integer_fields.ceru --array-heap-limit 0 --string-heap-limit 0
+cerune run-vm integer_fields.ceru --array-heap-limit 152 --string-heap-limit 19 -- check
+cerune run-vm integer_fields.ceru -- measure
+```
+
+With no arguments the program reads the original line directly. Both that run and `check` print `{total: 27, invalid: 2, outside: 1}`. Extracting the longest field needs 152 bytes for the temporary array and 19 bytes for the string. On all four routes below, reducing either limit in the `check` command by one byte caused `allocation-limit-exceeded` inside `slice`.
+
+Each timed batch reads the same row 32 times for a total of 256 fields. The `measure` mode alternates which method runs first. After three warmups per method it prints nine pairs of nanosecond durations in the order `[slice then parse, parse in place]`. Locating the commas and checking the results take place outside the timed intervals. The table gives each column's median from a Windows x64 run of `target/debug/cerune.exe`.
+
+| Route | Slice then parse (ms) | Parse in place (ms) |
+| --- | ---: | ---: |
+| HIR | 542.02 | 330.91 |
+| MIR | 194.51 | 119.71 |
+| SSA | 258.65 | 157.11 |
+| VM | 138.12 | 79.57 |
+
+To measure the other routes, use `cerune run integer_fields.ceru -- measure`, `cerune run-mir integer_fields.ceru -- measure` or `cerune run-mir integer_fields.ceru --ssa -- measure`. The whole-string parser validates the syntax before accumulating the value. The range parser does both in one loop. The times include this difference as well as the cost of extracting the field. Changing the row length or the proportion of invalid fields can change how many bytes each method reads.

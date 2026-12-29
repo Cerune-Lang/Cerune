@@ -179,3 +179,33 @@ cerune emit-c experiments/timing/string_range.ceru -o target/string-range.c
 clang -O2 target/string-range.c -o target/string-range.exe
 ./target/string-range.exe
 ```
+
+## 入出庫の 8 欄を整数として読む
+
+[計測例](integer_fields.ceru)では、倉庫名に続く入出庫数を集計します。まずコンマの位置をバイト単位で記録します。`check` と `measure` は各欄で [`slice`](../../src/standard/string.ceru) と [`parse_i64`](../../src/standard/num.ceru) を組み合わせた結果を、元の行を [`std:num::range::parse_i64`](../../src/standard/num_range.ceru) で読んだ結果と照合します。
+
+```text
+東京,12,-4,7,,9x,9223372036854775808,-3,0015
+```
+
+5 件の合計は 27 です。空欄と `9x` は書式エラー、19 桁の数は `i64` の上限超過です。どの欄でエラーが出ても後ろの欄まで読みます。`experiments/timing` で開発版を使います。
+
+```sh
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --case integer-fields
+cerune run-vm integer_fields.ceru --array-heap-limit 0 --string-heap-limit 0
+cerune run-vm integer_fields.ceru --array-heap-limit 152 --string-heap-limit 19 -- check
+cerune run-vm integer_fields.ceru -- measure
+```
+
+引数を省くと元の行から直接読みます。この実行と `check` の出力はともに `{total: 27, invalid: 2, outside: 1}` です。最長の 19 バイトを切り出すと作業配列に 152 バイト、文字列に 19 バイト必要です。下表の 4 経路で、`check` の各上限を片方ずつ 1 バイト減らすと `slice` 内で `allocation-limit-exceeded` になりました。
+
+`measure` は 1 回につき同じ行を 32 回、計 256 欄読みます。2 方式の実行順を交互に変え、3 回ずつ慣らした後に `[切り出して読む時間, 元の行を読む時間]` をナノ秒で 9 組出力します。区切り位置の記録と結果の照合は計測の外です。表は Windows x64 の `target/debug/cerune.exe` で測った各列の中央値です。
+
+| 経路 | 切り出して読む (ms) | 元の行を読む (ms) |
+| --- | ---: | ---: |
+| HIR | 542.02 | 330.91 |
+| MIR | 194.51 | 119.71 |
+| SSA | 258.65 | 157.11 |
+| VM | 138.12 | 79.57 |
+
+他の経路では最後のコマンドを `cerune run integer_fields.ceru -- measure`、`cerune run-mir integer_fields.ceru -- measure`、`cerune run-mir integer_fields.ceru --ssa -- measure` に替えます。`std:num::parse_i64` は書式の確認後に数値を組み立て、範囲を受け取る版は両方を同じループで行います。測定値にはこの違いと、文字列を切り出す費用の両方が含まれます。行の長さや不正な欄の割合を変えると、各方法が読むバイト数も変わります。

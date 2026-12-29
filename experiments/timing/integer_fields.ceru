@@ -1,0 +1,75 @@
+import "std:env" as env;
+import "std:num" as num;
+import "std:num::range" as field;
+import "std:option" as opt;
+import "std:string" as str;
+import "std:time" as time;
+
+type Report { total: i64, invalid: i64, outside: i64 }
+
+fn read(line: string, start: i64, end: i64, direct: bool) -> num::ParseI64 {
+    if direct { return field::parse_i64(line, start, end); }
+    opt::Option::<string>::Some { value: text } = str::slice(line, start, end) else {
+        return num::ParseI64::InvalidFormat {};
+    };
+    return num::parse_i64(text);
+}
+
+fn batch(line: string, borrow edges: [i64], rows: i64, direct: bool) -> Report {
+    mut total: i64 = 0;
+    mut invalid: i64 = 0;
+    mut outside: i64 = 0;
+    for (mut row: i64 = 0; row < rows; row = row + 1) {
+        for (mut i: i64 = 1; i < array_len(edges); i = i + 1) {
+            match read(line, edges[i - 1] + 1, edges[i], direct) {
+                num::ParseI64::Value { value: n } => { total = total + n; },
+                num::ParseI64::InvalidFormat {} => { invalid = invalid + 1; },
+                num::ParseI64::OutOfRange {} => { outside = outside + 1; },
+            }
+        }
+    }
+    return Report { total: total, invalid: invalid, outside: outside };
+}
+
+fn main() -> void {
+    // A warehouse name and eight stock changes. Locate the commas once.
+    line: = "東京,12,-4,7,,9x,9223372036854775808,-3,0015";
+    mut edges: [i64; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    mut count: i64 = 0;
+    for (mut i: i64 = 0; i < byte_len(line); i = i + 1) {
+        if line[i] == 44u8 { edges[count] = i; count = count + 1; }
+    }
+    if count != array_len(edges) - 1 { print("field count mismatch"); return; }
+    edges[count] = byte_len(line);
+
+    // Without arguments, isolate the direct reader for a zero-heap run.
+    if env::arg_count() == 0 { print(batch(line, borrow edges, 1, true)); return; }
+    for (mut i: i64 = 1; i < array_len(edges); i = i + 1) {
+        start: = edges[i - 1] + 1;
+        if read(line, start, edges[i], false) != read(line, start, edges[i], true) {
+            print("field mismatch");
+            print(i);
+            return;
+        }
+    }
+    env::Argument::Value { text: mode } = env::arg(0) else { return; };
+    if mode == "check" { print(batch(line, borrow edges, 1, true)); return; }
+    if mode != "measure" { print("expected check or measure"); return; }
+
+    rows: i64 = 32;
+    expected: = Report { total: 27 * rows, invalid: 2 * rows, outside: rows };
+    for (mut i: i64 = 0; i < 12; i = i + 1) {
+        direct_first: bool = i % 2 == 0;
+        start: = time::monotonic_ns();
+        first: = batch(line, borrow edges, rows, direct_first);
+        middle: = time::monotonic_ns();
+        second: = batch(line, borrow edges, rows, !direct_first);
+        end: = time::monotonic_ns();
+        if first != expected || second != expected { print("result mismatch"); return; }
+        if start == middle || middle == end { print("too fast to measure"); return; }
+        if i >= 3 {
+            if direct_first { print([end - middle, middle - start]); }
+            else { print([middle - start, end - middle]); }
+        }
+    }
+}

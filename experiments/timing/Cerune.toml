@@ -45,3 +45,7 @@ entry = "string_join.ceru"
 [targets.string-range]
 kind = "application"
 entry = "string_range.ceru"
+
+[targets.integer-fields]
+kind = "application"
+entry = "integer_fields.ceru"

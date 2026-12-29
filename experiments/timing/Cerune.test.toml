@@ -26,3 +26,11 @@ routes = ["hir", "mir", "ssa", "vm"]
 [tests.literals.expect]
 termination = "normal"
 stdout = "120000\n"
+
+[tests.integer-fields]
+target = "integer-fields"
+args = ["check"]
+routes = ["hir", "vm"]
+[tests.integer-fields.expect]
+termination = "normal"
+stdout = "{total: 27, invalid: 2, outside: 1}\n"
