@@ -42,6 +42,11 @@ fn cli_and_library_share_images_and_replay_without_the_source_file() {
             true,
             "true\n3\n",
         ),
+        (
+            include_str!("../../examples/packet_sizes.ceru"),
+            true,
+            "[4, 4, 4, 8]\ntrue\n",
+        ),
         (wide_index.as_str(), false, "7\n"),
         (
             include_str!("../../examples/constants.ceru"),

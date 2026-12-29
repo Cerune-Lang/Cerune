@@ -1,3 +1,8 @@
+pub const PACKET_SIZES: (&str, &str) = (
+    include_str!("../../examples/packet_sizes.ceru"),
+    "[4, 4, 4, 8]\ntrue\n",
+);
+
 // 定数は既知の答えと実行時の同じ演算の両方へ照合します。
 pub const CASES: &[(&str, &str)] = &[
     (
@@ -70,4 +75,5 @@ pub const CASES: &[(&str, &str)] = &[
             "[3600, 60000, 1000000, 1000000000]\n",
         ),
     ),
+    PACKET_SIZES,
 ];

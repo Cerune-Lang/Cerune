@@ -1011,6 +1011,8 @@ Each [Luve](https://github.com/Cerune-Lang/Luve/tree/4858a6791583f1689fdff4943eb
 
 In a comparison build, repeating the name and type at every read brought the IR for `luve-evidence` to 2,260,870 bytes. Referencing declarations saved 299,950 bytes.
 
+In the [version with scoped guide search](https://github.com/Cerune-Lang/Luve/blob/f9c662ee28f328d812aac283fc0a5cfadf6d2870/README.en.md), the JSON for all three servers exceeded 2 MiB, so they used IR 49 and VM 43. In the [version with Paletta #19](https://github.com/Cerune-Lang/Luve/blob/4c96835d9c723ef32d5b9dfabc901b767adc54d1/README.en.md#save-the-server-and-check-that-it-starts-development-build), the sources for `luve` totalled 63,555 bytes excluding bundled modules, within 64 KiB. The application had 2,062 functions including helpers. Its highest VM instruction NodeId was 66,294. These values exceeded the previous limits of 2,048 functions and NodeId 65,535, so the development compiler selected IR 50 and VM 44.
+
 [Ribuné](https://github.com/Cerune-Lang/Ribune/tree/bedd5d17e3b82f3316b89f14ebe2eabb2c89a052) has 150,142 bytes in 21 user files and 10,901 bytes in five bundled modules. With 3,625 functions including generated helpers, IR 47 took 6,491,278 bytes and VM 41 took 6,556,408 bytes on Windows. The loader checks [helper calls](../../src/ir/image/functions.rs) by removing functions with no incoming calls from the graph. Any functions left at the end indicate a cycle, and loading stops before execution.
 
 ### When function counts or IDs grow

@@ -1,0 +1,23 @@
+const HEADER: i64 = 2;
+const BLOCK: i64 = 4;
+
+// ペイロードが0〜3バイトなら、ヘッダを加えても最大2ブロックです。
+const TABLE: [i64; 4] = [
+    if HEADER + 0 <= BLOCK { BLOCK } else { 2 * BLOCK },
+    if HEADER + 1 <= BLOCK { BLOCK } else { 2 * BLOCK },
+    if HEADER + 2 <= BLOCK { BLOCK } else { 2 * BLOCK },
+    if HEADER + 3 <= BLOCK { BLOCK } else { 2 * BLOCK },
+];
+
+// 実行時は必要なブロック数を切り上げ、末尾の埋め合わせを含む長さを求めます。
+fn packet_size(payload: i64) -> i64 {
+    blocks: i64 = (HEADER + payload + BLOCK - 1) / BLOCK;
+    return blocks * BLOCK;
+}
+
+print(TABLE);
+mut matches: bool = true;
+for (payload: i64, expected: i64 in TABLE) {
+    if packet_size(payload) != expected { matches = false; }
+}
+print(matches);

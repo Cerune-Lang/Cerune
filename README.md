@@ -4,7 +4,7 @@
 
 日本語 | [English](README.en.md)
 
-Ceruneは、静的型付け・IR直接実行・VM実行・複数形式へのコード生成に対応する実験用プログラミング言語です。
+Cerune は実験的な静的型付けの汎用プログラミング言語です。ソースの式がどの命令になったかをたどり、複数の実行器や生成コードで計算結果と停止位置を比べられます。
 
 [![CI](https://github.com/Cerune-Lang/Cerune/actions/workflows/ci.yml/badge.svg)](https://github.com/Cerune-Lang/Cerune/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Cerune-Lang/Cerune?label=release)](https://github.com/Cerune-Lang/Cerune/releases/latest)
@@ -12,7 +12,7 @@ Ceruneは、静的型付け・IR直接実行・VM実行・複数形式へのコ�
 [![Prebuilt: Windows, Linux, macOS](https://img.shields.io/badge/prebuilt-Windows%20%7C%20Linux%20%7C%20macOS-555)](https://github.com/Cerune-Lang/Cerune/releases/latest)
 
 [型・用途別サンプル](examples/README.md) · [言語仕様](docs/reference/language.ja.md) · [CLI](docs/reference/cli.ja.md)  
-[設計文書](docs/README.md) · [今後の計画](docs/design/language-roadmap.ja.md) · [Primerからの移行](docs/design/naming.ja.md)
+[設計文書](docs/README.md) · [実験と計測](experiments/README.md) · [今後の計画](docs/design/language-roadmap.ja.md) · [Primerからの移行](docs/design/naming.ja.md)
 
 </div>
 
@@ -99,11 +99,14 @@ print(99);
 ```sh
 cerune run examples/runtime_failures/hello_cerune.ceru
 cerune run-mir examples/runtime_failures/hello_cerune.ceru
+cerune run-mir examples/runtime_failures/hello_cerune.ceru --ssa
 cerune run-vm examples/runtime_failures/hello_cerune.ceru
 cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 ```
 
 最初に`Hello, Cerune!`と型ごとの計算結果を表示します。どの実行経路でも、使われない`unused`の加算で`integer-overflow`となり、`99`は表示されません。
+
+[標準出力・診断・記録を照合する](docs/design/runtime-diagnostics.ja.md)手順で、停止した式をたどれます。
 
 開発中は`cerune`を`cargo run --quiet --`に置き換えられます。
 
@@ -146,6 +149,8 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 | コマンド | 結果・成果物 | 用途・対象 |
 | --- | --- | --- |
+| `build ir` / `build vm` | ソースを含む保存ファイル | `--include-sources` と `-o` で保存。[対応するプログラム](docs/design/owned-routes.ja.md) |
+| `run-image ir` / `run-image vm` | 保存した命令の実行 | [元のソースと出力を比較](experiments/README.md) |
 | `build native` | 実行ファイル・生成過程・リンク記録 | Windows/Linux targetとClangパスを明示 |
 | `release native` | 配布ディレクトリ・依存条件・SHA-256 | 成功済みbuildを再生成せず梱包 |
 | `fmt` | ソース整形 | コメント保持、letの保持・表示・非表示、`--check`・明示保存 |
@@ -209,7 +214,16 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 **失敗を値で受け取る**　`import "std:runtime" as rt;` で使える `rt::attempt` は[整数演算・シフト](examples/runtime_arithmetic.ceru)、[除算](examples/runtime_capture.ceru)、[整数変換](examples/runtime_conversion.ceru)・[浮動小数点変換](examples/runtime_float.ceru)、配列の[読み取り](examples/runtime_index.ceru)・[代入](examples/runtime_assignment.ceru)・[スライス](examples/runtime_slice.ceru)の失敗理由と位置を返します。数値や[真偽値](examples/runtime_boolean.ceru)を返す式で使えます。
 
-実行ファイルの作成には `build native`、配布用の梱包には `release native` を使います。v0.12.0 では [IR や VM 命令を保存](docs/design/owned-routes.ja.md#保存したアプリの停止位置をたどる)し、`run-image` で実行できます。
+### 配布版と開発版で試せる例
+
+リポジトリのルートで、配布版は `cerune run ファイル名`、開発版は `cargo run --quiet -- run ファイル名` で実行できます。
+
+| 版 | 試すこと | 結果の見方 |
+| --- | --- | --- |
+| [v0.12.0](docs/distribution/v0.12.0-notes.ja.md) | [パケットから名前を読む](examples/packet_fields.ceru) | `binding-else` で、名前の途中とヘッダーの途中で切れた場合に異なる理由を返す |
+| 開発版 | [タプルの分解](examples/tuple_bindings.ceru)と [`if` 式](examples/value_selection.ceru) | 商と末尾の数字を一度に受け取る。容量が 0 のときは割り算を省く |
+| 開発版 | [予約と後片付け](examples/scope_exit.ceru) | 2 件目の予約に失敗して `?` で戻るときも、`defer` で 1 件目を解放する |
+| 開発版 | [名前を探す](examples/lookup_binding.ceru) | 関数に検索条件を渡し、借りた範囲の中で最後に一致した位置と値を返す |
 
 ## サンプルと開発
 

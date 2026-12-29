@@ -66,6 +66,7 @@ fn shared_success_fixtures_have_known_outputs() {
             string_cases::BYTE_LENGTH,
             u64_cases::EXAMPLE,
             u64_cases::BOUNDARIES,
+            string_cases::constant_cases::PACKET_SIZES,
         ])
     {
         let program = compile_to_ir(source).unwrap();

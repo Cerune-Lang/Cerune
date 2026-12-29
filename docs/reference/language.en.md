@@ -592,7 +592,7 @@ label: string = match value {
 
 `const LIMIT: u64 = 64 * 2;` evaluates a typed expression during compilation. Declarations belong at file scope and can be used in functions and field defaults. Forward references are allowed; cycles and dependency depths beyond 128 are diagnosed.
 
-Numbers, booleans, strings, arrays, structs, and sums are supported. Constant expressions cannot reference runtime variables or call ordinary functions. Short circuiting is preserved, while every constant is type-checked and evaluated even if unused. Evaluation failures are compilation errors.
+Constants can hold numbers, booleans, strings, fixed arrays, tuples, structs and enum values. A `match` expression or, in development builds, an `if` expression evaluates only the selected result. `&&` and `||` short-circuit. References to runtime variables and calls to ordinary functions are errors even in skipped expressions. The compiler checks and evaluates every constant, including unused ones, and reports the location of a failing expression.
 
 Constants cannot be assigned or shadowed by local bindings. Export with `pub const` and access through `alias::LIMIT`. Integer constants can also specify array type lengths; block-local declarations remain unsupported. See the [evaluation and observation contract](../design/constants.en.md) and [example](../../examples/constants.ceru).
 

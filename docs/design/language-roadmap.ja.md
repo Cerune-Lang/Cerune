@@ -14,7 +14,7 @@
 | [v0.10.0](../distribution/v0.10.0-notes.ja.md) | GPU 描画・非同期処理・通信 | 同じ命令列を CPU と GPU で描く。通信中も画面を操作し、許可、完了順、取消、時間切れを追う。 |
 | [v0.11.0](../distribution/v0.11.0-notes.ja.md) | GPU 向けコード生成・並列計算・最適化 | Cerune の式から生成した GPU 命令をたどる。CPU の計算や最適化前の結果と比べ、数値誤差を示す。 |
 | [v0.12.0](../distribution/v0.12.0-notes.ja.md) 公開済み | 開発ツール・標準ライブラリ・言語機能 | 公開キットで[7プロジェクトの9項目](ecosystem.ja.md)が Windows と Linux で通った。[CI の所要時間](ci.ja.md)も導入前後で比較した。 |
-| 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [保存した IR・VM](owned-routes.ja.md) で行入力、引数の取得、[ファイルの読取りと新規保存](owned-routes.ja.md#保存したアプリにファイル操作を許可する)を試せる。[複合値の比較](../../experiments/images/section.ceru)も再生できる。Symnexa の `apply` を[上限の 2 MiB 以内で保存](owned-routes.ja.md#大きな-ir-を保存する仕組み)できた。Sashimi の [Object](owned-routes.ja.md#列挙値の中の配列をコピーする) を読み、[Symnexa で再配置した命令と ELF](owned-routes.ja.md#標準モジュールを含めて32-kibを超える場合) を再現できた。[機械語と式の対応](owned-routes.ja.md#機械語から元の式をたどるアプリを保存する)を1,141関数のアプリでも再現できた。Paletta の検証アプリ3本を保存し、許可したコンパイラで検証を再実行できた。stelle と Tocori で[次の入力を待つ前の返信](owned-routes.ja.md#次の入力を待つ前に返信する)を確認した。[Luve の3本](owned-routes.ja.md#複数ファイルのアプリを保存する)は資料検索を拡張した版で IR 49・VM 43 を使う。[Ribuné](owned-routes.ja.md#複数ファイルのアプリを保存する) では保存した IR・VM から Windows・Linux 向けに同じアセンブリを生成できた。次は[旧版からの移行](v1-readiness.ja.md)を検証する。 |
+| 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [保存した IR・VM](owned-routes.ja.md) で行入力、引数の取得、[ファイルの読取りと新規保存](owned-routes.ja.md#保存したアプリにファイル操作を許可する)を試せる。[複合値の比較](../../experiments/images/section.ceru)も再生できる。Symnexa の `apply` を[上限の 2 MiB 以内で保存](owned-routes.ja.md#大きな-ir-を保存する仕組み)できた。Sashimi の [Object](owned-routes.ja.md#列挙値の中の配列をコピーする) を読み、[Symnexa で再配置した命令と ELF](owned-routes.ja.md#標準モジュールを含めて32-kibを超える場合) を再現できた。[機械語と式の対応](owned-routes.ja.md#機械語から元の式をたどるアプリを保存する)を1,141関数のアプリでも再現できた。Paletta の検証アプリ3本を保存し、許可したコンパイラで検証を再実行できた。stelle と Tocori で[次の入力を待つ前の返信](owned-routes.ja.md#次の入力を待つ前に返信する)を確認した。[資料検索を拡張した Luve の3本](owned-routes.ja.md#複数ファイルのアプリを保存する)は IR 49・VM 43 を使った。[Paletta #19 採用後](https://github.com/Cerune-Lang/Luve/blob/4c96835d9c723ef32d5b9dfabc901b767adc54d1/README.md#サーバーを保存して起動を確かめる開発版)は3本とも関数が 2,048 個を超え、IR 50・VM 44 を使った。`luve-exports` はソースが合計 64 KiB を超え、IR 47・VM 41 を使った。[Ribuné](owned-routes.ja.md#複数ファイルのアプリを保存する) では保存した IR・VM から Windows・Linux 向けに同じアセンブリを生成できた。次は[旧版からの移行](v1-readiness.ja.md)を検証する。 |
 | v1.0.0 目標 | 言語仕様・公開 API・互換性・信頼性 | [全 Issue の判断](issue-triage.ja.md)と実機試験を揃え、互換性を約束する範囲を公開する。正式タグと公開にはプロジェクト責任者の明示的な承認が必要。 |
 
 v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の読取りと TCP 送受信の取消](async-io.ja.md)を追えます。v0.11.0 では[配列の計算を WGSL に変換](compute.ja.md)し、CPU と照合できます。[映像2本](https://cerune.hokutaka.dev/examples/gallery/#one-star)の制作記録はギャラリーに残します。
@@ -26,7 +26,7 @@ v0.10.0 では [Waves の画素と転送時間](gpu-rendering.ja.md)、[Git の�
 | 優先する問い | 比較する例 | 次に試す用途 |
 | --- | --- | --- |
 | 複数の値を渡して取り出すには（#673） | [桁を取り出す例](../../examples/tuple_bindings.ceru)と名前付きの値を比較する。分解する式の評価回数と取り出した配列の独立性を調べる | [検索結果の位置](../../examples/line_sizes.ceru)（#671）から[文字列の分割](../../examples/split_fields.ceru)（#675）へ。改行位置だけを使う例と、両側の文字列を使う例を比べる |
-| 条件から一つの値を得るには（#105） | `if` 文と式で、条件を調べる順と実行した側を比べる | 定数に使う計算（#678） |
+| 条件から一つの値を得るには（#105） | `if` 文と式で、条件を調べる順と実行した側を比べる | [送信長を定数表と実行時の関数で比べる](../../examples/packet_sizes.ceru)。次は同じ関数で表も作る（#678） |
 | 失敗を呼出し元へ返すには（#341） | [ポート番号の読取り](../../examples/modules/port.ceru)で、`match` と `?` が返す値、停止した式、そこまでの出力を比べる | 途中までの読取り・書込み（#677） |
 | 取得済みの資源をいつ解放するか（#672） | [予約の例](scope-exit.ja.md)で2件目の取得に失敗した場合の解放順を確かめ、次の呼出しで使える容量を調べる | タスクの取消（#676）、OS のハンドル（#669） |
 

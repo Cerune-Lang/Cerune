@@ -92,11 +92,11 @@ Some integration tests require external tools or specific operating systems. You
 
 ## Verification and Technical Experiments
 
-In addition to language implementation changes, differential testing across execution routes, comparisons with semantic models, observation of generated code, and performance measurements are welcome. [Verification experiments](../experiments/README.en.md) are kept separate from ordinary executable examples.
+In addition to language implementation changes, differential testing across execution routes, comparisons with semantic models, observation of generated code, and performance measurements are welcome. When adding a directory under `experiments/`, describe its purpose and link to the directory, instructions or source from both the [English](../experiments/README.en.md) and [Japanese](../experiments/README.md) indexes. Run `node scripts/check-docs.cjs` after `git add` to check coverage.
 
 Record the target commit, operating system and architecture, tool versions, inputs and seeds (where used), reproduction steps, expected results or baselines, observed results, and verification scope. Results that contradict a hypothesis or cannot be reproduced are also useful for future work.
 
-Do not generalize verification of finite examples into a guarantee for the entire compiler. State what was actually verified. Keep detailed reproduction instructions in each experiment's README.
+State which inputs you tested and what the results establish. Put detailed steps in the experiment’s README or a design guide linked from the index.
 
 ## Documentation
 
