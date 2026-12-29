@@ -51,7 +51,7 @@ impl Builder<'_> {
                     ));
                 }
                 if function {
-                    constant_functions::scalar_expression(expr, self.model)?;
+                    constant_functions::check_expression(expr, self.model)?;
                 }
                 match &expr.kind {
                     ast::ExprKind::BorrowSlice(_) => {
@@ -96,16 +96,13 @@ impl Builder<'_> {
                     } => {
                         if let Some(index) = self.constant_indices.get(name.as_str()) {
                             references.push((count + index, expr.span));
-                        } else if function {
-                            return Err(Diagnostic::new(
-                                "const fn can only call another const fn",
-                                expr.span,
-                            ));
-                        } else if !matches!(name.as_str(), "byte_len" | "array_len" | "concat") {
-                            return Err(Diagnostic::new(
-                                "function calls are not allowed in constant expressions",
-                                expr.span,
-                            ));
+                        } else if !is_constant_builtin(name) {
+                            let reason = if function {
+                                "const fn can only call another const fn, array_len, byte_len or concat"
+                            } else {
+                                "function calls are not allowed in constant expressions"
+                            };
+                            return Err(Diagnostic::new(reason, expr.span));
                         }
                         pending.extend(arguments.iter().rev());
                     }
@@ -164,6 +161,7 @@ impl Builder<'_> {
                 self.build_constant(id, self.constant_sources[id].name_span)?;
             } else {
                 let body = self.build_function(self.constant_functions[id - count])?;
+                constant_functions::check_array_sizes(self.constant_functions[id - count], &body)?;
                 self.constant_bodies.insert(body.id, body);
             }
         }
@@ -233,7 +231,7 @@ impl Builder<'_> {
             };
             let has_calls = constant_functions::attach(&mut program, &self.constant_bodies)?;
             super::super::aggregates::lower(&mut program)?;
-            super::super::ownership::lower(&mut program, Default::default());
+            super::super::ownership::lower_initializer(&mut program, 0, false);
             let bytecode = crate::bytecode::lower(&program)?;
             let (evaluated, evaluation_steps) = if has_calls {
                 let (value, steps) = crate::vm::evaluate_constant_with_limit(
@@ -249,6 +247,18 @@ impl Builder<'_> {
                     let reason = match &error.cause {
                         Some(e) => crate::runtime::FailureCode::from_vm(e.kind())
                             .map_or_else(|| format!("{:?}", e.kind()), |code| code.name().into()),
+                        None if error.string_result_limit => format!(
+                            "strings in the constant result exceed {} bytes in total",
+                            crate::vm::CONSTANT_STRING_RESULT_LIMIT
+                        ),
+                        None if error.string_concat_limit => format!(
+                            "constant string concatenations exceed {} bytes",
+                            crate::vm::CONSTANT_STRING_CONCAT_LIMIT
+                        ),
+                        None if error.array_update_limit => format!(
+                            "constant array updates exceed {} element slots",
+                            crate::vm::CONSTANT_ARRAY_UPDATE_LIMIT
+                        ),
                         None => format!(
                             "constant evaluation exceeds {} instructions",
                             constant_functions::STEP_LIMIT

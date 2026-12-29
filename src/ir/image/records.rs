@@ -96,6 +96,34 @@ impl Record {
         self.fields.iter().map(|f| f.ty)
     }
 
+    // A copy of scalar fields and fixed rows begins with one borrow. Count
+    // the projections and string retains preceding its first row loop.
+    pub(super) fn fixed_copy_prefix(&self) -> Option<(usize, usize)> {
+        if self.variants.is_some() {
+            return None;
+        }
+        let mut first = None;
+        let mut retains = 0;
+        let mut rows = 0;
+        for (i, ty) in self.field_types().enumerate() {
+            match ty {
+                ValueType::Scalar(s) => {
+                    if first.is_none() && s == Scalar::String {
+                        retains += 1;
+                    }
+                }
+                ValueType::Array(a) if a.element.dynamic_row() => {
+                    first.get_or_insert(i);
+                    rows += 1;
+                }
+                _ => return None,
+            }
+        }
+        // A single row following plain projections uses the standalone check.
+        let first = first?;
+        (rows > 1 || retains > 0).then_some((first, retains))
+    }
+
     pub(super) fn default_span(&self, id: usize) -> Option<&SourceRange> {
         self.fields.get(id)?.default.as_ref()
     }
@@ -128,6 +156,13 @@ pub(super) fn check_unpack(
 }
 
 impl ValueType {
+    // A fixed string array uses the same tag guard as a single string.
+    // Its manager must visit every element of the selected field.
+    fn enum_strings(self) -> bool {
+        self == Scalar::String.into()
+            || matches!(self, Self::Array(a) if Self::from(a.element) == Scalar::String.into())
+    }
+
     fn dynamic_field(self) -> bool {
         matches!(self, Self::Dynamic { .. })
             || matches!(self, Self::Array(a) if a.element.dynamic_row())
@@ -348,12 +383,14 @@ pub(super) enum Data {
     ValueSelection,
     ConstantOperations,
     ConstantFunctions,
+    MatchArguments,
+    TextFunctions,
 }
 
 impl Data {
     pub(super) fn with_functions(self, has_const_fn: bool) -> Self {
         if has_const_fn {
-            Self::ConstantFunctions
+            self.max(Self::ConstantFunctions)
         } else {
             self
         }
@@ -364,6 +401,9 @@ impl Data {
         entry: &str,
         imports: &[sources::ImportedFile],
     ) -> Self {
+        if constants.iter().any(|c| c.match_expression.is_some()) {
+            return Self::MatchArguments;
+        }
         if constants.iter().any(|c| c.evaluation_steps.is_some()) {
             return Self::ConstantFunctions;
         }
@@ -467,7 +507,7 @@ impl Data {
             && owned();
         let required = if records
             .iter()
-            .any(|r| r.variants.is_some() && r.field_types().any(|t| t == Scalar::String.into()))
+            .any(|r| r.variants.is_some() && r.field_types().any(ValueType::enum_strings))
             && owned
         {
             self.max(Self::Utf8)
@@ -484,6 +524,8 @@ impl Data {
             Self::Clock => Some((IR_CLOCK, VM_CLOCK)),
             Self::ProcessSessions => Some((IR_PROCESS_SESSIONS, VM_PROCESS_SESSIONS)),
             Self::ValueSelection => Some((IR_VALUE_SELECTION, VM_VALUE_SELECTION)),
+            Self::MatchArguments => Some((IR_MATCH_ARGUMENTS, VM_MATCH_ARGUMENTS)),
+            Self::TextFunctions => Some((IR_TEXT_FUNCTIONS, VM_TEXT_FUNCTIONS)),
             Self::ConstantFunctions => Some((IR_CONSTANT_FUNCTIONS, VM_CONSTANT_FUNCTIONS)),
             Self::ConstantOperations => Some((IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
@@ -525,6 +567,9 @@ pub(super) fn program_arrays(
     layouts: Option<&[Layout]>,
     mut data: Data,
 ) -> Result<Data, &'static str> {
+    if crate::ir::constant_text::any(program) {
+        data = Data::TextFunctions;
+    }
     let mut check = |ty: &Type, display: bool| -> Result<(), &'static str> {
         if matches!(ty, Type::Array { .. } | Type::DynamicArray { .. }) {
             let ty = ValueType::from_ir(ty)?;
@@ -633,12 +678,9 @@ pub(super) fn check_ownership(records: &[Record], layouts: &[Layout]) -> Result<
     for (def, layout) in records.iter().zip(layouts) {
         if def.variants.is_some()
             && layout.managed_fields.iter().any(|&i| {
-                !matches!(
-                    def.fields[i].ty,
-                    ValueType::Scalar(Scalar::String)
-                        | ValueType::Dynamic { .. }
-                        | ValueType::Record { .. }
-                )
+                let ty = def.fields[i].ty;
+                !ty.enum_strings()
+                    && !matches!(ty, ValueType::Dynamic { .. } | ValueType::Record { .. })
             })
         {
             return Err("unsupported managed field in enum payload");

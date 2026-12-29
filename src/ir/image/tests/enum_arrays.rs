@@ -1,6 +1,100 @@
 use super::*;
 use serde_json::json;
 
+const FIXED_STRINGS: &str = r#"enum E { Some { names:[string;2] },None }
+    v:=E::Some{names:[concat("a","b"),"B"]};copy:=v;print(copy);"#;
+
+#[test]
+fn fixed_string_payload_releases_the_copy_between_calls() {
+    let (mut ir, mut vm) = images(
+        r#"enum E{Some{names:[string;2]},None}
+        fn show()->void {
+            mut v:=E::Some{names:[concat("a","b"),concat("c","d")]};
+            copy:=v; v=E::None{}; print(copy); print(v);
+        }
+        show(); show();"#,
+    );
+    // The second call fits only if both strings from the first call were freed.
+    for image in [&mut ir, &mut vm] {
+        image["string_heap_limit"] = json!(4);
+    }
+    let ir = load_ir(serde_json::to_vec(&ir).unwrap().as_slice()).unwrap();
+    let vm = load_vm(serde_json::to_vec(&vm).unwrap().as_slice()).unwrap();
+    let output = "Some{names: [\"ab\", \"cd\"]}\nNone{}\n".repeat(2);
+    assert_eq!(ir_executor::run(ir.program()).unwrap(), output);
+    assert_eq!(crate::run_bytecode(vm.program()).unwrap(), output);
+}
+
+#[test]
+fn fixed_string_payload_managers_check_the_tag_and_visit_both_elements() {
+    let (ir, vm) = images(FIXED_STRINGS);
+    assert_eq!(ir["format_version"], IR_UTF8);
+    assert_eq!(vm["vm_format_version"], VM_UTF8);
+    for (action, wrong, pc) in [("retain", "release", 9), ("release", "retain", 11)] {
+        let manager = ir["functions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|f| {
+                f["signature"]["helper"] == action && f["body"][0]["op"].get("if").is_some()
+            })
+            .unwrap();
+        let branch = format!("/functions/{manager}/body/0/op/if");
+        let steps = format!("/functions/{manager}/body/instructions");
+        let child = &ir.pointer(&branch).unwrap()["then_body"][0]["op"]["call"]["id"];
+        let traversal = format!("/functions/{child}/body/0/op/for");
+        let array_steps = format!("/functions/{child}/body/instructions");
+        // Starting at 1 skips the first retain or the last release. Both
+        // changes are in bounds, as is swapping retain with release.
+        let item = format!("{traversal}/body/0/op");
+        let element = &ir.pointer(&item).unwrap()[action];
+        assert_eq!(
+            vm.pointer(&format!("{array_steps}/{pc}/op")).unwrap(),
+            action
+        );
+        reject_edits(
+            &ir,
+            &[
+                (
+                    &format!("{branch}/condition/op/binary/operands/1/op/i64"),
+                    json!(1),
+                ),
+                (&format!("{branch}/then_body"), json!([])),
+                (
+                    &format!("{traversal}/initializer/op/bind/value/op/i64"),
+                    json!(1),
+                ),
+                (&item, json!({(wrong): element})),
+            ],
+        );
+        reject_edits(
+            &vm,
+            &[
+                (&format!("{steps}/2/op/i64"), json!(1)),
+                (&format!("{steps}/4/op/jump_if_false"), json!(5)),
+                (&format!("{array_steps}/0/op/i64"), json!(1)),
+                (&format!("{array_steps}/{pc}/op"), json!(wrong)),
+            ],
+        );
+    }
+}
+
+#[test]
+fn fixed_string_payload_requires_empty_strings_in_the_inactive_variant() {
+    // concat enables ownership lowering. Neither element of Some.names
+    // can carry data when the tag selects None.
+    let (ir, vm) = images(
+        r#"enum E { Some { names:[string;2] },None }
+        v:=E::None{};copy:=v;print(concat("a","b"));"#,
+    );
+    for (statement, pc) in [(1, 2), (3, 6)] {
+        let ir_text = format!("/functions/0/body/{statement}/op/bind/value/op/string");
+        let vm_text = format!("/functions/0/body/instructions/{pc}/op/string");
+        reject_edits(&ir, &[(&ir_text, json!("x"))]);
+        reject_edits(&vm, &[(&vm_text, json!("x"))]);
+    }
+}
+
 const COPY: &str = "enum Result{Bytes{data:[u8]},Missing} x: = Result::Bytes{data:array_copy([6u8,8u8])};y: = x;print(y);print(x);";
 
 const GROUP: &str = r#"enum Row { Bytes{xs:[u8]}, Empty }
@@ -243,6 +337,12 @@ array_reserve(rows,1);
 print(array_try_push(rows,row));
 print(array_try_push(rows,row));print(rows);"#;
 
+const PUSH_FIXED: &str = r#"type Row { head:[i64;1], tail:[i64;1], values:[i64] }
+row:=Row{head:[7], tail:[8], values:array_copy([1])};
+mut rows:[Row]=array_repeat::<Row>(row,0);
+array_reserve(rows,1);
+print(array_try_push(rows,row));print(array_try_push(rows,row));print(rows);"#;
+
 #[test]
 fn saved_rows_preserve_push_capacity_and_parameter_values() {
     use crate::runtime::array_heap::count_array_ops;
@@ -256,6 +356,10 @@ fn saved_rows_preserve_push_capacity_and_parameter_values() {
             array_reserve(rows,1);
             print(array_try_push(rows,row));print(rows);"#,
             "true\n[{values: [1, 2]}]\n",
+        ),
+        (
+            PUSH_FIXED,
+            "true\nfalse\n[{head: [7], tail: [8], values: [1]}]\n",
         ),
         (
             PUSH_RECORD,
@@ -294,6 +398,25 @@ fn inactive_rows_require_zero_fields_and_empty_inner_and_outer_ranges() {
             &[(&format!("{body}/instructions/{pc}/2/i64"), json!(1))],
         );
     }
+}
+
+#[test]
+fn pushed_record_preserves_distinct_fixed_fields_of_the_same_type() {
+    let (ir, vm) = images(PUSH_FIXED);
+    // Swapping the two reads still type-checks and keeps every reference count.
+    let path = "/entry/top_level/6/op/if/then_body/8/op/bind/value/op/construct/fields";
+    let mut fields = ir.pointer(path).unwrap().clone();
+    let (head, tail) = fields.as_array_mut().unwrap().split_at_mut(1);
+    std::mem::swap(
+        &mut head[0]["value"]["op"]["read"],
+        &mut tail[0]["value"]["op"]["read"],
+    );
+    reject_edits(&ir, &[(path, fields)]);
+
+    let mut ops = vm["entry"]["instructions"].clone();
+    let (head, tail) = ops.as_array_mut().unwrap().split_at_mut(77);
+    std::mem::swap(&mut head[76]["op"], &mut tail[0]["op"]);
+    reject_edits(&vm, &[("/entry/instructions", ops)]);
 }
 
 #[test]

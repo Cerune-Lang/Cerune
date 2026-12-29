@@ -595,7 +595,7 @@ label: string = match value {
 
 Constants can hold numbers, booleans, strings, fixed arrays, tuples, structs and enum values. A `match` expression or, in development builds, an `if` expression evaluates only the selected result. `&&` and `||` short-circuit. References to runtime variables and calls to ordinary functions are errors even in skipped expressions. The compiler checks and evaluates every constant, including unused ones, and reports the location of a failing expression.
 
-Constants cannot be assigned or shadowed by local bindings. Export with `pub const` and access through `alias::LIMIT`. Integer constants can also specify array type lengths; block-local declarations remain unsupported. See the [evaluation and observation contract](../design/constants.en.md) and [example](../../examples/constants.ceru).
+Declare constants at file scope. Each declaration fixes the value, and local bindings must use other names. Use `pub const` to export a constant and `alias::LIMIT` to read it in another file. Integer constants can also specify array lengths. See [how the compiler evaluates constants](../design/constants.en.md) and the [example](../../examples/constants.ceru).
 
 ### Calling a function in a constant initializer (development builds)
 
@@ -610,9 +610,24 @@ print(blocks(9) == COUNT);
 
 When a constant initializer calls a `const fn`, the compiler evaluates arguments from left to right and computes the return value. Here `COUNT` becomes 3, so the array holds three elements. The last line calls the same function at runtime and prints `true`. Use `pub const fn` to export a function.
 
-Parameters, results and local variables can hold integers, floating-point numbers and `bool` values. The body can use arithmetic, local assignments, branches, loops and calls to other `const fn` functions. The compiler checks all branches for I/O, external calls and cycles through constants or functions.
+The argument to `blocks` can also be [an integer selected by matching an enum value](../design/owned-routes.en.md#pass-the-selected-integer-to-a-constant-function).
 
-An initializer containing function calls has a limit of 100,000 instructions per constant, including its callees. Use `emit-ir` to inspect the computed value and instruction count. See the [packet size example](../../examples/packet_sizes.ceru) and [diagnostics](../design/constants.en.md).
+Parameters, results and local variables can hold integers, floating-point numbers, `bool`, `string` and fixed arrays of these types. The body can use arithmetic, local assignments, branches, loops and calls to other `const fn` functions. The compiler checks all branches for I/O, external calls and cycles through constants or functions.
+
+The following example uses `concat` to join the station name and the measurement for each of two packet labels.
+
+```cerune
+const fn packet_label(kind: string) -> string {
+    return concat("東京\0", kind);
+}
+const LABELS: [string; 2] = [packet_label("気温"), packet_label("風")];
+print(byte_len(LABELS[1])); // 10
+print(LABELS[1] == "東京\0風"); // true
+```
+
+`byte_len` counts six bytes for `東京`, one for NUL and three for `風`. The `==` and `!=` operators compare all bytes, including those after NUL. In the [full example](../../experiments/images/packet_labels.ceru), a constant function takes a `[string; 2]` array, updates a copy and returns it.
+
+An initializer that calls a `const fn` can execute up to 100,000 instructions per constant, including its callees. The total bytes produced by `concat` in constant functions and the total string bytes in the final value each have a 64 MiB limit. Use `emit-ir` to inspect the computed value and instruction count. See the [packet size example](../../examples/packet_sizes.ceru) and [how the compiler counts instructions and bytes](../design/constants.en.md#how-much-work-can-one-initializer-perform).
 
 ### Standard module constants
 

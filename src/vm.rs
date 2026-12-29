@@ -676,14 +676,22 @@ pub(crate) struct ConstantEvalError {
     pub(crate) source_function_id: usize,
     pub(crate) instruction_index: usize,
     pub(crate) call_sites: Vec<InstructionOrigin>,
-    /// 命令数の上限で停止したときは None です。
+    pub(crate) array_update_limit: bool,
+    pub(crate) string_concat_limit: bool,
+    pub(crate) string_result_limit: bool,
+    /// 定数計算の上限で停止したときは None です。
     pub(crate) cause: Option<VmError>,
 }
 
 // 通常の実行では () を使い、命令を数える処理をコンパイル時に取り除きます。
 trait StepCounter {
     #[inline(always)]
-    fn step(&mut self) -> bool {
+    fn step(
+        &mut self,
+        _instruction: &InstructionKind,
+        _current: &Activation<'_>,
+        _parents: &[Activation<'_>],
+    ) -> bool {
         true
     }
     fn stopped(&mut self, _program: &BytecodeProgram, _active: &[Activation<'_>], _pc: usize) {}
@@ -691,8 +699,20 @@ trait StepCounter {
 
 impl StepCounter for () {}
 
+// Each indexed write may have to copy every row on its path. Count the
+// slots even when Rc happens to own the row exclusively.
+pub(crate) const CONSTANT_ARRAY_UPDATE_LIMIT: usize = 100_000;
+
+/// 一つの初期式から呼び出した定数関数が concat で作る UTF-8 バイト数の合計です。
+pub(crate) const CONSTANT_STRING_CONCAT_LIMIT: u64 = crate::ir::DEFAULT_STRING_HEAP_LIMIT;
+/// 一つの初期式の結果を保存するときにコピーする UTF-8 バイト数の合計です。
+pub(crate) const CONSTANT_STRING_RESULT_LIMIT: u64 = crate::ir::DEFAULT_STRING_HEAP_LIMIT;
+
 #[derive(Default)]
 struct ConstantSteps {
+    updated_slots: usize,
+    remaining_concat_bytes: Option<u64>,
+    remaining_result_bytes: Option<u64>,
     limit: usize,
     taken: usize,
     stopped: Option<(usize, usize)>,
@@ -701,9 +721,49 @@ struct ConstantSteps {
 }
 
 impl StepCounter for &mut ConstantSteps {
-    fn step(&mut self) -> bool {
+    fn step(
+        &mut self,
+        instruction: &InstructionKind,
+        current: &Activation<'_>,
+        parents: &[Activation<'_>],
+    ) -> bool {
         if self.taken == self.limit {
             return false;
+        }
+        match (instruction, current.stack.as_slice()) {
+            (InstructionKind::ArrayAssign { path, .. }, _) => {
+                for access in path {
+                    self.updated_slots = self
+                        .updated_slots
+                        .saturating_add(access.length.unwrap_or(0));
+                    if self.updated_slots > CONSTANT_ARRAY_UPDATE_LIMIT {
+                        return false;
+                    }
+                }
+            }
+            // 定数関数から呼ぶ補助関数も caller を引き継ぎます。初期式に直接
+            // 書いた concat には従来どおりヒープと命令数の上限が適用されます。
+            (InstructionKind::StringConcat, [.., Value::String(left), Value::String(right)])
+                if current.caller.is_some() =>
+            {
+                self.remaining_concat_bytes = self
+                    .remaining_concat_bytes
+                    .and_then(|n| n.checked_sub(left.len() as u64))
+                    .and_then(|n| n.checked_sub(right.len() as u64));
+                if self.remaining_concat_bytes.is_none() {
+                    return false;
+                }
+            }
+            // 最後の Return の後で freeze が結果をコピーします。
+            (InstructionKind::Return { has_value: true }, [value]) if parents.is_empty() => {
+                self.remaining_result_bytes = self
+                    .remaining_result_bytes
+                    .and_then(|n| string_heap::remaining_frozen_bytes(n, value));
+                if self.remaining_result_bytes.is_none() {
+                    return false;
+                }
+            }
+            _ => {}
         }
         self.taken += 1;
         true
@@ -741,8 +801,26 @@ pub(crate) fn evaluate_constant_at(
     function: usize,
     limit: usize,
 ) -> Result<(Value, usize), Box<ConstantEvalError>> {
+    evaluate_constant_with_limits(
+        program,
+        function,
+        limit,
+        CONSTANT_STRING_CONCAT_LIMIT,
+        CONSTANT_STRING_RESULT_LIMIT,
+    )
+}
+
+fn evaluate_constant_with_limits(
+    program: &BytecodeProgram,
+    function: usize,
+    limit: usize,
+    concat_limit: u64,
+    result_limit: u64,
+) -> Result<(Value, usize), Box<ConstantEvalError>> {
     let mut steps = ConstantSteps {
         limit,
+        remaining_concat_bytes: Some(concat_limit),
+        remaining_result_bytes: Some(result_limit),
         source_function_id: function,
         ..Default::default()
     };
@@ -761,6 +839,9 @@ pub(crate) fn evaluate_constant_at(
         };
     Err(Box::new(ConstantEvalError {
         steps: steps.taken,
+        array_update_limit: steps.updated_slots > CONSTANT_ARRAY_UPDATE_LIMIT,
+        string_concat_limit: steps.remaining_concat_bytes.is_none(),
+        string_result_limit: steps.remaining_result_bytes.is_none(),
         function_id,
         source_function_id: steps.source_function_id,
         instruction_index,
@@ -1156,18 +1237,18 @@ fn execute_until_event(
     let instructions = activation.instructions;
     let slot_info = activation.slot_info;
     let return_type = &activation.return_type;
-    let stack = &mut activation.stack;
-    let slots = &mut activation.slots;
-    let initializers = &mut activation.initializers;
     let mut pc = activation.pc;
     loop {
         let instruction = instructions
             .get(pc)
             .ok_or_else(|| VmError::new(VmErrorKind::InstructionOutOfBounds, pc))?;
-        if !input.steps.step() {
+        if !input.steps.step(&instruction.kind, activation, parents) {
             return Ok(FrameEvent::StepLimit(pc));
         }
 
+        let stack = &mut activation.stack;
+        let slots = &mut activation.slots;
+        let initializers = &mut activation.initializers;
         stack
             .try_reserve(1)
             .map_err(|_| VmError::new(VmErrorKind::AllocationFailed, pc))?;
@@ -2336,9 +2417,11 @@ fn execute_until_event(
         pc += 1;
     }
 
-    if !stack.is_empty() {
+    if !activation.stack.is_empty() {
         return Err(VmError::new(
-            VmErrorKind::UnusedStackValues { count: stack.len() },
+            VmErrorKind::UnusedStackValues {
+                count: activation.stack.len(),
+            },
             pc,
         ));
     }
@@ -3247,6 +3330,102 @@ mod tests {
             [program.functions[1].instructions[1].origin]
         );
         assert_eq!(error.cause.unwrap().kind(), VmErrorKind::DivisionByZero);
+    }
+
+    #[test]
+    fn constant_concat_counts_utf8_across_calls_even_after_release() {
+        let mut program = compile_to_bytecode(
+            r#"fn unused() -> i64 { return 0; }
+               fn start() -> i64 { return size() + size(); }
+               fn size() -> i64 {
+                   return if true { byte_len(concat("桜", "!")) } else { 0 };
+               }
+               print(start());"#,
+        )
+        .unwrap();
+        // 呼び出しごとに 4 バイトを作って解放するので、同時に使うのは 4 バイトです。
+        program.string_heap_limit = 4;
+        let (value, steps) =
+            super::evaluate_constant_with_limits(&program, 1, 1_000, 8, 0).unwrap();
+        assert!(matches!(value, Value::Integer(8, IntegerType::I64)));
+        assert_eq!(
+            super::evaluate_constant_at(&program, 1, steps).unwrap().1,
+            steps
+        );
+        let error = super::evaluate_constant_with_limits(&program, 1, steps, 7, 0).unwrap_err();
+        assert!(error.string_concat_limit);
+        assert!(!error.string_result_limit && !error.array_update_limit && error.cause.is_none());
+        assert_eq!(error.source_function_id, 2);
+        assert_eq!(error.call_sites.len(), 1);
+        let helper = &program.functions[error.function_id];
+        assert!(helper.lowering.is_some());
+        assert!(matches!(
+            helper.instructions[error.instruction_index].kind,
+            InstructionKind::StringConcat
+        ));
+
+        let stopped =
+            super::evaluate_constant_with_limits(&program, 1, error.steps, 7, 0).unwrap_err();
+        assert_eq!(stopped.instruction_index, error.instruction_index);
+        assert_eq!(stopped.function_id, error.function_id);
+        assert!(!stopped.string_concat_limit && stopped.cause.is_none());
+        assert_eq!(run(&program).unwrap(), "8\n");
+
+        program.string_heap_limit = 3;
+        let heap = super::evaluate_constant_with_limits(&program, 1, steps, 8, 0).unwrap_err();
+        assert!(!heap.string_concat_limit && !heap.string_result_limit);
+        assert_eq!(
+            heap.cause.unwrap().kind(),
+            VmErrorKind::AllocationLimitExceeded
+        );
+    }
+
+    #[test]
+    fn constant_concat_in_an_initializer_keeps_the_earlier_limits() {
+        let program = compile_to_bytecode(
+            r#"fn start() -> i64 {
+                   return inc(byte_len(concat("a", "b"))) +
+                       if true { byte_len(concat("c", "d")) } else { 0 };
+               }
+               fn inc(n: i64) -> i64 { return n + 1; }"#,
+        )
+        .unwrap();
+        let (value, steps) =
+            super::evaluate_constant_with_limits(&program, 0, 1_000, 0, 0).unwrap();
+        assert!(matches!(value, Value::Integer(5, IntegerType::I64)));
+        assert_eq!(
+            super::evaluate_constant_with_limit(&program, steps)
+                .unwrap()
+                .1,
+            steps
+        );
+    }
+
+    #[test]
+    fn constant_result_counts_each_copy_of_a_shared_row_before_freezing() {
+        let program = compile_to_bytecode(
+            r#"type Report { rows: [[string; 2]; 2], note: string }
+               fn start() -> Report {
+                   words: [string; 2] = pair("桜");
+                   return Report { rows: [words, words], note: "ok" };
+               }
+               fn pair(word: string) -> [string; 2] { return [word, word]; }"#,
+        )
+        .unwrap();
+        // 最後の結果に「桜」が 4 個と「ok」が 1 個あり、3 × 4 + 2 バイトです。
+        let (value, steps) =
+            super::evaluate_constant_with_limits(&program, 0, 1_000, 0, 14).unwrap();
+        assert!(matches!(value, Value::Aggregate { .. }));
+        let error = super::evaluate_constant_with_limits(&program, 0, steps, 0, 13).unwrap_err();
+        assert!(error.string_result_limit);
+        assert!(!error.string_concat_limit && !error.array_update_limit && error.cause.is_none());
+        assert_eq!(error.steps, steps - 1);
+        assert_eq!(error.function_id, 0);
+        assert!(error.call_sites.is_empty());
+        assert!(matches!(
+            program.functions[0].instructions[error.instruction_index].kind,
+            InstructionKind::Return { has_value: true }
+        ));
     }
 
     #[test]

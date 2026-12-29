@@ -283,6 +283,8 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_TEXT_FUNCTIONS => super::IR_TEXT_FUNCTIONS,
+        super::VM_MATCH_ARGUMENTS => super::IR_MATCH_ARGUMENTS,
         super::VM_CONSTANT_FUNCTIONS => super::IR_CONSTANT_FUNCTIONS,
         super::VM_CONSTANT_OPERATIONS => super::IR_CONSTANT_OPERATIONS,
         super::VM_TUPLES => super::IR_TUPLES,
@@ -384,12 +386,58 @@ impl VmImage {
     }
 
     // Scan every type operand, including unreachable instructions.
+    fn text_functions(&self) -> Vec<bool> {
+        if !self.functions.iter().any(|f| f.is_const) {
+            return vec![false; self.functions.len()];
+        }
+        let text = |ty: ValueType| crate::ir::string_usage::contains_string(&ty.ir());
+        let mut calls = Vec::new();
+        let flags = self
+            .functions
+            .iter()
+            .enumerate()
+            .map(|(id, f)| {
+                let mut uses_text =
+                    f.result.is_some_and(text) || f.body.slots.iter().any(|s| text(s.ty));
+                for step in &f.body.instructions {
+                    match step.op {
+                        Op::Call { function, .. } => calls.push((id, function)),
+                        Op::Array(a) | Op::Index(a) | Op::Length(a) => {
+                            uses_text |= text(ValueType::Array(a))
+                        }
+                        Op::String(_)
+                        | Op::Concat
+                        | Op::Retain
+                        | Op::Release
+                        | Op::ByteLength
+                        | Op::ByteAt
+                        | Op::StringIndex
+                        | Op::StringEqual
+                        | Op::StringNotEqual => uses_text = true,
+                        _ => {}
+                    }
+                }
+                uses_text
+            })
+            .collect();
+        crate::ir::constant_text::propagate(flags, calls)
+    }
+
     fn data_version(
         &self,
         layouts: Option<&[records::Layout]>,
+        text_functions: &[bool],
     ) -> Result<Option<u16>, &'static str> {
         let mut data = records::Data::new(&self.constants, &self.source_text, &self.imports)
             .with_functions(self.functions.iter().any(|f| f.is_const));
+        if self
+            .functions
+            .iter()
+            .zip(text_functions)
+            .any(|(f, &text)| f.is_const && text)
+        {
+            data = records::Data::TextFunctions;
+        }
         // Flush and clock reads need their own encodings even when the
         // program has no owned values. Neither implies ownership lowering.
         for step in std::iter::once(&self.entry)
@@ -1360,7 +1408,8 @@ fn save_vm_from(
             &program.type_definitions,
         )?,
     };
-    let data = image.data_version(None)?;
+    let text_functions = image.text_functions();
+    let data = image.data_version(None, &text_functions)?;
     image.vm_format_version = if data < Some(super::VM_VALUE_SELECTION)
         && image
             .constant_threshold(prior_vm_capacity(data))
@@ -1421,7 +1470,7 @@ fn save_vm_from(
         if bytes.len() > super::MAX_BYTES {
             return Err("image too large".into());
         }
-        verify::program(&image)?;
+        verify::program(&image, &text_functions)?;
         image.vm_format_version = if image.vm_format_version == super::VM_MULTI_FILE {
             super::VM_DENSE_PROJECT
         } else {
@@ -1434,7 +1483,7 @@ fn save_vm_from(
         return Err("image too large".into());
     }
     // Verify the program with its original ID limits before packing the slots.
-    verify::program(&image)?;
+    verify::program(&image, &text_functions)?;
     if oversized {
         drop(bytes);
         image.vm_format_version = super::VM_ORDERED_SLOTS;
@@ -1538,7 +1587,9 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         image.array_heap_limit,
         image.call_depth_limit,
     )?;
-    let (layouts, data_version) = verify::program(&image).map_err(VmSaveError::message)?;
+    let text_functions = image.text_functions();
+    let (layouts, data_version) =
+        verify::program(&image, &text_functions).map_err(VmSaveError::message)?;
     let check_constants = match image.vm_format_version {
         super::VM_EXPANDED_IDS => image.constant_threshold(prior_vm_capacity(data_version)),
         super::VM_LARGE
@@ -1581,9 +1632,10 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         &image.records,
         &layouts,
     )?;
-    constants::check_initializers(&vm_constants, &image.records, |id, site, root| {
-        verify::constant_match(image.functions.get(id)?, &image.records, site, root)
-    })?;
+    let match_helpers =
+        constants::check_initializers(&vm_constants, &image.records, |id, site, root| {
+            verify::constant_match(image.functions.get(id)?, &image.records, site, root)
+        })?;
     if check_constants.is_some_and(|limit| !constants_reach(&vm_constants, limit)) {
         return Err("VM format exceeds the required capacity");
     }
@@ -1614,10 +1666,22 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     let mut functions = Vec::new();
     for f in image.functions {
         if image.vm_format_version >= super::VM_CONSTANT_FUNCTIONS {
-            declarations.push((
-                f.is_const,
-                f.body.constant_uses.iter().map(|&(_, id, _)| id).collect(),
-            ));
+            let mut calls = Vec::new();
+            let mut valid = !f.body.slots.iter().any(|s| s.borrowed);
+            for step in &f.body.instructions {
+                match step.op {
+                    Op::Call { function, .. } => calls.push(function),
+                    // Only ownership helpers introduce borrowed locals.
+                    Op::Borrow(_) if f.helper != Some(Helper::Expression) => valid = false,
+                    _ => {}
+                }
+            }
+            declarations.push(constants::calls::Declaration {
+                marked: f.is_const,
+                constants: f.body.constant_uses.iter().map(|&(_, id, _)| id).collect(),
+                calls,
+                valid,
+            });
         }
         let source = f
             .declaration
@@ -1673,7 +1737,14 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         array_heap_limit: image.array_heap_limit,
     };
     if image.vm_format_version >= super::VM_CONSTANT_FUNCTIONS {
-        constants::calls::check(&vm_constants, &program, &definitions, declarations)?;
+        constants::calls::check(
+            &vm_constants,
+            &program,
+            &definitions,
+            declarations,
+            &match_helpers,
+            &text_functions,
+        )?;
     } else if vm_constants.iter().any(|c| c.evaluation_steps.is_some()) {
         return Err("constant calls require VM format 58");
     }

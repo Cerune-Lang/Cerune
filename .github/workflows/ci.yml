@@ -382,8 +382,9 @@ jobs:
         include:
           - suite: core
             timeout: 15
+            serial_test: sqlite
             tests: >-
-              --features sqlite --test sqlite --lib --test modules --test tcp_client --test borrowed_slices --test product_updates --test constants --test sums
+              --features sqlite --lib --test modules --test tcp_client --test borrowed_slices --test product_updates --test constants --test sums
               --test array_length --test array_iteration --test constant_array_lengths
               --test generic_functions --test truncating_conversions --test rounding_conversions
               --test aggregate_values --test std_string --test string_concat --test ir_executor --test mir_executor
@@ -538,8 +539,16 @@ jobs:
           if ('${{ matrix.suite }}' -eq 'qbe') {
             $testArgs += @('--', '--include-ignored')
           }
-          cargo test @testArgs 2>&1 | Tee-Object "target/windows-${{ matrix.suite }}.log"
-          exit $LASTEXITCODE
+          $log = "target/windows-${{ matrix.suite }}.log"
+          cargo test @testArgs 2>&1 | Tee-Object -FilePath $log
+          $testExit = $LASTEXITCODE
+          # Reduce concurrent database writes while TCP peers wait for replies.
+          $serialTest = '${{ matrix.serial_test }}'
+          if ($serialTest) {
+            cargo test --features sqlite --test $serialTest -- --test-threads=1 2>&1 | Tee-Object -FilePath $log -Append
+            if ($testExit -eq 0) { $testExit = $LASTEXITCODE }
+          }
+          exit $testExit
         env:
           CERUNE_TEST_COUNTER_RECEIPT: target/counter-distribution.json
           CERUNE_TEST_TRACE: "1"

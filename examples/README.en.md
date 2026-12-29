@@ -192,6 +192,7 @@ Ordinary integer overflow stops execution. [wrapping.ceru](wrapping.ceru) detect
 | [constants.ceru](constants.ceru) | u64 limits, strings, f32/struct/array constants, independent copies, and short circuiting |
 | [standard_constants.ceru](standard_constants.ceru) | Use standard constants to calculate the angle of a second hand and the storage for one minute of readings |
 | [packet_sizes.ceru](packet_sizes.ceru) | Use `const fn` in a development build to round packet sizes up to multiples of four and check the table with the same function at runtime |
+| [packet_offsets.ceru](packet_offsets.ceru) | In a development build, pass four packet sizes by value to a `const fn`. The returned array holds four starting offsets and the total byte count. |
 | [modules/constants.ceru](modules/constants.ceru) | Import public settings computed using a private calibration constant |
 
 ### Product update expressions
@@ -319,6 +320,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `constants.ceru` | Starts with `128 → 18446744073709551615 → 9` (string byte length). Updating an array copy to `99` leaves both struct constants at `10`. IR shows initializers and evaluated values |
 | `standard_constants.ceru` | `30 → half turn → 480` ASCII “30” means 30 seconds. The hand turns halfway around the dial, and one `f64` angle per second takes 480 bytes per minute. |
 | `packet_sizes.ceru` | `[4, 4, 4, 8] → true`. A 3-byte payload brings the total to 5 bytes, so 3 bytes of padding make 8. At runtime, `packet_size` agrees with all four entries in `TABLE`. |
+| `packet_offsets.ceru` | `[0, 4, 8, 12, 20] → true → [0, 4, 12, 16, 24] → [4, 4, 4, 8]`. The runtime calculation matches `OFFSETS`. Increasing the second packet from 4 to 8 bytes in a copy raises the total from 20 to 24 bytes. The last line shows the original `SIZES`. |
 | `product_update.ceru` | Original/updated sequence: `9223372036854775808 / 9223372036854775809`; array element: `10 / 99` |
 | `product_update_order.ceru` | Starts with `base → default → replacement → 2`. Defaults run only when creating the base, never on updates or copies |
 | `function_arguments.ceru` | Starts with `引数の評価順`, `1` through `7`, then `28` |

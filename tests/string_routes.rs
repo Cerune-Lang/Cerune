@@ -71,10 +71,11 @@ fn run_success(command: &mut Command) -> Vec<u8> {
 }
 
 fn cases() -> Vec<(&'static str, String)> {
-    cases_with(
-        string_cases::generic_cases::all()
-            .chain(std::iter::once(&string_cases::constant_cases::PACKET_SIZES)),
-    )
+    cases_with(string_cases::generic_cases::all().chain(&[
+        string_cases::constant_cases::PACKET_SIZES,
+        string_cases::constant_cases::PACKET_OFFSETS,
+        string_cases::constant_cases::PACKET_LABELS,
+    ]))
 }
 
 fn cases_with(

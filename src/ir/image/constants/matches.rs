@@ -35,7 +35,7 @@ pub(super) fn selected(
     span: Span,
     records: &[records::Record],
     seen: &mut HashSet<usize>,
-    read: impl Fn(usize, &SourceRange, &SourceRange) -> Option<Part>,
+    mut read: impl FnMut(usize, &SourceRange, &SourceRange) -> Option<Part>,
 ) -> Result<i64, &'static str> {
     let range = SourceRange::encode(span)?;
     let mut part = |(id, site): Link| {

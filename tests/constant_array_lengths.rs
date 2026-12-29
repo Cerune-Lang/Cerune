@@ -63,6 +63,90 @@ fn const_fn_lengths_resolve_helpers_and_constants_before_generic_instantiation()
 }
 
 #[test]
+fn const_fn_length_counts_utf8_bytes_across_string_helpers_and_named_arrays() {
+    let source = r#"
+        type Packet { bytes: [u8; SIZE] }
+        const SIZE: i64 = size(labels("桜"));
+        const fn size(words: [string; COUNT]) -> i64 {
+            mut text: string = "";
+            for (word: string in words) { text = concat(text, word); }
+            return if text == "桜\0" { byte_len(text) } else { 1 };
+        }
+        const fn labels(first: string) -> [string; COUNT] {
+            return [first, END];
+        }
+        const END: string = "\0";
+        const COUNT: i64 = 2;
+        fn last<const N: i64>(bytes: [u8; N]) -> u8 { return bytes[N - 1]; }
+        packet: Packet = Packet { bytes: [230, 161, 156, 0] };
+        print(array_len(packet.bytes));
+        print(last::<SIZE>(packet.bytes));
+        print(size(labels("桜")));
+    "#;
+    compile(source).unwrap();
+    assert_eq!(run_vm(source).unwrap(), "4\n0\n4\n");
+}
+
+#[test]
+fn const_fn_length_resolves_array_types_and_calls_in_assignment_indices() {
+    let source = r#"
+        type Output { data: [bool; N] }
+        const N: i64 = sizes([0, 1])[1];
+        const fn sizes(input: [i64; WIDTH]) -> [i64; WIDTH] {
+            mut result: [i64; WIDTH] = input;
+            result[pick([INDEX, 0])] = array_len(result) + EXTRA[0];
+            return result;
+        }
+        const fn pick(indices: [i64; 2]) -> i64 { return indices[0]; }
+        const INDEX: i64 = 1;
+        const EXTRA: [i64; 1] = [1];
+        const WIDTH: i64 = 2;
+        fn last<const M: i64>(v: [bool; M]) -> bool { return v[M - 1]; }
+        out: Output = Output { data: [false, false, true] };
+        print(N);
+        print(last::<N>(out.data));
+    "#;
+    compile(source).unwrap();
+    assert_eq!(run_vm(source).unwrap(), "3\ntrue\n");
+    let ir = compile_to_ir(source).unwrap();
+    let width = ir
+        .constant_definitions
+        .iter()
+        .find(|c| c.name == "WIDTH")
+        .unwrap();
+    let uses: Vec<_> = width.array_length_uses.iter().map(|s| s.start()).collect();
+    let expected: Vec<_> = source
+        .match_indices("WIDTH")
+        .take(3)
+        .map(|(start, _)| start)
+        .collect();
+    assert_eq!(uses, expected);
+}
+
+#[test]
+fn const_fn_length_follows_for_in_source_element_type_and_body() {
+    let source = r#"
+        type Output { data: [bool; N] }
+        const N: i64 = count();
+        const fn count() -> i64 {
+            mut total: i64 = 0;
+            for (row: [bool; WIDTH] in flags()) {
+                for (flag: infer in row) {
+                    if flag { total = total + STEP; }
+                }
+            }
+            return total;
+        }
+        const fn flags() -> [[bool; 2]; 2] { return [[true, false], [true, true]]; }
+        const WIDTH: i64 = 2;
+        const STEP: i64 = 1;
+        out: Output = Output { data: [false, false, true] };
+        print(array_len(out.data));
+    "#;
+    assert_eq!(run_vm(source).unwrap(), "3\n");
+}
+
+#[test]
 fn const_fn_packs_two_label_tables_with_the_same_precomputed_bit_width() {
     use cerune_lang::{ir::ExprKind, ir_executor, runtime::trace::Event};
 
@@ -111,6 +195,51 @@ fn const_fn_length_dependencies_include_unselected_branches_and_limit_depth() {
         (
             "const fn size()->i64{return ordinary();} fn ordinary()->i64{return 2;}",
             "const fn",
+            "ordinary()",
+        ),
+        (
+            "const fn size()->i64{if false {values:[i64;N]=[1];} return 2;}",
+            "cyclic",
+            "N",
+        ),
+        (
+            "const fn size()->i64{return array_len(make());} const fn make()->[i64;N]{return [1];}",
+            "cyclic",
+            "N",
+        ),
+        (
+            "const fn size()->i64{return read([1]);} const fn read(v:[i64;N])->i64{return v[0];}",
+            "cyclic",
+            "N",
+        ),
+        (
+            "const fn size()->i64{mut a:infer=[[1]]; if false {a[0][N]=1;} return 2;}",
+            "cyclic",
+            "N",
+        ),
+        (
+            "const fn size()->i64{mut a:infer=[1]; if false {a[ordinary()]=1;} return 2;} fn ordinary()->i64{return 0;}",
+            "const fn",
+            "ordinary()",
+        ),
+        (
+            "const fn size()->i64{if false {for (row:[i64;N] in [[1]]) {}} return 1;}",
+            "cyclic",
+            "N",
+        ),
+        (
+            "const fn size()->i64{if false {for (n:infer in [N]) {}} return 1;}",
+            "cyclic",
+            "N",
+        ),
+        (
+            r#"const fn size()->i64{return byte_len(if true {"ok"} else {concat("!",text())});} const fn text()->string{return if N==2 {"x"} else {""};}"#,
+            "cyclic",
+            "N",
+        ),
+        (
+            r#"const fn size()->i64{if false {return byte_len(concat("x",ordinary()));} return 2;} fn ordinary()->string{return "y";}"#,
+            "only call another const fn",
             "ordinary()",
         ),
         ("const fn size()->i64{return 0;}", "greater than zero", "N"),

@@ -21,6 +21,7 @@ fn retains(op: &Op, functions: &[Procedure]) -> bool {
 pub(super) fn check(
     b: &Body,
     functions: &[Procedure],
+    records: &[records::Record],
     copies: &mut Copies,
 ) -> Result<(), &'static str> {
     let mut writes = 0;
@@ -47,7 +48,7 @@ pub(super) fn check(
         if matches!(op, Op::OpenSlot) {
             push(b, &ops, pc, &ends, functions, copies)?;
         } else if matches!(op, Op::Store(_)) {
-            fixed_rows(b, &ops, pc, &ends, copies)?;
+            fixed_rows(b, &ops, pc, &ends, records, copies)?;
         }
     }
     if writes != 0 {
@@ -299,6 +300,7 @@ fn fixed_rows(
     ops: &[&Op],
     seed: usize,
     ends: &[Option<usize>],
+    records: &[records::Record],
     copies: &mut Copies,
 ) -> Result<(), &'static str> {
     let Op::Store(dst) = ops[seed] else {
@@ -317,10 +319,115 @@ fn fixed_rows(
     {
         return Ok(());
     }
+    if let [.., Op::Load(_), Op::Field { record, .. }] = &ops[..seed]
+        && let Some((fields, retains)) = records::get(records, *record)?.fixed_copy_prefix()
+    {
+        // Borrow, three instructions per projection, two per string retain.
+        let start = seed
+            .checked_sub(3 + fields * 3 + retains * 2)
+            .ok_or("missing VM fixed record copy source")?;
+        return fixed_record(b, ops, start, *record, &records[*record], ends, copies);
+    }
     let start = fixed_source(b, &ops[..seed], slot.ty)?;
     let mut allowed = Vec::new();
     let exit = fixed_loop(b, ops, seed, ends, copies, &mut allowed)?;
     reject_incoming(ops, start..exit, &allowed)
+}
+
+// A single record borrow supplies all fields. Check both projection order
+// and the constructor loads even when two fields have identical row types.
+fn fixed_record(
+    b: &Body,
+    ops: &[&Op],
+    start: usize,
+    record: usize,
+    definition: &records::Record,
+    ends: &[Option<usize>],
+    copies: &mut Copies,
+) -> Result<(), &'static str> {
+    let Op::Borrow(src) = ops[start] else {
+        return Err("missing VM fixed record borrow");
+    };
+    let ty = ValueType::Record { record };
+    let temporary = |slot: usize, expected: ValueType, mutable: bool| {
+        b.slots.get(slot).is_some_and(|s| {
+            s.ty == expected && s.mutable == mutable && records::temporary(&s.name)
+        })
+    };
+    if !temporary(*src, ty, false) {
+        return Err("wrong VM fixed record source");
+    }
+    let mut next = start + 1;
+    let mut operands = Vec::new();
+    let mut allowed = Vec::new();
+    for (index, field_ty) in definition.field_types().enumerate() {
+        let [
+            Op::Load(base),
+            Op::Field {
+                record: owner,
+                field,
+            },
+            Op::Store(slot),
+            ..,
+        ] = &ops[next..]
+        else {
+            return Err("missing VM fixed record field");
+        };
+        if base != src
+            || *owner != record
+            || *field != index
+            || !temporary(*slot, field_ty, matches!(field_ty, ValueType::Array(_)))
+        {
+            return Err("wrong VM fixed record field source");
+        }
+        next += 3;
+        match field_ty {
+            ValueType::Array(_) => {
+                next = fixed_loop(b, ops, next - 1, ends, copies, &mut allowed)?;
+            }
+            ValueType::Scalar(Scalar::String) => {
+                if !matches!(&ops[next..], [Op::Load(s), Op::Retain, ..] if s == slot) {
+                    return Err("missing VM fixed record string retain");
+                }
+                next += 2;
+            }
+            _ => {}
+        }
+        operands.push(*slot);
+    }
+    for expected in &operands {
+        if !matches!(ops.get(next), Some(Op::Load(s)) if s == expected) {
+            return Err("wrong VM fixed record operand");
+        }
+        next += 1;
+    }
+    let [
+        Op::Construct {
+            record: owner,
+            has_base: false,
+            fields,
+        },
+        Op::Store(dst),
+        ..,
+    ] = &ops[next..]
+    else {
+        return Err("missing VM fixed record constructor");
+    };
+    if *owner != record
+        || fields.len() != operands.len()
+        || !temporary(*dst, ty, false)
+        || fields.iter().enumerate().any(
+            |(i, field)| !matches!(field, FieldSlot::Generated { generated } if *generated == i),
+        )
+    {
+        return Err("invalid VM fixed record constructor");
+    }
+    let end = next + 2;
+    let span = |pc: usize| b.instructions[pc].origin.as_ref().map(|(_, range)| range);
+    if span(start).is_none() || (start..end).any(|pc| span(pc) != span(start)) {
+        return Err("inconsistent VM fixed record origin");
+    }
+    reject_incoming(ops, start..end, &allowed)
 }
 
 // Each nested loop drops one fixed dimension. Only its parent can enter
@@ -481,16 +588,14 @@ fn push_record(
         }
         let value = match rest {
             [Op::Store(slot), tail @ ..] => {
-                let Some(ValueType::Scalar(kind)) = temporary(*slot) else {
-                    return Err("invalid VM push scalar");
-                };
-                steps = if kind == Scalar::String {
-                    match tail {
+                steps = match temporary(*slot) {
+                    Some(ValueType::Scalar(Scalar::String)) => match tail {
                         [Op::Load(s), Op::Retain, more @ ..] if s == slot => more,
                         _ => return Err("missing VM push string retain"),
-                    }
-                } else {
-                    tail
+                    },
+                    Some(ValueType::Scalar(_)) => tail,
+                    Some(ValueType::Array(a)) if a.element.plain_values() => tail,
+                    _ => return Err("invalid VM push field value"),
                 };
                 *slot
             }

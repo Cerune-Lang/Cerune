@@ -49,7 +49,9 @@ New tests/*.rs target
       Check inventory → Run jobs → ci-gate checks every group for success
 ```
 
-For example, `native` covers Native object generation. The SQLite tests that commit a write before replying over TCP run in `cross-io` after the other links in that job have finished. On Windows these SQLite tests run one at a time.
+For example, `native` covers Native object generation. Tests that use Native output to write to SQLite and reply over TCP run in `cross-io` after the other links in that job have finished. On Windows, `cross-io` and `core` each run the `sqlite` tests one at a time to reduce overlapping writes to different databases on the same runner.
+
+In the [packet storage test](../../tests/sqlite/project.rs), the app receives four bytes, completes `INSERT` and `COMMIT`, then sends the same four bytes back. In a Windows `core` run after [PR #750](https://github.com/Cerune-Lang/Cerune/pull/750) merged, the test peer timed out waiting for the reply (error 10060). The serial run keeps the [five-second exchange deadline](../../src/project/tcp_fixture.rs) and checks the reply, the division-by-zero location, standard output before the stop and the rows in `packets`.
 
 1. Assign the target in the [workflow](../../.github/workflows/ci.yml). Add any new top-level job to `ci-gate.needs` too.
 2. Run the checks below. The Linux sanitizer, Windows QBE and macOS WAT suites repeat selected tests with specific tools or instrumentation.

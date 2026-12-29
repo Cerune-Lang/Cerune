@@ -129,6 +129,8 @@ fn value_cases() -> Vec<(String, String)> {
                 u64_cases::EXAMPLE,
                 u64_cases::BOUNDARIES,
                 string_cases::constant_cases::PACKET_SIZES,
+                string_cases::constant_cases::PACKET_OFFSETS,
+                string_cases::constant_cases::PACKET_LABELS,
                 string_cases::BYTE_LENGTH,
             ]
             .iter(),

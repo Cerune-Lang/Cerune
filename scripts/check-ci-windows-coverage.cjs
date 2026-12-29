@@ -43,10 +43,10 @@ for (const name of [...excluded, ...qbeOnly]) {
 const expected = all.filter(name => !excluded.includes(name) && !qbeOnly.includes(name)).sort();
 const repository = path.resolve(__dirname, '..');
 const workflow = fs.readFileSync(path.join(repository, '.github/workflows/ci.yml'), 'utf8');
-const windows = workflow.split(/^  windows-backends:\s*$/m)[1];
+const windows = workflow.split(/^  windows-backends:\s*$/m)[1]?.split(/^  \S/m)[0];
 assert.ok(windows, 'windows-backends job is missing');
 const entries = [...windows.matchAll(
-  /^          - suite: ([\w-]+)\r?\n            timeout: (\d+)\r?\n            tests: >-\r?\n((?:              [^\r\n]+\r?\n)+)/gm
+  /^          - suite: ([\w-]+)\r?\n            timeout: (\d+)\r?\n(?:            serial_test: (\w+)\r?\n)?            tests: >-\r?\n((?:              [^\r\n]+\r?\n)+)/gm
 )];
 const suites = ['core', 'ssa-replay', 'c-llvm', 'native', 'wat', 'cross-io', 'cross-runtime', 'qbe'];
 assert.deepEqual(entries.map((entry) => entry[1]).sort(), suites.sort(), 'unexpected Windows suites');
@@ -56,7 +56,7 @@ let libCount = 0;
 const qbeExpected = ['qbe_windows', 'qbe_output', 'dynamic_arrays', 'explicit_flush', 'stdin_routes'];
 let qbeTests = [];
 for (const entry of entries) {
-  const [_, suite, timeout, body] = entry;
+  const [_, suite, timeout, serialTest, body] = entry;
   assert.ok(Number(timeout) > 0, `missing timeout: ${suite}`);
   const tokens = body.trim().split(/\s+/);
   const features = [];
@@ -81,8 +81,14 @@ for (const entry of entries) {
     assert.deepEqual(tokens, ['--features', 'sqlite', '--test', 'ssa_executor']);
   }
   assert.deepEqual(features, ['core', 'ssa-replay'].includes(suite) ? ['sqlite'] : [], `unexpected Cargo features in ${suite}`);
-  if (suite === 'core') assert.ok(tokens.some((token, i) => token === '--test' && tokens[i + 1] === 'sqlite'), 'core must run the SQLite tests');
+  assert.equal(serialTest, suite === 'core' ? 'sqlite' : undefined, `unexpected serial test in ${suite}`);
+  if (serialTest) assigned.push(serialTest);
 }
+assert.match(windows, /\$serialTest = '\$\{\{ matrix\.serial_test \}\}'\r?\n +if \(\$serialTest\) \{/,
+  'only suites with a serial test should run the extra Cargo command');
+const runs = [...windows.matchAll(/^ +cargo test (.*(?:@testArgs|\$serialTest).*) 2>&1 \| Tee-Object /gm)];
+assert.deepEqual(runs.map(run => run[1]), ['@testArgs', '--features sqlite --test $serialTest -- --test-threads=1'],
+  'only the SQLite target should run with a single test thread');
 assert.equal(libCount, 1, '--lib must be assigned exactly once');
 assert.deepEqual(qbeTests.sort(), qbeExpected.sort(), 'QBE suite coverage changed');
 assert.ok(qbeOnly.every(name => qbeTests.includes(name)), 'QBE-only targets lost coverage');

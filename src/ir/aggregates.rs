@@ -80,7 +80,20 @@ pub(super) fn lower_after(
             has_match |= matches!(e.kind, ExprKind::Let { .. });
         });
         if has_match {
-            visit_expr(&mut c.initializer, &mut lower);
+            visit_expr(&mut c.initializer, &mut |e| {
+                // Leave outer if expressions and array comparisons in the
+                // initializer for replay. Only match needs saved helpers.
+                if matches!(
+                    e.kind,
+                    ExprKind::Let { .. }
+                        | ExprKind::Conditional {
+                            syntax: crate::source::SelectionSyntax::Match,
+                            ..
+                        }
+                ) {
+                    lower(e);
+                }
+            });
         }
     }
     visit_executable(program, &mut lower, &mut |_| {});

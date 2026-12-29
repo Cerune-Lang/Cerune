@@ -54,8 +54,26 @@ impl Copies {
                         let (seed, prior) = body[..i]
                             .split_last()
                             .ok_or("missing fixed row copy source")?;
-                        fixed_source(prior, seed)?;
-                        fixed_rows(seed, s, pending, self)?;
+                        if let S::Binding { value, .. } = &seed.kind
+                            && let E::FieldAccess { type_id, .. } = &value.kind
+                            && let Some((fields, retains)) =
+                                records::get(records, type_id.0)?.fixed_copy_prefix()
+                        {
+                            let start = prior
+                                .len()
+                                .checked_sub(1 + fields + retains)
+                                .ok_or("missing fixed record copy source")?;
+                            fixed_record(
+                                &body[start..],
+                                *type_id,
+                                &records[type_id.0],
+                                pending,
+                                self,
+                            )?;
+                        } else {
+                            fixed_source(prior, seed)?;
+                            fixed_rows(seed, s, pending, self)?;
+                        }
                     }
                     self.block(items, records, layouts, pending)?;
                 }
@@ -177,6 +195,107 @@ impl Copies {
         }
         Ok(())
     }
+}
+
+// Every field comes from the same borrow. A row loop finishes before the
+// next projection, and the constructor consumes those exact temporaries.
+fn fixed_record(
+    body: &[Statement],
+    record: crate::ir::TypeId,
+    definition: &records::Record,
+    pending: &mut HashSet<NodeId>,
+    plan: &mut Copies,
+) -> Check {
+    let (read, mut rest) = body.split_first().ok_or("missing fixed record copy")?;
+    let (source, input) = binding(read, true)?;
+    let span = read.span;
+    if input.ty != Type::Named(record)
+        || input.span != span
+        || !matches!(&read.kind, S::Binding { name, .. } if records::temporary(name))
+    {
+        return Err("wrong fixed record copy source");
+    }
+    let mut values = Vec::new();
+    for (index, ty) in definition.field_types().enumerate() {
+        let (select, tail) = rest.split_first().ok_or("missing fixed record field")?;
+        rest = tail;
+        let S::Binding {
+            id,
+            value,
+            name,
+            mutable,
+            borrowed: false,
+            ..
+        } = &select.kind
+        else {
+            return Err("missing fixed record field binding");
+        };
+        if !records::temporary(name)
+            || *mutable != matches!(ty, ValueType::Array(_))
+            || !matches!(&value.kind, E::FieldAccess { base, type_id, field_id, .. }
+                if variable(base) == Some(source.0)
+                    && *type_id == record && field_id.0 == index)
+        {
+            return Err("wrong fixed record field source");
+        }
+        match ty {
+            ValueType::Array(_) => {
+                let (cycle, tail) = rest.split_first().ok_or("missing fixed record row loop")?;
+                fixed_rows(select, cycle, pending, plan)?;
+                rest = tail;
+            }
+            ValueType::Scalar(Scalar::String) => {
+                let (retain, tail) = rest.split_first().ok_or("missing fixed record retain")?;
+                if !matches!(&retain.kind, S::StringManage { retain: true, value }
+                        if variable(value) == Some(id.0))
+                {
+                    return Err("wrong fixed record string retain");
+                }
+                rest = tail;
+            }
+            _ => {}
+        }
+        values.push(*id);
+    }
+    let finish = rest.first().ok_or("missing fixed record constructor")?;
+    let (_, result) = binding(finish, false)?;
+    let E::Construct {
+        type_id,
+        base: None,
+        fields,
+        ..
+    } = &result.kind
+    else {
+        return Err("missing fixed record constructor");
+    };
+    // All generated operations, including the allocation in each loop,
+    // report the original record expression on failure.
+    let mut expressions = true;
+    let mut statements = true;
+    crate::ir::visit_body(
+        &body[1..=body.len() - rest.len()],
+        &mut |e| expressions &= e.span == span,
+        &mut |s| statements &= s.span == span,
+    );
+    if !expressions || !statements {
+        return Err("inconsistent fixed record origin");
+    }
+    if *type_id != record
+        || !matches!(&finish.kind, S::Binding { name, .. } if records::temporary(name))
+        || fields.len() != values.len()
+        || fields
+            .iter()
+            .zip(values)
+            .enumerate()
+            .any(|(index, (field, value))| {
+                field.id.0 != index
+                    || variable(&field.value) != Some(value.0)
+                    || field.origin != (crate::ir::FieldValueOrigin::Generated { span })
+            })
+    {
+        return Err("wrong fixed record constructor operands");
+    }
+    Ok(())
 }
 
 fn fixed_source(prior: &[Statement], seed: &Statement) -> Check {
@@ -367,6 +486,7 @@ pub(super) fn pushed_record(
                 id
             }
             Type::Integer(_) | Type::Bool | Type::F32 | Type::F64 => id,
+            Type::Array { element, .. } if Element::from_ir(element)?.plain_values() => id,
             _ => return Err("unsupported push record field"),
         };
         if variable(&field.value) != Some(copied.0) {
