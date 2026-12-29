@@ -1,0 +1,90 @@
+import "std:env" as env;
+import "std:num::format" as fmt;
+import "std:option" as opt;
+import "std:string" as str;
+import "std:time" as time;
+
+// Slice one digit and prepend it to the digits already written.
+fn digit(index: i64) -> string {
+    opt::Option::<string>::Some { value: text } = str::slice("0123456789", index, index + 1) else {
+        return "";
+    };
+    return text;
+}
+
+fn by_digit(value: i64) -> string {
+    mut n: i64 = value;
+    mut text: string = "";
+    while n >= 10 {
+        text = concat(digit(n % 10), text);
+        n = n / 10;
+    }
+    return concat(digit(n), text);
+}
+
+// Sixteen consecutive 19-digit IDs, ending at the largest i64.
+fn batch(use_format: bool) -> [string; 16] {
+    mut results: [string; 16] = ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""];
+    for (mut i: i64 = 0; i < array_len(results); i = i + 1) {
+        id: i64 = 9223372036854775792 + i;
+        results[i] = if use_format { fmt::decimal_i64(id) } else { by_digit(id) };
+    }
+    return results;
+}
+
+fn agree(first: [string; 16], second: [string; 16]) -> bool {
+    return first == second && first[0] == "9223372036854775792" && first[15] == "9223372036854775807";
+}
+
+fn bytes(borrow results: [string]) -> i64 {
+    mut total: i64 = 0;
+    for (text: string in borrow results) { total = total + byte_len(text); }
+    return total;
+}
+
+fn main() -> void {
+    mut check_only: bool = false;
+    match env::arg(0) {
+        env::Argument::Value { text: mode } => {
+            if mode != "check" || env::arg_count() != 1 {
+                print("usage: integer-format [check]");
+                return;
+            }
+            check_only = true;
+        },
+        env::Argument::Missing {} => {},
+    }
+    for (mut i: i64 = 0; i < 3; i = i + 1) {
+        digits: = batch(false);
+        formatted: = batch(true);
+        if !agree(digits, formatted) {
+            print("result mismatch");
+            return;
+        }
+        if check_only || i == 2 {
+            if !check_only { print("bytes per batch [slice + concat, decimal_i64]"); }
+            print([bytes(borrow digits), bytes(borrow formatted)]);
+            if check_only { return; }
+        }
+    }
+
+    print("ns per batch [slice + concat, decimal_i64]");
+    for (mut i: i64 = 0; i < 10; i = i + 1) {
+        format_first: bool = i % 2 == 1;
+        format_second: bool = !format_first;
+        start: = time::monotonic_ns();
+        first: = batch(format_first);
+        middle: = time::monotonic_ns();
+        second: = batch(format_second);
+        end: = time::monotonic_ns();
+        if !agree(first, second) {
+            print("result mismatch");
+            return;
+        }
+        if format_first {
+            print([end - middle, middle - start]);
+        } else {
+            print([middle - start, end - middle]);
+        }
+    }
+}

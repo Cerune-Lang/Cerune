@@ -298,6 +298,53 @@ pub(super) fn cases() -> Vec<(ir::Program, Vec<&'static str>, String)> {
         }
     }
     cases.push((order, vec![], "text\nindex\n65\n".into()));
+    // Read decimal input, then print its canonical spelling and hex digits.
+    // The host computes the expected strings independently of Cerune's print.
+    let text = [
+        "0",
+        "-0",
+        "000015",
+        "16",
+        "255",
+        "256",
+        "-9223372036854775808",
+        "9223372036854775807",
+        "9223372036854775808",
+        "18446744073709551615",
+    ];
+    let formatted = format!(
+        r#"import "std:num::format" as fmt;
+           import "std:num" as num;
+           inputs: [string; {}] = {:?};
+           for (s: string in inputs) {{
+               match num::parse_i64(s) {{
+                   num::ParseI64::Value {{ value: n }} => {{ print(fmt::decimal_i64(n)); }},
+                   num::ParseI64::OutOfRange {{}} => {{}},
+                   num::ParseI64::InvalidFormat {{}} => {{ print("invalid"); }},
+               }}
+               match num::parse_u64(s) {{
+                   num::ParseU64::Value {{ value: n }} => {{
+                       print(fmt::decimal_u64(n));
+                       print(fmt::hex_u64(n));
+                   }},
+                   num::ParseU64::OutOfRange {{}} => {{}},
+                   num::ParseU64::InvalidFormat {{}} => {{ print("invalid"); }},
+               }}
+           }}"#,
+        text.len(),
+        text
+    );
+    let mut output = String::new();
+    for s in text {
+        let value = s.parse::<i128>().unwrap();
+        if let Ok(n) = i64::try_from(value) {
+            output.push_str(&format!("{n}\n"));
+        }
+        if let Ok(n) = u64::try_from(value) {
+            output.push_str(&format!("{n}\n{n:x}\n"));
+        }
+    }
+    cases.push((hir(&formatted), vec![], output));
     let seed = hir(include_str!("../../examples/arguments/seed.ceru"));
     for (args, out) in [
         (vec![], "usage: seed <0..2147483646> <0..100>\n"),

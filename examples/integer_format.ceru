@@ -1,0 +1,13 @@
+import "std:num::format" as fmt;
+
+// 実行ファイル内のコードの開始位置、バイト数、前回からの増減を 1 行にまとめます。
+fn code_report(offset: u64, bytes: u64, change: i64) -> string {
+    position: string = concat("code offset=0x", fmt::hex_u64(offset));
+    size: string = concat(" bytes=", fmt::decimal_u64(bytes));
+    delta: string = concat(" delta=", fmt::decimal_i64(change));
+    return concat(concat(position, size), delta);
+}
+
+previous: i64 = 1024;
+current: i64 = 960;
+print(code_report(6896, u64(current), current - previous));

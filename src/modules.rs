@@ -350,6 +350,7 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
         include_str!("standard/net_tcp_task.ceru"),
     ),
     ("std:num", include_str!("standard/num.ceru")),
+    ("std:num::format", include_str!("standard/num_format.ceru")),
     ("std:num::range", include_str!("standard/num_range.ceru")),
     ("std:num::limits", include_str!("standard/num_limits.ceru")),
     ("std:num::float", include_str!("standard/num_float.ceru")),

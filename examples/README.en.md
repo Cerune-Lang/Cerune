@@ -108,6 +108,8 @@ The tables cover numeric ranges and representative uses. `infer` requests type i
 
 Ordinary integer overflow stops execution. [wrapping.ceru](wrapping.ceru) detects a carry in a 32-bit sum and computes a hash from the low 32 bits of each product. Convert explicitly with `i64(value)` or `convert<i64>(value)`; [integer_conversions.ceru](integer_conversions.ceru) compares both spellings. Untyped integers and array indices use `i64`. Widths describe numeric ranges; generated targets currently use 64-bit storage even for small integers. See [u64 representations](../docs/design/u64.en.md).
 
+With the development compiler, run `cargo run -- run examples/integer_format.ceru`. Passing the code offset `6896` to [`hex_u64`](../docs/reference/language.en.md#format-an-integer-as-a-string) gives `"1af0"`. The example uses `concat` to prepend `"0x"`. The code shrank from 1024 to 960 bytes, so `decimal_i64` returns `"-64"` for the change.
+
 ### Floating point: fractions and precision
 
 | Type | Representation | Example | What to observe |
@@ -226,6 +228,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [hello.ceru](hello.ceru) | a first example: name two integers, add them, and show the result with `print` |
 | [greeting.ceru](greeting.ceru) | Pass a `string` name to a function and build a greeting with `concat` |
 | [shopping_total.ceru](shopping_total.ceru) | Sum a `u64` price array with `for … in` and print the total and change |
+| [integer_format.ceru](integer_format.ceru) | In development builds, use `std:num::format` to report the code offset, byte count and change in size as `code offset=0x1af0 bytes=960 delta=-64` |
 | [countdown.ceru](countdown.ceru) | Use a mutable `i64` and `while` to print 3, 2, 1 and finish |
 | [short_circuit.ceru](short_circuit.ceru) | combining conditions with `&&`/`\|\|` to skip unnecessary division, indexing, and function calls |
 | [conditional.ceru](conditional.ceru) | `if` / `else` and scope |

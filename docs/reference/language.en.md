@@ -706,6 +706,27 @@ With the development compiler, `import "std:num::range" as field;` provides `fie
 
 All existing routes support it. Bundled Cerune source implements the checks and keeps their generation observable. See the [contract](../design/integer-parsing.en.md) and [basic example](../../examples/integer_parsing/README.en.md).
 
+### Format an integer as a string
+
+In development builds, use `std:num::format` to get a `string` representation of an integer. Choose a function by the integer type and the base you want to display.
+
+| Function | Notation | Argument | Return value |
+| --- | --- | --- | --- |
+| `decimal_i64(value: i64) -> string` | Signed decimal | `-64` | `"-64"` |
+| `decimal_u64(value: u64) -> string` | Unsigned decimal | `6896u64` | `"6896"` |
+| `hex_u64(value: u64) -> string` | Lowercase hexadecimal | `6896u64` | `"1af0"` |
+
+All three functions use only the digits needed and return `"0"` for zero. `decimal_i64` adds `-` only for negative values. To display `0x1af0`, use `concat` to prepend `"0x"`.
+
+```cerune
+import "std:num::format" as fmt;
+
+offset: u64 = 6896;
+print(concat("0x", fmt::hex_u64(offset)));
+```
+
+The [code size report](../../examples/integer_format.ceru) prints the code offset within an executable in hexadecimal. On the same line, it shows the byte count and the change since the previous build in decimal.
+
 ### String byte access and strict UTF-8 decoding
 
 Import `"std:string" as str` to inspect UTF-8 bytes and decode validated byte arrays into strings. Byte reads are provided by `str::byte_at(text: string, index: i64) -> u8` and `str::byte_at_i64(text: string, index: i64) -> i64`, both of which stop via the runtime check on out-of-range indices. Use `str::try_byte_at(text: string, index: i64) -> str::ByteAt` (`Byte { value: u8 }` / `OutOfBounds {}`) to handle out-of-range indices as values, and `str::to_bytes(text: string) -> [u8]` to copy all UTF-8 bytes into a dynamic array.
@@ -1386,6 +1407,8 @@ C, LLVM, QBE, WAT, and Windows x86-64 retain integer values in 64-bit storage an
 Functions and types cannot be defined with the built-in type names `bool`, `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `f32`, `f64`, or `string`; these are diagnosed at the definition. `convert` is not a keyword: ordinary calls such as `convert(value)` and comparisons such as `convert < limit` remain available. The `convert<type>(expression)` form is a built-in conversion whose meaning does not change when a user function named `convert` exists. User-defined generic functions use the call syntax `name::<type>(expression)`.
 
 ## Using standard modules
+
+In development builds, write `import "std:num::format" as fmt;` to call `fmt::decimal_u64(6896u64)` and get `"6896"`. See [Format an integer as a string](#format-an-integer-as-a-string) to display the same value in decimal and hexadecimal.
 
 The [elapsed time example](../../examples/time/elapsed.ceru) calls `monotonic_ns()` from `std:time` before and after a calculation.
 

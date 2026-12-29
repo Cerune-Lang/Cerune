@@ -706,6 +706,27 @@ print(item.amount);
 
 全既存経路に対応します。判定処理は同梱のCeruneソースで、生成過程も観測できます。[詳細契約](../design/integer-parsing.ja.md)・[基本例](../../examples/integer_parsing/README.md)を参照してください。
 
+### 整数を文字列に変換する
+
+開発版の `std:num::format` には、整数を `string` に変換する関数が 3 つあります。整数の型と表示したい進数に合わせて選びます。
+
+| 関数 | 表記 | 引数 | 戻り値 |
+| --- | --- | --- | --- |
+| `decimal_i64(value: i64) -> string` | 符号付き 10 進数 | `-64` | `"-64"` |
+| `decimal_u64(value: u64) -> string` | 符号なし 10 進数 | `6896u64` | `"6896"` |
+| `hex_u64(value: u64) -> string` | 小文字の 16 進数 | `6896u64` | `"1af0"` |
+
+どの関数も必要な桁だけを使い、0 には `"0"` を返します。`decimal_i64` は負の値にだけ `-` を付けます。16 進数を `0x1af0` と表示するには、`concat` で `"0x"` を先頭に付けます。
+
+```cerune
+import "std:num::format" as fmt;
+
+offset: u64 = 6896;
+print(concat("0x", fmt::hex_u64(offset)));
+```
+
+[コードの大きさを報告する例](../../examples/integer_format.ceru)では、実行ファイル内のコードの開始位置を 16 進数で表示します。同じ行に、バイト数と前回からの増減を 10 進数で表示します。
+
 ### 文字列のバイト読出しと厳密UTF-8復元
 
 `import "std:string" as str;`で文字列のバイト操作と厳密なUTF-8復元を使えます。バイト読出しは`str::byte_at(text: string, index: i64) -> u8`と`str::byte_at_i64(text: string, index: i64) -> i64`を提供し、範囲外の添字は共通の実行時検査で停止します。範囲外を値として受け取る場合は`str::try_byte_at(text: string, index: i64) -> str::ByteAt`（`Byte { value: u8 }`／`OutOfBounds {}`）を使い、全バイトを配列へ展開する場合は`str::to_bytes(text: string) -> [u8]`を使います。
@@ -1388,6 +1409,8 @@ C・LLVM・QBE・WAT・Windows x86-64では整数を64ビットで保持し、�
 `convert`はキーワードではありません。`convert(value)`という通常の関数呼び出しや、変数を比較する`convert < limit`は引き続き使えます。`convert<型>(式)`の形は組み込みの変換で、同名のユーザー関数の定義によって意味は変わりません。ユーザー定義の型引数付き関数は`name::<型>(式)`の書式で呼び出します。
 
 ## 標準モジュールを使う
+
+開発版では `import "std:num::format" as fmt;` と書くと、`fmt::decimal_u64(6896u64)` で `"6896"` を作れます。[整数を文字列に変換する](#整数を文字列に変換する)では、同じ値を 10 進数と 16 進数で表す方法も紹介します。
 
 [経過時間の例](../../examples/time/elapsed.ceru) は `std:time` の `monotonic_ns()` を処理の前後で呼びます。
 

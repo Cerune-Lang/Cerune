@@ -73,6 +73,8 @@ mod upgrade_v012;
 
 #[path = "modules/field_lookup.rs"]
 mod field_lookup;
+#[path = "modules/integer_format.rs"]
+mod integer_format;
 #[path = "modules/ordered_lookup.rs"]
 mod ordered_lookup;
 #[path = "modules/time.rs"]
