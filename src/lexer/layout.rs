@@ -1,6 +1,6 @@
-//! Only an end-of-line colon after a control header or a function result
-//! starts a suite. Plain whitespace, including inside an expression or a
-//! type annotation, never terminates a statement.
+//! A line-ending colon starts the body of a control statement, a named
+//! function or a binding-else fallback. Expressions and type annotations
+//! can continue across lines.
 use super::{Diagnostic, Span, Token, TokenKind as K};
 
 #[derive(Clone, Copy)]
@@ -31,10 +31,14 @@ impl Margin {
 #[derive(Default)]
 struct Delimiter {
     header: Option<Margin>,
+    // A pattern, its value and the final `else:` can occupy different lines.
+    statement: Option<Margin>,
     // The semicolon of a binding, assignment or return still lies ahead.
     // An empty constructor, as in "if c { Mode::On {} }", can otherwise
     // look like the end of an empty statement block.
     in_value: bool,
+    // Only the value after a variant pattern and `=` can end with `else:`.
+    binding_else: bool,
 }
 
 struct Block {
@@ -87,12 +91,12 @@ pub(super) fn blocks(source: &str, tokens: Vec<Token>) -> Result<Vec<Token>, Dia
         let after_brace = !group.in_value
             && result.last().is_some_and(|last| last.kind == K::RightBrace)
             && match token.kind {
-                K::Colon => false,
+                K::Colon | K::Equal => false,
                 K::Else | K::LeftBracket => closes_statement_block(&result),
                 _ => !super::continues_expression(&token.kind),
             };
         if after_brace {
-            group.header = None;
+            *group = Delimiter::default();
         }
         if let Some(last) = result.last_mut()
             && last.kind == K::Colon
@@ -107,6 +111,7 @@ pub(super) fn blocks(source: &str, tokens: Vec<Token>) -> Result<Vec<Token>, Dia
                 ));
             }
             last.kind = K::Indent;
+            *group = Delimiter::default();
             stack.push(Block {
                 header,
                 body: margin.width,
@@ -149,8 +154,17 @@ pub(super) fn blocks(source: &str, tokens: Vec<Token>) -> Result<Vec<Token>, Dia
             }
         }
 
+        let start = *group.statement.get_or_insert(margin);
         match token.kind {
             K::If | K::Else | K::While | K::For if !group.in_value => group.header = Some(margin),
+            // An if expression on the right can have its own `else { ... }`.
+            // Only `else:` ends the value and starts a new statement context.
+            K::Colon if group.binding_else && result.last().is_some_and(|t| t.kind == K::Else) => {
+                *group = Delimiter {
+                    header: Some(start),
+                    ..Delimiter::default()
+                };
+            }
             // A result may wrap onto another line and contain another arrow.
             // Wait for the first arrow so a constraint like T: Number stays a type.
             K::Fn if depth == 0 => function_margin = margin,
@@ -164,6 +178,8 @@ pub(super) fn blocks(source: &str, tokens: Vec<Token>) -> Result<Vec<Token>, Dia
             K::Equal | K::Return | K::FatArrow => {
                 group.header = None;
                 group.in_value = true;
+                group.binding_else = token.kind == K::Equal
+                    && result.last().is_some_and(|t| t.kind == K::RightBrace);
             }
             K::Semicolon => *group = Delimiter::default(),
             _ => {}

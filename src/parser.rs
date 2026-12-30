@@ -74,6 +74,8 @@ pub struct BlockSyntax {
     pub open: Span,
     pub close: Span,
     pub indented: bool,
+    /// A binding-else fallback needs a trailing semicolon only in braces.
+    pub binding_else: bool,
 }
 
 /// For `point.shift(dx)`, record the full call, `point`, and `shift`
@@ -104,6 +106,7 @@ impl ConditionSyntax {
 pub struct SourceSyntax {
     pub receiver_calls: Vec<ReceiverSyntax>,
     pub conditions: Vec<ConditionSyntax>,
+    /// Closing order, including nested blocks that end at the same byte.
     pub blocks: Vec<BlockSyntax>,
     pub bindings: Vec<BindingSyntax>,
     /// Opening braces belonging to values, match patterns, or enum payloads.
@@ -156,6 +159,7 @@ fn parse_module_inner(tokens: Vec<Token>) -> Result<(Module, SourceSyntax), Diag
 #[derive(Clone, Copy)]
 enum Body {
     Statements,
+    BindingElse,
     Braced,
 }
 
@@ -478,8 +482,13 @@ impl Parser {
         self.expect_simple(TokenKind::Equal)?;
         let value = self.parse_expression()?;
         let else_span = self.expect_simple(TokenKind::Else)?;
-        let (otherwise, _) = self.parse_block_with(Body::Braced, std::iter::empty())?;
-        let end = self.expect_simple(TokenKind::Semicolon)?;
+        let indented = self.peek().kind == TokenKind::Indent;
+        let (otherwise, close) = self.parse_block_with(Body::BindingElse, std::iter::empty())?;
+        let end = if indented {
+            close
+        } else {
+            self.expect_simple(TokenKind::Semicolon)?.end()
+        };
         Ok(Stmt {
             kind: StmtKind::BindingElse {
                 value,
@@ -487,7 +496,7 @@ impl Parser {
                 otherwise,
                 else_span,
             },
-            span: self.span(start, end.end()),
+            span: self.span(start, end),
         })
     }
 
@@ -1667,7 +1676,7 @@ impl Parser {
     }
 
     fn parse_block_inner(&mut self, body_kind: Body) -> ParseResult<(Vec<Stmt>, usize)> {
-        let flexible = matches!(body_kind, Body::Statements);
+        let flexible = !matches!(body_kind, Body::Braced);
         let indented = flexible && self.peek().kind == TokenKind::Indent;
         let (open, close) = if indented {
             (self.advance().span, TokenKind::Dedent)
@@ -1688,6 +1697,7 @@ impl Parser {
                 open,
                 close,
                 indented,
+                binding_else: matches!(body_kind, Body::BindingElse),
             });
         }
         Ok((statements, close.end()))
@@ -2566,6 +2576,97 @@ mod tests {
                 ("done", Some("")),
                 ("k", Some("infer")),
             ]
+        );
+    }
+
+    #[test]
+    fn binding_else_keeps_the_value_else_and_closes_before_the_success_arm() {
+        let source = "fn read(e: E, c: bool) -> i64:
+    let E::Some { value: x }
+        = if c { e } else { E::None {} }
+    else: // fallback
+        if c { return 0; }
+        else:
+            return 1; // two blocks end here
+    E::Some { value: y } = e else { return 2; };
+    return x + y;";
+        let (module, syntax) = super::parse_module_with_syntax(lex(source).unwrap()).unwrap();
+        let Item::FunctionDefinition(f) = &module.program.items[0] else {
+            panic!("expected read")
+        };
+        let StmtKind::BindingElse { arm, else_span, .. } = &f.body[0].kind else {
+            panic!("expected binding-else")
+        };
+        assert_eq!(else_span.start(), source.find("else:").unwrap());
+        let end = source.find(" // two").unwrap();
+        assert_eq!(f.body[0].span.end(), end);
+        assert_eq!(arm.body[0].span.end(), source.find("};").unwrap() + 2);
+
+        let [yes, no, first, second, function] = syntax.blocks.as_slice() else {
+            panic!("expected two branches, two fallbacks and a function")
+        };
+        assert!(!yes.binding_else && !no.binding_else && !function.binding_else);
+        assert!(first.binding_else && first.indented);
+        assert!(second.binding_else && !second.indented);
+        assert_eq!(no.close, Span::empty(end));
+        assert_eq!(first.close, no.close);
+    }
+
+    #[test]
+    fn binding_else_indents_from_the_start_of_the_statement() {
+        for prefix in [
+            "",
+            "print(1); ",
+            "if c {} ",
+            "if c:\n        print(1);\n    ",
+        ] {
+            for keyword in ["", "let ", "let\n        "] {
+                let source = format!(
+                    "fn f(e: E) -> i64:
+    {prefix}{keyword}E::Some {{ value: x }}
+        = if c {{ e }}
+        else {{ e }} else:
+        return 0;
+    return x;"
+                );
+                parse(lex(&source).unwrap()).unwrap();
+                let bad = source.replace("        return 0;", "    return 0;");
+                let err = lex(&bad).unwrap_err();
+                assert_eq!(err.primary_span().unwrap().start(), bad.rfind(':').unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn binding_else_reports_the_unexpected_delimiter() {
+        for (body, at) in [
+            ("E::A{} = e else { return; } print(1);", "print"),
+            ("E::A{} = e else:\n    return;\n;", "; }"),
+            ("E::A{} = e else:\nreturn;", ":\n"),
+            ("E::A{}: = e else:\n    return;", ": ="),
+            ("x: = if c { e } else:\n    e;", ":\n"),
+        ] {
+            let source = format!("fn f() -> void {{ {body} }}");
+            let err = lex(&source).and_then(parse).unwrap_err();
+            assert_eq!(
+                err.primary_span().unwrap().start(),
+                source.find(at).unwrap(),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn indented_binding_else_counts_the_implicit_success_arms() {
+        let binding = "    E::A {} = e else:\n        return;\n";
+        let mut source = format!("fn f(e: E) -> void:\n{}", binding.repeat(7));
+        parse(lex(&source).unwrap()).unwrap();
+        source.push_str(binding);
+        let err = parse(lex(&source).unwrap()).unwrap_err();
+        assert!(err.message().contains("after expanding binding-else"));
+        assert_eq!(
+            err.primary_span().unwrap().start(),
+            source.rfind('=').unwrap()
         );
     }
 
