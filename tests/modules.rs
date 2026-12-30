@@ -14,6 +14,27 @@ fn project_routes() -> Vec<&'static str> {
     routes
 }
 
+fn check_output(ir: &cerune_lang::ir::Program, expected: &str) {
+    use cerune_lang::{ir_executor, mir, mir_executor, ssa_executor};
+
+    let code = bytecode::lower(ir).unwrap();
+    let mir = mir::lower(ir).unwrap();
+    let ssa = mir::ssa::construct(&mir).unwrap();
+    assert_eq!(ir_executor::run(ir).unwrap(), expected, "IR");
+    assert_eq!(run_bytecode(&code).unwrap(), expected, "VM");
+    assert_eq!(mir_executor::run(&mir).unwrap(), expected, "MIR");
+    assert_eq!(ssa_executor::run(&ssa).unwrap(), expected, "SSA");
+    for pass in mir::ssa::Pass::ALL {
+        let optimized = pass.apply(&ssa).unwrap();
+        assert_eq!(
+            ssa_executor::run(optimized.program()).unwrap(),
+            expected,
+            "{}",
+            pass.name()
+        );
+    }
+}
+
 struct Workspace(PathBuf);
 impl Workspace {
     fn new() -> Self {
@@ -73,6 +94,8 @@ mod upgrade_v012;
 
 #[path = "modules/field_lookup.rs"]
 mod field_lookup;
+#[path = "modules/fifo.rs"]
+mod fifo;
 #[path = "modules/integer_format.rs"]
 mod integer_format;
 #[path = "modules/ordered_lookup.rs"]

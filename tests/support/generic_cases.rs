@@ -15,6 +15,10 @@ const NUMBERS: &[(&str, &str)] = &[
         include_str!("../../examples/ordered_lookup.ceru"),
         "(1, 4)\n15\n(4, 4)\n(0, 2)\n",
     ),
+    (
+        include_str!("../../examples/packet_fifo.ceru"),
+        "(\"full\", 9)\n(7, 2)\n(8, 1)\n(9, 3)\n",
+    ),
     (include_str!("../../examples/thresholds.ceru"), "4\n2\n"),
     (include_str!("../../examples/count_matching.ceru"), "4\n2\n"),
     (
