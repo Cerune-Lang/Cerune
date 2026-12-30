@@ -446,10 +446,15 @@ Configure an [LSP 3.17](https://microsoft.github.io/language-server-protocol/spe
 | --- | --- |
 | Open or change | The first syntax or type error, or an empty list for a corrected revision. |
 | Show document symbols | Names and locations of functions declared in the open document. The development compiler also lists records, enums and type aliases in declaration order. |
+| Go to Definition or Find References on a type alias (development build) | Jump to the declaration or list the places that use the alias directly. |
 | Format document | `cerune lsp` preserves the spelling of declarations, blocks and conditions. For files in the project’s source directories, `project lsp` suggests edits using [all four `[syntax]` settings](../design/formatting.en.md#checking-project-spelling). The editor applies and saves the edits. |
 | Close | Release the text and clear the diagnostics. |
 
 For example, in `print("青🌙");print(missing);` the underline covers `missing`, from offset 19 up to but excluding 26 in zero-based UTF-16 units. A late notification carrying an older revision leaves the newer text in place.
+
+Open the [parcel example](../../examples/parcel_types.ceru) and look at `Batch<Mass>` in the parameters of `count_heavy`. Use Go to Definition on `Batch` to reach the name in `type Batch<T> = [T];` or on `Mass` to reach `type Mass = i64;`. Find References on `Batch` locates the parameter and the annotation on `selected`. Including the declaration gives three locations.
+
+With `project lsp`, navigation covers open source files reached from the registered entry point. To look up `units::Mass`, open both the caller and the declaring file. The server uses the text that passed the latest check. An error clears the locations until the corrected text passes.
 
 Use `cerune lsp` to check the supplied text with bundled standard modules. To follow imports, choose an existing target and its source directory when launching the server. From [the counter project](../../examples/project/Cerune.toml), use this command in your editor.
 
