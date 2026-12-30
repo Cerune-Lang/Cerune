@@ -54,6 +54,15 @@ fn list_reports_explicit_policy_and_validates_it_without_sources() {
     assert_eq!(report["syntax"]["let"], "optional");
     assert_eq!(report["syntax"]["infer"], "optional");
     assert_eq!(report["syntax"]["blocks"], "either");
+    assert_eq!(report["syntax"]["conditions"], "either");
+    for conditions in ["parenthesized", "bare", "either"] {
+        w.put(
+            "Cerune.toml",
+            &format!("{MANIFEST}\n[syntax]\nconditions = '{conditions}'\n"),
+        );
+        let report: serde_json::Value = serde_json::from_slice(&list().stdout).unwrap();
+        assert_eq!(report["syntax"]["conditions"], conditions);
+    }
     for blocks in ["braces", "indent", "either"] {
         w.put(
             "Cerune.toml",
@@ -81,6 +90,10 @@ fn list_reports_explicit_policy_and_validates_it_without_sources() {
         "[syntax]\nblocks = 'braces'\nblocks = 'indent'",
         "[syntax]\nblocks = { indent = {} }",
         "[syntax]\nblocks = false",
+        "[syntax]\nconditions = 'preserve'",
+        "[syntax]\nconditions = 'bare'\nconditions = 'either'",
+        "[syntax]\nconditions = { bare = {} }",
+        "[syntax]\nconditions = true",
         "[syntax]\ninfer = { required = {} }",
         "[syntax.infer.forbidden]",
         "[syntax]\ninfer = \"show\"",
@@ -156,6 +169,36 @@ fn project_spelling_checks_both_words_and_preserves_each_division_site() {
                 assert_eq!(fs::read_to_string(input).unwrap(), code);
             }
         }
+    }
+}
+
+#[test]
+fn condition_policy_selects_the_first_conflict_and_allows_required_grouping() {
+    let w = project();
+    for (policy, test, reason) in [
+        ("parenthesized", "(true) && (false)", "requires parentheses"),
+        ("bare", "((true))", "requires a bare condition"),
+    ] {
+        w.put(
+            "Cerune.toml",
+            &format!("{MANIFEST}\n[syntax]\nconditions = '{policy}'\nlet = 'required'\n"),
+        );
+        let input = w.put(
+            "src/main.ceru",
+            &format!("fn main() -> void {{\n    if {test} {{ a: = 1; }}\n}}"),
+        );
+        rejected(
+            run(&w, "count"),
+            reason,
+            &format!("--conditions {policy}"),
+            "src/main.ceru:2:8",
+        );
+        assert!(w.cli("run", &input, &[]).status.success());
+        w.put(
+            "src/main.ceru",
+            "type Flag { yes: bool }\nfn main() -> void { if (Flag { yes: true }.yes) { print(7); } }",
+        );
+        assert_eq!(run(&w, "count").stdout, b"7\n");
     }
 }
 

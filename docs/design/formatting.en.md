@@ -4,7 +4,7 @@
 
 ## Try one file
 
-Cerune v0.13.0 added `cerune fmt` options for the leading `let` and [`infer` at an inferred type](infer-omission.en.md). In v0.14.0 the formatter also converts between braces and indentation. You can use `--let`, `--infer` and `--blocks` once each. All three default to `preserve`, keeping the original spelling. Use `show` to include `let` or `infer` and `hide` to omit it.
+Cerune v0.13.0 added `cerune fmt` options for the leading `let` and [`infer` at an inferred type](infer-omission.en.md). The v0.14.0 development compiler can also change block delimiters and condition parentheses. You can use `--let`, `--infer`, `--blocks` and `--conditions` once each. All four default to `preserve`, keeping the original spelling. Use `show` to include `let` or `infer` and `hide` to omit it.
 
 The first two commands preview the formatted source on stdout. The third checks whether the file needs changes. The last saves them.
 
@@ -76,9 +76,23 @@ The `// positive` comment stays at the end of the header and `// result` stays a
 
 Use `--blocks preserve` to keep each block’s spelling in a file that uses both. See [eligible bodies and nested examples](syntax-profile.en.md#choosing-braces-or-indentation) to check which `if` owns an `else`.
 
+## Converting condition parentheses
+
+Use `show.ceru` above to change both the `if` statement and the `if` expression that selects a value. Choose a fresh output filename.
+
+```sh
+cerune fmt show.ceru --blocks indent --conditions parenthesized -o wrapped.ceru
+cerune fmt wrapped.ceru --conditions parenthesized --check
+cerune fmt wrapped.ceru --conditions bare
+```
+
+In `wrapped.ceru`, the two lines now read `if (n > 0): // positive` and `value: = if (n == 1) { 10 } else { 20 };`. The second command exits with status 0. The final preview restores `if n > 0:` and `if n == 1` while keeping indentation and comments.
+
+`--conditions parenthesized` keeps any existing pairs around the whole condition. `--conditions bare` turns `while ((n > 0))` into `while n > 0` in one pass. [Parentheses around part of an expression or required by a constructor](syntax-profile.en.md#choosing-parentheses-around-conditions) stay in place. If adding parentheses would exceed the syntax nesting limit, the formatter reports the reason and leaves the destination intact.
+
 ## Checking project spelling
 
-In the [counter walkthrough](project-core.en.md#use-indentation-in-the-counter), `Cerune.toml` sets `let`, `infer` and `blocks` in the `[syntax]` table. Both `cerune project fmt` and `cerune project lsp` read this table. To try the same formatting on a standalone file, combine the corresponding options in the last column.
+In the [counter walkthrough](project-core.en.md#use-indentation-in-the-counter), `Cerune.toml` sets `let`, `infer` and `blocks` in the `[syntax]` table. Add `conditions` to choose how to write conditions. Both `cerune project fmt` and `cerune project lsp` read this table. To try the same formatting on a standalone file, combine the corresponding options in the last column.
 
 | Key in `Cerune.toml` | Value | Standalone `cerune fmt` option |
 | --- | --- | --- |
@@ -88,12 +102,15 @@ In the [counter walkthrough](project-core.en.md#use-indentation-in-the-counter),
 | `blocks` | `"either"` or omitted | `--blocks preserve` |
 | `blocks` | `"braces"` | `--blocks braces` |
 | `blocks` | `"indent"` | `--blocks indent` |
+| `conditions` | `"either"` or omitted | `--conditions preserve` |
+| `conditions` | `"parenthesized"` | `--conditions parenthesized` |
+| `conditions` | `"bare"` | `--conditions bare` |
 
 When checking a project, the compiler checks the entry and the project files it loads, reporting the first spelling violation after parsing. In `mut let: = 1;` the variable is named `let`. If both words are required, the first diagnostic points to `mut` and suggests adding `let`. Then add `infer` after the colon to get `let mut let: infer = 1;`. This check precedes type checking, execution, code generation and library packaging.
 
 The `cerune project lsp` server checks the sources reached by the chosen target, including unsaved changes. When asked to format a file in the project's source directories, it also suggests edits for files the target has yet to import. Apply and save the edits in the editor. Restart the server after changing the settings.
 
-Dependencies, their relative imports and bundled standard modules retain their spelling regardless of the consuming project’s settings. Files from dependencies and virtual documents receive single-document diagnostics and preserve each declaration and block spelling when formatted, just as with standalone `cerune lsp`. Open a dependency as a project to use that package’s own settings.
+Dependencies, their relative imports and bundled standard modules retain their spelling regardless of the consuming project’s settings. Files from dependencies and virtual documents receive single-document diagnostics and preserve the spelling of each declaration, block and condition when formatted, just as with standalone `cerune lsp`. Open a dependency as a project to use that package’s own settings.
 
 ## Output and saving
 
@@ -118,6 +135,6 @@ The formatter copies [block comments](../../examples/formatting/comments.ceru) f
 
 ## Checking meaning and diagnostic positions
 
-The [formatter](../../src/format.rs) uses the declaration positions in `BindingSyntax` and the paired opening and closing positions in `BlockSyntax` recorded by the parser. It changes the selected delimiters and carries the comments into the output. It then parses the output again and compares its tokens with the expected tokens after delimiter conversion, ignoring only `let` prefixes and inference keywords. The [conversion tests](../../src/format/blocks.rs) also check that a second pass with the same options gives the same result.
+The [formatter](../../src/format.rs) uses the parser’s declaration positions in `BindingSyntax`, block delimiters in `BlockSyntax` and conditions in `ConditionSyntax`. It changes the selected delimiters and carries the comments into the output. It then parses the output again and compares its tokens with the expected tokens after delimiter conversion, ignoring only `let` prefixes, inference keywords and [optional parentheses around whole conditions](../../src/format/conditions.rs). The [conversion tests](../../src/format/blocks.rs) also check that a second pass with the same options gives the same result.
 
 In the [division example](syntax-profile.en.md#how-to-verify-equivalent-spellings), adding `let` to the declaration on the same line shifts the error by four columns. Adding `infer` shifts it by six. Compile both versions to trace the failing expression to the `SourceId` and `Span` in each file. The `emit-sources` command shows the source as loaded.

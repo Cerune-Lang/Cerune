@@ -38,6 +38,7 @@ fn changing_block_delimiters_preserves_the_selected_else_and_scope() {
                         let_prefix,
                         infer,
                         blocks,
+                        ..Style::default()
                     };
                     let formatted = format_with_style(&src, style).unwrap();
                     assert_eq!(format_with_style(&formatted, style).unwrap(), formatted);

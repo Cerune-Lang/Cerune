@@ -1,5 +1,5 @@
 use cerune_lang::{
-    format::{self, BlockStyle, LetStyle, Style},
+    format::{self, BlockStyle, ConditionStyle, LetStyle, Style},
     source::SourceMap,
 };
 use std::{
@@ -9,7 +9,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-const USAGE: &str = "cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--check | --write | -o <file>]";
+const USAGE: &str = "cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--check | --write | -o <file>]";
 enum Destination {
     Stdout,
     Check,
@@ -29,6 +29,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
     let mut let_prefix = None;
     let mut infer = None;
     let mut blocks = None;
+    let mut conditions = None;
     let mut destination = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -40,6 +41,14 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
                     Some("braces") => BlockStyle::Braces,
                     Some("indent") => BlockStyle::Indent,
                     _ => return Err("--blocks expects preserve, braces or indent".into()),
+                });
+            }
+            "--conditions" if conditions.is_none() => {
+                conditions = Some(match args.next().as_deref() {
+                    Some("preserve") => ConditionStyle::Preserve,
+                    Some("parenthesized") => ConditionStyle::Parenthesized,
+                    Some("bare") => ConditionStyle::Bare,
+                    _ => return Err("--conditions expects preserve, parenthesized or bare".into()),
                 });
             }
             "--check" if destination.is_none() => destination = Some(Destination::Check),
@@ -59,8 +68,8 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
     let style = Style {
         let_prefix: let_prefix.unwrap_or_default(),
         infer: infer.unwrap_or_default(),
-
         blocks: blocks.unwrap_or_default(),
+        conditions: conditions.unwrap_or_default(),
     };
     let file = fs::File::open(&input).map_err(|e| format!("{}: {e}", input.display()))?;
     let (text, formatted) = format_input(&input, file, style)?;

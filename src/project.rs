@@ -41,6 +41,16 @@ pub struct Syntax {
     pub let_prefix: LetPolicy,
     pub infer: LetPolicy,
     pub blocks: BlockPolicy,
+    pub conditions: ConditionPolicy,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ConditionPolicy {
+    #[default]
+    Either,
+    Parenthesized,
+    Bare,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
@@ -74,13 +84,20 @@ impl TryFrom<BTreeMap<String, String>> for Syntax {
             Some("indent") => BlockPolicy::Indent,
             _ => return Err("syntax.blocks must be either, braces or indent"),
         };
+        let conditions = match fields.remove("conditions").as_deref() {
+            None | Some("either") => ConditionPolicy::Either,
+            Some("parenthesized") => ConditionPolicy::Parenthesized,
+            Some("bare") => ConditionPolicy::Bare,
+            _ => return Err("syntax.conditions must be either, parenthesized or bare"),
+        };
         if !fields.is_empty() {
-            return Err("unknown syntax option, expected let, infer or blocks");
+            return Err("unknown syntax option, expected let, infer, blocks or conditions");
         }
         Ok(Self {
             let_prefix,
             infer,
             blocks,
+            conditions,
         })
     }
 }
@@ -109,7 +126,7 @@ impl LetPolicy {
 impl Syntax {
     /// Convert manifest rules to formatter settings for a project source.
     pub fn format_style(self) -> crate::format::Style {
-        use crate::format::BlockStyle;
+        use crate::format::{BlockStyle, ConditionStyle};
         crate::format::Style {
             let_prefix: self.let_prefix.format_style(),
             infer: self.infer.format_style(),
@@ -117,6 +134,11 @@ impl Syntax {
                 BlockPolicy::Either => BlockStyle::Preserve,
                 BlockPolicy::Braces => BlockStyle::Braces,
                 BlockPolicy::Indent => BlockStyle::Indent,
+            },
+            conditions: match self.conditions {
+                ConditionPolicy::Either => ConditionStyle::Preserve,
+                ConditionPolicy::Parenthesized => ConditionStyle::Parenthesized,
+                ConditionPolicy::Bare => ConditionStyle::Bare,
             },
         }
     }
@@ -131,9 +153,21 @@ impl Syntax {
             (BlockPolicy::Indent, false) => Some((b.open, "project requires indentation for this block. Use cerune fmt <file> --blocks indent")),
             _ => None,
         });
+        let conditions = syntax.conditions.iter().filter_map(|c| match self.conditions {
+            ConditionPolicy::Parenthesized if !c.parenthesized() => Some((
+                c.span,
+                "project requires parentheses around this condition. Use cerune fmt <file> --conditions parenthesized",
+            )),
+            ConditionPolicy::Bare if !c.optional.is_empty() => Some((
+                c.span,
+                "project requires a bare condition. Use cerune fmt <file> --conditions bare",
+            )),
+            _ => None,
+        });
         // An inner block is closed before its parent. Diagnose the earliest
         // offending spelling, including a binding in a for header.
         if let Some((span, message)) = block
+            .chain(conditions)
             .chain(self.binding_mismatch(&syntax.bindings))
             .min_by_key(|(span, _)| span.start())
         {

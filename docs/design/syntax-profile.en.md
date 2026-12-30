@@ -2,13 +2,14 @@
 
 [日本語](syntax-profile.ja.md)
 
-A **Syntax Profile** selects which spellings from the [language grammar](../reference/language.en.md#grammar) a project accepts. The [counter walkthrough](project-core.en.md#choose-a-let-spelling-for-a-project) puts these choices in the `[syntax]` table of `Cerune.toml`. Cerune v0.13.0 introduced the `let` and `infer` settings for declarations. The v0.14.0 development compiler also lets you choose braces or indentation for the bodies of named functions, branches and loops.
+A **Syntax Profile** selects which spellings from the [language grammar](../reference/language.en.md#grammar) a project accepts. The [counter walkthrough](project-core.en.md#choose-a-let-spelling-for-a-project) puts these choices in the `[syntax]` table of `Cerune.toml`. Cerune v0.13.0 introduced the `let` and `infer` settings for declarations. The v0.14.0 development compiler adds choices for braces or indentation around bodies and parentheses around conditions.
 
 ```toml
 [syntax]
 let = "required"
 infer = "forbidden"
 blocks = "either"
+conditions = "either"
 ```
 
 ## Choosing words in declarations
@@ -116,6 +117,20 @@ fn main() -> void:
 
 The scope of `n` ends with the body of the outer `if`. In each of the first two examples, add `print(n);` on the line after `print(x);` at the same indentation. The diagnostic points to `n` on line 12, column 11 for braces and line 10, column 11 for indentation. The [nesting tests](../../src/format/blocks.rs) also cover indented blocks inside braces and braced blocks inside indentation.
 
+## Choosing parentheses around conditions
+
+`conditions` applies to `if` statements, `if` expressions, their `else if` branches and `while` loops. For example, with `conditions = "parenthesized"` the counter above uses `if (i == 0):`, `else if (i == 1):` and `while (remaining > 0):`. The `blocks` setting controls how to write the bodies.
+
+| `syntax.conditions` | Accepted spelling | Formatting a standalone file |
+| --- | --- | --- |
+| `"either"` or omitted | Choose for each condition | `--conditions preserve` |
+| `"parenthesized"` | Enclose the entire condition in at least one pair of parentheses | `--conditions parenthesized` |
+| `"bare"` | Omit optional parentheses around the entire condition | `--conditions bare` |
+
+In `if (a || b) && c`, the parentheses group `a || b` so that it is tested first. Use this spelling with `bare` and `if ((a || b) && c)` with `parenthesized`. The formatter keeps the original parentheses in `for` headers, `match` subjects and guards.
+
+In `if (Gate { open: true }.open) { print(1); }`, the parentheses tell the parser that the first `{` starts a value. Every setting accepts this required pair. In `if check(Gate { open: true })`, the call already encloses the value, so the condition is bare. [Try both styles with the formatter](formatting.en.md#converting-condition-parentheses).
+
 ## Which files does the setting cover?
 
 The command and the project that owns the file determine which settings apply.
@@ -124,7 +139,7 @@ The command and the project that owns the file determine which settings apply.
 | --- | --- |
 | Standalone commands such as `cerune run file.ceru` | Accept all valid combinations, even with a nearby `Cerune.toml`. |
 | `project check`, `project run`, `project build` and `project pack` | Apply the selected project’s settings to files it owns and the operation loads. |
-| A `pkg:` dependency and its relative imports | Accept both block styles and all four declarations when loading it from a consumer. Select the dependency’s own `Cerune.toml` to check it against its own settings. |
+| A `pkg:` dependency and its relative imports | Accept the dependency’s own spellings of declarations, blocks and conditions when loading it from a consumer. Select the dependency’s own `Cerune.toml` to check it against its own settings. |
 | Bundled standard modules | Use the source supplied with the compiler. |
 
 An application can require indentation while its library uses braces. [`project lock`](../../src/project/dependencies/lock.rs) reads the dependency libraries. `project check` and `project run` check the application’s spelling when they read its entry file. The [project tests](../../tests/modules/project_let.rs) include an example of running with a lock.
@@ -133,7 +148,7 @@ An application can require indentation while its library uses braces. [`project 
 
 ## How the compiler checks a spelling
 
-1. The [parser](../../src/parser.rs) records each binding’s start and any prefix in `BindingSyntax`. For an inferred type it also records the colon and any `infer` keyword. In `let: i64 = 1;`, the variable is named `let`. Adding a prefix gives `let let: i64 = 1;`. For each nonempty block with a choice of spelling, `BlockSyntax` records the opening and closing positions and whether indentation was used.
+1. The [parser](../../src/parser.rs) records each binding’s start and any prefix in `BindingSyntax`. For an inferred type it also records the colon and any `infer` keyword. In `let: i64 = 1;`, the variable is named `let`. Adding a prefix gives `let let: i64 = 1;`. For each nonempty block with a choice of spelling, `BlockSyntax` records the opening and closing positions and whether indentation was used. `ConditionSyntax` records the condition span, the positions of removable parentheses and whether construction of a value requires a pair.
 2. The [source loader](../../src/modules.rs) selects the setting using [file ownership](../../src/project/dependencies.rs). After checking the file’s syntax and module rules, it reports the first spelling violation with the file ID and position. Checking and building leave the source intact.
 3. Accepted programs share name resolution, type checking and Cerune IR generation. The language determines scope, mutability, evaluation order and stop conditions across executors and code generators.
 
@@ -166,6 +181,8 @@ project forbids 'infer' for an inferred type. Use cerune fmt <file> --infer hide
 ```
 
 ## How to verify equivalent spellings
+
+The [project formatting test](../../tests/modules/project_fmt.rs) formats the same function twice with each of the 81 combinations of the four settings and checks that both passes agree. It then runs the function, including a call inside a condition, and checks that the output stays in order, `1`, `2`, `1`, `3`.
 
 Try the following example as a standalone file first. Keeping `print(7);` and the division on the declaration line shows how its length affects the diagnostic column.
 

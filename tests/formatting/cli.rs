@@ -98,6 +98,72 @@ fn formatter_errors_preserve_input_and_output_and_do_not_load_imports() {
 }
 
 #[test]
+fn condition_style_preview_check_write_and_nesting_failure() {
+    let w = Workspace::new();
+    let original = "if a && (b || c) {\n    print(1);\n}\n";
+    let wrapped = "if (a && (b || c)) {\n    print(1);\n}\n";
+    let input = w.put("conditions.ceru", original);
+    let run = |options: &[&str]| w.cli("fmt", &input, options);
+    for args in [
+        &["--conditions"][..],
+        &["--conditions", "either"],
+        &["--conditions", "bare", "--conditions", "parenthesized"],
+    ] {
+        let error = run(args);
+        assert!(
+            !error.status.success() && error.stdout.is_empty(),
+            "{error:?}"
+        );
+        assert!(String::from_utf8_lossy(&error.stderr).contains("--conditions"));
+    }
+    assert_eq!(run(&[]).stdout, original.as_bytes());
+    assert_eq!(
+        run(&["--conditions", "preserve"]).stdout,
+        original.as_bytes()
+    );
+    assert_eq!(
+        run(&["--conditions", "parenthesized"]).stdout,
+        wrapped.as_bytes()
+    );
+    assert!(
+        !run(&["--conditions", "parenthesized", "--check"])
+            .status
+            .success()
+    );
+    assert_eq!(fs::read_to_string(&input).unwrap(), original);
+    assert!(
+        run(&["--conditions", "parenthesized", "--write"])
+            .status
+            .success()
+    );
+    assert!(
+        run(&["--conditions", "parenthesized", "--check"])
+            .status
+            .success()
+    );
+    assert_eq!(run(&["--conditions", "bare"]).stdout, original.as_bytes());
+    assert_eq!(fs::read_to_string(&input).unwrap(), wrapped);
+
+    let depth = cerune_lang::parser::MAX_SYNTAX_NESTING - 1;
+    let deep = format!(
+        "if !{}false{} {{ print(7); }}",
+        "(".repeat(depth),
+        ")".repeat(depth)
+    );
+    fs::write(&input, &deep).unwrap();
+    assert!(run(&[]).status.success());
+    let out = run(&["--conditions", "parenthesized", "--write"]);
+    assert!(!out.status.success());
+    let diagnostic = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        diagnostic.contains("cannot add condition parentheses"),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains("nesting"), "{diagnostic}");
+    assert_eq!(fs::read_to_string(&input).unwrap(), deep);
+}
+
+#[test]
 fn formatted_failures_refer_to_their_own_source_positions() {
     let w = Workspace::new();
     let before = "// original\nif true { let x: =0; /* 港\r\n/* nested */ */ print(7);print(1/x);print(99); }";
@@ -106,10 +172,21 @@ fn formatted_failures_refer_to_their_own_source_positions() {
     let mut spans = vec![];
     let hidden_explicit = format(&explicit, LetStyle::Hide).unwrap();
     let input = w.put("input.ceru", before);
-    let indented = w.cli("fmt", &input, &["--blocks", "indent", "--let", "hide"]);
+    let indented = w.cli(
+        "fmt",
+        &input,
+        &[
+            "--blocks",
+            "indent",
+            "--let",
+            "hide",
+            "--conditions",
+            "parenthesized",
+        ],
+    );
     assert!(indented.status.success(), "{indented:?}");
     let indented = String::from_utf8(indented.stdout).unwrap();
-    assert!(indented.contains("if true:\n    x: = 0;"), "{indented}");
+    assert!(indented.contains("if (true):\n    x: = 0;"), "{indented}");
     assert_eq!(fs::read_to_string(&input).unwrap(), before);
     for source in [before, &explicit, &after, &hidden_explicit, &indented] {
         let file = w.put("origin.ceru", source);

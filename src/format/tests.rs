@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "blocks.rs"]
 mod blocks;
+#[path = "conditions.rs"]
+mod conditions;
 const STYLES: [LetStyle; 3] = [LetStyle::Preserve, LetStyle::Show, LetStyle::Hide];
 
 #[test]
@@ -167,9 +169,13 @@ fn all_example_sources_and_standard_modules_format_idempotently() {
     files(&root.join("src/standard"), &mut paths);
     for path in paths {
         let source = std::fs::read_to_string(&path).unwrap();
-        for blocks in [BlockStyle::Indent, BlockStyle::Braces] {
+        for (blocks, conditions) in [
+            (BlockStyle::Indent, ConditionStyle::Parenthesized),
+            (BlockStyle::Braces, ConditionStyle::Bare),
+        ] {
             let style = Style {
                 blocks,
+                conditions,
                 ..Style::default()
             };
             let output = format_with_style(&source, style)

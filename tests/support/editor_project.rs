@@ -113,20 +113,24 @@ fn project_let_rule_guides_diagnostics_and_requested_edits_in_memory() {
 }
 
 #[test]
-fn block_policy_uses_unsaved_text_and_proposes_edits_only_on_request() {
+fn block_and_condition_policies_use_unsaved_text_and_offer_edits_on_request() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     write_project(root);
     let math = uri(root, "src/math.ceru");
     let braced = "pub fn one() -> i64 /* 🌊 */ {\n    return 1;\n}\n";
     let indented = "pub fn one() -> i64 /* 🌊 */:\n    return 1;\n";
-    for (policy, current, expected, token) in [
-        ("indent", braced, indented, '{'),
-        ("braces", indented, braced, ':'),
+    let bare = "pub fn one() -> i64 {\n    return if /* 🌊 */ true { 1 } else { 0 };\n}\n";
+    let wrapped = "pub fn one() -> i64 {\n    return if /* 🌊 */ (true) { 1 } else { 0 };\n}\n";
+    for (option, policy, current, expected, token) in [
+        ("blocks", "indent", braced, indented, "{"),
+        ("blocks", "braces", indented, braced, ":"),
+        ("conditions", "parenthesized", bare, wrapped, "true"),
+        ("conditions", "bare", wrapped, bare, "(true)"),
     ] {
         fs::write(
             root.join("Cerune.toml"),
-            format!("{MANIFEST}\n[syntax]\nblocks='{policy}'\n"),
+            format!("{MANIFEST}\n[syntax]\n{option}='{policy}'\n"),
         )
         .unwrap();
         let replies = session(
@@ -143,13 +147,15 @@ fn block_policy_uses_unsaved_text_and_proposes_edits_only_on_request() {
             error["message"]
                 .as_str()
                 .unwrap()
-                .contains(&format!("--blocks {policy}")),
+                .contains(&format!("--{option} {policy}")),
             "{error}"
         );
-        let column = current.split_once(token).unwrap().0.encode_utf16().count();
+        let prefix = current.split_once(token).unwrap().0;
+        let line = prefix.matches('\n').count();
+        let column = prefix.rsplit('\n').next().unwrap().encode_utf16().count();
         assert_eq!(
             error["range"]["start"],
-            json!({"line":0,"character":column})
+            json!({"line":line,"character":column})
         );
         let result = &replies.iter().find(|r| r["id"] == 2).unwrap()["result"];
         assert_eq!(result[0]["newText"], expected);

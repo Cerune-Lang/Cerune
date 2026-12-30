@@ -21,6 +21,15 @@ pub struct Style {
     pub let_prefix: LetStyle,
     pub infer: LetStyle,
     pub blocks: BlockStyle,
+    pub conditions: ConditionStyle,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ConditionStyle {
+    #[default]
+    Preserve,
+    Parenthesized,
+    Bare,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -67,10 +76,18 @@ fn prefixes(bindings: &[BindingSyntax]) -> BTreeSet<usize> {
         .filter_map(|b| b.let_span.map(|s| s.start()))
         .collect()
 }
-fn meaning(tokens: &[Token], bindings: &[BindingSyntax]) -> Vec<K> {
+fn condition_parentheses(syntax: &parser::SourceSyntax) -> impl Iterator<Item = usize> {
+    syntax
+        .conditions
+        .iter()
+        .flat_map(|c| &c.optional)
+        .flat_map(|(open, close)| [open.start(), close.start()])
+}
+fn meaning(tokens: &[Token], syntax: &parser::SourceSyntax) -> Vec<K> {
     // Keep identifiers such as the name in "infer: infer = 1;" in the comparison.
-    let mut optional = prefixes(bindings);
-    optional.extend(infer_keywords(bindings));
+    let mut optional = prefixes(&syntax.bindings);
+    optional.extend(infer_keywords(&syntax.bindings));
+    optional.extend(condition_parentheses(syntax));
     tokens
         .iter()
         .filter(|t| !optional.contains(&t.span.start()))
@@ -189,6 +206,15 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: Style) -> Result<Strin
     if style.infer == LetStyle::Hide {
         removed.extend(infer_keywords(&syntax.bindings));
     }
+    if style.conditions == ConditionStyle::Bare {
+        removed.extend(condition_parentheses(&syntax));
+    }
+    let (wrap_start, wrap_end): (BTreeSet<_>, BTreeSet<_>) = syntax
+        .conditions
+        .iter()
+        .filter(|c| style.conditions == ConditionStyle::Parenthesized && !c.parenthesized())
+        .map(|c| (c.span.start(), c.span.end()))
+        .unzip();
     let add_let: BTreeSet<_> = syntax
         .bindings
         .iter()
@@ -215,6 +241,9 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: Style) -> Result<Strin
         if removed.contains(&token.span.start()) {
             continue;
         }
+        if wrap_start.contains(&token.span.start()) {
+            writer.token(&K::LeftParen, "(", Some(&token.kind), false, false);
+        }
         if add_let.contains(&token.span.start()) {
             writer.keyword("let", Some(&token.kind));
             writer.after_prefix = true;
@@ -223,6 +252,7 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: Style) -> Result<Strin
             .iter()
             .find(|t| !removed.contains(&t.span.start()))
             .map(|t| &t.kind);
+        let close = wrap_end.contains(&end);
         writer.token(
             &token.kind,
             match token.kind {
@@ -232,10 +262,13 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: Style) -> Result<Strin
                 K::RightBrace => "}",
                 _ => &source[token.span.start()..end],
             },
-            next,
+            if close { Some(&K::RightParen) } else { next },
             inline.contains(&token.span.start()),
             angles.contains(&token.span.start()),
         );
+        if close {
+            writer.token(&K::RightParen, ")", next, false, false);
+        }
         writer.after_prefix = written.contains(&token.span.start());
         if add_infer.contains(&token.span.start()) {
             // Insert before the next gap so a line comment stays after the annotation.
@@ -244,16 +277,18 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: Style) -> Result<Strin
     }
     let output = writer.finish();
     let internal_error = |e: Diagnostic| {
-        Diagnostic::without_span(format!(
-            "formatter produced invalid syntax: {}",
-            e.message()
-        ))
+        let action = if wrap_start.is_empty() {
+            "formatter produced invalid syntax"
+        } else {
+            "cannot add condition parentheses"
+        };
+        Diagnostic::without_span(format!("{action}: {}", e.message()))
     };
     let after = lexer::lex(&output).map_err(internal_error)?;
     let (_, after_syntax) =
         parser::parse_module_with_syntax(after.clone()).map_err(internal_error)?;
     let after = angle_tokens(after, &after_syntax.type_angles);
-    if meaning(&tokens, &syntax.bindings) != meaning(&after, &after_syntax.bindings) {
+    if meaning(&tokens, &syntax) != meaning(&after, &after_syntax) {
         return Err(Diagnostic::without_span(
             "formatter changed the source token meaning",
         ));
