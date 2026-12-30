@@ -1,4 +1,4 @@
-# Weighing and totaling parcels
+# Weighing parcels and finding those over the limit
 
 [日本語](collection-transform.ja.md) · [Standard library](standard-library.en.md)
 
@@ -24,12 +24,15 @@ The first line comes from the loop. The second shows the weights returned by `ma
 
 ## Choosing the function to pass
 
-Use `import "std:collections::transform" as transform;` to load [both functions](../../src/standard/collections_transform.ceru). Use `borrow` with fixed or dynamic arrays. For example, `borrow batches[1 .. 3]` selects the second and third batches.
+Use `import "std:collections::transform" as transform;` to load [the array functions](../../src/standard/collections_transform.ceru). Use `borrow` with fixed or dynamic arrays. For example, `borrow batches[1 .. 3]` selects the second and third batches.
 
-| Function | Call for each element | Result for an empty slice |
+| Function | Operation and result | Result for an empty slice |
 | --- | --- | --- |
 | `map<T, U>(borrow items: [T], apply: fn(T) -> U) -> [U]` | Collect each `apply(item)` result in input order | An array of type `[U]` with length and capacity zero |
 | `fold<T, A>(borrow items: [T], initial: A, step: fn(A, T) -> A) -> A` | Pass the result of `step(previous, item)` to the next call | The initial value `initial` |
+| `filter<T>(borrow items: [T], matches: fn(T) -> bool) -> [T]` | Collect the items for which `matches(item)` returns `true`, in input order | An array of type `[T]` with length and capacity zero |
+| `any<T>(borrow items: [T], matches: fn(T) -> bool) -> bool` | Return `true` on the first match, otherwise `false` | `false` |
+| `all<T>(borrow items: [T], matches: fn(T) -> bool) -> bool` | Return `false` on the first failed test, otherwise `true` | `true` |
 
 ```cerune
 weigh: = fn [wrapping: i64](batch: Batch) -> i64 {
@@ -56,11 +59,43 @@ The [implementation](../../src/standard/collections_transform.ceru) creates an e
 
 Both stops report `allocation-limit-exceeded`. Run `cerune emit-ir examples/parcel_totals.ceru` and look for `array.reserve` and `array.allocate-elements` to see the instructions for reserving and copying storage.
 
-For n elements, each function calls its callback n times. With constant-time callbacks and copies, both take O(n) time. `map` uses O(n) slots. `fold` with a numeric total needs O(1) extra space. When an element or intermediate result is a record containing a dynamic array, passing it by value also copies that array. Include its length in the estimate.
+For n elements, `map` and `fold` each call their callback n times. With constant-time callbacks and copies, both take O(n) time. `map` uses O(n) slots. `fold` with a numeric total needs O(1) extra space. When an element or intermediate result is a record containing a dynamic array, passing it by value also copies that array. Include its length in the estimate.
 
-The [order and failure tests](../../tests/modules/collection_transform.rs) compare IR, MIR, SSA, each SSA optimization and the VM. They also run the parcel example from saved IR and VM images. The [code generation tests](../../tests/dynamic_arrays.rs) compare the 48-byte and 47-byte cases using the available tools for C, LLVM, QBE, WAT, x86-64 assembly and object files.
+The [order and failure tests](../../tests/modules/collection_transform.rs) compare IR, MIR, SSA, each SSA optimization and the VM. They also run both parcel examples from saved IR and VM images. The [code generation tests](../../tests/dynamic_arrays.rs) compare the 48-byte and 47-byte cases using the available tools for C, LLVM, QBE, WAT, x86-64 assembly and object files.
 
 The [timing example](../../experiments/timing/README.en.md#summing-the-weights-of-32-shipments) checks that both paths give 52,800 g for 32 shipments before measuring elapsed time. The results include reserving storage and copying the return value of `map`.
+
+## Find parcels over 500 g
+
+The [weight limit example](../../examples/parcel_limits.ceru) checks five parcels weighing `[500, 550, 700, 480, 550]` grams. A function that returns `true` when an item meets a condition is called a predicate. Here `over_limit` captures the 500 g limit when it is created and checks whether the weight exceeds that limit.
+
+```sh
+cerune run examples/parcel_limits.ceru --array-heap-limit 48 --call-depth-limit 2
+```
+
+```text
+[550, 700, 550]
+true
+false
+```
+
+| Question | Function | Weights passed to the predicate in grams |
+| --- | --- | --- |
+| Which weights exceed the limit? | `filter` | 500, 550, 700, 480, 550 |
+| Is at least one parcel over the limit? | `any` | 500, 550 |
+| Are all parcels over the limit? | `all` | 500 |
+
+Each function calls the predicate once per item it visits, starting at the beginning of the slice. `filter` keeps both 550 g parcels. To find their positions in the input, pass the same predicate to [`positions_if`](../../src/standard/collections_select.ceru).
+
+`any` and `all` return as soon as they know the answer. This is called short-circuit evaluation. For example, even if the predicate prints a message for 700 g, `any` finishes at the first 550 g parcel, before reaching that message. An empty slice contains zero matches, so `any` returns `false`. It also contains zero counterexamples, so `all` returns `true`.
+
+### Space for the selected weights
+
+The current `filter` grows its working array when a match needs a free slot. It reserves one slot at first. When full, it grows to twice the number of used slots plus one, capped at the number it would need if all remaining items matched. The return value holds a copy of just the matches. Editing it leaves the input intact.
+
+In this example, set `--array-heap-limit` to 7 or 23 to stop at `array_reserve` immediately after testing the first 550 g parcel or the 700 g parcel, respectively. A limit of 47 stops at the copy in `return results` after all the tests. The three working slots and the three returned slots cost 8 bytes each. With 48 bytes the program prints all three lines.
+
+An empty `filter` result and the booleans from `any` and `all` need zero result slots. Passing a record to the predicate still copies any dynamic arrays it contains. The [tests](../../tests/modules/collection_transform.rs) check where execution stops and what has printed when the budget runs out during that copy, while appending a match, or while copying the return value.
 
 ## Omitting the initial value of an empty array
 

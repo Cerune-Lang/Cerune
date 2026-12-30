@@ -1,0 +1,11 @@
+import "std:collections::transform" as transform;
+
+weights: = [500, 550, 700, 480, 550];
+limit: i64 = 500;
+over_limit: = fn [limit: i64](grams: i64) -> bool {
+    return grams > limit;
+};
+
+print(transform::filter(borrow weights, over_limit));
+print(transform::any(borrow weights, over_limit));
+print(transform::all(borrow weights, over_limit));

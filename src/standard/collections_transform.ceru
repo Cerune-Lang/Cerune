@@ -18,3 +18,42 @@ pub fn fold<T, A>(borrow items: [T], initial: A, step: fn(A, T) -> A) -> A {
     }
     return state;
 }
+
+// Grow only after a match. A record can contain arrays, so check
+// for a free slot before copying the item into the result.
+pub fn filter<T>(borrow items: [T], matches: fn(T) -> bool) -> [T] {
+    size: i64 = array_len(items);
+    mut results: [T] = array_empty::<T>();
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        if invoke(matches, items[index]) {
+            used: i64 = array_len(results);
+            if used == array_capacity(results) {
+                remaining: i64 = size - index;
+                extra: i64 = if used < remaining { used + 1 } else { remaining };
+                array_reserve(results, used + extra);
+            }
+            added: bool = array_try_push(results, items[index]);
+        }
+    }
+    return results;
+}
+
+pub fn any<T>(borrow items: [T], matches: fn(T) -> bool) -> bool {
+    size: i64 = array_len(items);
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        if invoke(matches, items[index]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+pub fn all<T>(borrow items: [T], matches: fn(T) -> bool) -> bool {
+    size: i64 = array_len(items);
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        if !invoke(matches, items[index]) {
+            return false;
+        }
+    }
+    return true;
+}
