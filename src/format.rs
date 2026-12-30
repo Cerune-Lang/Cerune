@@ -15,11 +15,43 @@ pub enum LetStyle {
     Hide,
 }
 
-pub fn format(source: &str, style: LetStyle) -> Result<String, Diagnostic> {
+/// Choose how to spell each optional word in a binding.
+/// The default keeps the author's choices for both words.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Style {
+    pub let_prefix: LetStyle,
+    pub infer: LetStyle,
+}
+
+pub fn format(source: &str, let_prefix: LetStyle) -> Result<String, Diagnostic> {
+    format_with_style(
+        source,
+        Style {
+            let_prefix,
+            ..Style::default()
+        },
+    )
+}
+pub fn format_source(source: &SourceFile, let_prefix: LetStyle) -> Result<String, Diagnostic> {
+    format_source_with_style(
+        source,
+        Style {
+            let_prefix,
+            ..Style::default()
+        },
+    )
+}
+pub fn format_with_style(source: &str, style: Style) -> Result<String, Diagnostic> {
     format_tokens(source, lexer::lex(source)?, style)
 }
-pub fn format_source(source: &SourceFile, style: LetStyle) -> Result<String, Diagnostic> {
+pub fn format_source_with_style(source: &SourceFile, style: Style) -> Result<String, Diagnostic> {
     format_tokens(source.text(), lexer::lex_source(source)?, style)
+}
+
+fn infer_keywords(bindings: &[BindingSyntax]) -> impl Iterator<Item = usize> {
+    bindings
+        .iter()
+        .filter_map(|b| b.inference.as_ref()?.keyword.map(|s| s.start()))
 }
 fn prefixes(bindings: &[BindingSyntax]) -> BTreeSet<usize> {
     bindings
@@ -28,10 +60,12 @@ fn prefixes(bindings: &[BindingSyntax]) -> BTreeSet<usize> {
         .collect()
 }
 fn meaning(tokens: &[Token], bindings: &[BindingSyntax]) -> Vec<K> {
-    let prefixes = prefixes(bindings);
+    // Keep identifiers such as the name in "infer: infer = 1;" in the comparison.
+    let mut optional = prefixes(bindings);
+    optional.extend(infer_keywords(bindings));
     tokens
         .iter()
-        .filter(|t| !prefixes.contains(&t.span.start()))
+        .filter(|t| !optional.contains(&t.span.start()))
         .map(|t| t.kind.clone())
         .collect()
 }
@@ -62,16 +96,29 @@ fn angle_tokens(tokens: Vec<Token>, angles: &[crate::source::Span]) -> Vec<Token
     }
     result
 }
-fn format_tokens(source: &str, tokens: Vec<Token>, style: LetStyle) -> Result<String, Diagnostic> {
+fn format_tokens(source: &str, tokens: Vec<Token>, style: Style) -> Result<String, Diagnostic> {
     let (_, syntax) = parser::parse_module_with_syntax(tokens.clone())?;
     let tokens = angle_tokens(tokens, &syntax.type_angles);
     let written = prefixes(&syntax.bindings);
-    let removed = |start| style == LetStyle::Hide && written.contains(&start);
-    let added: BTreeSet<_> = syntax
+    let mut removed = BTreeSet::new();
+    if style.let_prefix == LetStyle::Hide {
+        removed.extend(written.iter().copied());
+    }
+    if style.infer == LetStyle::Hide {
+        removed.extend(infer_keywords(&syntax.bindings));
+    }
+    let add_let: BTreeSet<_> = syntax
         .bindings
         .iter()
-        .filter(|b| style == LetStyle::Show && b.let_span.is_none())
+        .filter(|b| style.let_prefix == LetStyle::Show && b.let_span.is_none())
         .map(|b| b.start.start())
+        .collect();
+    let add_infer: BTreeSet<_> = syntax
+        .bindings
+        .iter()
+        .filter_map(|b| b.inference.as_ref())
+        .filter(|i| style.infer == LetStyle::Show && i.keyword.is_none())
+        .map(|i| i.colon.start())
         .collect();
     let inline: BTreeSet<_> = syntax.inline_braces.iter().map(|s| s.start()).collect();
     let angles: BTreeSet<_> = syntax.type_angles.iter().map(|s| s.start()).collect();
@@ -83,22 +130,16 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: LetStyle) -> Result<St
         if token.kind == K::Eof {
             break;
         }
-        if removed(token.span.start()) {
+        if removed.contains(&token.span.start()) {
             continue;
         }
-        if added.contains(&token.span.start()) {
-            writer.token(
-                &K::Identifier("let".into()),
-                "let",
-                Some(&token.kind),
-                false,
-                false,
-            );
+        if add_let.contains(&token.span.start()) {
+            writer.keyword("let", Some(&token.kind));
             writer.after_prefix = true;
         }
         let next = tokens[index + 1..]
             .iter()
-            .find(|t| !removed(t.span.start()))
+            .find(|t| !removed.contains(&t.span.start()))
             .map(|t| &t.kind);
         writer.token(
             &token.kind,
@@ -108,6 +149,10 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: LetStyle) -> Result<St
             angles.contains(&token.span.start()),
         );
         writer.after_prefix = written.contains(&token.span.start());
+        if add_infer.contains(&token.span.start()) {
+            // Insert before the next gap so a line comment stays after the annotation.
+            writer.keyword("infer", next);
+        }
     }
     let output = writer.finish();
     let internal_error = |e: Diagnostic| {
@@ -196,6 +241,9 @@ impl Writer {
                 self.output.push('\n');
             }
         }
+    }
+    fn keyword(&mut self, word: &str, next: Option<&K>) {
+        self.token(&K::Identifier(word.into()), word, next, false, false);
     }
     fn token(&mut self, kind: &K, text: &str, next: Option<&K>, inline: bool, angle: bool) {
         if self.pending_break {

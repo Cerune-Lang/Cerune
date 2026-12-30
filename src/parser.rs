@@ -56,6 +56,15 @@ pub struct BindingSyntax {
     /// Starts at the optional let, mut, binding name, tuple pattern or variant path.
     pub start: Span,
     pub let_span: Option<Span>,
+    /// Present only where the source selects type inference.
+    pub inference: Option<InferenceSyntax>,
+}
+
+/// In `x: = 1` only the colon is present. In `x: infer = 1` both spans are present.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InferenceSyntax {
+    pub colon: Span,
+    pub keyword: Option<Span>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -931,7 +940,11 @@ impl Parser {
         } else {
             None
         };
-        self.syntax.bindings.push(BindingSyntax { start, let_span });
+        self.syntax.bindings.push(BindingSyntax {
+            start,
+            let_span,
+            inference: None,
+        });
         start.start()
     }
 
@@ -971,8 +984,7 @@ impl Parser {
             }
         };
 
-        self.expect_simple(TokenKind::Colon)?;
-        let type_spec = self.parse_type_spec()?;
+        let type_spec = self.parse_type_spec(&[TokenKind::Equal])?;
         self.expect_simple(TokenKind::Equal)?;
         let value = self.parse_expression()?;
         let kind = if let Some(operator) = self.propagation_operator(&type_spec)? {
@@ -1062,18 +1074,25 @@ impl Parser {
         })
     }
 
-    fn parse_type_spec(&mut self) -> ParseResult<TypeSpec> {
-        // Leave the initializer's `=` for the binding parser.
-        if matches!(self.peek().kind, TokenKind::Equal) {
-            return Ok(TypeSpec::Infer);
-        }
-        let type_ref = self.parse_type_ref()?;
-
-        if type_ref.is_named("infer") {
-            Ok(TypeSpec::Infer)
+    fn parse_type_spec(&mut self, delimiters: &[TokenKind]) -> ParseResult<TypeSpec> {
+        let colon = self.expect_simple(TokenKind::Colon)?;
+        let keyword = if delimiters.contains(&self.peek().kind) {
+            None
         } else {
-            Ok(TypeSpec::Explicit(type_ref))
-        }
+            let ty = self.parse_type_ref()?;
+            if !ty.is_named("infer") {
+                return Ok(TypeSpec::Explicit(ty));
+            }
+            Some(ty.span)
+        };
+        // Record this spelling before an initializer can introduce nested bindings.
+        let binding = self
+            .syntax
+            .bindings
+            .last_mut()
+            .expect("binding_start recorded the declaration");
+        binding.inference = Some(InferenceSyntax { colon, keyword });
+        Ok(TypeSpec::Infer)
     }
 
     fn variant_suffix(&mut self, name: String, span: Span) -> ParseResult<(String, Span)> {
@@ -1478,13 +1497,9 @@ impl Parser {
             self.advance();
         }
         let (name, _) = self.expect_identifier()?;
-        self.expect_simple(TokenKind::Colon)?;
-        // A comma ends the index binding and 'in' ends the element binding.
-        // Both tokens belong to the enclosing loop, outside this binding's span.
-        let type_spec = match self.peek().kind {
-            TokenKind::Comma | TokenKind::In => TypeSpec::Infer,
-            _ => self.parse_type_spec()?,
-        };
+        // The initializer, index and element each leave their delimiter for the loop.
+        let type_spec =
+            self.parse_type_spec(&[TokenKind::Equal, TokenKind::Comma, TokenKind::In])?;
         let span = self.span(start, self.tokens[self.current - 1].span.end());
         Ok(IterationBinding {
             mutable,
@@ -2376,6 +2391,46 @@ mod tests {
         for invalid in ["defer value;", "defer f() + 1;", "defer f()"] {
             assert!(parse(lex(invalid).unwrap()).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn inference_spans_only_mark_the_outer_binding_type() {
+        let source = "fn f(infer: i64) -> void {
+            let x: /* before */ infer = infer;
+            (a, _): = (x, 2);
+            y: i64 = read()?;
+            for (i:, v: infer in borrow values) {}
+            T::Some { value: item } = opt else { return; };
+            done: = fn [](n: i64) -> i64 { k: infer = n; return k; };
+        }";
+        let (_, syntax) = super::parse_module_with_syntax(lex(source).unwrap()).unwrap();
+        let text = |span: Span| &source[span.start()..span.end()];
+        let sites: Vec<_> = syntax
+            .bindings
+            .iter()
+            .map(|b| {
+                (
+                    text(b.start),
+                    b.inference.map(|s| {
+                        assert_eq!(text(s.colon), ":");
+                        s.keyword.map(text).unwrap_or("")
+                    }),
+                )
+            })
+            .collect();
+        assert_eq!(
+            sites,
+            [
+                ("let", Some("infer")),
+                ("(", Some("")),
+                ("y", None),
+                ("i", Some("")),
+                ("v", Some("infer")),
+                ("T", None),
+                ("done", Some("")),
+                ("k", Some("infer")),
+            ]
+        );
     }
 
     #[test]

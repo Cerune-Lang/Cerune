@@ -28,6 +28,7 @@ false
 | --- | --- |
 | `--let preserve`（既定） | 元のlet有無を保持 |
 | `--let show` / `hide` | 宣言のletを追加／除去。識別子のletは保持 |
+| `--infer preserve` / `show` / `hide` | 開発版では型推論の語を保持／追加／省略。型名と変数名は保持 |
 | 保存指定なし | 整形結果を標準出力へ表示 |
 | `--check` | 変更が必要なら終了1。ファイルを変更しない |
 | `--write` / `-o <file>` | 入力を置換／別ファイルへ保存。併用不可 |
@@ -47,7 +48,7 @@ cargo run --quiet -- run examples/formatting/comments.ceru
 
 ```sh
 cargo run --quiet -- run examples/formatting/infer.ceru
-cargo run --quiet -- fmt examples/formatting/infer.ceru --let show -o target/infer.ceru
+cargo run --quiet -- fmt examples/formatting/infer.ceru --let show --infer show -o target/infer.ceru
 cargo run --quiet -- run target/infer.ceru
 cargo run --quiet -- emit-ir target/infer.ceru
 ```

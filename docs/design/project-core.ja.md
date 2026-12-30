@@ -29,22 +29,15 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 ## プロジェクトで使う let の表記を選ぶ
 
-[構文プロファイル](syntax-profile.ja.md)で、言語の文法で使える書き方からプロジェクトで受け付けるものを選べます。ここではカウンタの変数宣言をそろえます。
-
-開発版では、チームで変数宣言の書き方をそろえたいときに、上で作った `Cerune.toml` の末尾へ次の2行を追加できます。
+開発版では、宣言の先頭に `let` を付けるか、型を推論するときに `infer` と書くかを選べます。上で作った `Cerune.toml` の末尾に次の [構文プロファイル](syntax-profile.ja.md) を追加して、両方の語を必須にします。
 
 ```toml
 [syntax]
 let = "required"
+infer = "required"
 ```
 
-| `let` の設定 | 受け付ける宣言 | エディタに整形を依頼したとき |
-| --- | --- | --- |
-| `"optional"`（既定） | `n: = 4;` と `let n: = 4;` | 元の表記を保つ |
-| `"required"` | `let n: = 4;` | 先頭に `let` を付ける |
-| `"forbidden"` | `n: = 4;` | 先頭の `let` を取り除く |
-
-たとえば `src/counter.ceru` を次のように書き換えてみます。
+`src/counter.ceru` を次の内容に置き換えます。ここでは、両方を省いた宣言から始めます。
 
 ```cerune
 pub fn next(value: i64) -> i64 {
@@ -53,18 +46,38 @@ pub fn next(value: i64) -> i64 {
 }
 ```
 
-`required` で最初の検査を実行すると、2行目の `n` の位置に追加の案内が出ます。整形結果を確認し、`--write` を指定して保存すると、最後のコマンドは `5` を表示します。
+設定を表示してからカウンタを検査します。
 
 ```sh
+cerune project list --manifest Cerune.toml --json
 cerune project check --manifest Cerune.toml --allow-read .
-cerune fmt src/counter.ceru --let show
-cerune fmt src/counter.ceru --let show --write
+```
+
+最初のコマンドで `syntax.let` と `syntax.infer` がどちらも `"required"` になっていることを確認します。次の検査では、2 行 5 列の `n` に `let` を付けるよう案内が出ます。`let n: = value + 1;` に直してもう一度検査すると、今度は 2 行 10 列の `:` の後に `infer` を付けるよう案内が出ます。
+
+最初に整形案を表示し、`let n: infer = value + 1;` を確認してから `--write` で保存します。`--check` が成功したら、最後のコマンドで `5` が表示されます。
+
+```sh
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read .
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --write
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --check
 cerune project run count --manifest Cerune.toml --allow-read .
 ```
 
-この練習では、桁あふれが起きる式 `value + 1` も移動しました。`Cerune.test.toml` の `next-overflow` には、元の1行41列が記録されています。`project test` で位置の違いを確かめ、式の先頭を見てから `stop` の位置を `line = 2, column = 14` に更新してください。`--let hide` で整えた場合は2行10列です。どちらも4経路で `counting` を表示した後、同じ加算で `integer-overflow` が起きます。
+各項目には `"required"`（付ける）、`"forbidden"`（省く）、`"optional"`（どちらも受け付け、整形では元の表記を保つ）を指定できます。省いた項目は `"optional"` です。`[syntax]` 全体を省くと、両方に既定値が適用され、`project list` の JSON では `syntax` が省略されます。
 
-`project list --manifest Cerune.toml --json` の `syntax.let` で明示した設定を確認できます。検査の対象は、選んだプロジェクトに属する入口とそこから読むソースです。依存パッケージはそのパッケージを直接開いたときに自身の設定で検査します。設定のない既存プロジェクトでは両方の表記を使えます。[検査の仕組みと位置の読み方](formatting.ja.md#プロジェクトでの表記の検査)も参照してください。
+設定を変えると、桁あふれを起こす式 `value + 1` の位置も変わります。次の列番号は行頭に空白を四つ置いた場合です。
+
+| `syntax.let` | `syntax.infer` | 整形した 2 行目 | `value` の開始列 |
+| --- | --- | --- | --- |
+| `"forbidden"` | `"forbidden"` | `n: = value + 1;` | 10 |
+| `"forbidden"` | `"required"` | `n: infer = value + 1;` | 16 |
+| `"required"` | `"forbidden"` | `let n: = value + 1;` | 14 |
+| `"required"` | `"required"` | `let n: infer = value + 1;` | 20 |
+
+`cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` で、`next-overflow` が期待する 1 行 41 列と実際の位置の違いを確認します。今回の設定では `Cerune.test.toml` の `stop` の位置を `line = 2, column = 20` に直し、再度テストします。HIR・MIR・SSA・VM のどの経路でも `counting` を表示してから、同じ加算で `integer-overflow` が起きます。
+
+[エディタでの整形と診断](formatting.ja.md#プロジェクトでの表記の検査)も、このプロジェクトの設定を使います。依存先の表記を検査するときは、そのパッケージの `Cerune.toml` を指定して開きます。
 
 ## 既存のアプリを登録する
 

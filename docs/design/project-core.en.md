@@ -29,22 +29,15 @@ Choose a new directory under an existing parent. The CLI writes `src`, `tests`, 
 
 ## Choose a let spelling for a project
 
-A [Syntax Profile](syntax-profile.en.md) selects which valid spellings to accept in a project. Here we apply it to the counter’s declarations.
-
-With the development compiler, add these lines at the end of the `Cerune.toml` created above to agree on a spelling for declarations.
+With the development compiler you can choose whether declarations start with `let` and whether to write `infer` for inferred types. Append this [Syntax Profile](syntax-profile.en.md) to the `Cerune.toml` created above to require both words.
 
 ```toml
 [syntax]
 let = "required"
+infer = "required"
 ```
 
-| Setting | Accepted declarations | Requested editor formatting |
-| --- | --- | --- |
-| `"optional"` (default) | `n: = 4;` and `let n: = 4;` | Keep the current spelling |
-| `"required"` | `let n: = 4;` | Insert the prefix |
-| `"forbidden"` | `n: = 4;` | Remove the prefix |
-
-Try this version of `src/counter.ceru`.
+Replace `src/counter.ceru` with this example. The declaration starts out with both words omitted.
 
 ```cerune
 pub fn next(value: i64) -> i64 {
@@ -53,18 +46,38 @@ pub fn next(value: i64) -> i64 {
 }
 ```
 
-With `required`, the first check points at `n` on line 2. Preview the changes, then use `--write` to save them. The last command prints `5`.
+Inspect the settings and check the counter.
 
 ```sh
+cerune project list --manifest Cerune.toml --json
 cerune project check --manifest Cerune.toml --allow-read .
-cerune fmt src/counter.ceru --let show
-cerune fmt src/counter.ceru --let show --write
+```
+
+The first command should show `"required"` for both `syntax.let` and `syntax.infer`. The check points to `n` on line 2, column 5 and suggests adding `let`. If you change the line to `let n: = value + 1;` and repeat the check, it points to the colon on line 2, column 10 and suggests adding `infer`.
+
+Preview the formatted source, look for `let n: infer = value + 1;` and save with `--write`. After `--check` succeeds, the last command prints `5`.
+
+```sh
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read .
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --write
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --check
 cerune project run count --manifest Cerune.toml --allow-read .
 ```
 
-This exercise moves the addition `value + 1` that can overflow. The `next-overflow` case in `Cerune.test.toml` still expects line 1, column 41. Run `project test` to see the mismatch, locate the start of the expression, then update the position in `stop` to `line = 2, column = 14`. After `--let hide`, it starts on line 2 at column 10. In both cases the four routes print `counting` and report `integer-overflow` at the same addition.
+For each setting, choose `"required"` to include the word, `"forbidden"` to omit it or `"optional"` to accept both spellings and preserve the original during formatting. Omitted settings default to `"optional"`. Omitting the entire `[syntax]` table applies both defaults and omits `syntax` from the JSON returned by `project list`.
 
-`project list --manifest Cerune.toml --json` reports an explicit setting in `syntax.let`. Checks cover the entry and the files it loads in the selected project. Open a dependency as a project to check that package against its own settings. Existing projects that omit the table accept both spellings. See [how the compiler locates and checks each binding](formatting.en.md#checking-project-spelling).
+Changing these settings moves the addition `value + 1` that can overflow. The column numbers below assume four spaces of indentation.
+
+| `syntax.let` | `syntax.infer` | Formatted line 2 | First column of `value` |
+| --- | --- | --- | --- |
+| `"forbidden"` | `"forbidden"` | `n: = value + 1;` | 10 |
+| `"forbidden"` | `"required"` | `n: infer = value + 1;` | 16 |
+| `"required"` | `"forbidden"` | `let n: = value + 1;` | 14 |
+| `"required"` | `"required"` | `let n: infer = value + 1;` | 20 |
+
+Run `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` to compare the actual position with line 1, column 41 expected by `next-overflow`. For this exercise, change the position in `stop` in `Cerune.test.toml` to `line = 2, column = 20` and run the tests again. HIR, MIR, SSA and the VM all print `counting` and report `integer-overflow` at the same addition.
+
+[Editor formatting and diagnostics](formatting.en.md#checking-project-spelling) also use this project's settings. To check spelling in a dependency, open the package with its own `Cerune.toml`.
 
 ## Register an existing application
 

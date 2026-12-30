@@ -31,7 +31,7 @@
 | [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | WAT の i32/f64 公開を起点に、追加型・CLI・Tarot の再現例を個別に検証する。 |
 | [#88](https://github.com/Cerune-Lang/Cerune/issues/88) | 整数演算 | [加減乗算の wrapping](../../examples/wrapping.ceru) に対応。飽和演算と繰上がりを返す関数を検討する。 |
 | [#105](https://github.com/Cerune-Lang/Cerune/issues/105) | 完了。型の推論と条件式 | 開発版では [`infer` の省略](infer-omission.ja.md)、`else if`、[値を選ぶ `if` 式](../../examples/value_selection.ceru)を使える。 |
-| [#646](https://github.com/Cerune-Lang/Cerune/issues/646) [#654](https://github.com/Cerune-Lang/Cerune/issues/654) | 完了。構文プロファイルと `let` | [CPS のカウンタ例](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ)で `let` の必須・禁止・任意を選べる。[四つの宣言](syntax-profile.ja.md)で `project check` と `project lsp` の診断、`fmt --let` の出力とエディタの編集案を照合する。`infer` の明示・省略を指定する設定は検討中。 |
+| [#646](https://github.com/Cerune-Lang/Cerune/issues/646) [#654](https://github.com/Cerune-Lang/Cerune/issues/654) | 完了。構文プロファイルと `let` | 開発版では [CPS のカウンタ例](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) で `let` と `infer` をそれぞれ指定できる。[四つの宣言](syntax-profile.ja.md)で `project check` と `project lsp` の診断、`project fmt` とエディタの整形結果を照合する。 |
 | [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | インデントでブロックを書く案 | 入れ子の `if` で `else` が対応する条件、変数を使える範囲、評価順を波括弧の例と比べる。混在時の読み方や整形の規則を検討し、採否と理由を記す。 |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | 上流確認。QBE | [Windows の引数制約](qbe-windows.ja.md)を最小例で再検証する。上流版と対象コミットを記録して判断する。 |
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | 研究。セルフホスト | [Ribuné](compiler-roadmap.ja.md) で自身の関数をコンパイルする。Ouroboros では生成した世代、比較に選んだ経路、起動回数と時間を記録する。 |

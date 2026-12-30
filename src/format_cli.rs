@@ -1,5 +1,5 @@
 use cerune_lang::{
-    format::{self, LetStyle},
+    format::{self, LetStyle, Style},
     source::SourceMap,
 };
 use std::{
@@ -9,27 +9,30 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-const USAGE: &str = "cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]";
+const USAGE: &str = "cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--check | --write | -o <file>]";
 enum Destination {
     Stdout,
     Check,
     Write,
     File(PathBuf),
 }
+fn parse_style(option: &str, value: Option<String>) -> Result<LetStyle, String> {
+    match value.as_deref() {
+        Some("preserve") => Ok(LetStyle::Preserve),
+        Some("show") => Ok(LetStyle::Show),
+        Some("hide") => Ok(LetStyle::Hide),
+        _ => Err(format!("{option} expects preserve, show or hide")),
+    }
+}
 pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let input = PathBuf::from(args.next().ok_or_else(|| format!("usage: {USAGE}"))?);
-    let mut style = None;
+    let mut let_prefix = None;
+    let mut infer = None;
     let mut destination = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--let" if style.is_none() => {
-                style = Some(match args.next().as_deref() {
-                    Some("preserve") => LetStyle::Preserve,
-                    Some("show") => LetStyle::Show,
-                    Some("hide") => LetStyle::Hide,
-                    _ => return Err("--let expects preserve, show or hide".into()),
-                })
-            }
+            "--let" if let_prefix.is_none() => let_prefix = Some(parse_style(&arg, args.next())?),
+            "--infer" if infer.is_none() => infer = Some(parse_style(&arg, args.next())?),
             "--check" if destination.is_none() => destination = Some(Destination::Check),
             "--write" if destination.is_none() => destination = Some(Destination::Write),
             "-o" | "--output" if destination.is_none() => {
@@ -44,21 +47,12 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
             }
         }
     }
-    let limit = cerune_lang::modules::LoadLimits::default().max_file_bytes;
-    let mut data = Vec::new();
-    fs::File::open(&input)
-        .map_err(|e| format!("{}: {e}", input.display()))?
-        .take(limit as u64 + 1)
-        .read_to_end(&mut data)
-        .map_err(|e| e.to_string())?;
-    if data.len() > limit {
-        return Err(format!("source file exceeds {limit} bytes"));
-    }
-    let text = String::from_utf8(data).map_err(|_| "input is not valid UTF-8")?;
-    let mut sources = SourceMap::new();
-    let id = sources.add(input.display().to_string(), text.clone());
-    let formatted = format::format_source(sources.get(id).unwrap(), style.unwrap_or_default())
-        .map_err(|e| cerune_lang::diagnostic::render::render_compact_with_sources(&e, &sources))?;
+    let style = Style {
+        let_prefix: let_prefix.unwrap_or_default(),
+        infer: infer.unwrap_or_default(),
+    };
+    let file = fs::File::open(&input).map_err(|e| format!("{}: {e}", input.display()))?;
+    let (text, formatted) = format_input(&input, file, style)?;
     match destination.unwrap_or(Destination::Stdout) {
         Destination::Stdout => std::io::stdout()
             .lock()
@@ -80,6 +74,27 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
         }
         Destination::File(path) => save(&path, &formatted),
     }
+}
+
+pub(super) fn format_input(
+    input: &Path,
+    file: fs::File,
+    style: Style,
+) -> Result<(String, String), String> {
+    let limit = cerune_lang::modules::LoadLimits::default().max_file_bytes;
+    let mut data = Vec::new();
+    file.take(limit as u64 + 1)
+        .read_to_end(&mut data)
+        .map_err(|e| e.to_string())?;
+    if data.len() > limit {
+        return Err(format!("source file exceeds {limit} bytes"));
+    }
+    let text = String::from_utf8(data).map_err(|_| "input is not valid UTF-8")?;
+    let mut sources = SourceMap::new();
+    let id = sources.add(input.display().to_string(), text.clone());
+    let formatted = format::format_source_with_style(sources.get(id).unwrap(), style)
+        .map_err(|e| cerune_lang::diagnostic::render::render_compact_with_sources(&e, &sources))?;
+    Ok((text, formatted))
 }
 
 // Prepare and sync a sibling file before replacing the explicitly selected path.

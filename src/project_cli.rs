@@ -447,6 +447,10 @@ fn inspect_lock(manifest: &Path, grant: &Path, mode: &str, json: bool) -> Result
     Ok(())
 }
 
+#[cfg(any(unix, windows))]
+#[path = "project/format_cli.rs"]
+mod format_cli;
+
 pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
     let args = args
         .map(|arg| {
@@ -454,6 +458,12 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
                 .map_err(|_| "invalid Unicode in Cerune command line")
         })
         .collect::<Result<Vec<_>, _>>()?;
+    if args.first().is_some_and(|s| s == "fmt") {
+        #[cfg(any(unix, windows))]
+        return format_cli::run(&args[1..]);
+        #[cfg(not(any(unix, windows)))]
+        return Err("project fmt requires a supported host filesystem".into());
+    }
     if args.first().is_some_and(|s| s == "lsp") {
         #[cfg(any(unix, windows))]
         return crate::lsp::run_project(&args[1..]);

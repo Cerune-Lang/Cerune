@@ -39,6 +39,7 @@ pub struct Project {
 pub struct Syntax {
     #[serde(rename = "let")]
     pub let_prefix: LetPolicy,
+    pub infer: LetPolicy,
 }
 
 // Derived struct and enum visitors also accept positional arrays and tagged
@@ -47,16 +48,20 @@ impl TryFrom<BTreeMap<String, String>> for Syntax {
     type Error = &'static str;
 
     fn try_from(mut fields: BTreeMap<String, String>) -> Result<Self, Self::Error> {
-        let let_prefix = match fields.remove("let").as_deref() {
-            None | Some("optional") => LetPolicy::Optional,
-            Some("required") => LetPolicy::Required,
-            Some("forbidden") => LetPolicy::Forbidden,
-            _ => return Err("syntax.let must be optional, required or forbidden"),
+        let mut policy = |name: &str| match fields.remove(name).as_deref() {
+            None | Some("optional") => Some(LetPolicy::Optional),
+            Some("required") => Some(LetPolicy::Required),
+            Some("forbidden") => Some(LetPolicy::Forbidden),
+            _ => None,
         };
+        let let_prefix =
+            policy("let").ok_or("syntax.let must be optional, required or forbidden")?;
+        let infer =
+            policy("infer").ok_or("syntax.infer must be optional, required or forbidden")?;
         if !fields.is_empty() {
-            return Err("unknown syntax option, expected let");
+            return Err("unknown syntax option, expected let or infer");
         }
-        Ok(Self { let_prefix })
+        Ok(Self { let_prefix, infer })
     }
 }
 
@@ -79,26 +84,53 @@ impl LetPolicy {
             Self::Forbidden => LetStyle::Hide,
         }
     }
+}
+
+impl Syntax {
+    /// Apply both project choices to a requested formatting operation.
+    pub fn format_style(self) -> crate::format::Style {
+        crate::format::Style {
+            let_prefix: self.let_prefix.format_style(),
+            infer: self.infer.format_style(),
+        }
+    }
 
     pub(crate) fn check(
         self,
         id: crate::source::SourceId,
         bindings: &[crate::parser::BindingSyntax],
     ) -> Result<(), crate::diagnostic::Diagnostic> {
-        if self == Self::Optional {
+        use LetPolicy::{Forbidden, Optional, Required};
+        if self.let_prefix == Optional && self.infer == Optional {
             return Ok(());
         }
+        // Report the first mismatch in source order, including across both settings.
         for binding in bindings {
-            let (span, message) = match (self, binding.let_span) {
-                (Self::Required, None) => (
+            let (span, message) = match (self.let_prefix, binding.let_span) {
+                (Required, None) => (
                     binding.start,
                     "project requires 'let' before this binding. Use cerune fmt <file> --let show",
                 ),
-                (Self::Forbidden, Some(span)) => (
+                (Forbidden, Some(span)) => (
                     span,
                     "project forbids 'let' before this binding. Use cerune fmt <file> --let hide",
                 ),
-                _ => continue,
+                _ => {
+                    let Some(site) = binding.inference else {
+                        continue;
+                    };
+                    match (self.infer, site.keyword) {
+                        (Required, None) => (
+                            site.colon,
+                            "project requires 'infer' after ':' for an inferred type. Use cerune fmt <file> --infer show",
+                        ),
+                        (Forbidden, Some(span)) => (
+                            span,
+                            "project forbids 'infer' for an inferred type. Use cerune fmt <file> --infer hide",
+                        ),
+                        _ => continue,
+                    }
+                }
             };
             // Non-modular entries retain anonymous spans in the generated program.
             return Err(crate::diagnostic::Diagnostic::new(

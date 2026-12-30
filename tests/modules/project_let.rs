@@ -40,10 +40,19 @@ fn list_reports_explicit_policy_and_validates_it_without_sources() {
         assert!(out.status.success(), "{out:?}");
         let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(report["syntax"]["let"], policy);
+        assert_eq!(report["syntax"]["infer"], "optional");
+        w.put(
+            "Cerune.toml",
+            &format!("{MANIFEST}\n[syntax]\ninfer = \"{policy}\"\n"),
+        );
+        let report: serde_json::Value = serde_json::from_slice(&list().stdout).unwrap();
+        assert_eq!(report["syntax"]["let"], "optional");
+        assert_eq!(report["syntax"]["infer"], policy);
     }
     w.put("Cerune.toml", &format!("{MANIFEST}\n[syntax]\n"));
     let report: serde_json::Value = serde_json::from_slice(&list().stdout).unwrap();
     assert_eq!(report["syntax"]["let"], "optional");
+    assert_eq!(report["syntax"]["infer"], "optional");
     let reject = |text: &str| {
         w.put("Cerune.toml", text);
         let out = list();
@@ -59,6 +68,11 @@ fn list_reports_explicit_policy_and_validates_it_without_sources() {
         "[syntax]\nlet = \"show\"",
         "[syntax]\nlet = true",
         "[syntax]\nlett = \"required\"",
+        "[syntax]\ninfer = { required = {} }",
+        "[syntax.infer.forbidden]",
+        "[syntax]\ninfer = \"show\"",
+        "[syntax]\ninfer = true",
+        "[syntax]\ninfer = \"required\"\ninfer = \"optional\"",
         "[syntax]\nlet = \"required\"\nlet = \"forbidden\"",
     ] {
         reject(&format!("{MANIFEST}\n{invalid}\n"));
@@ -66,48 +80,68 @@ fn list_reports_explicit_policy_and_validates_it_without_sources() {
 }
 
 #[test]
-fn project_let_checks_the_prefix_and_preserves_each_division_site() {
+fn project_spelling_checks_both_words_and_preserves_each_division_site() {
     let w = project();
-    for policy in ["optional", "required", "forbidden"] {
-        w.put(
-            "Cerune.toml",
-            &format!("{MANIFEST}\n[syntax]\nlet = \"{policy}\"\n"),
-        );
-        for binding in [
-            "x: = 0;",
-            "x: infer = 0;",
-            "let x: = 0;",
-            "let x: infer = 0;",
-        ] {
-            let line = format!("    {binding} print(7); print(1 / x); print(99);");
-            let code = format!("fn main() -> void {{\n{line}\n}}\n");
-            let input = w.put("src/main.ceru", &code);
-            let out = run(&w, "count");
-            match (policy, binding.starts_with("let ")) {
-                ("required", false) => rejected(
-                    out,
-                    "project requires 'let'",
-                    "--let show",
-                    "src/main.ceru:2:5",
-                ),
-                ("forbidden", true) => rejected(
-                    out,
-                    "project forbids 'let'",
-                    "--let hide",
-                    "src/main.ceru:2:5",
-                ),
-                _ => {
-                    assert!(!out.status.success(), "{out:?}");
-                    assert_eq!(out.stdout, b"7\n");
-                    let column = line.find("1 / x").unwrap() + 1;
-                    let err = String::from_utf8_lossy(&out.stderr);
-                    assert!(
-                        err.contains(&format!("division-by-zero at 2:{column}")),
-                        "{err}"
-                    );
+    let policies = ["optional", "required", "forbidden"];
+    for prefix in policies {
+        for inference in policies {
+            w.put(
+                "Cerune.toml",
+                &format!("{MANIFEST}\n[syntax]\nlet = \"{prefix}\"\ninfer = \"{inference}\"\n"),
+            );
+            for binding in [
+                "x: = 0;",
+                "x: infer = 0;",
+                "let x: = 0;",
+                "let x: infer = 0;",
+            ] {
+                let line = format!("    {binding} print(7); print(1 / x); print(99);");
+                let code = format!("fn main() -> void {{\n{line}\n}}\n");
+                let input = w.put("src/main.ceru", &code);
+                let out = run(&w, "count");
+                match (
+                    prefix,
+                    binding.starts_with("let "),
+                    inference,
+                    binding.contains("infer"),
+                ) {
+                    ("required", false, _, _) => rejected(
+                        out,
+                        "project requires 'let'",
+                        "--let show",
+                        "src/main.ceru:2:5",
+                    ),
+                    ("forbidden", true, _, _) => rejected(
+                        out,
+                        "project forbids 'let'",
+                        "--let hide",
+                        "src/main.ceru:2:5",
+                    ),
+                    (_, _, "required", false) => rejected(
+                        out,
+                        "project requires 'infer'",
+                        "--infer show",
+                        &format!("src/main.ceru:2:{}", line.find(':').unwrap() + 1),
+                    ),
+                    (_, _, "forbidden", true) => rejected(
+                        out,
+                        "project forbids 'infer'",
+                        "--infer hide",
+                        &format!("src/main.ceru:2:{}", line.find("infer").unwrap() + 1),
+                    ),
+                    _ => {
+                        assert!(!out.status.success(), "{out:?}");
+                        assert_eq!(out.stdout, b"7\n");
+                        let column = line.find("1 / x").unwrap() + 1;
+                        let err = String::from_utf8_lossy(&out.stderr);
+                        assert!(
+                            err.contains(&format!("division-by-zero at 2:{column}")),
+                            "{err}"
+                        );
+                    }
                 }
+                assert_eq!(fs::read_to_string(input).unwrap(), code);
             }
-            assert_eq!(fs::read_to_string(input).unwrap(), code);
         }
     }
 }
@@ -179,6 +213,86 @@ fn relative_import_is_checked_before_execution_or_build_and_only_fmt_changes_it(
 }
 
 #[test]
+fn infer_policy_checks_outer_tuple_and_each_loop_declaration() {
+    let w = project();
+    let explicit = r#"import "std:num" as num;
+fn main() -> void {
+    let num::ParseI64::Value { value: n } = num::parse_i64("2") else { return; };
+    let infer: i64 = n;
+    (a, (_, b)): infer = (infer, (false, 3));
+    let values: [i64] = array_copy([a + b]);
+    for (mut i: infer = 0; i < 1; i = i + 1) {
+        for (index: infer, reading: infer in borrow values[0 .. 1]) { print(index + reading); }
+    }
+}"#;
+    let compact = explicit.replace(": infer", ":");
+    for (policy, source, written, replacement, reason, hint) in [
+        (
+            "required",
+            explicit,
+            ": infer",
+            ":",
+            "project requires 'infer'",
+            "--infer show",
+        ),
+        (
+            "forbidden",
+            compact.as_str(),
+            ":",
+            ": infer",
+            "project forbids 'infer'",
+            "--infer hide",
+        ),
+    ] {
+        w.put(
+            "Cerune.toml",
+            &format!("{MANIFEST}\n[syntax]\ninfer = \"{policy}\"\n"),
+        );
+        w.put("src/main.ceru", source);
+        let out = run(&w, "count");
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"5\n");
+
+        for binding in ["(a, (_, b))", "mut i", "index", "reading"] {
+            let header = format!("{binding}{written}");
+            let prefix = &source[..source.find(&header).unwrap() + binding.len()];
+            let bad = source.replace(&header, &format!("{binding}{replacement}"));
+            w.put("src/main.ceru", &bad);
+            let line = prefix.lines().count();
+            let column = prefix.rsplit('\n').next().unwrap().len()
+                + if policy == "required" { 1 } else { 3 };
+            rejected(
+                run(&w, "count"),
+                reason,
+                hint,
+                &format!("src/main.ceru:{line}:{column} "),
+            );
+        }
+    }
+}
+
+#[test]
+fn first_spelling_error_follows_source_order_and_standalone_accepts_both() {
+    let w = project();
+    w.put(
+        "Cerune.toml",
+        &format!("{MANIFEST}\n[syntax]\nlet='required'\ninfer='required'\n"),
+    );
+    let source = "fn main() -> void {\n    let x: = 2; y: infer = x; print(y);\n}";
+    let file = w.put("src/main.ceru", source);
+    rejected(
+        w.cli("project", Path::new("check"), &ACCESS),
+        "project requires 'infer'",
+        "--infer show",
+        "src/main.ceru:2:10 (file=1)",
+    );
+    let out = w.cli("run", &file, &[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"2\n");
+    assert_eq!(fs::read_to_string(file).unwrap(), source);
+}
+
+#[test]
 fn loop_bindings_and_binding_else_use_the_same_rule() {
     let w = project();
     w.put(
@@ -224,7 +338,7 @@ fn root_policy_stops_at_package_imports_including_their_relative_imports() {
     let manifest = include_str!("../../examples/project_dependencies/Cerune.toml");
     w.put(
         "Cerune.toml",
-        &format!("{manifest}\n[syntax]\nlet = \"forbidden\"\n"),
+        &format!("{manifest}\n[syntax]\nlet = \"forbidden\"\ninfer = \"forbidden\"\n"),
     );
     let main = "import \"pkg:units::degrees\" as d;\nfn main() -> void {\n    n: = d::read(); print(n);\n}";
     w.put("src/main.ceru", main);
@@ -232,14 +346,50 @@ fn root_policy_stops_at_package_imports_including_their_relative_imports() {
         "packages/temperature/Cerune.toml",
         include_str!("../../examples/project_dependencies/packages/temperature/Cerune.toml"),
     );
-    w.put("packages/temperature/src/degrees.ceru", "import \"sensor.ceru\" as sensor; pub fn read() -> i64 { let n: = sensor::read(); return n; }");
+    w.put("packages/temperature/src/degrees.ceru", "import \"sensor.ceru\" as sensor; pub fn read() -> i64 { let n: infer = sensor::read(); return n; }");
     w.put(
         "packages/temperature/src/sensor.ceru",
-        "pub fn read() -> i64 { let value: = 20; return value; }",
+        "pub fn read() -> i64 { let value: infer = 20; return value; }",
     );
     let out = run(&w, "report");
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"20\n");
+
+    let locked = manifest.replace("[project]", "[project]\nlock-dependencies = true");
+    let path = w.put(
+        "Cerune.toml",
+        &format!("{locked}\n[syntax]\nlet = \"forbidden\"\ninfer = \"forbidden\"\n"),
+    );
+    let mut args = ACCESS.to_vec();
+    args.extend(["-o", "Cerune.lock"]);
+    let lock = w.cli("project", Path::new("lock"), &args);
+    assert!(lock.status.success(), "{lock:?}");
+    let out = run(&w, "report");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"20\n");
+
+    let list = cerune_lang::project::read_targets(&path).unwrap();
+    let edited = main.replace("n: =", "n: infer =");
+    let mut revisions = std::collections::BTreeMap::from([(
+        "packages/temperature/src/sensor.ceru".into(),
+        "unsaved dependency",
+    )]);
+    let (_, error) = list
+        .diagnose_target(&path, &w.0, "report", &revisions)
+        .unwrap();
+    assert!(error.is_none(), "{error:?}");
+    revisions.insert("src/main.ceru".into(), edited.as_str());
+    let (sources, error) = list
+        .diagnose_target(&path, &w.0, "report", &revisions)
+        .unwrap();
+    let error = error.unwrap();
+    assert!(error.message().contains("--infer hide"));
+    let span = error.primary_span().unwrap();
+    let text = sources.get(span.source_id()).unwrap().text();
+    assert_eq!(text, edited);
+    assert_eq!(&text[span.start()..span.end()], "infer");
+    assert_eq!(fs::read_to_string(w.0.join("src/main.ceru")).unwrap(), main);
+
     w.put("src/main.ceru", &main.replace("n: =", "let n: ="));
     rejected(
         run(&w, "report"),

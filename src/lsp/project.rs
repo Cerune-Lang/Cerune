@@ -1,6 +1,7 @@
 //! A project session is scoped by the CLI. Client URIs only identify revisions.
 use super::{Document, publish};
 use cerune_lang::{
+    format::Style,
     project::{self, TargetList},
     source::{SourceId, SourceKind, Span},
 };
@@ -48,12 +49,8 @@ pub(super) fn start(args: &[String]) -> Result<(), String> {
 }
 
 impl Project {
-    pub(super) fn let_style(&self) -> cerune_lang::format::LetStyle {
-        self.list
-            .syntax
-            .unwrap_or_default()
-            .let_prefix
-            .format_style()
+    pub(super) fn format_style(&self) -> Style {
+        self.list.syntax.unwrap_or_default().format_style()
     }
 
     // Never canonicalize a client path on disk. The project loader chooses and
@@ -69,24 +66,9 @@ impl Project {
         }
         let path = url.to_file_path().ok()?;
         let relative = path.strip_prefix(&self.directory).ok()?;
-        if relative.extension()? != "ceru"
-            || !relative
-                .components()
-                .all(|c| matches!(c, std::path::Component::Normal(_)))
-            || !self
-                .list
-                .roots
-                .iter()
-                .any(|root| root == "." || relative.starts_with(root))
-            || self
-                .list
-                .dependencies
-                .values()
-                .any(|dep| !dep.path.is_empty() && relative.starts_with(&dep.path))
-        {
-            return None;
-        }
-        Some(relative.to_owned())
+        self.list
+            .is_project_source(relative)
+            .then(|| relative.to_owned())
     }
 
     pub(super) fn refresh(

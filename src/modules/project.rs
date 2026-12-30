@@ -16,6 +16,10 @@ pub trait ProjectInput {
     fn let_policy(&self, _path: &Path) -> crate::project::LetPolicy {
         crate::project::LetPolicy::Optional
     }
+    /// Whether to write `infer` in bindings with an inferred type.
+    fn infer_policy(&self, _path: &Path) -> crate::project::LetPolicy {
+        crate::project::LetPolicy::Optional
+    }
     fn resolve(&self, path: &Path) -> io::Result<PathBuf>;
     fn resolve_import(&self, from: &Path, path: &str) -> io::Result<PathBuf> {
         if path.starts_with("pkg:") {

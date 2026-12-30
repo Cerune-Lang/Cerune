@@ -68,7 +68,7 @@ struct Discovery {
 }
 
 pub(super) struct ProjectSources {
-    let_policy: super::LetPolicy,
+    syntax: super::Syntax,
     // Keys and source names are relative to the selected manifest for relocatable build records.
     packages: BTreeMap<PathBuf, Package>,
     archives: BTreeMap<PathBuf, (super::GitSource, tempfile::TempDir)>,
@@ -165,7 +165,7 @@ impl ProjectSources {
         let root = Dir::open_ambient_dir(directory, cap_std::ambient_authority())?;
         let expected = use_lock.then(|| lock::read(&root)).transpose()?;
         let mut sources = Self {
-            let_policy: list.syntax.unwrap_or_default().let_prefix,
+            syntax: list.syntax.unwrap_or_default(),
             packages: BTreeMap::new(),
             archives: BTreeMap::new(),
             bundles: BTreeMap::new(),
@@ -385,19 +385,27 @@ impl ProjectSources {
             })
             .ok_or_else(|| io::Error::other("unknown source project"))
     }
-}
 
-impl ProjectInput for ProjectSources {
-    fn let_policy(&self, path: &Path) -> super::LetPolicy {
+    fn syntax_for(&self, path: &Path) -> super::Syntax {
         // Paths have already been resolved and opened by their owning package.
         if self
             .owner(path)
             .is_ok_and(|(base, _)| base.as_os_str().is_empty())
         {
-            self.let_policy
+            self.syntax
         } else {
-            super::LetPolicy::Optional
+            super::Syntax::default()
         }
+    }
+}
+
+impl ProjectInput for ProjectSources {
+    fn let_policy(&self, path: &Path) -> super::LetPolicy {
+        self.syntax_for(path).let_prefix
+    }
+
+    fn infer_policy(&self, path: &Path) -> super::LetPolicy {
+        self.syntax_for(path).infer
     }
 
     fn resolve(&self, path: &Path) -> io::Result<PathBuf> {

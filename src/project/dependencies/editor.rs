@@ -22,6 +22,10 @@ impl ProjectInput for Revisions<'_> {
         self.files.let_policy(path)
     }
 
+    fn infer_policy(&self, path: &Path) -> crate::project::LetPolicy {
+        self.files.infer_policy(path)
+    }
+
     fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
         self.files.resolve(path)
     }
