@@ -26,7 +26,7 @@ match lookup("sky") {
 | Construction | `Enum::Variant { field: value }`; empty variants still require `{}` |
 | Payloads | Named, explicitly typed fields containing numbers, bools, strings, arrays, products, or sums |
 | Branching | `match` statements/expressions with `if` guards; each variant needs an unguarded arm; bind each field or discard it with `field: _` |
-| Bindings | Immutable copies scoped to the arm. Development builds accept `value: (x, _)` to extract the [first tuple element](product-types.en.md) directly |
+| Bindings | Immutable copies scoped to the arm. Cerune v0.13.0 accepts `value: (x, _)` to extract the [first tuple element](product-types.en.md) directly |
 | Values | Supported in variables, arguments, returns, arrays, products, and constants |
 | Modules | `pub enum` exposes all variants and fields; importers use `alias::Enum::Variant` |
 
@@ -42,7 +42,7 @@ Variants missing an unguarded arm, unreachable patterns after that arm, mixed en
 
 Programs can return a value such as `Error { ... }` to represent a recoverable failure. Match does not catch runtime stops such as overflow or division by zero. Failure while evaluating a subject or payload prevents subsequent evaluation and preserves the existing reason, expression span, and prior output.
 
-You can print or compare whole enum values and use guards in [`match` expressions](aggregate-values.en.md). In the development compiler, `Hit { row: (_, (_, n)) }` unpacks a nested tuple in one field. For a field containing another enum, bind the field to a name and inspect it with a second `match`. Direct field access, product updates on enums, whole-arm wildcards and implicit error propagation remain open proposals.
+You can print or compare whole enum values and use guards in [`match` expressions](aggregate-values.en.md). In Cerune v0.13.0, `Hit { row: (_, (_, n)) }` unpacks a nested tuple in one field. For a field containing another enum, bind the field to a name and inspect it with a second `match`. Direct field access, product updates on enums, whole-arm wildcards and implicit error propagation remain open proposals.
 
 ## Generic enums
 

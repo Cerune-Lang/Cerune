@@ -2,7 +2,7 @@
 
 [English](syntax-profile.en.md)
 
-同じ初期値 `0` から型を `i64` に決め、変更できない変数 `x` を作る宣言を四通りに書けます。開発版では、プロジェクトの [`Cerune.toml`](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) にある `[syntax]` で、先頭の `let` と型を推論する位置の `infer` をそれぞれ指定できます。
+同じ初期値 `0` から型を `i64` に決め、変更できない変数 `x` を作る宣言を四通りに書けます。v0.13.0 では、プロジェクトの [`Cerune.toml`](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) にある `[syntax]` で、先頭の `let` と型を推論する位置の `infer` をそれぞれ指定できます。
 
 ```toml
 [syntax]

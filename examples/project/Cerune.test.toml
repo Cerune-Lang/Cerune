@@ -20,4 +20,4 @@ routes = ["hir", "mir", "ssa", "vm"]
 [tests.next-overflow.expect]
 termination = "runtime-stop"
 stdout = "counting\n"
-stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter.ceru", line = 1, column = 41 }
+stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter.ceru", line = 2, column = 12 }

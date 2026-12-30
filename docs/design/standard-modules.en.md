@@ -10,8 +10,8 @@ The compiler recognizes these exact import names.
 | --- | --- |
 | Lines and arguments | `std:io`, `std:env` |
 | [Numeric limits, math constants, fixed units and ASCII](../reference/language.en.md#standard-module-constants) | `std:num::limits`, `std:num::float::limits`, `std:math::constants`, `std:time::units`, `std:bytes::units`, `std:ascii` |
-| Numbers, strings and bytes | `std:num`, `std:num::range`, `std:num::float`, [`std:num::format`](standard-library.en.md#formatting-integers-development-compiler), `std:string`, `std:string::order`, `std:string::split`, `std:string::edit`, `std:bytes` |
-| Collections, math and pseudorandom sequences | `std:collections`, [`std:collections::fifo`](standard-library.en.md#reusing-slots-in-a-queue-development-compiler), `std:collections::ordered`, `std:collections::search`, `std:collections::select`, `std:collections::sort`, `std:math`, `std:random` |
+| Numbers, strings and bytes | `std:num`, `std:num::range`, `std:num::float`, [`std:num::format`](standard-library.en.md#formatting-integers), `std:string`, `std:string::order`, `std:string::split`, `std:string::edit`, `std:bytes` |
+| Collections, math and pseudorandom sequences | `std:collections`, [`std:collections::fifo`](standard-library.en.md#reusing-slots-in-a-queue), `std:collections::ordered`, `std:collections::search`, `std:collections::select`, `std:collections::sort`, `std:math`, `std:random` |
 | Path strings | `std:path` |
 | Values and failures | `std:option`, `std:result`, `std:runtime` |
 | Files | `std:fs`, `std:fs::bytes` |
@@ -100,7 +100,7 @@ In the [record example](../../examples/path_record.ceru), NUL follows `src/星.c
 - [`string::find_in` and `range_equals`](../../examples/string_range.ceru) search and compare fields using offsets into the original string. Use `valid_range` to check both positions.
 - [Read symbols in name order](../../examples/symbol_order.ceru) with `std:string::order` for comparisons and `std:collections::sort` for indices. Equal names retain their source order.
 - [`std:string::split`](../../examples/split_fields.ceru) provides `once` to take the text on each side of the first separator and `range` to locate the next separator by byte offset.
-- In development builds, [`std:num::float`](float-parsing.en.md) provides `parse_f32_in` and `parse_f64_in` to read a numeric field directly from the original string.
+- In Cerune v0.13.0, [`std:num::float`](float-parsing.en.md) provides `parse_f32_in` and `parse_f64_in` to read a numeric field directly from the original string.
 - [`string::join(borrow parts, separator)`](../../examples/string_join.ceru) joins strings in the borrowed range in order. Pass `""` to place each element’s UTF-8 bytes directly after the previous element.
 - [`path::file_name` and `path::extension`](../../src/standard/path.ceru) take a string and `Separators::Slash {}` (`/`) or `Separators::SlashOrBackslash {}` (`/` and `\`). An empty final component gives `None`. A missing dot or a last dot at the start or end of the component gives no extension. These functions operate on text. When opening a file, `std:fs` enforces access permissions and path checks.
 
@@ -114,6 +114,8 @@ In the [record example](../../examples/path_record.ceru), NUL follows `src/星.c
 The subprocess execution module is named `std:process::run`. Update imports using the previous spelling `std:process/run` to the new name. The entire import string is matched as a reserved identifier. Types come from `std:process` and the execution function comes from `std:process::run`.
 
 ## Check calls and types from previous releases
+
+In v0.13.0, [`std:string`](../../src/standard/string.ceru) adds `join` to combine strings and `find_in` to search a byte range. A change to the imported module text changes `source_sha256` even for an application that only calls older functions. Run `cerune project check --manifest Cerune.toml --allow-read . --sources --json` before and after the upgrade. Compare the `files` entries for each target to identify changed modules. After review, pass the new value to [`--source-sha256`](project-core.en.md).
 
 Changing `max` from `u64` to `u32` in `std:net::tcp`'s `receive(name: string, max: u64) -> Outcome` would break programs that pass a `u64`.
 

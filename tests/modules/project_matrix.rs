@@ -56,7 +56,7 @@ fn matrix_previews_jobs_without_sources_and_pins_inputs_and_order() {
         plan["jobs"][0],
         json!({"case":"next-overflow","route":"ssa","entry":"tests/overflow.ceru","target":"count-overflow",
             "args":[],"stdin":"","expect":{"termination":"runtime-stop","stdout":"counting\n","stop":{
-                "family":"runtime-v1","code":"integer-overflow","source":"src/counter.ceru","line":1,"column":41}}})
+                "family":"runtime-v1","code":"integer-overflow","source":"src/counter.ceru","line":2,"column":12}}})
     );
     assert_eq!(plan["omitted"].as_array().unwrap().len(), 3);
     assert_eq!(plan["parallel_jobs"], 1);

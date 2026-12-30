@@ -18,14 +18,14 @@ The Rust API `compile(&str)` accepts the example above. To share a constant acro
 | Area | Syntax and behavior |
 | --- | --- |
 | Values | All integer types, `f32`, `f64`, `bool`, `string`, fixed arrays, tuples, structs, enums and combinations of these |
-| Initializers | Literals, constants, arithmetic, comparisons, bitwise operations, explicit conversions, short circuiting, `match` expressions, `byte_len`, `array_len`, `concat`, array construction and indexing, field initialization, updates and access. The development compiler also accepts `if` expressions and calls to `const fn` functions. |
+| Initializers | Literals, constants, arithmetic, comparisons, bitwise operations, explicit conversions, short circuiting, `match` expressions, `byte_len`, `array_len`, `concat`, array construction and indexing, field initialization, updates and access. Cerune v0.13.0 also accepts `if` expressions and calls to `const fn` functions. |
 | Runtime operations | Read runtime variables, call ordinary functions and produce output in functions or executable statements. |
 | Names | The declaration fixes the value. The compiler reports names that collide with types, functions, aliases, variables or parameters in the same file. |
 | Visibility | Constants are private to their file by default. A `pub const` uses public types. Its initializer may use private constants. |
 
 An ordinary immutable binding evaluates its initializer at runtime. Each use of a constant receives the value calculated during compilation. Mutating an array or record copied from a constant affects only that copy. Strings retain their exact UTF-8 bytes, including NUL, CR and LF.
 
-## Compute an array length with a function (development compiler)
+## Compute an array length with a function
 
 Use `const fn` to write a calculation that you can call both in a constant initializer and at runtime. In this example each row needs two slots, plus one spare slot for the whole array if requested. The call `slots(1, true)` returns 3. Name that result `COUNT` to use it in the array type `[i64; COUNT]`.
 
@@ -40,7 +40,7 @@ values: [i64; COUNT] = [10, 20, 30];
 print(array_len(values)); // 3
 ```
 
-In the development compiler, [`const fn` (#678)](https://github.com/Cerune-Lang/Cerune/issues/678) can [take and return strings, fixed arrays, records and enum values (#747)](https://github.com/Cerune-Lang/Cerune/issues/747).
+In Cerune v0.13.0, [`const fn` (#678)](https://github.com/Cerune-Lang/Cerune/issues/678) can [take and return strings, fixed arrays, records and enum values (#747)](https://github.com/Cerune-Lang/Cerune/issues/747).
 
 | Purpose | Syntax |
 | --- | --- |
@@ -169,7 +169,7 @@ Evaluation uses the VM's numeric operations, conversions and bounds checks. Floa
 
 ### How much work can one initializer perform?
 
-| What the compiler counts | Current limit in the development compiler |
+| What the compiler counts | Current limit in Cerune v0.13.0 |
 | --- | --- |
 | Longest chain of constant and `const fn` declarations, including any previously evaluated part of the chain | 128 levels |
 | Nodes in an expanded expression, including defaults | 100,000 per declaration. A record expands only the field defaults it uses. |
@@ -187,7 +187,7 @@ Computing `OFFSETS` requires four assignments to an array of length 5, so the su
 
 For the same type `[[i64; 3]; 2]`, the compiler counts the elements of the entire array by adding the two rows and all three elements in each row. That gives `2 + 2 × 3 = 8` elements. A `Packet` counts as five items, three fields (`number`, `label` and `readings`) plus the two elements in `readings`.
 
-Run `cerune emit-ir experiments/images/packet_status.ceru` with the development compiler to compare `PARTIAL` and `COMPLETE`. The field `$tag` identifies the active variant and `$Need$bytes` holds the `bytes` field of `Need`. The two fields hold 0 and 3 for `PARTIAL`, and 1 and 0 for `COMPLETE`. The compiler initializes the unused `bytes` field to zero for `Complete`. Both variants count as two fields when measuring the type. Each instruction that constructs or copies a `PacketStatus` also counts two fields.
+Run `cerune emit-ir experiments/images/packet_status.ceru` with Cerune v0.13.0 to compare `PARTIAL` and `COMPLETE`. The field `$tag` identifies the active variant and `$Need$bytes` holds the `bytes` field of `Need`. The two fields hold 0 and 3 for `PARTIAL`, and 1 and 0 for `COMPLETE`. The compiler initializes the unused `bytes` field to zero for `Complete`. Both variants count as two fields when measuring the type. Each instruction that constructs or copies a `PacketStatus` also counts two fields.
 
 When copying a record, the VM counts `readings` as one reference to the array. Reading a `Packet` therefore adds three fields, `number`, `label` and `readings`. Run `cerune emit-bytecode experiments/images/packet_record.ceru` to find `load 0` at the start of `next_packet`. This instruction reads the `previous` argument.
 
@@ -221,7 +221,7 @@ Run `cerune emit-ir examples/packet_sizes.ceru` to inspect the expressions and t
 
 The compiler registers names and types, checks declarations and evaluates the required expressions and functions in the VM. Cerune IR records each constant's type, initializer, value and source span. Each use has the constant ID and its own `NodeId` and `Span`. Bytecode and generated artifacts use the computed value. The names preserved in debug information depend on the target format.
 
-The table shows the IR and VM format versions the development compiler uses to save each example. On loading, the reader evaluates the initializers again and compares the results with the saved values. Each fixed array dimension can hold [1 to 128 elements](owned-routes.en.md#supported-programs).
+The table shows the IR and VM format versions the v0.13.0 compiler uses to save each example. On loading, the reader evaluates the initializers again and compares the results with the saved values. Each fixed array dimension can hold [1 to 128 elements](owned-routes.en.md#supported-programs).
 
 | Example | IR | VM |
 | --- | ---: | ---: |

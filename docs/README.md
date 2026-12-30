@@ -6,6 +6,7 @@
 
 | 目的 | 最初に読む文書 |
 | --- | --- |
+| Cerune を導入する | [インストール、最初の実行、更新と削除](getting-started.ja.md) |
 | プログラムを書く | [言語仕様](reference/language.ja.md)・[型・用途別サンプル](../examples/README.md) |
 | コマンドを選ぶ | [CLI](reference/cli.ja.md) |
 | アプリを作ってテストする | [カウンタの作成、読取り許可、テスト](design/project-core.ja.md) |
@@ -27,6 +28,7 @@
 
 | 版 | 主な内容・検証記録 |
 | --- | --- |
+| [v0.13.0](distribution/v0.13.0-notes.ja.md) | ユーザーごとの導入、プロジェクトの表記設定、タプル、定数関数、保存したプログラムの配布 |
 | [v0.12.0](distribution/v0.12.0-notes.ja.md) | [バイト列と UTF-8](../examples/packet_fields.ceru)、[IR・VM 命令の保存と実行](design/owned-routes.ja.md) |
 | [v0.11.0](distribution/v0.11.0-notes.ja.md) | [CPU と GPU での並列計算](design/compute.ja.md)、[SSA の定数畳み込み](design/ssa-constant-folding.ja.md) |
 | [v0.10.0](distribution/v0.10.0-notes.ja.md) | [CPU と GPU の画素比較](design/gpu-rendering.ja.md)、[子プロセスと TCP の非同期実行](design/async-io.ja.md) |

@@ -32,7 +32,7 @@ For example, a call to `receive_exact(4)` that times out after `00 FF` returns t
 
 Import `std:net::tcp` as `tcp` to connect, send, receive and disconnect. Each returns a `tcp::Outcome` with `status`, the counts `requested` and `transferred`, an `eof` flag, and the received prefix in `bytes: [u8]`. If the peer finishes sending after two bytes, `tcp::receive_exact("echo", 4u64)` returns those bytes with `status = Ok`, `transferred = 2` and `eof = true`. A timeout returns `TimedOut` with the bytes already received. The caller can continue.
 
-In the development version of [echo.ceru](../../examples/network/echo.ceru), `main` registers `defer close_echo();` as soon as `connect` returns `Ok`. Whether `main` reaches the end or returns early because the peer finished sending before the greeting, `close_echo` calls `tcp::disconnect("echo")` once and prints its status. A failed connection prints only the connection status.
+In the v0.13.0 version of [echo.ceru](../../examples/network/echo.ceru), `main` registers `defer close_echo();` as soon as `connect` returns `Ok`. Whether `main` reaches the end or returns early because the peer finished sending before the greeting, `close_echo` calls `tcp::disconnect("echo")` once and prints its status. A failed connection prints only the connection status.
 
 Pass the configuration above with `cerune run examples/network/echo.ceru --tcp-config tcp.json`. With no configuration, `connect` returns `Unregistered`. For a project, list `tcp-targets = ["echo"]` under the application in `Cerune.permissions.toml`. Pass the reviewed `--permissions-sha256` from `project plan` and the configuration file to `project run`. Only names listed by both the application and the operator are available.
 
@@ -40,7 +40,7 @@ HIR, MIR, SSA and the VM can run the example. The IR and bytecode show distinct 
 
 ## Handing a connection to another function
 
-In the development compiler, use `std:net::tcp::lease` when a function schedules cleanup with `defer` and later hands a connection to its caller.
+In Cerune v0.13.0, use `std:net::tcp::lease` when a function schedules cleanup with `defer` and later hands a connection to its caller.
 
 | Call | On success |
 | --- | --- |

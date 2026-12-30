@@ -22,7 +22,7 @@ function inventory(version) {
             archives.push(stem + '.tar.gz');
         }
     }
-    archives.push('cerune-julia-4k.png', 'cerune-planet-8k.png');
+    archives.push('Cerune-' + version + '-Setup-x64.exe', 'cerune-julia-4k.png', 'cerune-planet-8k.png');
     const paired = files => files.flatMap(file => [file, file + '.sha256']);
     const dist = [...paired(compilers), 'sha256.sum', 'cerune-lang-installer.ps1', 'cerune-lang-installer.sh'];
     const all = [...dist, ...paired(archives), ...runtimes.map(r => r.stem + '.json'),

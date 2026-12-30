@@ -1,6 +1,6 @@
 # Releasing resources on an early return
 
-[日本語](scope-exit.ja.md) · [Development syntax](../reference/language.en.md) · [Runnable example](../../examples/scope_exit.ceru) · [Open questions in #672](https://github.com/Cerune-Lang/Cerune/issues/672)
+[日本語](scope-exit.ja.md) · [v0.13.0 syntax](../reference/language.en.md) · [Runnable example](../../examples/scope_exit.ceru) · [Open questions in #672](https://github.com/Cerune-Lang/Cerune/issues/672)
 
 ## What happens if the second reservation fails?
 
@@ -48,7 +48,7 @@ Cerune programs can copy a connection name or a slot number. Closing the resourc
 | A scoped construct such as `using` | Each resource type needs a known operation to run when leaving the block. |
 | Automatic cleanup at the end of an owner's lifetime (RAII) | A single owner releases the resource. Transferring ownership passes that duty to the new owner. |
 
-The development compiler schedules one call per `defer` registration. Saving only a name can close a newer connection opened under that name before exit. Save a [close ticket](tcp-client.en.md#handing-a-connection-to-another-function) to guard against reuse. After transfer, a deferred close with the previous ticket returns `PermissionDenied` and the new holder can continue communicating.
+Cerune v0.13.0 schedules one call per `defer` registration. Saving only a name can close a newer connection opened under that name before exit. Save a [close ticket](tcp-client.en.md#handing-a-connection-to-another-function) to guard against reuse. After transfer, a deferred close with the previous ticket returns `PermissionDenied` and the new holder can continue communicating.
 
 ## When cleanup fails
 

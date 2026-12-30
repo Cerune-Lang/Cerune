@@ -55,7 +55,7 @@ Declaration metadata has no public setter. If callers mutate the existing public
 
 ## Supported functions and types
 
-The v0.12.0 Rust API exports `i32` and `f64`. The development build also supports `f32` through both `emit-wat-library` and the Rust API.
+The v0.12.0 Rust API exports `i32` and `f64`. Cerune v0.13.0 also supports `f32` through both `emit-wat-library` and the Rust API.
 
 | Item | Contract |
 | --- | --- |

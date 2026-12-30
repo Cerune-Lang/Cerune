@@ -23,7 +23,7 @@
 2. **生成先を選ぶ**　呼ばない関数も生成対象に残ります。例えば結果の型だけを使う場合は `std:process` で足ります。`std:process::run` を読み込んだ生成プログラムには、対応するランタイムまたはホストが必要です。
 3. **操作を実行する**　ネットワークへの接続や子プロセスの起動はプログラムが該当する呼出しに達した時点で行います。観測記録はその結果を読み取るために使います。
 
-[import の試験](../../src/modules/compatibility.rs)は各モジュールを一つずつ import して `print(true);` を実行します。接続設定が空でも HIR・MIR・SSA・VM の出力は `true` の1行です。既定のビルドでは Windows x64 MSVC と Linux x86-64 GNU 向けの C・LLVM・QBE・Native Object と、両 OS で共通の WAT を生成して確認します。開発版では `cerune backends` で QBE の組込み状態を確認できます。下表の「実行器のみ」は import だけでも生成時に理由を表示します。リンクと実際の入出力は各操作の試験で確かめます。
+[import の試験](../../src/modules/compatibility.rs)は各モジュールを一つずつ import して `print(true);` を実行します。接続設定が空でも HIR・MIR・SSA・VM の出力は `true` の1行です。既定のビルドでは Windows x64 MSVC と Linux x86-64 GNU 向けの C・LLVM・QBE・Native Object と、両 OS で共通の WAT を生成して確認します。v0.13.0 では `cerune backends` で QBE の組込み状態を確認できます。下表の「実行器のみ」は import だけでも生成時に理由を表示します。リンクと実際の入出力は各操作の試験で確かめます。
 
 ```sh
 cargo test --locked --lib modules::compatibility
@@ -37,7 +37,7 @@ cargo test --locked --lib modules::compatibility
 | --- | --- |
 | `num::limits`、`num::float::limits`、`math::constants`、`time::units`、`bytes::units`、`ascii` | [定数の型と値](../reference/language.ja.md#標準モジュールの定数)を調べ、必要な単位に換算します。 |
 | `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
-| `collections::select`、`string::edit` | [時刻表から「港」を含む行を探す](#時刻表から一致する行を集める開発版)ときは、`contains` で各行を調べ、`positions_if` で添字を集めます。 |
+| `collections::select`、`string::edit` | [時刻表から「港」を含む行を探す](#時刻表から一致する行を集める)ときは、`contains` で各行を調べ、`positions_if` で添字を集めます。 |
 | `bytes`、`string`、`string::split`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
 | `bytes::read_le` と `encode_u16_le`・`encode_u32_le`・`encode_u64_le` | 読取りは範囲不足で `None`。書き出す値は固定長配列。[ELF の読取りとファイルへの保存](../../examples/files/README.md) |
 | `num`、`num::float`、`option`、`result`、`runtime`、`test` | 数値の形式と範囲、値の不在、計算の誤差を戻り値で調べます。[失敗の扱い](error-handling.ja.md)に従って呼出し元へ返せます。[attempt](runtime-diagnostics.ja.md) の対象式で停止前に確定した変更は残ります。 |
@@ -59,7 +59,7 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 | [Nerune の結合規則](https://github.com/Cerune-Lang/Nerune/blob/ced9918ba12e1c62de559e85b57c3de874696ad0/src/tokenizer.ceru#L160-L182) | 左の候補を探すたびに `position` を呼ぶ試作は、`A` が 32 個続く入力で VM の実行時間が延びました。規則を優先順に直接調べ、使える規則で探索を終えると、`A日A日` で隣接する組と規則を照合した回数は全件走査の 60 回から 26 回に減りました。 |
 | [Paletta の JSON 項目](https://github.com/Cerune-Lang/Paletta/blob/f0372824b8ecdc2be2c4a39b1e737abb58a0643d/docs/json.ja.md) | `member` は名前の配列を借りて `position` で位置を求め、値の配列を借りて `get` で読みます。配列のコピーを省くと、4 行の入力を最後まで処理できる最小の配列ヒープ上限が Windows x64 の HIR・MIR・SSA・VM で 256 B から 208 B に下がりました。 |
 
-## 借りた範囲から探す（開発版）
+## 借りた範囲から探す
 
 昇順の整数列から同じ値をまとめて探すときは、[`std:collections::ordered`](ordered-lookup.ja.md) の `equal_range` を使います。文字列の一部から検索キーを読むときは、[`std:num::range`](integer-parsing.ja.md) に開始位置と終了位置をバイト単位で渡せます。
 
@@ -77,11 +77,11 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 
 [実行試験](../../tests/modules/values.rs)では上の3例を配列用の上限 0 バイトで実行します。検索は列を借り、判定関数は要素を値で受け取ります。動的配列に `i64` が二つあるレコードを1件だけ調べる例では、前からでも後ろからでも、元の配列と引数を合わせて32バイトで動きます。
 
-開発版では、上の 3 例を IR と VM の両形式で保存できます。判定関数を渡す 2 例には [IR 70 と VM 63](../reference/cli.ja.md#保存した計算を実行する) を使います。測定値を調べる `over(18)` はしきい値 `18` を、変数を探す `lookup` は `"color"` などの名前を無名関数に取り込みます。[再実行の試験](../../src/ir/image/tests/captured_dispatch.rs)では、保存後も同じ位置が見つかることを確かめます。
+v0.13.0 では、上の 3 例を IR と VM の両形式で保存できます。判定関数を渡す 2 例には [IR 70 と VM 63](../reference/cli.ja.md#保存した計算を実行する) を使います。測定値を調べる `over(18)` はしきい値 `18` を、変数を探す `lookup` は `"color"` などの名前を無名関数に取り込みます。[再実行の試験](../../src/ir/image/tests/captured_dispatch.rs)では、保存後も同じ位置が見つかることを確かめます。
 
-読み込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、ここで使う検索関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。`rposition_if` の追加前に `std:collections::search` を使って保存したアプリは、現在の開発版で元のソースから保存し直してください。
+読み込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、ここで使う検索関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。`rposition_if` の追加前に `std:collections::search` を使って保存したアプリは、v0.13.0 で元のソースから保存し直してください。
 
-## 時刻表から一致する行を集める（開発版）
+## 時刻表から一致する行を集める
 
 [時刻表の例](../../examples/matching_rows.ceru)では、[`std:collections::select`](../../src/standard/collections_select.ceru) を `select`、[`std:string::edit`](../../src/standard/string_edit.ceru) を `edit` として読み込みます。判定関数は検索語の「港」を取り込み、各行を `edit::contains(line, query)` で調べます。
 
@@ -96,18 +96,18 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 
 `replace_all` の戻り値は `Result<string, ReplaceError>` です。出力のバイト数を先に数え、作業配列に書いた結果をまとめて文字列にします。UTF-8 の検査に失敗した場合は `InvalidUtf8` の `offset` に出力中のバイト位置が入ります。[上限の試験](../../tests/std_string.rs)では `"海x\0x\r\n"` の `x` を `🚀` に置き換えます。結果は 14 バイトです。配列用の上限を 112 バイトから 111 バイトに下げると、作業配列の確保で停止します。
 
-## 元の番号でシンボルを参照する（開発版）
+## 元の番号でシンボルを参照する
 
 [名前と行番号の例](../../examples/symbol_order.ceru)では、ソースを読んだ順にシンボルに番号を付けます。名前順の一覧が欲しいときは、比較関数を [`stable_indices_by`](../reference/language.ja.md#元の配列を保ったまま添字を並べる) に渡します。戻り値の `[1, 4, 3, 0, 2]` をたどると、番号 1 と 4 の `add` を出現順に読めます。
 
 - `std:string::order` の [`less` と `compare`](../reference/language.ja.md#文字列の順序を調べる) は、異なるバイトが見つかるか短い方の末尾に達するまで進みます。共通の先頭部分が *k* バイトなら時間は O(*k* + 1)、追加の作業領域は O(1) です。
 - `std:collections::sort` は *n* 件の添字を併合します。比較回数と添字の処理は O(*n* log *n*)、作業領域は O(*n*) です。比較関数には要素を値で渡すため、動的配列を含む要素ではそのコピーも見積もります。比較中のエラーでは、発生した式で停止し、そこまでの出力を保ちます。
 - 現在の実装では、5 件の添字を返す際に元とコピーの計 80 バイトを同時に使います。併合用の配列はその前に解放します。[試験](../../tests/modules/stable_order.rs)では配列上限を 79 バイトにすると返却時に停止します。
-- 開発版では `by_name` を渡すこの例を IR 70・VM 63 で保存できます。[保存と再実行の試験](../../tests/main_entry/images.rs)では同名の行の順序と関数の呼出し記録を確かめます。
+- v0.13.0 では `by_name` を渡すこの例を IR 70・VM 63 で保存できます。[保存と再実行の試験](../../tests/main_entry/images.rs)では同名の行の順序と関数の呼出し記録を確かめます。
 
 [SASHIMI のオブジェクト生成](https://github.com/Cerune-Lang/SASHIMI/blob/3da39eb3fc94be818f973e0bfa50d7482f1a1fa7/cerune/object.ceru)で、独自の名前比較と併合を開発版の 2 関数に置き換えて試しました。生成 C で 4 回の整列を計測すると、名前の比較はどちらも 10 回、添字配列全体のコピーは 10 回から 4 回になりました。HIR・MIR・SSA・VM で ELF 2 本と COFF 2 本が元の出力とバイト単位で一致しました。[64 件で挿入ソートと比べる](../../experiments/timing/README.md#64-件のシンボルを名前順に読む)と、入力がすでに整列済みのときは挿入ソートの方が少ない比較で済みます。
 
-## 配列の空いた位置を順に使う（開発版）
+## 配列の空いた位置を順に使う
 
 [`std:collections::fifo`](../reference/language.ja.md#配列を待ち行列に使う) で、先に入れた値から取り出す待ち行列を作れます。[パケットを届ける例](../../examples/packet_fifo.ceru)では、番号 7、8、9 のパケットを `packets` の添字 0、1、2 に置きます。待ち行列に使う `slots` には、パケットを指す添字が 2 件入ります。
 
@@ -126,7 +126,7 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 
 要素を値で読み書きすると、要素に含まれる動的配列のコピーにも時間と領域を使います。取り出した値は、その位置を上書きするか配列を解放するまで配列に残ります。この例では、待ち行列の読み書きでコピーする要素は添字 1 件分の `i64` です。`deliver` はパケットの本文を `packets` から借りて長さを調べます。
 
-## 文字列を区切る（開発版）
+## 文字列を区切る
 
 `import "std:string::split" as split;` で[二つの関数](../../src/standard/string_split.ceru)を使えます。[実行例](../../examples/split_fields.ceru)では `tags=海::🌙::::A::` を最初の `=` で区切り、右側を `::` ごとに読みます。各項目は順に 3、4、0、1、0 バイトです。
 
@@ -139,7 +139,7 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 
 照合は UTF-8 のバイト列どおりです。NUL・CR・LF も区切りに使えます。`e` と結合アクセントの間でも区切れます。`range` は文字列用と配列用の上限がともに 0 バイトでも動きます。`once` は `std:string` の `slice` を使い、空と全文以外の切り出しには一時配列と新しい文字列の領域を使います。上限を超えた場合はそこで実行が止まります。
 
-## 整数を文字列にする（開発版）
+## 整数を文字列にする
 
 [コードの配置を表示する例](../../examples/integer_format.ceru)は、開始位置 6896 を `0x1af0`、前回との差を `-64` と書きます。`import "std:num::format" as fmt;` と書くと、符号付きの10進には `fmt::decimal_i64`、符号なしの10進と16進には `fmt::decimal_u64` と `fmt::hex_u64` を使えます。`0x` や単位は呼び出し側で付けます。
 
@@ -161,7 +161,7 @@ Cordette の予約画面は時刻を分で扱い、Whitebase は計測したナ�
 
 ## 処理をどこに書くか
 
-[入出庫を集計する例](../../examples/lookup_field.ceru)を使うと、プログラムのどこを変えれば何が変わるかを試せます。開発版でリポジトリのルートから実行してください。
+[入出庫を集計する例](../../examples/lookup_field.ceru)を使うと、プログラムのどこを変えれば何が変わるかを試せます。リポジトリのルートから実行してください。
 
 ```sh
 cerune run examples/lookup_field.ceru --array-heap-limit 0 --string-heap-limit 0
@@ -178,7 +178,7 @@ cerune emit-ir examples/lookup_field.ceru
 
 ### 入出力や検査、ビルドを変更するとき
 
-開発版で使える操作を例に、変更する処理を探します。
+v0.13.0 で使える操作を例に、変更する処理を探します。
 
 | 目的 | 実装と確認方法 |
 | --- | --- |

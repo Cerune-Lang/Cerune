@@ -37,7 +37,7 @@ Rust で `Event` の全種類を照合するコードには `HostStop` の処理
 
 記録順は `trace.events()` の添字で読み取ります。関数名は同じHIRの `FunctionId` から引けます。暗黙のmain呼出しと関数末尾での復帰には関数宣言のSpanを使い、NodeIdは空になります。コンパイラが生成した補助関数の出入りや、ゼロ除算を検出するために追加した分岐は記録から省きます。
 
-開発版では、`attempt` の内側でも、ソースに書いた `if` 式の条件を `Branch` で追えます。[同じ関数を二通りに呼ぶ例](https://github.com/Cerune-Lang/Cerune/issues/341#issuecomment-8161572654)で確かめます。
+v0.13.0 では、`attempt` の内側でも、ソースに書いた `if` 式の条件を `Branch` で追えます。[同じ関数を二通りに呼ぶ例](https://github.com/Cerune-Lang/Cerune/issues/341#issuecomment-8161572654)で確かめます。
 
 ```cerune
 import "std:runtime" as rt;

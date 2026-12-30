@@ -2,7 +2,7 @@
 
 [English](issue-triage.en.md) · [ロードマップ](language-roadmap.ja.md) · [現在の一覧](https://github.com/Cerune-Lang/Cerune/issues?q=is%3Aissue+is%3Aopen)
 
-[ロードマップ](language-roadmap.ja.md#開発の順序と完了の目安)で作業の順序を、この一覧で各 Issue の試験結果と次に試す例を確認できます。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。
+[ロードマップ](language-roadmap.ja.md#開発の順序と完了の目安)で作業の順序を、この一覧で各 Issue の試験結果と次に試す例を確認できます。[優先順位と経路別の対応表](v1-readiness.ja.md)で、各 0.x の候補に必要な試験を選びます。完了した項目には PR、コミット、試験と利用者向け説明へのリンクを残します。 [v0.13.0 の変更点](../distribution/v0.13.0-notes.ja.md)には、更新後に試せるコマンドと出力例があります。
 
 | Issue | 状況 | 確認したことと次の作業 |
 | --- | --- | --- |
@@ -21,17 +21,17 @@
 | [#338](https://github.com/Cerune-Lang/Cerune/issues/338) [#339](https://github.com/Cerune-Lang/Cerune/issues/339) [#340](https://github.com/Cerune-Lang/Cerune/issues/340) | 一部実装。プロジェクト、テスト、CLI | [依存固定・権限・テスト行列・配布計画](project-core.ja.md)を使える。[更新試験](v1-readiness.ja.md)では C 関数を追加した後に古い承認値での起動を拒むことも検査する。 |
 | [#104](https://github.com/Cerune-Lang/Cerune/issues/104) [#153](https://github.com/Cerune-Lang/Cerune/issues/153) | 継続。外部操作と記録 | [TLS と HTTPS](secure-clients.ja.md)は手元のテスト応答で照合する。取消後の回収と、受信した本文が記録に混じらないことを継続して検査する。 |
 | [#81](https://github.com/Cerune-Lang/Cerune/issues/81) | 完了。実行・生成・配布の役割 | [30本の登録アプリを保存して読み込んだ結果](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-8135173199)と[保存形式ごとの例](#保存したアプリで確かめたこと)を参照。 |
-| [#728](https://github.com/Cerune-Lang/Cerune/issues/728) [#729](https://github.com/Cerune-Lang/Cerune/issues/729) [#733](https://github.com/Cerune-Lang/Cerune/issues/733) [#734](https://github.com/Cerune-Lang/Cerune/issues/734) | IR・VM の保存と配布 | [#728](https://github.com/Cerune-Lang/Cerune/issues/728) の配列・定数式に続き、[しきい値](../../examples/thresholds.ceru)を取り込む関数値を IR 70・VM 63 で再生した。IR 71・VM 64 では [`attempt` の6例](owned-routes.ja.md#ゼロ除算を受け取って処理を続ける)と浮動小数点数から整数への検査付き変換に対応。借用範囲、要素への代入、`f32` への変換は #734、通信・DB・外部 C 関数は #733 に残る。[配布の例](owned-routes.ja.md#保存したプログラムを配布する開発版)で、同梱するソースと読み手の版を確認できる。 |
+| [#728](https://github.com/Cerune-Lang/Cerune/issues/728) [#729](https://github.com/Cerune-Lang/Cerune/issues/729) [#733](https://github.com/Cerune-Lang/Cerune/issues/733) [#734](https://github.com/Cerune-Lang/Cerune/issues/734) | IR・VM の保存と配布 | [#728](https://github.com/Cerune-Lang/Cerune/issues/728) の配列・定数式に続き、[しきい値](../../examples/thresholds.ceru)を取り込む関数値を IR 70・VM 63 で再生した。IR 71・VM 64 では [`attempt` の6例](owned-routes.ja.md#ゼロ除算を受け取って処理を続ける)と浮動小数点数から整数への検査付き変換に対応。借用範囲、要素への代入、`f32` への変換は #734、通信・DB・外部 C 関数は #733 に残る。[配布の例](owned-routes.ja.md#保存したプログラムを配布する)で、同梱するソースと読み手の版を確認できる。 |
 | [#730](https://github.com/Cerune-Lang/Cerune/issues/730) [#731](https://github.com/Cerune-Lang/Cerune/issues/731) | 操作の提案 | [操作ごとの使い方と検討状況](owned-routes.ja.md)を参照。`show` で型や評価順を読み、`run --via` で指定した外部ツールを使う案を検討する。 |
 | [#736](https://github.com/Cerune-Lang/Cerune/issues/736) | 表示した式からソースを編集する提案 | #730 で読み取った式から元の行を探し、変更案とその影響を確認する。 |
 | [#737](https://github.com/Cerune-Lang/Cerune/issues/737) | 相対 import を使うスクリプトの保存 | [登録アプリの保存手順](owned-routes.ja.md)と比較し、トップレベルに実行文を置いたまま保存する方法を検討する。 |
 | [#738](https://github.com/Cerune-Lang/Cerune/issues/738) | 外部のアプリから呼ぶ共有ライブラリ | [Linux 用の生成 API](native-library.ja.md) で選んだ関数を、受け取った人が C から呼べるようにするためのリンク手順と配布物を検討する。 |
 | [#472](https://github.com/Cerune-Lang/Cerune/issues/472) | v0.9.1 公開済み | [項目 4 の実機確認](language-roadmap.ja.md)が残る。IME の候補選択、複数画面、Retina、WSLg の結果を記録する。 |
 | [#255](https://github.com/Cerune-Lang/Cerune/issues/255) [#256](https://github.com/Cerune-Lang/Cerune/issues/256) | OS とのコピーと貼付け | [現在の入力処理](gui.ja.md)では、Native は同じウィンドウ内でコピーできる。#255 は貼付けの要求と失敗時の選択範囲、#256 は表示先ごとの権限と取消を調べる。 |
-| [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | WAT の i32/f64 公開を起点に、追加型・CLI・Tarot の再現例を個別に検証する。 |
+| [#161](https://github.com/Cerune-Lang/Cerune/issues/161) [#258](https://github.com/Cerune-Lang/Cerune/issues/258) | 一部実装。Web と Native | v0.13.0 では [`emit-wat-library`](wat-library.ja.md) で `i32`・`f32`・`f64` を扱う関数を選べる。ほかの型と Tarot での利用例は引き続き検証する。 |
 | [#88](https://github.com/Cerune-Lang/Cerune/issues/88) | 整数演算 | [加減乗算の wrapping](../../examples/wrapping.ceru) に対応。飽和演算と繰上がりを返す関数を検討する。 |
-| [#105](https://github.com/Cerune-Lang/Cerune/issues/105) | 完了。型の推論と条件式 | 開発版では [`infer` の省略](infer-omission.ja.md)、`else if`、[値を選ぶ `if` 式](../../examples/value_selection.ceru)を使える。 |
-| [#646](https://github.com/Cerune-Lang/Cerune/issues/646) [#654](https://github.com/Cerune-Lang/Cerune/issues/654) | 完了。構文プロファイルと `let` | 開発版では [CPS のカウンタ例](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) で `let` と `infer` をそれぞれ指定できる。[四つの宣言](syntax-profile.ja.md)で `project check` と `project lsp` の診断、`project fmt` とエディタの整形結果を照合する。 |
+| [#105](https://github.com/Cerune-Lang/Cerune/issues/105) | 完了。型の推論と条件式 | v0.13.0 では [`infer` の省略](infer-omission.ja.md)、`else if`、[値を選ぶ `if` 式](../../examples/value_selection.ceru)を使える。 |
+| [#646](https://github.com/Cerune-Lang/Cerune/issues/646) [#654](https://github.com/Cerune-Lang/Cerune/issues/654) | 完了。構文プロファイルと `let` | v0.13.0 では [CPS のカウンタ例](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) で `let` と `infer` をそれぞれ指定できる。[四つの宣言](syntax-profile.ja.md)で `project check` と `project lsp` の診断、`project fmt` とエディタの整形結果を照合する。 |
 | [#306](https://github.com/Cerune-Lang/Cerune/issues/306) | インデントでブロックを書く案 | [入れ子の `if` の比較](syntax-profile.ja.md)では、`else` をどの条件に対応させるかで出力が変わった。混在時の読み方と対話入力で文を確定する規則が決まるまで、現行の波括弧で書く。 |
 | [#92](https://github.com/Cerune-Lang/Cerune/issues/92) | 上流確認。QBE | [Windows の引数制約](qbe-windows.ja.md)を最小例で再検証する。上流版と対象コミットを記録して判断する。 |
 | [#235](https://github.com/Cerune-Lang/Cerune/issues/235) [#249](https://github.com/Cerune-Lang/Cerune/issues/249) | 研究。セルフホスト | [Ribuné](compiler-roadmap.ja.md) で自身の関数をコンパイルする。Ouroboros では生成した世代、比較に選んだ経路、起動回数と時間を記録する。 |
@@ -44,21 +44,21 @@
 
 | Issue・対象 | 現在使える機能と例 | 次に試す案 |
 | --- | --- | --- |
-| [#669](https://github.com/Cerune-Lang/Cerune/issues/669) OS の関数 | 開発版の [Windows 例](../../examples/ffi/pid_windows.ceru)は `extern "C" from "kernel32"` で宣言した `GetCurrentProcessId` を[登録表](c-ffi.ja.md)の `kernel32::GetCurrentProcessId` と照合する。[Linux・macOS 例](../../examples/ffi/pid_posix.ceru)は `posix::getpid` を使う。両例を HIR・MIR・SSA・VM で実行できる。 | OS ハンドルの寿命、C のレコードのメモリ配置、対象 CPU ごとの呼出し規約を調べ、Native からの呼出しを検討する。 |
-| [#671](https://github.com/Cerune-Lang/Cerune/issues/671) コレクションと探索 | 開発版では[条件を満たす最初と最後の位置](../../examples/lookup_binding.ceru)や、[昇順の列で同じ値が続く範囲](ordered-lookup.ja.md)を探せる。[在庫の例](../../examples/lookup_field.ceru)で全行を調べた結果と比較できる。[名前順の添字](../../examples/symbol_order.ceru)で同名の行の出現順を保てる。[パケットの例](../../examples/packet_fifo.ceru)は、満杯になったら最初の 1 件を処理し、空いた枠に追加する。 | [通知の計測](../../experiments/timing/README.md#通知を受信順に処理する)をもとに、枠の読み書きと先頭位置の更新を一緒に扱う方法を検討する。辞書でも容量不足とコピーの影響を調べる。 |
+| [#669](https://github.com/Cerune-Lang/Cerune/issues/669) OS の関数 | v0.13.0 の [Windows 例](../../examples/ffi/pid_windows.ceru)は `extern "C" from "kernel32"` で宣言した `GetCurrentProcessId` を[登録表](c-ffi.ja.md)の `kernel32::GetCurrentProcessId` と照合する。[Linux・macOS 例](../../examples/ffi/pid_posix.ceru)は `posix::getpid` を使う。両例を HIR・MIR・SSA・VM で実行できる。 | OS ハンドルの寿命、C のレコードのメモリ配置、対象 CPU ごとの呼出し規約を調べ、Native からの呼出しを検討する。 |
+| [#671](https://github.com/Cerune-Lang/Cerune/issues/671) コレクションと探索 | v0.13.0 では[条件を満たす最初と最後の位置](../../examples/lookup_binding.ceru)や、[昇順の列で同じ値が続く範囲](ordered-lookup.ja.md)を探せる。[在庫の例](../../examples/lookup_field.ceru)で全行を調べた結果と比較できる。[名前順の添字](../../examples/symbol_order.ceru)で同名の行の出現順を保てる。[パケットの例](../../examples/packet_fifo.ceru)は、満杯になったら最初の 1 件を処理し、空いた枠に追加する。 | [通知の計測](../../experiments/timing/README.md#通知を受信順に処理する)をもとに、枠の読み書きと先頭位置の更新を一緒に扱う方法を検討する。辞書でも容量不足とコピーの影響を調べる。 |
 | [#672](https://github.com/Cerune-Lang/Cerune/issues/672) 資源の解放（完了） | [受信の完了と取消](../../examples/network/scoped_receive.ceru)で回収から切断までを確認した。[TCP の切断担当](tcp-client.ja.md)を交代すると、以前の担当が持つ番号は失効する。 | [#741 の検証記録](https://github.com/Cerune-Lang/Cerune/issues/672#issuecomment-8172982057)に沿って、再接続後に古い `defer` が実行される例を再現できる。 |
 | [#673](https://github.com/Cerune-Lang/Cerune/issues/673) 複数の値の受け渡し（完了） | [桁を取り出す例](../../examples/tuple_bindings.ceru)で商とバイトを返し、タプルを分解する。入れ子と `_`、出力順、停止位置、配列のコピーを検査する。 | 配列を捨てる例の[必要容量は32 Bと64 B](product-types.ja.md)。[文字列を分割する例](../../examples/split_fields.ceru)で検索位置だけを使う場合と、前後の文字列を返す場合を比べる（#675）。 |
-| [#675](https://github.com/Cerune-Lang/Cerune/issues/675) 文字列と書式 | 開発版の [`join`](../../examples/string_join.ceru) で文字列をつなぎ、[`find_in` と `range_equals`](../../examples/string_range.ceru) で部分文字列を作らずに検索・比較できる。[1,000 件のコピー量と時間](strings.ja.md)を比較した。[Paletta の公開関数の照合](../../experiments/containers/README.md)は JSON 内の位置を使い、2 関数の例で配列上限が 5,280 B から 2,032 B に下がった。[桁の範囲](integer-parsing.ja.md)を渡すと元の行から直接整数を読める。[整数の書式](standard-library.ja.md#整数を文字列にする開発版)で10進・16進の文字列を作れる。[`compare`](../reference/language.ja.md#文字列の順序を調べる) で UTF-8 のバイト順を調べられる。 | 浮動小数点の精度指定、桁揃え、書記素単位の操作を検討する。 |
+| [#675](https://github.com/Cerune-Lang/Cerune/issues/675) 文字列と書式 | v0.13.0 の [`join`](../../examples/string_join.ceru) で文字列をつなぎ、[`find_in` と `range_equals`](../../examples/string_range.ceru) で部分文字列を作らずに検索・比較できる。[1,000 件のコピー量と時間](strings.ja.md)を比較した。[Paletta の公開関数の照合](../../experiments/containers/README.md)は JSON 内の位置を使い、2 関数の例で配列上限が 5,280 B から 2,032 B に下がった。[桁の範囲](integer-parsing.ja.md)を渡すと元の行から直接整数を読める。[整数の書式](standard-library.ja.md#整数を文字列にする)で10進・16進の文字列を作れる。[`compare`](../reference/language.ja.md#文字列の順序を調べる) で UTF-8 のバイト順を調べられる。 | 浮動小数点の精度指定、桁揃え、書記素単位の操作を検討する。 |
 | [#676](https://github.com/Cerune-Lang/Cerune/issues/676) 並行処理と同期 | [子プロセスと TCP](async-io.ja.md) で、受付番号を使って結果を確認し、待機や取消を指定できる。 | 一般の関数を並行に実行するときの値の受渡し、同期、親の終了時に子を回収する方法を検討する。 |
 | [#677](https://github.com/Cerune-Lang/Cerune/issues/677) ファイルとストリーム | [指定ディレクトリ](file-io.ja.md)でテキストやバイト列の読取り、新規ファイルへの保存ができる。 | 一覧取得、上書き、削除に必要な権限と、部分読取り・書込みの結果を OS ごとに調べる。 |
-| [#678](https://github.com/Cerune-Lang/Cerune/issues/678) コンパイル時の計算（完了） | 開発版の [`const fn`](constants.ja.md) で[送信長の表](../../examples/packet_sizes.ceru)を作り、実行時に同じ関数で照合できる。整数定数は[配列の長さ](constant-array-lengths.ja.md)にも使える。[PR #749](https://github.com/Cerune-Lang/Cerune/pull/749) の例は送信長の固定長配列から開始位置の配列を返す。[パケット名の例](../../experiments/images/packet_labels.ceru)は文字列とその固定長配列、[気温の記録例](../../experiments/images/packet_record.ceru)はレコードを引数や戻り値に使う。[受信状態の例](../../experiments/images/packet_status.ceru)では、列挙値に残りのバイト数を持たせ、`match` で読み取る（[#747](https://github.com/Cerune-Lang/Cerune/issues/747)）。 | [表引きと再計算](../../experiments/timing/README.md#表から送信長を読む場合と毎回計算する場合)を比べる。 |
+| [#678](https://github.com/Cerune-Lang/Cerune/issues/678) コンパイル時の計算（完了） | v0.13.0 の [`const fn`](constants.ja.md) で[送信長の表](../../examples/packet_sizes.ceru)を作り、実行時に同じ関数で照合できる。整数定数は[配列の長さ](constant-array-lengths.ja.md)にも使える。[PR #749](https://github.com/Cerune-Lang/Cerune/pull/749) の例は送信長の固定長配列から開始位置の配列を返す。[パケット名の例](../../experiments/images/packet_labels.ceru)は文字列とその固定長配列、[気温の記録例](../../experiments/images/packet_record.ceru)はレコードを引数や戻り値に使う。[受信状態の例](../../experiments/images/packet_status.ceru)では、列挙値に残りのバイト数を持たせ、`match` で読み取る（[#747](https://github.com/Cerune-Lang/Cerune/issues/747)）。 | [表引きと再計算](../../experiments/timing/README.md#表から送信長を読む場合と毎回計算する場合)を比べる。 |
 | [#687](https://github.com/Cerune-Lang/Cerune/issues/687) TOML | [プロジェクトの設定](project-core.ja.md)を例に、アプリで扱いたい項目を調べる。 | 値の往復と、コメントや順序を保つ編集の需要を確認する。 |
 | [#688](https://github.com/Cerune-Lang/Cerune/issues/688) CSV | 計測や数値計算の表を入力例にする。 | 引用符内の改行、空欄、先頭ゼロを含む表を読み、元の行・列とメモリ使用量を確認する。 |
 | [#689](https://github.com/Cerune-Lang/Cerune/issues/689) CBOR・MessagePack | バイト列を含む検証記録で形式の候補を比較する。 | JSON で Base64 を使う場合も含めて、値の往復、出力サイズ、時間を測る。 |
 
 ## 保存したアプリで確かめたこと
 
-CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使います。表の番号は開発版が扱う保存形式の版です。アプリを保存するときは、使った機能と容量に応じて形式が決まります。
+CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使います。表の番号は v0.13.0 が扱う保存形式の版です。アプリを保存するときは、使った機能と容量に応じて形式が決まります。
 
 | IR / VM | 実行例と確認項目 |
 | --- | --- |
@@ -80,7 +80,7 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 | 68 / 61 | [気温を記録したパケットを読み戻す](owned-routes.ja.md#気温を記録したパケットを読み戻す)とき、`next_packet(FIRST, 21)` を再計算し、8 番のパケットに気温 `[20, 21]` が入ることを確認する |
 | 69 / 62 | [受信状態を読み戻す](owned-routes.ja.md#届いたバイト数から残りを求める)とき、5 バイトと 8 バイトを受け取った場合に、残りが `[3, 0]` になることを確認する |
 
-開発版では `inspect-image` で[同梱ソース、保存時の上限、入出力の命令](owned-routes.ja.md#保存した命令とソースを実行前に調べる)を実行前に確認できます。
+v0.13.0 では `inspect-image` で[同梱ソース、保存時の上限、入出力の命令](owned-routes.ja.md#保存した命令とソースを実行前に調べる)を実行前に確認できます。
 
 [登録アプリの試験](../../tests/modules/project_images.rs)では停止理由、ソース位置、直前までの出力、実行記録を照合します。個々の機能は次の例で試せます。
 
@@ -92,7 +92,7 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 - **レコードのコピー**　[CLI の試験](../../tests/main_entry/images.rs)では、文字列と数値の行を持つレコード、数値の行を2つ持つレコードをそれぞれコピーしてから、元の値を丸ごと置き換えます。前者のコピーには `"xy"` と `[[2]]`、後者には `[[3]]` と `[[2]]` が残ります。
 - **送信待ちのパケット**　[キューの例](../../experiments/images/packet_queue.ceru)では、2バイトのヘッダーと可変長のデータを持つパケットを入れるため、キューに1件分の空きを予約します。追加の結果は1件目が `true`、2件目が `false` です。キューには1件目のヘッダー `[7, 2]` とデータ `[65, 66]` が残ります。
 
-レコードのコピーとキューへの追加は、元のソースと保存した IR・VM で出力と実行履歴が一致します。[#728 で報告された例](https://github.com/Cerune-Lang/Cerune/issues/728#issuecomment-8161292636)のように、列挙値の `[string; 2]` に `concat("a", "b")` と `"B"` を入れた場合も、開発版で保存できます。どの実行方法でも `Some{names: ["ab", "B"]}` を表示します。
+レコードのコピーとキューへの追加は、元のソースと保存した IR・VM で出力と実行履歴が一致します。[#728 で報告された例](https://github.com/Cerune-Lang/Cerune/issues/728#issuecomment-8161292636)のように、列挙値の `[string; 2]` に `concat("a", "b")` と `"B"` を入れた場合も、v0.13.0 で保存できます。どの実行方法でも `Some{names: ["ab", "B"]}` を表示します。
 
 ## 0.x で確かめる順序
 
@@ -102,7 +102,7 @@ CLI と Rust API は同じ [IR・VM ファイル](owned-routes.ja.md)を使い�
 
 ## 今回完了した調査と実装
 
-- [#740](https://github.com/Cerune-Lang/Cerune/issues/740) では、[プロジェクトテストに複数行の期待出力を指定する機能](https://github.com/Cerune-Lang/Cerune/pull/750)を開発版に追加しました。`Cerune.test.toml` の `expect` に `stdout_lines = ["ready", "done"]` と書くと、各行末に LF を付けた出力と照合します。長い出力には `stdout_file = "expected/session.stdout"` を使えます。本文に違いがあると、最初に異なる行番号と行内のバイト位置が分かります。
+- [#740](https://github.com/Cerune-Lang/Cerune/issues/740) では、[プロジェクトテストに複数行の期待出力を指定する機能](https://github.com/Cerune-Lang/Cerune/pull/750)を v0.13.0 に追加しました。`Cerune.test.toml` の `expect` に `stdout_lines = ["ready", "done"]` と書くと、各行末に LF を付けた出力と照合します。長い出力には `stdout_file = "expected/session.stdout"` を使えます。本文に違いがあると、最初に異なる行番号と行内のバイト位置が分かります。
 
 - [#674](https://github.com/Cerune-Lang/Cerune/issues/674) では [Paletta の JSON ライブラリ](https://github.com/Cerune-Lang/Paletta/blob/072cfd822d2470ea866c3c5665e0d152781c3e5e/docs/json.ja.md)で空文字列、未指定、`null`、型違いを区別し、[名前付きの型に読み込む例](https://github.com/Cerune-Lang/Paletta/blob/072cfd822d2470ea866c3c5665e0d152781c3e5e/tests/json.ceru)を4経路で検証しました。[Luve](https://github.com/Cerune-Lang/Luve/blob/530f2b54efd6f37ac39489ee69ee2db8442eeafd/README.md) は検索再開の行番号を整数で受け取り、Native と WAT の公開関数を照合した結果を返せます。[配列の試験](../../experiments/containers/README.md)では1件ずつ読む効果と、入力を切り出すときに必要なメモリを調べました。
 

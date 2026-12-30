@@ -46,7 +46,7 @@ For a clock comparison with `scripts/observe-native.cjs`, supply `--run --clock-
 
 ## Sample run
 
-Windows x64, Ryzen 9 5950X, development build from `cargo build --release --locked --features sqlite,gpu`. One set per route. Times include function calls, loop control, assignment and clock overhead. A Whitebase host calling each function individually also measures the cost of passing arguments and returning values.
+Windows x64, Ryzen 9 5950X, development build at the time of measurement, compiled with `cargo build --release --locked --features sqlite,gpu`. One set per route. Times include function calls, loop control, assignment and clock overhead. A Whitebase host calling each function individually also measures the cost of passing arguments and returning values.
 
 | Route | Min ns | Mean ns | Max ns |
 | --- | ---: | ---: | ---: |
@@ -75,7 +75,7 @@ cerune run-mir experiments/timing/copy_swaps.ceru --ssa --pass ssa-copy-elim-v1
 
 The [packet size benchmark](packet_sizes.ceru) adds a two-byte header, then rounds up to a multiple of four. Payloads of 0, 1, 2 and 3 bytes take 4, 4, 4 and 8 bytes on the wire. The same function builds the table at compile time and computes sizes at runtime.
 
-Run these commands from the repository root with a development build. The `check` argument runs both methods on 64 cycles of the four inputs and prints the totals in bytes, `[1280, 1280]`.
+Run these commands from the repository root with Cerune v0.13.0. The `check` argument runs both methods on 64 cycles of the four inputs and prints the totals in bytes, `[1280, 1280]`.
 
 ```sh
 cerune project run packet-sizes --manifest experiments/timing/Cerune.toml --allow-read experiments/timing --route vm -- check
@@ -89,7 +89,7 @@ Use `emit-ir` to compare the instruction count for the `TABLE` initializer with 
 
 ## Formatting integers
 
-The [measurement program](integer_format.ceru) formats 16 consecutive 19-digit IDs from `9223372036854775792` through `9223372036854775807`. The first method uses `slice` to select a digit and `concat` to prepend it. The second calls [`decimal_i64`](../../docs/design/standard-library.en.md#formatting-integers-development-compiler), which writes digits to a fixed array and creates the string once.
+The [measurement program](integer_format.ceru) formats 16 consecutive 19-digit IDs from `9223372036854775792` through `9223372036854775807`. The first method uses `slice` to select a digit and `concat` to prepend it. The second calls [`decimal_i64`](../../docs/design/standard-library.en.md#formatting-integers), which writes digits to a fixed array and creates the string once.
 
 ```sh
 cerune project run integer-format --manifest experiments/timing/Cerune.toml --allow-read experiments/timing --route vm -- check
@@ -245,7 +245,7 @@ clang -O2 target/string-join.c -o target/string-join.exe
 
 ## Compare 1,000 positions
 
-The [range comparison](string_range.ceru) prepares the input, then alternates extracting each 32-byte candidate for comparison and comparing it directly. Each row reports nanoseconds for comparison after `slice` on the left and `range_equals` on the right. See the [measurements](../../docs/design/strings.en.md) for temporary storage. Use a development build of Cerune.
+The [range comparison](string_range.ceru) prepares the input, then alternates extracting each 32-byte candidate for comparison and comparing it directly. Each row reports nanoseconds for comparison after `slice` on the left and `range_equals` on the right. See the [measurements](../../docs/design/strings.en.md) for temporary storage.
 
 ```sh
 cerune run-vm experiments/timing/string_range.ceru
@@ -311,7 +311,7 @@ The [benchmark](integer_fields.ceru) records the byte positions of the commas af
 東京,12,-4,7,,9x,9223372036854775808,-3,0015
 ```
 
-Five entries sum to 27. The empty field and `9x` have invalid syntax. The 19-digit number exceeds the maximum `i64` value. Parsing continues after each error. Run the following commands in `experiments/timing` with a development build.
+Five entries sum to 27. The empty field and `9x` have invalid syntax. The 19-digit number exceeds the maximum `i64` value. Parsing continues after each error. Run the following commands in `experiments/timing`.
 
 ```sh
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --case integer-fields
@@ -344,10 +344,10 @@ Each of the 32 names starts with `cerune_origin_mir_main_bb` and ends in a numbe
 | Two descending runs | 131, 130, …, 100, 131, 130, …, 100 | `[31, 63]` |
 | Sorted | 100, 100, 101, 101, …, 131, 131 | `[0, 1]` |
 
-Run the development build from the repository root on Windows x64. Choose a new output directory for the Native build.
+Run the installed Cerune v0.13.0 compiler from the repository root on Windows x64. Choose a new output directory for the Native build. The VM timings below used a debug build. To use the same build type, replace the first line with `$cerune = '.\target\debug\cerune.exe'`.
 
 ```powershell
-$cerune = '.\target\debug\cerune.exe'
+$cerune = (Get-Command cerune.exe -CommandType Application).Source
 & $cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --case symbol-order
 & $cerune run-vm experiments/timing/symbol_order.ceru -- check
 & $cerune run-vm experiments/timing/symbol_order.ceru
@@ -397,7 +397,7 @@ fn compare_symbols(a: Symbol, b: Symbol) -> bool {
 }
 ```
 
-Put the development build of `cerune` on `PATH` and run `bash scripts/check-object-pair.sh --images` from each root. The script checks HIR, MIR, SSA, VM and replays of saved IR and VM for each copy. Use `cmp` to compare the HIR outputs across copies as well. All routes produced byte-for-byte matches for `first.o`, `second.o`, `first.obj` and `second.obj`. With the standard modules, HIR and the replays of IR 70 and VM 63 produced identical 174,795-byte traces.
+Check that `cerune --version` prints `cerune 0.13.0`, then run `bash scripts/check-object-pair.sh --images` from each root. The script checks HIR, MIR, SSA, VM and replays of saved IR and VM for each copy. Use `cmp` to compare the HIR outputs across copies as well. All routes produced byte-for-byte matches for `first.o`, `second.o`, `first.obj` and `second.obj`. With the standard modules, HIR and the replays of IR 70 and VM 63 produced identical 174,795-byte traces.
 
 The table totals all four sorts. Count calls to `before` or `compare_symbols` in the trace to get the number of comparisons.
 
@@ -416,7 +416,7 @@ The [benchmark](fifo_notifications.ceru) receives 256 notification IDs starting 
 
 `shift` moves the remaining IDs one place to the left after each removal. With `std:collections::fifo`, the program writes to the slot selected by `plan_push` or reads from the slot selected by `plan_pop` before assigning `next` to the cursor.
 
-Run the development compiler from the repository root. The `check` case verifies the complete delivery order and retry count for both methods. It prints `[IDs processed, retries on a full queue]`, giving `[256, 224]` for 32 slots and `[256, 128]` for 128.
+Run these commands from the repository root. The `check` case verifies the complete delivery order and retry count for both methods. It prints `[IDs processed, retries on a full queue]`, giving `[256, 224]` for 32 slots and `[256, 128]` for 128.
 
 ```sh
 cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --case fifo-notifications
@@ -425,7 +425,7 @@ cerune run-vm experiments/timing/fifo_notifications.ceru
 
 With no arguments, the program warms up each method three times and measures ten pairs, alternating which method goes first. Each row reports `[shift, fifo]` in nanoseconds per 256 IDs. The times include allocating the slots and recording the processed IDs. Preparing the input and verifying the results take place outside the timed intervals.
 
-On Windows x64 we used a debug build of the development compiler for the VM and the following commands for Native. Choose a new output directory.
+On Windows x64 we used a debug build of the development compiler available at the time for the VM and the following commands for Native. Choose a new output directory.
 
 ```powershell
 $clang = (Get-Command clang.exe).Source

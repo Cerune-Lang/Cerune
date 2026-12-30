@@ -30,25 +30,14 @@ Cerune は実験的な静的型付けの汎用プログラミング言語です�
 
 ## インストール
 
-Windows・Linux・macOS 向けの[最新の公開版](https://github.com/Cerune-Lang/Cerune/releases/latest)をインストールできます。 [v0.12.0 の変更点](docs/distribution/v0.12.0-notes.ja.md)
+[v0.13.0 の導入手順](docs/getting-started.ja.md)に沿って、ファイルの照合から最初のアプリの実行まで試せます。 [変更点と旧版からの移行](docs/distribution/v0.13.0-notes.ja.md)
 
-### GUI と一緒に導入する
+| 環境 | コンパイラ・GUI・作例を導入する方法 |
+| --- | --- |
+| Windows x64 | [セットアップ](https://github.com/Cerune-Lang/Cerune/releases/download/v0.13.0/Cerune-0.13.0-Setup-x64.exe) と [SHA-256](https://github.com/Cerune-Lang/Cerune/releases/download/v0.13.0/Cerune-0.13.0-Setup-x64.exe.sha256) を取得。照合して起動し、PATH の追加を選ぶ |
+| Linux x64・ARM64 / macOS Apple Silicon | [対応キット](docs/getting-started.ja.md#linux-と-macos)を展開し、Bash・Zsh で `./cerune-kit/cerune install --user --path` を実行 |
 
-`cerune-kit` にはコンパイラ、GUI、作品集が入ります。[OS ごとの導入、`cerune doctor` での確認、ソースからのビルド](docs/distribution/compiler/README.md)を参照してください。
-
-### コンパイラだけを導入する
-
-**Windows（PowerShell）**
-
-```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/latest/download/cerune-lang-installer.ps1 | iex"
-```
-
-**Linux / macOS（Shell）**
-
-```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/latest/download/cerune-lang-installer.sh | sh
-```
+新しいターミナルで `cerune --version` と `cerune doctor` を実行します。[任意の場所への導入・コンパイラ単体の入手](docs/distribution/compiler/README.md)も選べます。
 
 ### 開発版をソースからビルド
 
@@ -208,22 +197,22 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
 | [並列計算](docs/design/compute.ja.md) | [色の合成・熱拡散](examples/compute/cells.ceru)を CPU と GPU で計算。元の式から WGSL をたどり、数値と失敗位置を照合 |
 | [描画と GUI](examples/gui/README.md) | 2D・3D 描画と入力。ネイティブ版で [CPU と GPU の画素を照合](docs/design/gpu-rendering.ja.md)し、[RGB を連続出力](docs/distribution/v0.9.2-notes.ja.md) |
-| [非同期処理](docs/design/async-io.ja.md) | 子プロセスと TCP 送受信の開始・取消・結果取得。HIR・MIR・SSA・VM で実行。開発版では[子プロセスの最初の1行を読むアプリ](docs/design/owned-routes.ja.md#保存したアプリで子プロセスの起動を確認する)も保存可能 |
+| [非同期処理](docs/design/async-io.ja.md) | 子プロセスと TCP 送受信の開始・取消・結果取得。HIR・MIR・SSA・VM で実行。v0.13.0 では[子プロセスの最初の1行を読むアプリ](docs/design/owned-routes.ja.md#保存したアプリで子プロセスの起動を確認する)も保存可能 |
 
 **計算の規則：** 暗黙の数値変換はありません。整数の桁あふれ、不正な整数除算、範囲外参照、正確な変換で値を保てない場合や、丸め後に範囲を超える場合は停止します。飽和を明示すると型の端へ収めます。浮動小数点計算には丸めがあります。
 
 **失敗を値で受け取る**　`import "std:runtime" as rt;` で使える `rt::attempt` は[整数演算・シフト](examples/runtime_arithmetic.ceru)、[除算](examples/runtime_capture.ceru)、[整数変換](examples/runtime_conversion.ceru)・[浮動小数点変換](examples/runtime_float.ceru)、配列の[読み取り](examples/runtime_index.ceru)・[代入](examples/runtime_assignment.ceru)・[スライス](examples/runtime_slice.ceru)の失敗理由と位置を返します。数値や[真偽値](examples/runtime_boolean.ceru)を返す式で使えます。
 
-### 配布版と開発版で試せる例
+### 各版で加わった例
 
 リポジトリのルートで、配布版は `cerune run ファイル名`、開発版は `cargo run --quiet -- run ファイル名` で実行できます。
 
-| 版 | 試すこと | 結果の見方 |
+| 追加した版 | 試すこと | 結果の見方 |
 | --- | --- | --- |
 | [v0.12.0](docs/distribution/v0.12.0-notes.ja.md) | [パケットから名前を読む](examples/packet_fields.ceru) | `binding-else` で、名前の途中とヘッダーの途中で切れた場合に異なる理由を返す |
-| 開発版 | [タプルの分解](examples/tuple_bindings.ceru)と [`if` 式](examples/value_selection.ceru) | 商と末尾の数字を一度に受け取る。容量が 0 のときは割り算を省く |
-| 開発版 | [予約と後片付け](examples/scope_exit.ceru) | 2 件目の予約に失敗して `?` で戻るときも、`defer` で 1 件目を解放する |
-| 開発版 | [名前を探す](examples/lookup_binding.ceru) | 関数に検索条件を渡し、借りた範囲の中で最後に一致した位置と値を返す |
+| v0.13.0 | [タプルの分解](examples/tuple_bindings.ceru)と [`if` 式](examples/value_selection.ceru) | 商と末尾の数字を一度に受け取る。容量が 0 のときは割り算を省く |
+| v0.13.0 | [予約と後片付け](examples/scope_exit.ceru) | 2 件目の予約に失敗して `?` で戻るときも、`defer` で 1 件目を解放する |
+| v0.13.0 | [名前を探す](examples/lookup_binding.ceru) | 関数に検索条件を渡し、借りた範囲の中で最後に一致した位置と値を返す |
 
 ## サンプルと開発
 

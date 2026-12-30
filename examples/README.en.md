@@ -2,7 +2,7 @@
 
 [日本語](README.md)
 
-Normal examples are the `.ceru` files in this directory.
+The `.ceru` files in this directory are standalone examples. After [installing Cerune v0.13.0](../docs/getting-started.en.md), run `cerune run examples/hello.ceru` from the repository root. It prints `42`.
 
 | Location | Purpose |
 | --- | --- |
@@ -32,7 +32,7 @@ Normal examples are the `.ceru` files in this directory.
 | [ir_stages](ir_stages/README.en.md) | Execute short circuits, loops, and calls; observe HIR→MIR→LIR→Native lowering and target-specific ABI |
 | [network](network/README.en.md) | Check TCP exchanges and EOF, TLS connections, HTTPS status and body size |
 | [process_execution](process_execution/README.en.md) | Call an explicitly registered child; receive output, exit status, and failures as values and continue |
-| [C function](ffi/README.en.md) | Compute a hypotenuse with `hypot` or get the process ID with the development compiler |
+| [C function](ffi/README.en.md) | Compute a hypotenuse with `hypot` or get the process ID |
 | [Repolarium](repolarium/README.en.md) | Read the Git branch and change count of each registered repository |
 | [process_results](process_results/README.en.md) | Construct subprocess result values; handle nonzero exit, partial output, cleanup, and copies. Does not launch a process |
 | [modules](modules/README.en.md) | Imports, single-file comparison, and expected failures |
@@ -86,7 +86,7 @@ Run `cargo run --quiet -- run examples/deterministic_seed.ceru`. Seeds are sourc
 
 ## Writing programs that explain a decision
 
-In the development compiler's [timetable example](matching_rows.ceru), where would you make a blank search field select every row? The following choices help the next reader find the code to change.
+In the [timetable example](matching_rows.ceru), where would you make a blank search field select every row? The following choices help the next reader find the code to change.
 
 | Reader's question | Example |
 | --- | --- |
@@ -94,7 +94,7 @@ In the development compiler's [timetable example](matching_rows.ceru), where wou
 | Who decides what a blank field means? | `matching_rows` returns `[]` early for an empty query. The comment explains that the early return clears the highlights when the user clears the field. Since `contains` returns `true` for an empty query, removing this branch and its comment selects all rows, including the header. |
 | Which parts can we reuse? | Let `contains` do the text matching. Choose `positions_if` from `std:collections::select` to collect all matching indices or `position_if` from `std:collections::search` to stop at the [first match](first_alert.ceru). |
 | What does a number mean? | The [whitespace test in `trim_ascii`](../src/standard/string_edit.ceru) spells the byte value 32 as [`ascii::SPACE`](../src/standard/ascii.ceru). The constant names the character and the parameter `byte: u8` tells us the unit. |
-| What happens on an error? | For an empty search string, [`replace_all`](../docs/design/standard-library.en.md#selecting-matching-timetable-rows-development-compiler) returns `Err` with `EmptyNeedle`. As in the [input validation example](lookup_field.ceru), use `match` to show what to print and what to do next for each result. |
+| What happens on an error? | For an empty search string, [`replace_all`](../docs/design/standard-library.en.md#selecting-matching-timetable-rows) returns `Err` with `EmptyNeedle`. As in the [input validation example](lookup_field.ceru), use `match` to show what to print and what to do next for each result. |
 
 Follow the project's [Syntax Profile](../docs/design/syntax-profile.en.md). After [formatting](../docs/design/formatting.en.md), check that `港` selects `[1, 3, 4]` and an empty query gives `[]` (or `[0, 1, 2, 3, 4]` after the change). When changing the implementation, verify the [order of predicate calls and the expression that stops execution](../tests/modules/stable_order.rs), then compare time and array usage on the [same 64 rows](../experiments/timing/README.en.md#collect-indices-of-rows-containing-港).
 
@@ -122,7 +122,7 @@ The tables cover numeric ranges and representative uses. `infer` requests type i
 
 Ordinary integer overflow stops execution. [wrapping.ceru](wrapping.ceru) detects a carry in a 32-bit sum and computes a hash from the low 32 bits of each product. Convert explicitly with `i64(value)` or `convert<i64>(value)`; [integer_conversions.ceru](integer_conversions.ceru) compares both spellings. Untyped integers and array indices use `i64`. Widths describe numeric ranges; generated targets currently use 64-bit storage even for small integers. See [u64 representations](../docs/design/u64.en.md).
 
-With the development compiler, run `cargo run -- run examples/integer_format.ceru`. Passing the code offset `6896` to [`hex_u64`](../docs/reference/language.en.md#format-an-integer-as-a-string) gives `"1af0"`. The example uses `concat` to prepend `"0x"`. The code shrank from 1024 to 960 bytes, so `decimal_i64` returns `"-64"` for the change.
+Run `cerune run examples/integer_format.ceru`. Passing the code offset `6896` to [`hex_u64`](../docs/reference/language.en.md#format-an-integer-as-a-string) gives `"1af0"`. The example uses `concat` to prepend `"0x"`. The code shrank from 1024 to 960 bytes, so `decimal_i64` returns `"-64"` for the change.
 
 ### Floating point: fractions and precision
 
@@ -133,7 +133,7 @@ With the development compiler, run `cargo run -- run examples/integer_format.cer
 
 [Read decimal strings](float_parsing/values.ceru) compares two f32 halfway cases and prints negative zero, overflow and invalid input.
 
-[Read numeric fields](float_parsing/ranges.ceru) uses `parse_f64_in` and `parse_f32_in` in a development build to read each number directly from `星|1.5|-0.5|0.25`.
+[Read numeric fields](float_parsing/ranges.ceru) uses `parse_f64_in` and `parse_f32_in` to read each number directly from `星|1.5|-0.5|0.25`.
 
 [measurement_statistics.ceru](measurement_statistics.ceru) and [normalized_histogram.ceru](normalized_histogram.ceru) convert between integers and floats. `convert<T>` succeeds only when it preserves the value. `trunc<T>` discards the fractional part toward zero. These are separate from ordinary floating-point arithmetic rounding.
 
@@ -159,9 +159,9 @@ With the development compiler, run `cargo run -- run examples/integer_format.cer
 
 [string_join.ceru](string_join.ceru) joins the station names in a slice to produce `品川・川崎`. It also shows how separators preserve empty fields.
 
-Run `cargo run -- run examples/matching_rows.ceru` with the development compiler. The example tests each row for `港` with `contains` from `std:string::edit` and collects the matching indices with `positions_if` from `std:collections::select`. In `lines[2 .. 5]`, the original indices 3 and 4 become 1 and 2. See [row selection and text edits with `trim_ascii` and `replace_all`](../docs/design/standard-library.en.md#selecting-matching-timetable-rows-development-compiler).
+Run `cerune run examples/matching_rows.ceru`. The example tests each row for `港` with `contains` from `std:string::edit` and collects the matching indices with `positions_if` from `std:collections::select`. In `lines[2 .. 5]`, the original indices 3 and 4 become 1 and 2. See [row selection and text edits with `trim_ascii` and `replace_all`](../docs/design/standard-library.en.md#selecting-matching-timetable-rows).
 
-With the development compiler, run `cargo run -- run examples/symbol_order.ceru` to compare names with [`std:string::order`](../docs/reference/language.en.md#compare-strings-in-utf-8-byte-order) and sort their indices with [`std:collections::sort`](../docs/reference/language.en.md#sort-indices-while-keeping-the-input-in-place). The two `add` entries appear in source order, line 7 followed by line 12.
+Run `cerune run examples/symbol_order.ceru` to compare names with [`std:string::order`](../docs/reference/language.en.md#compare-strings-in-utf-8-byte-order) and sort their indices with [`std:collections::sort`](../docs/reference/language.en.md#sort-indices-while-keeping-the-input-in-place). The two `add` entries appear in source order, line 7 followed by line 12.
 
 [string_origins.ceru](string_origins.ceru) traces string operations through Cerune IR and annotated LLVM. String content is immutable; mutable bindings can be reassigned.
 
@@ -170,7 +170,7 @@ With the development compiler, run `cargo run -- run examples/symbol_order.ceru`
 | Type form | Example | What to observe |
 | --- | --- | --- |
 | Dynamic array `[T]` | [copy.ceru](dynamic_arrays/copy.ceru), [nested.ceru](dynamic_arrays/nested.ceru), [repeat.ceru](dynamic_arrays/repeat.ceru) | Empty ranges, runtime repetition, independent copies, nesting, functions, enums, iteration |
-| Tuple `(i64, u8)` | [tuple_bindings.ceru](tuple_bindings.ceru) | In development builds, dividing `123` by ten gives `(12, 51)`, the quotient and the ASCII code for the last digit. All three digits give `[49, 50, 51]` |
+| Tuple `(i64, u8)` | [tuple_bindings.ceru](tuple_bindings.ceru) | Dividing `123` by ten gives `(12, 51)`, the quotient and the ASCII code for the last digit. All three digits give `[49, 50, 51]` |
 | Fixed array `[T; N]` | [fixed_arrays.ceru](fixed_arrays.ceru), [bubble_sort.ceru](bubble_sort.ceru) | indexing, element updates, and independent copies |
 | SQL values and rows | [sqlite_values.ceru](sqlite_values.ceru) | Build the five parameters for an SQL statement and match null, integer, real, text and blob values |
 | SQLite SELECT | [query.ceru](sqlite/query.ceru) | Bind five values and read the returned row in IR, MIR, SSA, the VM, generated C, LLVM, QBE, WAT, or Native. [Connection settings](../docs/design/sqlite.en.md) |
@@ -211,8 +211,8 @@ With the development compiler, run `cargo run -- run examples/symbol_order.ceru`
 | --- | --- |
 | [constants.ceru](constants.ceru) | u64 limits, strings, f32/struct/array constants, independent copies, and short circuiting |
 | [standard_constants.ceru](standard_constants.ceru) | Use standard constants to calculate the angle of a second hand and the storage for one minute of readings |
-| [packet_sizes.ceru](packet_sizes.ceru) | Use `const fn` in a development build to round packet sizes up to multiples of four and check the table with the same function at runtime |
-| [packet_offsets.ceru](packet_offsets.ceru) | In a development build, pass four packet sizes by value to a `const fn`. The returned array holds four starting offsets and the total byte count. |
+| [packet_sizes.ceru](packet_sizes.ceru) | Use `const fn` to round packet sizes up to multiples of four and check the table with the same function at runtime |
+| [packet_offsets.ceru](packet_offsets.ceru) | Pass four packet sizes by value to a `const fn`. The returned array holds four starting offsets and the total byte count. |
 | [modules/constants.ceru](modules/constants.ceru) | Import public settings computed using a private calibration constant |
 
 ### Product update expressions
@@ -246,28 +246,28 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [hello.ceru](hello.ceru) | a first example: name two integers, add them, and show the result with `print` |
 | [greeting.ceru](greeting.ceru) | Pass a `string` name to a function and build a greeting with `concat` |
 | [shopping_total.ceru](shopping_total.ceru) | Sum a `u64` price array with `for … in` and print the total and change |
-| [integer_format.ceru](integer_format.ceru) | In development builds, use `std:num::format` to report the code offset, byte count and change in size as `code offset=0x1af0 bytes=960 delta=-64` |
+| [integer_format.ceru](integer_format.ceru) | Use `std:num::format` to report the code offset, byte count and change in size as `code offset=0x1af0 bytes=960 delta=-64` |
 | [countdown.ceru](countdown.ceru) | Use a mutable `i64` and `while` to print 3, 2, 1 and finish |
 | [short_circuit.ceru](short_circuit.ceru) | combining conditions with `&&`/`\|\|` to skip unnecessary division, indexing, and function calls |
 | [conditional.ceru](conditional.ceru) | `if` / `else` and scope |
 | [else_if.ceru](else_if.ceru) | `else if` chains, ordered condition checks, and optional final `else` |
-| [value_selection.ceru](value_selection.ceru) | In development builds, use `if` to choose a quotient and remainder. Call `divide` only when capacity is positive |
-| [scope_exit.ceru](scope_exit.ceru) | In development builds, try two reservations. See when `defer` releases the first one as `?` returns the second failure |
+| [value_selection.ceru](value_selection.ceru) | Use `if` to choose a quotient and remainder. Call `divide` only when capacity is positive |
+| [scope_exit.ceru](scope_exit.ceru) | Try two reservations. See when `defer` releases the first one as `?` returns the second failure |
 | [loop_control.ceru](loop_control.ceru) | `while`, `break`, and `continue` |
 | [for_sum.ceru](for_sum.ceru) | `for` and assignment as its start statement |
 | [generic_functions.ceru](generic_functions.ceru) | Reuse aggregation/copying with explicit types and lengths: strings, u64, products, sums |
 | [generic_pairs.ceru](generic_pairs.ceru) | Swap two strings and update a pair of arrays after copying |
 | [generic_inference.ceru](generic_inference.ceru) | Infer types and lengths from arguments and compare with an explicit call |
 | [generic_constraints.ceru](generic_constraints.ceru) | Use numeric constraints to extract the low bit, halve a float and clamp a value |
-| [split_fields.ceru](split_fields.ceru) | Use the development compiler to split `tags=海::🌙::::A::` into a name and field sizes in bytes, including empty and trailing fields |
-| [line_sizes.ceru](line_sizes.ceru) | Find CRLF and return byte counts on each side with the development compiler |
-| [first_alert.ceru](first_alert.ceru) | Find the first reading above a threshold, counting from the start of the borrowed slice, with the development compiler |
-| [matching_rows.ceru](matching_rows.ceru) | Collect the indices of timetable rows containing `港` and print those rows in order (development compiler) |
-| [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights (development compiler) |
-| [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names (development compiler) |
-| [packet_fifo.ceru](packet_fifo.ceru) | When both slots are full, deliver the oldest packet and retry the pending one (development compiler). |
-| [lookup_field.ceru](lookup_field.ceru) | Read warehouse numbers from a line and compare stock totals from binary search and a full scan (development compiler) |
-| [lookup_binding.ceru](lookup_binding.ceru) | Look up the most recent binding and return its index and slot with the development compiler |
+| [split_fields.ceru](split_fields.ceru) | Split `tags=海::🌙::::A::` into a name and field sizes in bytes, including empty and trailing fields |
+| [line_sizes.ceru](line_sizes.ceru) | Find CRLF and return byte counts on each side |
+| [first_alert.ceru](first_alert.ceru) | Find the first reading above a threshold, counting from the start of the borrowed slice |
+| [matching_rows.ceru](matching_rows.ceru) | Collect the indices of timetable rows containing `港` and print those rows in order |
+| [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights |
+| [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names |
+| [packet_fifo.ceru](packet_fifo.ceru) | When both slots are full, deliver the oldest packet and retry the pending one. |
+| [lookup_field.ceru](lookup_field.ceru) | Read warehouse numbers from a line and compare stock totals from binary search and a full scan |
+| [lookup_binding.ceru](lookup_binding.ceru) | Look up the most recent binding and return its index and slot |
 | [sample_window.ceru](sample_window.ceru) | Sum a borrowed window, find an item and replay a seeded sequence |
 | [path_record.ceru](path_record.ceru) | Find NUL, slice UTF-8 and inspect a file name and extension |
 | [generic_evaluation_order.ceru](generic_evaluation_order.ceru) | Generic forwarding, argument evaluation order, short-circuiting |

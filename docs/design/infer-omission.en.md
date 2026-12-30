@@ -4,7 +4,7 @@
 
 ## Where you can omit the type
 
-The [Syntax Profile table](syntax-profile.en.md) shows all four combinations of `let` and `infer`. In development builds, setting `let = "required"` and `infer = "forbidden"` under `[syntax]` in `Cerune.toml` selects the spelling in the example below.
+The [Syntax Profile table](syntax-profile.en.md) shows all four combinations of `let` and `infer`. In Cerune v0.13.0, setting `let = "required"` and `infer = "forbidden"` under `[syntax]` in `Cerune.toml` selects the spelling in the example below.
 
 Both `value: = 1;` and `value: infer = 1;` infer the type from the initial value `1`. The colon introduces a new binding. Use `value = 2;` to assign a new value to an existing mutable variable.
 
@@ -21,7 +21,7 @@ Run the [example](../../examples/formatting/infer.ceru) to explore numeric and a
 | Ordinary binding at the top level, in a function or in a block | `let mut value: = 1;` | The initializer determines the type. The leading `let` is optional. Use `mut` to allow reassignment. |
 | Tuple destructuring | `(a, (_, b)): = (1, (false, 2));` | The initializer supplies the type of the whole tuple. Write `infer` just once, after the colon following the outermost `)`. |
 | `for` initializer | `for (mut i: = 0; i < 3; i = i + 1) {}` | The initializer is `0`. The update clause assigns to the existing variable. |
-| [Array iteration](array-iteration.en.md) | `for (i:, value: in values) {}` | The index is `i64`. The array supplies the element type. Development builds allow either occurrence of `infer` to be omitted. |
+| [Array iteration](array-iteration.en.md) | `for (i:, value: in values) {}` | The index is `i64`. The array supplies the element type. Cerune v0.13.0 allows either occurrence of `infer` to be omitted. |
 | Constants, parameters, return types and fields | `fn twice(value: i64) -> i64 { return value * 2; }` | Specify the type in the declaration. |
 
 In the [`binding-else` statement](error-handling.en.md) `E::A { x: n } = v else { return; };`, the pattern `x: n` binds the value of field `x` to the name `n`. Here `syntax.let` controls the prefix of the statement, and `x: n` stays the same under every `syntax.infer` setting.
@@ -48,7 +48,7 @@ These tests cover diagnostics and execution across the spellings.
 
 ## Choosing an initial value
 
-Alongside the [`else if` statement](../../examples/else_if.ceru) discussed in [#105](https://github.com/Cerune-Lang/Cerune/issues/105), development builds support an [`if` expression](../../examples/value_selection.ceru) as an initializer. In `count: = if ready { 1u8 } else { 0 };`, the first branch gives both `count` and `0` the type `u8`, just as it would with `count: infer =`.
+Alongside the [`else if` statement](../../examples/else_if.ceru) discussed in [#105](https://github.com/Cerune-Lang/Cerune/issues/105), Cerune v0.13.0 supports an [`if` expression](../../examples/value_selection.ceru) as an initializer. In `count: = if ready { 1u8 } else { 0 };`, the first branch gives both `count` and `0` the type `u8`, just as it would with `count: infer =`.
 
 An expression uses the same `if` and `else if` as a statement. Reading the conditions in order shows which value wins. The alternative `?:` would need an additional rule for grouping nested expressions. A trailing `?` signals a possible early return to the caller.
 

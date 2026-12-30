@@ -13,7 +13,7 @@ Dynamic  std:ffi                          ─ name + typed values ┴─ permiss
 
 A static call checks the declaration during compilation and compares the full signature at execution. A dynamic call looks up the name at execution, compares the argument types in order and gets the result type from the registration. The caller receives a value for a dynamic failure. Both use the platform C calling convention.
 
-## Map an OS function to a registration (development compiler)
+## Map an OS function to a registration
 
 The [Windows example](../../examples/ffi/pid_windows.ceru) makes one call.
 

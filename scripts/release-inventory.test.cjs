@@ -13,7 +13,7 @@ test('announcement needs the final manifest and every tested file from this comm
     const write = (name,value) => fs.writeFileSync(path.join(dir,name),value);
     const json = (name,value) => write(name, JSON.stringify(value));
     const commit = 'a'.repeat(40);
-    const version = '0.12.0';
+    const version = '0.13.0';
     const {dist, compilers, archives, runtimes} = inventory(version);
     const manifest = {announcement_tag:'v'+version,announcement_is_prerelease:false,
         releases:[{app_name:'cerune-lang',app_version:version}],artifacts:{}};
@@ -42,7 +42,15 @@ test('announcement needs the final manifest and every tested file from this comm
     json('global-dist-manifest.json',manifest);
     assert.throws(check,/incomplete/);
     json('dist-manifest.json',manifest);
-    assert.equal(check(),41);
+    assert.equal(check(),43);
+    const setup = 'Cerune-' + version + '-Setup-x64.exe';
+    fs.unlinkSync(path.join(dir, setup));
+    assert.throws(check, /incomplete/);
+    write(setup, setup);
+    write(setup + '.sha256', '0'.repeat(64) + '  ' + setup);
+    assert.throws(check, /Cerune-0\.13\.0-Setup-x64/);
+    write(setup + '.sha256', hash(setup) + '  ' + setup);
+    assert.equal(check(), 43);
     const obsolete = 'cerune-lang-x86_64-apple-darwin.tar.xz';
     write(obsolete, 'unexpected compiler');
     assert.throws(check, /unexpected release inventory/);

@@ -1,6 +1,6 @@
 [package]
 name = "cerune-lang"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2024"
 repository = "https://github.com/Cerune-Lang/Cerune"
 description = "A small experimental programming language designed to keep the path from source code to generated code observable."
@@ -117,6 +117,9 @@ cap-std = { version = "4.0", default-features = false }
 cap-fs-ext = { version = "4.0", default-features = false, features = ["std"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
+
+[target.'cfg(all(windows, target_env = "msvc"))'.build-dependencies]
+find-msvc-tools = "0.1.17"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = ["Win32_Networking_WinSock"] }

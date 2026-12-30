@@ -4,9 +4,20 @@
 
 GitHub Releaseに載せるコンパイラは、cargo-dist 0.32.0で作成します。PRでも同じアーカイブを作り、展開した `cerune` で短いプログラムを実行します。
 
-## 統合パッケージを使う
+## ユーザーごとに導入する
 
-[配布一覧](https://github.com/Cerune-Lang/Cerune/releases)から自分の OS と CPU に合う `cerune-kit-0.12.0-<target>.tar.gz` と同名の `.sha256` ファイルを空の作業ディレクトリに保存します。開発中の版を検証するときは、同じ配布試験の `artifacts-kit-<target>` にあります。信頼できる配布元を選び、展開前にファイルの破損を調べます。
+[はじめての Cerune](../../getting-started.ja.md) にダウンロード、版の照合、最初の実行、プロジェクトの作成、更新と削除を順に載せています。v0.13.0 の導入先と PATH の変更は次のとおりです。
+
+| 方式 | コマンド・ファイル | 更新時と削除時の確認 |
+| --- | --- | --- |
+| Windows セットアップ | `%LOCALAPPDATA%\Programs\Cerune` の直下と `gui` をユーザー PATH に追加。チェックを外すと手動設定 | 前回の一覧と SHA-256 で編集した作例を検出。自動追加した PATH の項目を記録し、その項目だけを削除 |
+| Linux・macOS の `install --user` | `~/.local/share/cerune/kit` に配置し、同じ階層の `bin` に `cerune` と `cerune-gui` のリンクを作成 | 前回のファイル、リンクと設定を検査。追加ファイルや編集した作例があれば退避してから再実行 |
+
+`--path` は [Bash](https://www.gnu.org/software/bash/manual/html_node/Bash-Startup-Files.html) では `.bashrc` と、`.bash_profile`・`.bash_login`・`.profile` の順で最初に見つかるファイル（全部ない場合は `.bash_profile`）を使います。[Zsh](https://zsh.sourceforge.io/Doc/Release/Files.html) は `ZDOTDIR` が未設定または `HOME` と同じ場合に `.zshrc` を使います。`Cerune PATH` と記した範囲を削除時に照合するため、自分の設定は範囲の外に書いてください。リンク、独自の ACL、拡張属性がある起動ファイルには `--user` のみで導入し、PATH を手動で設定してください。
+
+## インストール先を指定する
+
+[配布一覧](https://github.com/Cerune-Lang/Cerune/releases)から自分の OS と CPU に合う `cerune-kit-0.13.0-<target>.tar.gz` と同名の `.sha256` ファイルを空の作業ディレクトリに保存します。開発中の版を検証するときは、同じ配布試験の `artifacts-kit-<target>` にあります。信頼できる配布元を選び、展開前にファイルの破損を調べます。
 
 | OS | x64 | ARM64 |
 | --- | --- | --- |
@@ -19,27 +30,27 @@ v0.12.0 から macOS は Apple Silicon が対象です。Intel Mac では [v0.11
 Windows の PowerShell では次のように実行します。
 
 ```powershell
-$file = 'cerune-kit-0.12.0-x86_64-pc-windows-msvc.tar.gz'
+$file = 'cerune-kit-0.13.0-x86_64-pc-windows-msvc.tar.gz'
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne (Get-Content "$file.sha256" -Raw).Split(' ')[0]) { throw 'SHA-256 mismatch' }
 tar -xzf $file
 if ($LASTEXITCODE) { throw 'Extraction failed' }
-.\cerune-kit\cerune.exe install .\cerune-0.12.0
+.\cerune-kit\cerune.exe install .\cerune-0.13.0
 if ($LASTEXITCODE) { throw 'Installation failed' }
-.\cerune-0.12.0\cerune.exe doctor
+.\cerune-0.13.0\cerune.exe doctor
 ```
 
 Linux と macOS では `target` を表から選んで実行します。
 
 ```sh
 target=x86_64-unknown-linux-gnu
-file="cerune-kit-0.12.0-$target.tar.gz"
+file="cerune-kit-0.13.0-$target.tar.gz"
 if [ "$(uname -s)" = Darwin ]; then
   shasum -a 256 -c "$file.sha256"
 else
   sha256sum -c "$file.sha256"
 fi && tar -xzf "$file" &&
-  ./cerune-kit/cerune install ./cerune-0.12.0 &&
-  ./cerune-0.12.0/cerune doctor
+  ./cerune-kit/cerune install ./cerune-0.13.0 &&
+  ./cerune-0.13.0/cerune doctor
 ```
 
 `install` は空いている名前のディレクトリを作ります。`--without-gui` で GUI と作例を、`--without-process-runtime` で子プロセス用の静的ライブラリなどを省けます。`doctor` は隣の `cerune-kit.json` に載る各ファイルの SHA-256 を再計算します。コンパイラ単体には記録がないため、照合できない旨を表示します。
@@ -47,6 +58,10 @@ fi && tar -xzf "$file" &&
 - `gui/` に `cerune-gui` と `gallery/` が入ります。Windows には `cerune-print.exe` も入ります。[Studio の手順](../../../examples/gui/README.md)を使うときは `gui/` に移動し、`--program` に一つ上のディレクトリの `cerune` を指定します。
 - Windows と Linux の x64 では `process-runtime/` に[子プロセス用ランタイム](../process-runtime/README.md)も入ります。Linux の監督プログラムの場所は起動時に指定します。
 - 更新時は新しい場所に導入してから、利用する実行ファイルのパスを切り替えます。PATH は手元で設定できます。自分のソースや設定は導入先の外に保存しておくと、不要になった版のディレクトリだけを削除できます。途中で書込みに失敗した場合は新しい場所でやり直してください。
+
+## コンパイラだけを使う
+
+[公式配布物](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.13.0)から `cerune-lang-<target>.zip`（Windows）または `.tar.xz`（Linux・macOS）と同名の `.sha256` を取得し、照合して空の場所に展開します。実行ファイルのあるフォルダーを PATH に入れます。従来の cargo-dist の `.ps1` と `.sh` もコンパイラ単体を導入します。共用の Cargo フォルダーに置いた場合、更新・削除は Cerune の実行ファイルだけを対象にしてください。
 
 ## ソースからコンパイラと GUI を作る
 
@@ -124,9 +139,9 @@ flowchart LR
 cargo test --locked --test modules upgrade_v012::
 ```
 
-[公開キット](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.12.0)の SHA-256 を照合したら、展開した実行ファイルの絶対パスを `CERUNE_V012_BIN` に設定し、上のコマンドの末尾に `-- --include-ignored` を加えます。旧版と開発版がともに `0.12.0` と表示されることがあるので、旧版で作った IR・VM の全バイトも確認します。[保存例 9 本](https://github.com/Cerune-Lang/Cerune/tree/v0.12.0/experiments/images)と[パケットの例](../../../examples/packet_counter.ceru)で、両版のソース実行、旧版の保存ファイルの再生、新しい版での再作成を比べます。
+[公開キット](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.12.0)の SHA-256 を照合したら、展開した実行ファイルの絶対パスを `CERUNE_V012_BIN` に設定し、上のコマンドの末尾に `-- --include-ignored` を加えます。旧版で作った IR・VM をバイト単位で照合します。[保存例 9 本](https://github.com/Cerune-Lang/Cerune/tree/v0.12.0/experiments/images)と[パケットの例](../../../examples/packet_counter.ceru)で、両版のソース実行、旧版の保存ファイルの再生、新しい版での再作成を比べます。
 
-**標準モジュールを使う場合**は、v0.12.0 ではソースから実行できます。保存に対応した開発版では、読込み時に同梱の版と本文を照合します。たとえば `std:num` の更新前に保存したファイルを更新後のコンパイラで開くと、`run-image` と `inspect-image` が再作成を案内します。信頼できる元のプロジェクトから新しいファイルを作り、移行前の結果と比べてください。
+**標準モジュールを使う場合**は、v0.12.0 ではソースから実行できます。v0.13.0 では、読込み時に同梱の版と本文を照合します。たとえば `std:num` の更新前に保存したファイルを更新後のコンパイラで開くと、`run-image` と `inspect-image` が再作成を案内します。信頼できる元のプロジェクトから新しいファイルを作り、移行前の結果と比べてください。
 
 ## v0.11.0 のプロジェクトを新しい版で試す
 
@@ -165,7 +180,7 @@ WindowsとLinuxのx64では、同じ配布コンパイラで各アプリの計�
 
 | アプリ | 必須テスト | 候補と展開先で一致する結果 |
 | --- | --- | --- |
-| `count` | 計6回。オーバーフローの4経路では `counting\n` と停止理由、`src/counter.ceru` の1行41列を照合 | 引数 `-2` で `-1\n` |
+| `count` | 計6回。オーバーフローの4経路では `counting\n` と停止理由、`src/counter.ceru` の2行12列を照合 | 引数 `-2` で `-1\n` |
 | `line-size` | 計3回。UTF-8の行とEOFを確認 | 標準入力 `桜\r\n` で `5\n` |
 
 どちらも終了コード0、標準エラーは空です。Releaseワークフローの `project-distributions-<target>` に各アプリの候補記録・配布記録・tar.gzを保存します。`distribution.json` には、候補記録・アーカイブ・展開した実行ファイル・ビルド記録のSHA-256が入ります。
@@ -197,7 +212,7 @@ cargo-dist や対象を更新するときは、一時コピーで同じ指定を
 
 [配布試験](../../../scripts/package-gui.ps1)では追加の ZIP を展開し、同じ実行で作ったコンパイラと組み合わせます。Studio を観測あり・なしで再生して2枚ずつ比較し、静止画用プログラムで96×54の PNG を作ります。[操作方法](../../../examples/gallery/README.md)
 
-## v0.12.0 の GUI 配布物
+## v0.13.0 の GUI 配布物
 
 GUI は CPU で起動します。GPU を指定するには[比較手順](../../design/gpu-rendering.ja.md)を参照してください。インストールしたコンパイラで[同期版と非同期版の TCP](../../../examples/network/README.md)を各4経路で実行します。
 
@@ -210,6 +225,19 @@ GUI は CPU で起動します。GPU を指定するには[比較手順](../../d
 
 [Studio の再生手順](../../../examples/gui/README.md)に各 OS のコマンドがあります。実機で確認が必要な操作は [#472](https://github.com/Cerune-Lang/Cerune/issues/472) で追跡します。
 
+## 実行ファイルとセットアップのアイコン
+
+Windows の MSVC ビルドでは Windows SDK の `rc.exe` が [ICO](../../../scripts/windows/cerune.ico) をコンパイラと GUI ツールに組み込みます。[Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 系でも同じ ICO を使い、[猫のアイコン](../../images/assets/OrganizationIcon.png)をセットアップ画面に表示します。
+
+[製品ロゴ](../../images/assets/favicon.svg)を更新するときはリポジトリのルートで次のコマンドを実行します。[変換処理](../../../scripts/windows/product-icon.cjs)は 16～256 px の 9 サイズを一つの ICO にまとめます。変更した原画と ICO を一緒にコミットしてください。
+
+```sh
+npm install --prefix target/icon-tools --ignore-scripts --no-save --no-package-lock sharp@0.35.6
+node scripts/windows/product-icon.cjs
+```
+
+[Windows セットアップの生成](../../../scripts/windows/package.ps1)には検査済みキット、Inno Setup と LLVM の `llvm-readobj` を使います。[Windows の導入試験](../../../scripts/windows/smoke.ps1)は使い捨ての GitHub ホストランナーで実行します。[Linux・macOS の試験](../../../scripts/test-user-install.cjs)は一時 HOME を作り、どの OS でも[新規プロジェクト](../../../scripts/first-project.cjs)を実行します。
+
 ## 公開するファイルを確認する
 
-[cargo-dist](https://axodotdev.github.io/cargo-dist/book/reference/config.html) の host ジョブが目録を保存すると、[検査ジョブ](../../../.github/workflows/release-inventory.yml)が公開時と同じ指定でファイルを取得します。41件の名前、目録の版、コンパイラとソースのハッシュ、インストーラーの有無、アーカイブの SHA-256、ランタイム一覧とコミットを照合します。不足があれば公開前に停止します。配布物を変更するときは[目録の到着が遅れた場合の試験](../../../scripts/release-inventory.test.cjs)も確認してください。
+[cargo-dist](https://axodotdev.github.io/cargo-dist/book/reference/config.html) の host ジョブが目録を保存すると、[検査ジョブ](../../../.github/workflows/release-inventory.yml)が公開時と同じ指定でファイルを取得します。43件の名前、目録の版、コンパイラとソースのハッシュ、インストーラーの有無、アーカイブの SHA-256、ランタイム一覧とコミットを照合します。不足があれば公開前に停止します。配布物を変更するときは[目録の到着が遅れた場合の試験](../../../scripts/release-inventory.test.cjs)も確認してください。

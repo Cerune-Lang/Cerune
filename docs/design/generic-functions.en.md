@@ -44,7 +44,7 @@ Cerune first collects available types and lengths from the arguments. It can use
 
 Run `cerune emit-ir examples/generic_inference.ceru`. For each inferred type or length, the `inferred` line gives the file and byte range of the first contributing argument. Rust callers constructing `ast::GenericUse` set its new `inferred` field to `true` for inference and `false` for explicit arguments. The corresponding `argument_spans` refer to the value arguments or to the explicitly supplied types and lengths.
 
-## Infer input and result types from a function value (development)
+## Infer input and result types from a function value
 
 ```cerune
 fn apply<T, U>(f: fn(T) -> U, x: T) -> U { return invoke(f, x); }
@@ -58,7 +58,7 @@ The signature of `fn positive` gives `T = u8` and `U = bool`. The function `appl
 
 For tuples, generic records and enums, the compiler reads the element types from the declaration. The [inference tests](../../tests/support/generic_callbacks.rs) pass `fn flip(pair: (u8, bool)) -> (bool, u8)` to `apply(fn flip, (7, false))` before the declaration. The literal `7` has type `u8` and the call returns `(false, 7)`. In a second example, `apply((first(), 255), keep(fn read))`, the second argument gives `255` its type `u8`. At runtime `first()` runs before `keep(fn read)`, and each runs once.
 
-For example, pass `(10,id(true))` and `fn read` to `get<T,U>(p:(T,U), f:fn(T)->u8)`. If `read` takes a `u8`, the first item `10` has type `u8`. The second item takes the result type of `id(true)`, which is `bool`. If the development compiler cannot infer a tuple inside a conditional or an array, write the type explicitly as in `(10u8,id(true))`.
+For example, pass `(10,id(true))` and `fn read` to `get<T,U>(p:(T,U), f:fn(T)->u8)`. If `read` takes a `u8`, the first item `10` has type `u8`. The second item takes the result type of `id(true)`, which is `bool`. If the v0.13.0 compiler cannot infer a tuple inside a conditional or an array, write the type explicitly as in `(10u8,id(true))`.
 
 The [allocation test](../../tests/dynamic_arrays.rs) puts a dynamic array of two `i64` values in a record `x`. Both `touch(x)` and `invoke(fn touch, x)` need 16 bytes for the original array and 16 for the argument. The dispatcher forwards that copy to the selected function. At a limit of 31 bytes both calls stop at the argument `x` before `touch` can print anything.
 
@@ -120,7 +120,7 @@ Instantiation substitutes parameter, return, and body type annotations, then app
 
 The compiler checks syntax and generic parameter declarations for every template. It resolves names and checks visibility when loading modules. It generates a function and checks the entire body when it instantiates a template with concrete types or lengths. This includes calls skipped by short circuiting at runtime.
 
-In the opening example, the `const N` parameter of `first<T, const N: i64>` receives an array length. The development compiler lets you compute that length with [`const fn`](constants.en.md) and name the result `COUNT`. The program calls `first::<string, COUNT>` at runtime. To call your own function in a constant initializer with the development compiler, declare it with `const fn` and specify concrete numeric or Boolean types for its arguments and result.
+In the opening example, the `const N` parameter of `first<T, const N: i64>` receives an array length. Cerune v0.13.0 lets you compute that length with [`const fn`](constants.en.md) and name the result `COUNT`. The program calls `first::<string, COUNT>` at runtime. To call your own function in a constant initializer, declare it with `const fn` and specify concrete numeric or Boolean types for its arguments and result.
 
 Type/length arguments are compile-time information. Ordinary value arguments evaluate once, left to right; skipping a call through short-circuiting also skips its arguments. Parameters/results retain value-copy semantics, so changing an array or product copy cannot modify the caller's value. String bytes and immutability, exact numeric conversions, and failure conditions are unchanged.
 

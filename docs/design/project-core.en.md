@@ -27,9 +27,11 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 Choose a new directory under an existing parent. The CLI writes `src`, `tests`, and the manifests `Cerune.toml`, `Cerune.test.toml` and `Cerune.release.toml` from its bundled counter example. The directory can have any valid name. The template names the project `counter` and the application `count`. An existing file or directory produces an error before any write. The example prints `-1`, and all three test cases pass.
 
+Version 0.13.0 creates formatted sources. Running `cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --check` on the newly created file returns exit code 0. The addition checked by `next-overflow` is at line 2, column 12 of `src/counter.ceru`. The [template from v0.11.0 and v0.12.0](../../tests/fixtures/project-v0.11.0/src/counter.ceru) places it at line 1, column 41. Keep the source files and `Cerune.test.toml` together in existing projects.
+
 ## Choose a let spelling for a project
 
-With the development compiler you can choose whether declarations start with `let` and whether to write `infer` for inferred types. Append this [Syntax Profile](syntax-profile.en.md) to the `Cerune.toml` created above to require both words.
+With Cerune v0.13.0 you can choose whether declarations start with `let` and whether to write `infer` for inferred types. Append this [Syntax Profile](syntax-profile.en.md) to the `Cerune.toml` created above to require both words.
 
 ```toml
 [syntax]
@@ -75,7 +77,7 @@ Changing these settings moves the addition `value + 1` that can overflow. The co
 | `"required"` | `"forbidden"` | `let n: = value + 1;` | 14 |
 | `"required"` | `"required"` | `let n: infer = value + 1;` | 20 |
 
-Run `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` to compare the actual position with line 1, column 41 expected by `next-overflow`. For this exercise, change the position in `stop` in `Cerune.test.toml` to `line = 2, column = 20` and run the tests again. HIR, MIR, SSA and the VM all print `counting` and report `integer-overflow` at the same addition.
+Run `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` to compare the actual position with line 2, column 12 expected by `next-overflow`. For this exercise, change the position in `stop` in `Cerune.test.toml` to `line = 2, column = 20` and run the tests again. HIR, MIR, SSA and the VM all print `counting` and report `integer-overflow` at the same addition.
 
 [Editor formatting and diagnostics](formatting.en.md#checking-project-spelling) also use this project's settings. To check spelling in a dependency, open the package with its own `Cerune.toml`.
 
@@ -144,7 +146,7 @@ cerune project build ir weather --manifest Cerune.toml --allow-read . --include-
 cerune run-image ir weather.ir.json
 ```
 
-With the development build, the last two commands save the IR and both source files, then execute the saved IR. The output is again `68`. See [the VM example and supported features](owned-routes.en.md#locate-an-error-in-a-saved-application).
+With Cerune v0.13.0, the last two commands save the IR and both source files, then execute the saved IR. The output is again `68`. See [the VM example and supported features](owned-routes.en.md#locate-an-error-in-a-saved-application).
 
 ### Use a public function from another project
 
@@ -177,7 +179,7 @@ Both `package` and `version` are optional. Each compares the declared text exact
 
 When copying a library directory, include `Cerune.toml`, each directory in `[sources].roots`, each `[targets.*].entry` file and its dependencies. Even if the app calls only one public function, Cerune checks the locations of all declared entries, including tests. To distribute just the library sources, use [`project pack`](#share-a-library-as-one-file).
 
-The development build identifies the project and the relative path from the manifest when a location cannot be opened. For example, `project temperature, source root "tests"` points to the `tests` directory in `temperature`. For `project temperature, target check, entry "tests/demo.ceru"`, compare the `entry` under `[targets.check]` with the actual filename.
+Cerune v0.13.0 identifies the project and the relative path from the manifest when a location cannot be opened. For example, `project temperature, source root "tests"` points to the `tests` directory in `temperature`. For `project temperature, target check, entry "tests/demo.ceru"`, compare the `entry` under `[targets.check]` with the actual filename.
 
 ### Pin local dependency versions and source bytes
 
@@ -488,7 +490,7 @@ The profile selects transformations. Combining `--ssa` with `--profile` is an er
 
 ## Inspect declared test cases
 
-The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two supplied configuration files, up to 65,536 bytes each. Development builds also read the expected output files named in `stdout_file`. An application case with a SQLite or TCP fixture also reads the project’s `Cerune.permissions.toml`. You can inspect a plan before creating the sources.
+The [test manifest](../../examples/project/Cerune.test.toml) names a target and expectations for each case. `list` shows case names, target names and entries in name order. `plan` adds each route, argument vector, stdin, expected termination and stdout. Both commands read the two supplied configuration files, up to 65,536 bytes each. Cerune v0.13.0 also reads the expected output files named in `stdout_file`. An application case with a SQLite or TCP fixture also reads the project’s `Cerune.permissions.toml`. You can inspect a plan before creating the sources.
 
 ```sh
 cerune project test list --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
@@ -507,7 +509,7 @@ For normal completion, set `termination = "normal"` and specify the expected sta
 
 ### Specify multiple lines of expected output
 
-The `elapsed` case in the [timing example](../../examples/project_timing/Cerune.test.toml) prints `sum`, the total `5550` and the elapsed time `77` on successive lines. Each line ends with a one-byte LF, for a total of 12 bytes. The original syntax is `stdout = "sum\n5550\n77\n"`. In a development build you can express the same expectation as follows.
+The `elapsed` case in the [timing example](../../examples/project_timing/Cerune.test.toml) prints `sum`, the total `5550` and the elapsed time `77` on successive lines. Each line ends with a one-byte LF, for a total of 12 bytes. The original syntax is `stdout = "sum\n5550\n77\n"`. In Cerune v0.13.0 you can express the same expectation as follows.
 
 ```toml
 [tests.elapsed.expect]
@@ -520,10 +522,10 @@ Specify exactly one of `stdout`, `stdout_lines` and `stdout_file` in each `[test
 | What to check | Setting | Expected bytes |
 | --- | --- | --- |
 | Exact line endings | `stdout = "a\r\nb"` | CRLF after `a`, ending immediately after `b` |
-| LF after each line (development build) | `stdout_lines = ["a", "b"]` | `"a\nb\n"`, including the final LF |
-| An empty line (development build) | `stdout_lines = ["a", "", "b"]` | `"a\n\nb\n"`, with one blank line between `a` and `b` |
-| Zero bytes of output | `stdout = ""` or, in a development build, `stdout_lines = []` | An empty string. A single empty entry in `stdout_lines = [""]` produces one LF. |
-| Long output stored in a file (development build) | `stdout_file = "expected/session.stdout"` | Every UTF-8 byte in the file |
+| LF after each line | `stdout_lines = ["a", "b"]` | `"a\nb\n"`, including the final LF |
+| An empty line | `stdout_lines = ["a", "", "b"]` | `"a\n\nb\n"`, with one blank line between `a` and `b` |
+| Zero bytes of output | `stdout = ""` or, in Cerune v0.13.0, `stdout_lines = []` | An empty string. A single empty entry in `stdout_lines = [""]` produces one LF. |
+| Long output stored in a file | `stdout_file = "expected/session.stdout"` | Every UTF-8 byte in the file |
 
 Each entry in `stdout_lines` represents the body of one line. An entry containing CR or LF after TOML decoding is a configuration error. To specify a particular line ending or omit the last newline, use `stdout` or `stdout_file`.
 
@@ -539,7 +541,7 @@ sum
 
 TOML strips the newline immediately after the opening `"""`. The newline between `77` and the closing `"""` is part of the expected output. To omit the final newline, write `77"""` on the last line.
 
-Saving this multiline string with CRLF produced a 15-byte expectation in the development build, `"sum\r\n5550\r\n77\r\n"`. To expect the same 12 bytes with either LF or CRLF in the manifest, write `\n` in `stdout` or use `stdout_lines`.
+Saving this multiline string with CRLF produced a 15-byte expectation in Cerune v0.13.0, `"sum\r\n5550\r\n77\r\n"`. To expect the same 12 bytes with either LF or CRLF in the manifest, write `\n` in `stdout` or use `stdout_lines`.
 
 From the repository root, run these commands to inspect `tests.elapsed.expect.stdout` in the plan and check the VM result. The JSON plan includes the full text in `stdout` for all three forms. Use test data suitable for sharing.
 
@@ -549,9 +551,9 @@ cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml --json
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --case elapsed --route vm --json
 ```
 
-### Store long output in a file (development build)
+### Store long output in a file
 
-The `parser` case in [Ribuné’s test manifest](https://github.com/Cerune-Lang/Ribune/blob/6d7616120329570faf3fa41bf1448dc051563800/Cerune.test.toml) puts 96 lines totaling 586 bytes in a single `stdout` string. The first 48 lines read `true`. Lines 49–51 read `main-parameters`, `duplicate-function` and `mixed-main`. To move this expectation into a file in a development build, decode `tests.parser.expect.stdout` from the JSON plan and save all 96 lines, including the final LF, in `expected/parser.stdout`. In `[tests.parser.expect]`, replace the output setting with `stdout_file = "expected/parser.stdout"`.
+The `parser` case in [Ribuné’s test manifest](https://github.com/Cerune-Lang/Ribune/blob/6d7616120329570faf3fa41bf1448dc051563800/Cerune.test.toml) puts 96 lines totaling 586 bytes in a single `stdout` string. The first 48 lines read `true`. Lines 49–51 read `main-parameters`, `duplicate-function` and `mixed-main`. To move this expectation into a file in Cerune v0.13.0, decode `tests.parser.expect.stdout` from the JSON plan and save all 96 lines, including the final LF, in `expected/parser.stdout`. In `[tests.parser.expect]`, replace the output setting with `stdout_file = "expected/parser.stdout"`.
 
 | What to check | Requirements and limits |
 | --- | --- |
@@ -624,7 +626,7 @@ routes = ["hir", "mir", "ssa", "vm"]
 [tests.next-overflow.expect]
 termination = "runtime-stop"
 stdout = "counting\n"
-stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter.ceru", line = 1, column = 41 }
+stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter.ceru", line = 2, column = 12 }
 ```
 
 Use the diagnostic family and reason code reported by `project test --json` in `result.stop`. Arithmetic uses `runtime-v1`, call depth uses `call-v1`, and arguments, file operations and standard I/O use `arguments-v1`, `file-v1` and `io-v1`. The source is the reported project-relative path with `/` separators, or a virtual module name such as `std:io`. Line and column identify the start of the failing expression, both counting from one. Columns count Unicode scalar values. Read `result.stop_origin` for the failing expression’s `node_id`, `source_id`, and half-open UTF-8 byte range `[byte_start, byte_end)`.
@@ -649,7 +651,7 @@ For each route of each case, Cerune starts a fresh worker, checks the registered
 
 ### Locate the first difference in standard output
 
-Development builds of `project test` and `project matrix run` compare expected and actual output byte by byte in UTF-8. For example, expecting `"桜!\nresult=2\n"` and getting `"桜!\nresult=3\n"` gives this message.
+The v0.13.0 versions of `project test` and `project matrix run` compare expected and actual output byte by byte in UTF-8. For example, expecting `"桜!\nresult=2\n"` and getting `"桜!\nresult=3\n"` gives this message.
 
 ```text
 stdout differs at byte 12 (line 2, byte 8)
@@ -700,9 +702,9 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 
 With only `--case`, the runner executes every route registered for that case. With only `--route`, it executes each case that declares that route. An empty selection is an error. The report uses `cerune-project-test-selection-v1`. In this example, `selected_runs` is 1 and `registered_runs` is 6. The `plan_sha256` identifies the same declarations as a full run.
 
-The development build also accepts `--case=next-overflow`. Use `=` for names that start with `-`. For example, `--case=--json --json` selects the case named `--json` and prints the result as JSON.
+Cerune v0.13.0 also accepts `--case=next-overflow`. Use `=` for names that start with `-`. For example, `--case=--json --json` selects the case named `--json` and prints the result as JSON.
 
-### Preview a selection (development build)
+### Preview a selection
 
 Repeat the same filters when running the tests you previewed. Use `--target` with an [application or test target name](../../examples/project_line_size/Cerune.toml). Add `--case` or `--route` to keep only the combinations matching all filters.
 
@@ -730,7 +732,7 @@ cerune project matrix run --manifest Cerune.toml --tests Cerune.test.toml --matr
 
 `plan` reads the three manifests and the files specified by `stdout_file`. It shows the entries, run order, omitted case/route pairs and plan SHA-256. Pass `--plan-sha256 <displayed digest>` to `run` to catch changes to inputs, expectations or route order before starting a worker.
 
-Jobs run sequentially in fresh processes. A matrix holds up to 128 jobs, with 10 seconds per job and 120 seconds overall. Each route receives the case's arguments and standard input. Runtime files and child processes are disconnected. Both overflow jobs pass when they print `counting\n` and stop with `integer-overflow` at line 1, column 41 of `src/counter.ceru`. After a failed job the remaining results are still recorded, and the command exits with code 1.
+Jobs run sequentially in fresh processes. A matrix holds up to 128 jobs, with 10 seconds per job and 120 seconds overall. Each route receives the case's arguments and standard input. Runtime files and child processes are disconnected. Both overflow jobs pass when they print `counting\n` and stop with `integer-overflow` at line 2, column 12 of `src/counter.ceru`. After a failed job the remaining results are still recorded, and the command exits with code 1.
 
 Add `--json` for each job’s arguments, standard input, expectation, verdict, the source SHA-256 and the dependency lock SHA-256 when present. The `omitted` list identifies registered pairs outside this matrix. The required distribution tests are declared in `Cerune.release.toml`.
 
@@ -790,7 +792,7 @@ required-tests = ["count-unit", "next-negative", "next-overflow"]
 candidate-test = "next-negative"
 ```
 
-Run this command in `examples/project` to print the counter plan as JSON. For Windows x64, specify `--target x86_64-pc-windows-msvc`. The plan for this example reads the three named files. Development builds also read any files specified by `stdout_file` when planning a release.
+Run this command in `examples/project` to print the counter plan as JSON. For Windows x64, specify `--target x86_64-pc-windows-msvc`. The plan for this example reads the three named files. Cerune v0.13.0 also reads any files specified by `stdout_file` when planning a release.
 
 ```sh
 cerune project release plan --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release.toml --target x86_64-unknown-linux-gnu
@@ -837,6 +839,8 @@ The JSON on stdout identifies the input receipt and archive by SHA-256. It also 
 ### Verify a counter release candidate
 
 On x64 Windows or Linux, run the following command from the repository root. Supply the Cerune CLI, the project created by `project init`, and the directory containing the native build of its `count` application for the current OS.
+
+This script compares the project's test plan with `examples/project/Cerune.test.toml`. For a counter created with an earlier release, run the script from that release’s repository checkout so it reads the matching template.
 
 ```sh
 node scripts/verify-project-counter.cjs <cerune-path> <project-directory> <native-build-directory>

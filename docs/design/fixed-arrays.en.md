@@ -106,7 +106,7 @@ The type carries the length. For example, `[i64; 4]` has four elements at every 
 
 ### Reading a table of numbers
 
-The [packet benchmark](../../experiments/timing/packet_sizes.ceru) reads a string from the command line. Its `from_table` function only reads four integers. The development [compiler](../../src/ir/ownership.rs) checks a function's parameters, return type, intermediate values and operations. If the calculation uses only numbers, booleans and read-only local fixed arrays of those values, it can omit helpers for retaining and releasing references.
+The [packet benchmark](../../experiments/timing/packet_sizes.ceru) reads a string from the command line. Its `from_table` function only reads four integers. The v0.13.0 [compiler](../../src/ir/ownership.rs) checks a function's parameters, return type, intermediate values and operations. If the calculation uses only numbers, booleans and read-only local fixed arrays of those values, it can omit helpers for retaining and releasing references.
 
 Run `cerune emit-ir experiments/timing/packet_sizes.ceru` and look for `from_table`. The `add.i64` that updates the sum contains an `index` expression. The [regression test](../../src/ir/image/tests/fixed.rs) checks that the index function runs once and that an invalid index stops at the failing expression with all prior output intact. A second test fills a table with a concatenated string and checks that the next call can use the same memory allowance.
 

@@ -2,7 +2,7 @@
 
 [日本語](syntax-profile.ja.md)
 
-Each declaration below binds an immutable `x` and infers `i64` from the initializer `0`. In the development compiler, the `[syntax]` table in [`Cerune.toml`](project-core.en.md#choose-a-let-spelling-for-a-project) controls the leading `let` and the `infer` keyword at an inferred type.
+Each declaration below binds an immutable `x` and infers `i64` from the initializer `0`. In Cerune v0.13.0, the `[syntax]` table in [`Cerune.toml`](project-core.en.md#choose-a-let-spelling-for-a-project) controls the leading `let` and the `infer` keyword at an inferred type.
 
 ```toml
 [syntax]

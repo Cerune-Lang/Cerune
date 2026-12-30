@@ -14,6 +14,11 @@ tests/fixtures/dynamic-arrays/*.s -linguist-detectable
 tests/fixtures/dynamic-arrays/nested.stdout -text
 scripts/*.ps1 -linguist-detectable
 scripts/*.sh text eol=lf -linguist-detectable
+scripts/windows/*.cjs text eol=lf -linguist-detectable
+scripts/windows/*.ps1 text eol=crlf -linguist-detectable
+scripts/windows/*.iss text eol=crlf -linguist-detectable
+scripts/windows/*.rc text eol=crlf -linguist-detectable
+docs/images/assets/favicon.svg -text
 scripts/*.cjs text eol=lf -linguist-detectable
 scripts/package-gui-unix.py text eol=lf -linguist-detectable
 scripts/check-sqlite-generated.py text eol=lf -linguist-detectable

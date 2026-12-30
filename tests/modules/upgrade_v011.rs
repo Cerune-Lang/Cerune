@@ -1,6 +1,6 @@
 //! The v0.11.0 counter at c990908c covers a normal run, program arguments,
-//! module resolution and a stop after output. Keep this input pinned even
-//! when the example changes (copy the six originals into fixtures then).
+//! module resolution and a stop after output. The fixture preserves the
+//! original content hashes and overflow location after template edits.
 use super::{Workspace, process};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -16,7 +16,7 @@ const CANDIDATE: &str = env!("CARGO_BIN_EXE_cerune");
 fn counter(crlf: bool) -> Workspace {
     let w = Workspace::new();
     let mut digest = Sha256::new();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/project");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/project-v0.11.0");
     for path in [
         "Cerune.toml",
         "Cerune.test.toml",

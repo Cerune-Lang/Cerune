@@ -2,15 +2,15 @@
 
 [日本語](cli.ja.md)
 
-This guide describes the CLI in this source tree. Run `cerune --version` to identify your installed version.
+This guide covers the Cerune v0.13.0 CLI. Run `cerune --version` to check the installed version.
 
-[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. Cerune v0.12.0 can [save and run IR and VM images](../design/owned-routes.en.md). [Lean output](../design/lean-verification.en.md) remains experimental.
+[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. Cerune v0.12.0 can [save and run images](../design/owned-routes.en.md) through IR 26 and VM 21. Version 0.13.0 extends support through IR 71 and VM 64. [Lean output](../design/lean-verification.en.md) remains experimental.
 
 `emit-lir` displays Native LIR with an explicit target and optional `--ssa`. See [LIR observation and validation](../design/lir-observation.en.md). `run-lir` is deferred; independent execution covers HIR, MIR, SSA, and Bytecode.
 
 ## Inspect code generators
 
-In the development build, `cerune backends` lists C, LLVM, QBE and WAT formats, extensions, targets and example tools. For example, writing QBE IL only needs a compiler built with the QBE generator.
+`cerune backends` lists C, LLVM, QBE and WAT formats, extensions, targets and example tools. For example, writing QBE IL only needs a compiler built with the QBE generator.
 
 ```sh
 cerune backends --json
@@ -73,7 +73,7 @@ Run commands accept `--process-config <JSON file>` to explicitly register Window
 
 ## Replay clock readings
 
-`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` returns 0 and then 19 ns. This also works with `run-ir`, `run-mir` (including SSA), `run-vm` and the [WAT host](../../experiments/wat_host/README.en.md). Development builds also accept the same sequence with `run-image`. The default is a live clock.
+`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` returns 0 and then 19 ns. This also works with `run-ir`, `run-mir` (including SSA), `run-vm` and the [WAT host](../../experiments/wat_host/README.en.md). Version 0.13.0 also accepts the same sequence with `run-image`. The default is a live clock.
 
 Use `program --cerune-runtime-v1 --clock-samples-ns 0,19 --` for a compiled program. Arguments after `--` reach the program. For LLVM, QBE, ASM and Object programs that read the clock, link the C11 file from `cerune emit-clock-runtime`. Pass `--with-trace` to this command too when instrumenting a program. The file then supplies both the clock and tracing. [Build and run](../../experiments/timing/README.en.md)
 
@@ -85,7 +85,18 @@ Use `cerune --help` to check the installed version. Replace values in `<…>`. I
 
 ### Install and verify
 
-Run the compiler from the [offline kit](../distribution/compiler/README.en.md). Choose a new destination. `doctor` reports installed components and verifies the recorded files.
+See [Getting started](../getting-started.en.md) for the Windows x64 installer and steps for each OS.
+
+On Linux and macOS, extract the [kit](../distribution/compiler/README.en.md) containing the CLI and GUI, then use its `cerune` command to install for the current user.
+
+```text
+cerune install --user [--path]
+cerune uninstall --user
+```
+
+`./cerune-kit/cerune install --user --path` installs the kit in `$HOME/.local/share/cerune` and adds a `PATH` entry to your Bash or Zsh startup files. Open a new terminal to use `cerune` and `cerune-gui`. If you omit `--path`, run `$HOME/.local/share/cerune/bin/cerune`. The `uninstall --user` command removes this installation and the `PATH` entry it added.
+
+On all platforms, use the following form to install the kit in a new directory. Run `doctor` with the installed `cerune` to check the SHA-256 hashes in `cerune-kit.json` and list the installed components.
 
 ```text
 cerune install <new-directory> [--without-gui] [--without-process-runtime]
@@ -149,11 +160,11 @@ cerune project lock --manifest <path> --allow-read <project-directory> (--check 
 
 ### Test, build and distribute
 
-`project test` runs registered cases. In v0.12.0, use `--case <name>` and `--route <route>` to narrow the selection.
+`project test` runs registered cases. In addition to the `--case <name>` and `--route <route>` filters in v0.12.0, v0.13.0 accepts `--target <name>` to select a registered target.
 
-Development builds add `project test preview`, `--target` for a registered target name and `--plan-sha256` to check the entire suite’s declarations before execution. For names beginning with `-`, use `--case=-edge` or `--target=-demo`. See [registering tests](../design/project-core.en.md#add-tests-to-an-existing-project) and [previewing a selection](../design/project-core.en.md#preview-a-selection-development-build).
+Review the selection with `project test preview`. Use `--plan-sha256` to check the declarations of the entire suite before execution. For names beginning with `-`, use `--case=-edge` or `--target=-demo`. See [registering tests](../design/project-core.en.md#add-tests-to-an-existing-project) and [previewing a selection](../design/project-core.en.md#preview-a-selection).
 
-In `Cerune.test.toml`, specify expected output with `stdout` under `[tests.<case>.expect]`. Development builds let you choose one of `stdout`, `stdout_lines` or `stdout_file`. See [multiple lines of expected output](../design/project-core.en.md#specify-multiple-lines-of-expected-output) for examples with LF and with no final newline. The `expect.stdout` field in `project test plan --json` includes the full expected text, including the contents of any specified output file.
+In `Cerune.test.toml`, choose one of `stdout`, `stdout_lines` or `stdout_file` under `[tests.<case>.expect]` to specify expected output. See [multiple lines of expected output](../design/project-core.en.md#specify-multiple-lines-of-expected-output) for examples with LF and with no final newline. The `expect.stdout` field in `project test plan --json` includes the full expected text, including the contents of any specified output file.
 
 The `[native build options]` in `project build native` accept the same library options as `build native`. Supply the static libraries for the operations the program uses, such as subprocesses, SQLite or TCP.
 
@@ -217,39 +228,40 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 
 ## Run a saved program
 
-The development command `inspect-image` validates the file and lists [bundled sources and operations](../design/owned-routes.en.md#inspect-instructions-and-sources-before-running) without starting the program. Output uses tabs by default. Pass `--json` for `cerune-image-inspection-v1` or `--image-stdin` to read the image from a pipe or redirected file. An invalid format or reference yields a diagnostic on stderr and exit code 1.
+`inspect-image` validates the file and lists [bundled sources and operations](../design/owned-routes.en.md#inspect-instructions-and-sources-before-running) without starting the program. Output uses tabs by default. Pass `--json` for `cerune-image-inspection-v1` or `--image-stdin` to read the image from a pipe or redirected file. An invalid format or reference yields a diagnostic on stderr and exit code 1.
 
-In development builds, `release ir` and `release vm` write the source-bearing image and its inventory into a new directory. Use `inspect-release` to verify the files. See [Packaging and inspecting a release](../design/owned-routes.en.md#distribute-a-saved-program-development) for commands.
+`release ir` and `release vm` write the source-bearing image and its inventory into a new directory. Use `inspect-release` to verify the files. See [Packaging and inspecting a release](../design/owned-routes.en.md#distribute-a-saved-program) for commands.
 
 Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small calculations](../design/owned-routes.en.md) using integers, floating-point numbers, Booleans, string concatenation, fixed and dynamic arrays of up to eight dimensions, [record copies and updates](../../examples/packet_counter.ceru), [field defaults](../../examples/product_update_order.ceru) and [enums with guarded matches](../../examples/match_guards.ceru).
 
 File and stdin builds can also save the [bundled `std:option` example](../../experiments/images/optional_byte.ceru). Loading checks the bundled name, version and text. For relative paths follow the [registered application example](../design/owned-routes.en.md#locate-an-error-in-a-saved-application). The input file or stdin can contain up to 32 KiB. For a file or stdin, `build` reads at most 32,769 bytes and checks UTF-8 if the input fits. See [image formats and limits](../design/owned-routes.en.md#when-bundled-modules-take-the-total-over-32-kib).
 
-In a POSIX shell, try the [array example](../../experiments/images/display.ceru) with the pipeline below. The source limit counts UTF-8 bytes. Its output includes the full source, so redirect `--stdout` to a file or pipe. Verification tools should check the build exit status and stderr before forwarding a successful image ([up to 8 MiB depending on the development format](../design/owned-routes.en.md#which-format-stores-65-print-statements)) to the next process. The loaded program has no stdin connection.
+In a POSIX shell, try the [array example](../../experiments/images/display.ceru) with the pipeline below. The source limit counts UTF-8 bytes. Its output includes the full source, so redirect `--stdout` to a file or pipe. Verification tools should check the build exit status and stderr before forwarding a successful image ([up to 8 MiB depending on the image format](../design/owned-routes.en.md#which-format-stores-65-print-statements)) to the next process. The loaded program has no stdin connection.
 
 ```sh
 cerune build vm --source-stdin --include-sources --stdout < experiments/images/display.ceru |
   cerune run-image vm --image-stdin
 ```
 
-With the development compiler, `cerune run-image ir seed.ir.json -- 1337 3` passes two arguments to the [saved number sequence](../design/owned-routes.en.md#pass-arguments-to-a-saved-program). Use `--argument-count-limit` and `--argument-byte-limit` before `--` to set limits for this run.
+`cerune run-image ir seed.ir.json -- 1337 3` passes two arguments to the [saved number sequence](../design/owned-routes.en.md#pass-arguments-to-a-saved-program). Use `--argument-count-limit` and `--argument-byte-limit` before `--` to set limits for this run.
 
 To let the program read lines, load the image from a file with `cerune run-image vm lines.vm.json --allow-stdin`. Try the [two-line example](../design/owned-routes.en.md#pass-lines-to-a-saved-program) with and without the flag.
 
-The development compiler also saves [programs containing `flush();`](../design/owned-routes.en.md#send-a-reply-before-waiting-for-input). Use it to send a reply before reading the next line.
+Cerune also saves [programs containing `flush();`](../design/owned-routes.en.md#send-a-reply-before-waiting-for-input). Use it to send a reply before reading the next line.
 
-For [multi-file applications](../design/owned-routes.en.md#save-a-multi-file-application), the development compiler's `project build` accepts up to 64 files including the entry, dependencies and bundled modules. A single user file can contain up to 32 KiB. With at least two user files, the limits are 64 KiB each and 192 KiB combined.
+For [multi-file applications](../design/owned-routes.en.md#save-a-multi-file-application), `project build` accepts up to 64 files including the entry, dependencies and bundled modules. A single user file can contain up to 32 KiB. With at least two user files, the limits are 64 KiB each and 192 KiB combined.
 
 Bundled standard modules can contain up to 32 KiB each and 64 KiB combined. The loader checks each module's name, version and text. File access and child processes require permissions supplied at launch.
 
 Run the [distance example](../../examples/ffi/hypot.ceru) from source with an [FFI configuration](../design/c-ffi.en.md). If saving an IR or VM image reports `images do not support extern "C" declarations`, check for `extern "C"` declarations in the entry file and imported modules.
 
-In the development compiler, `build vm` and `project build vm` count VM instructions and storage slots for parameters, locals and temporary values per function. If either count exceeds the image format's limit, the CLI reports the function name (`entry` for top-level code), counts and limits. For example, if you see `function "summarize" has 257 slots (limit 256)`, move some of the work in `summarize` into a smaller function.
+`build vm` and `project build vm` count VM instructions and storage slots for parameters, locals and temporary values per function. If either count exceeds the image format's limit, the CLI reports the function name (`entry` for top-level code), counts and limits. For example, if you see `function "summarize" has 257 slots (limit 256)`, move some of the work in `summarize` into a smaller function.
 
-The development compiler uses the first matching row from the top. A `const fn` builds an array of integers in the [packet size example](../../examples/packet_sizes.ceru) (IR 65 and VM 58) and an array of strings in the [packet label example](../../experiments/images/packet_labels.ceru) (IR 67 and VM 60). The [temperature example](../../experiments/images/packet_record.ceru) uses a record to hold both a label and an array of readings, so the compiler selects IR 68 and VM 61.
+Cerune v0.13.0 uses the first matching row from the top. A `const fn` builds an array of integers in the [packet size example](../../examples/packet_sizes.ceru) (IR 65 and VM 58) and an array of strings in the [packet label example](../../experiments/images/packet_labels.ceru) (IR 67 and VM 60). The [temperature example](../../experiments/images/packet_record.ceru) uses a record to hold both a label and an array of readings, so the compiler selects IR 68 and VM 61.
 
 | Feature | IR | VM |
 | --- | --- | --- |
+| [Use `attempt` to read a calculation result or an array element](../design/owned-routes.en.md#recover-from-division-by-zero-and-continue) | 71 | 64 |
 | Call a [named function](../../examples/symbol_order.ceru) or an [anonymous function](../../examples/thresholds.ceru) with `invoke` | 70 | 63 |
 | [A `const fn` uses an enum, including one in an array or record](../design/owned-routes.en.md#count-the-missing-bytes-in-a-packet) | 69 | 62 |
 | [A `const fn` uses a record declared with `type` in a parameter, result or expression](../design/owned-routes.en.md#reload-a-packet-of-temperature-readings) | 68 | 61 |
@@ -268,7 +280,7 @@ The development compiler uses the first matching row from the top. A `const fn` 
 | Bundled modules totaling over 32 KiB | 51 | 45 |
 | Only the IR 35 JSON exceeds 1 MiB and fits in 2 MiB, as in the [packet reader](../design/owned-routes.en.md#decode-a-selected-range-of-bytes) | 55 | 30 (1 MiB limit) |
 
-In IR 70 and VM 63, the development compiler can save 1 to 16 targets for each function type used with `invoke`. Functions can return a value or `void`. The parameter types in order and the return type determine the function type. A function can take zero arguments or a mix of argument types.
+In IR 70 and VM 63, Cerune can save 1 to 16 targets for each function type used with `invoke`. Functions can return a value or `void`. The parameter types in order and the return type determine the function type. A function can take zero arguments or a mix of argument types.
 
 This example passes the named function `fn by_name` to `sort::stable_indices_by` to sort by name. Both `run-image` commands print the two `"add"` entries in their original order, line 7 followed by line 12.
 
@@ -284,11 +296,11 @@ To capture numbers, booleans or strings in an anonymous function, list each vari
 - In the [readings example](../../examples/thresholds.ceru), `above(18)` and `above(22)` use the same anonymous function with different thresholds. The program prints the number of readings above each threshold, `4` followed by `2`.
 - In the [line printing example](../../examples/visit_lines.ceru), `fn(i64, string) -> void` has two targets. `plain` prints each line as text. `numbered` includes the captured file name and the line number, printing `("ops.txt", 2, "")` for the blank line.
 
-The development compiler saves programs that use `attempt` from `std:runtime` with binary integer operations, unary negation (`-n`) and boolean expressions in IR 71 and VM 64. The [four examples](../design/owned-routes.en.md#recover-from-division-by-zero-and-continue) also cover function calls, conditions and loops.
+Cerune v0.13.0 saves programs that use `attempt` from `std:runtime` with binary integer operations, unary negation (`-n`) and boolean expressions in IR 71 and VM 64. The [examples](../design/owned-routes.en.md#recover-from-division-by-zero-and-continue) also cover function calls, conditions and loops.
 
 Replace every `symbol_order` in the commands above with `runtime_capture` to try the [division example](../../examples/runtime_capture.ceru). Both formats print `4`, `division-by-zero` and `continued`, each on its own line. Run `cerune inspect-image vm runtime_capture.vm.json` to see `64` in the `format_version` row.
 
-In the [integer conversion example](../../examples/runtime_conversion.ceru), `convert<u8>(value)` accepts `0` and `255` and reports `-1` and `256` as out of range. For array operations and checked floating-point conversions inside `attempt`, use `cerune run` from source.
+In the [integer conversion example](../../examples/runtime_conversion.ceru), `convert<u8>(value)` accepts `0` and `255` and reports `-1` and `256` as out of range. You can also save [array reads](../../examples/runtime_index.ceru) and [floating-point to integer conversions](../design/owned-routes.en.md#convert-floating-point-values-to-integers) inside `attempt`. Use `cerune run` from source for the examples that [borrow a slice](../../examples/runtime_slice.ceru), [assign to an index](../../examples/runtime_assignment.ceru) or [convert to `f32`](../../examples/runtime_float.ceru).
 
 Save the packet example with `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json`. Run `cerune inspect-image vm packet.vm.json` and look for `58` in the `format_version` row.
 
@@ -300,15 +312,15 @@ When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds t
 
 Generated helpers can trigger IR 60 and VM 53 even for small sources. For example, a program using operations supported by IR 43 and VM 37 switches at 2,049 functions. See [function and ID limits](../design/owned-routes.en.md#when-function-counts-or-ids-grow).
 
-IR 47–54, 56–71 and VM 41–64 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a development compiler that reads the selected format for replay.
+IR 47–54, 56–71 and VM 41–64 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
-To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved-application) with the development compiler, choose a trusted image file. Select the app with `--manifest` and `--target`. Pass the digest of the permissions file you reviewed in `project plan` with `--permissions-sha256` and choose the working directory with `--file-root`. If you omit all four options, the first file operation stops with `unconfigured`.
+To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved-application), choose a trusted image file. Select the app with `--manifest` and `--target`. Pass the digest of the permissions file you reviewed in `project plan` with `--permissions-sha256` and choose the working directory with `--file-root`. If you omit all four options, the first file operation stops with `unconfigured`.
 
 To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
 
-Development formats IR 48, 51–54, 56–57, 59–71 and VM 42, 45–50, 52–64 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
+Formats IR 48, 51–54, 56–57, 59–71 and VM 42, 45–50, 52–64 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
 
 ## Run source from standard input
 
@@ -351,7 +363,7 @@ Both spelling options default to `preserve`. For example, `cerune fmt file.ceru 
 
 ### Apply project settings
 
-The development [Syntax Profile](../design/syntax-profile.en.md) supports individual choices for `let` and `infer` in [the `[syntax]` table in `Cerune.toml`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). When the table is present, `project list --manifest Cerune.toml --json` reports both values.
+The [Syntax Profile](../design/syntax-profile.en.md) supports individual choices for `let` and `infer` in [the `[syntax]` table in `Cerune.toml`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). When the table is present, `project list --manifest Cerune.toml --json` reports both values.
 
 | Value | `project check` | `project fmt` and editor formatting |
 | --- | --- | --- |

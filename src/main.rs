@@ -107,6 +107,10 @@ fn run() -> Result<(), String> {
     if matches!(command.as_str(), "install" | "doctor") {
         return installation::run(command == "install", args);
     }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if command == "uninstall" {
+        return installation::uninstall(args);
+    }
     let (command, application, project_build) = if command != "project" {
         (command, None, None)
     } else if args.next_if(|s| s == "run").is_some() {
@@ -969,7 +973,7 @@ fn print_help() {
          Installation:\n\
            cerune doctor\n\
            cerune install <new-directory> [--without-gui] [--without-process-runtime]\n\
-         Parallel computation:\n\
+         {user_install}Parallel computation:\n\
            cerune emit-wgsl <file> --function <name> [-o <shader.wgsl>] [--ssa --pass <name>]\n\
            cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gpu|compare|simd|compare-simd] [--workers <1..64>] [--gpu-api vulkan|dx12|metal --gpu-device hardware|software] [--atol <n>] [--rtol <n>] [--ssa --pass <name>] [--observe <new-directory>]\n\
          Source and projects:\n\
@@ -1049,6 +1053,7 @@ fn print_help() {
          run commands / emit-llvm / emit-qbe / emit-wat / emit-lir / emit-asm / emit-obj: --argument-count-limit <count> / --argument-byte-limit <bytes>; defaults: 4096 / 1048576.\n\
          First -- separates all program arguments from Cerune options.\n\
          Default: 67108864 bytes per heap; compile-time string budget is independent.\n",
-        env!("CARGO_PKG_VERSION")
+        env!("CARGO_PKG_VERSION"),
+        user_install = installation::USER_USAGE,
     );
 }

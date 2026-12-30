@@ -27,9 +27,9 @@ print(total(values)); // 6
 
 The element type and the resolved length determine an array's type. Indices and the result of `array_len` have type `i64` even when a `u64` constant supplies the length.
 
-With the development compiler you can compute a length with [`const fn`](constants.en.md). Add `const fn next(n: i64) -> i64 { return n + 1; }` to the opening example and change the initializer for `COUNT` to `next(BASE)`. The result is 3, so `total` still accepts a three-element array and the sum is 6.
+With Cerune v0.13.0 you can compute a length with [`const fn`](constants.en.md). Add `const fn next(n: i64) -> i64 { return n + 1; }` to the opening example and change the initializer for `COUNT` to `next(BASE)`. The result is 3, so `total` still accepts a three-element array and the sum is 6.
 
-## Allocate one reading per active channel (development compiler)
+## Allocate one reading per active channel
 
 Suppose the first and third of three channels are active. Pass the fixed array `[true, false, true]` to `active_count`. Counting the `true` entries gives the length of the array that holds the readings.
 
@@ -55,7 +55,7 @@ The compiler uses `CHANNELS` to resolve the parameter type to `[bool; 3]`. The `
 
 Changing the parameter type to `[bool; ACTIVE]` creates a cycle. Computing `ACTIVE` requires a call to `active_count`, whose parameter type now depends on `ACTIVE`. The compiler reports the cycle. It also follows named lengths in return types and local variables.
 
-## Size an array for the rest of a packet (development compiler)
+## Size an array for the rest of a packet
 
 In [packet_status.ceru](../../experiments/images/packet_status.ceru), `PARTIAL` is the enum value for an eight-byte packet after five bytes have arrived. Append these three lines to the example to store the last three bytes in an array.
 
@@ -89,7 +89,7 @@ After resolving names, the compiler follows the constants and types needed to co
 
 For example, in `const N: i64 = array_len(DATA); const DATA: [i64; N] = [1];` the compiler resolves the array type before checking the initializer `[1]`. That type already needs `N`, so the compiler reports the cycle `N` → `DATA` → `N`. It checks references and permitted operations even in short-circuited operands.
 
-When a length calculation constructs a record, it evaluates only the field defaults it uses. For an enum, the compiler resolves array lengths in the fields of every variant. The development compiler also follows constants and calls in each `const fn` body. Reading `COUNT` inside `next`, for example, creates the cycle `COUNT` → `next` → `COUNT`. The compiler checks and evaluates unused constants too.
+When a length calculation constructs a record, it evaluates only the field defaults it uses. For an enum, the compiler resolves array lengths in the fields of every variant. Cerune v0.13.0 also follows constants and calls in each `const fn` body. Reading `COUNT` inside `next`, for example, creates the cycle `COUNT` → `next` → `COUNT`. The compiler checks and evaluates unused constants too.
 
 A public type can use a private length constant in the same file because the type carries the resolved number. The constant's name remains private. Arrays exposed to other files use public element types.
 
@@ -97,7 +97,7 @@ A public type can use a private length constant in the same file because the typ
 
 For a zero, negative, noninteger or out-of-range length, the diagnostic points to the length in the type. If evaluating a constant fails, the diagnostic points to the failing expression in its definition. Compilation stops before runtime statements execute and preserves existing output files. At runtime, a bounds error points to the expression that read or wrote the indexed element.
 
-| What the compiler checks | Limits in the development compiler |
+| What the compiler checks | Limits in Cerune v0.13.0 |
 | --- | --- |
 | Types and expressions | The dependency chain through types, constants and functions, the depth of type computation and the depth of an expression each have a limit of 128. An expanded length expression may use 100,000 nodes per declaration. |
 | One aggregate type | At most 100,000 scalar units after expansion. For an array, multiply the scalar count of one element by the length. For `[[i64; 3]; 2]`, this gives `3 × 2 = 6`. Records add field counts, with an empty record counting as one. Enums include the tag and storage for all variants. Each string counts as one regardless of byte length. |

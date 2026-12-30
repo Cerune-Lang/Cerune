@@ -2,15 +2,15 @@
 
 [English](cli.en.md)
 
-この文書はリポジトリのソースに対応する CLI の使い方を説明します。`cerune --version` で手元の版を確認できます。
+Cerune v0.13.0 のコマンドを紹介します。`cerune --version` で手元の版を確認できます。
 
-[Native build](../design/native-build.ja.md) と [Native release](../design/native-release.ja.md) が使えます。v0.12.0 は [IR と VM の保存・実行](../design/owned-routes.ja.md) に対応しています。[Lean 出力](../design/lean-verification.ja.md) は検証中です。
+[Native build](../design/native-build.ja.md) と [Native release](../design/native-release.ja.md) が使えます。[保存・実行](../design/owned-routes.ja.md)できる形式は、v0.12.0 では IR 26・VM 21 まで、v0.13.0 では IR 71・VM 64 までです。[Lean 出力](../design/lean-verification.ja.md) は検証中です。
 
 `emit-lir`はNative生成のLIRを表示します。targetを明示し、`--ssa`でSSA経由も選べます。[LIRの観測・検証](../design/lir-observation.ja.md)を参照してください。`run-lir`は保留で、独立実行はHIR・MIR・SSA・Bytecodeです。
 
 ## コード生成先を調べる
 
-開発版の `cerune backends` は、手元のコンパイラが生成できる C・LLVM・QBE・WAT の形式、拡張子、対象、外部ツールの例を表示します。例えば QBE IL をファイルに書くところまでなら、外部の QBE は不要です。
+`cerune backends` は、手元のコンパイラが生成できる C・LLVM・QBE・WAT の形式、拡張子、対象、外部ツールの例を表示します。例えば QBE IL をファイルに書くところまでなら、外部の QBE は不要です。
 
 ```sh
 cerune backends --json
@@ -73,7 +73,7 @@ Cerune のリポジトリで試すときは、Git の対象外になっている
 
 ## 同じ時刻列で実行する
 
-`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` で、最初の読取りに 0、次に 19 ns を返します。`run-ir`、`run-mir`（SSA を含む）、`run-vm` と [WAT ホスト](../../experiments/wat_host/README.md) でも使えます。開発版では `run-image` でも同じ時刻列を指定できます。省略時は実時計です。
+`cerune run examples/time/elapsed.ceru --clock-samples-ns 0,19` で、最初の読取りに 0、次に 19 ns を返します。`run-ir`、`run-mir`（SSA を含む）、`run-vm` と [WAT ホスト](../../experiments/wat_host/README.md) でも使えます。v0.13.0 では `run-image` でも同じ時刻列を指定できます。省略時は実時計です。
 
 生成した実行ファイルでは `program --cerune-runtime-v1 --clock-samples-ns 0,19 --` と指定します。`--` の後はプログラムの引数です。時計を使う LLVM・QBE・ASM・Object には `cerune emit-clock-runtime` で生成した C11 ファイルをリンクします。記録付きのときはこのコマンドにも `--with-trace` を付けると、記録と時計の処理を一つのファイルで取得できます。[生成から実行まで](../../experiments/timing/README.md)
 
@@ -85,7 +85,18 @@ Cerune のリポジトリで試すときは、Git の対象外になっている
 
 ### 導入と確認
 
-[統合パッケージ](../distribution/compiler/README.md)内の `cerune` を実行します。導入先には既存のディレクトリを指定できません。`doctor` は部品とファイルの整合性を表示します。
+Windows x64 のインストーラーと各 OS の手順は[はじめての Cerune](../getting-started.ja.md)をご覧ください。
+
+Linux と macOS では、CLI と GUI を含む[キット](../distribution/compiler/README.md)を展開し、同梱の `cerune` を使って現在のユーザー用にインストールできます。
+
+```text
+cerune install --user [--path]
+cerune uninstall --user
+```
+
+`./cerune-kit/cerune install --user --path` は `$HOME/.local/share/cerune` にキットを配置し、Bash または Zsh の起動ファイルに `PATH` の設定を追加します。新しいターミナルで `cerune` と `cerune-gui` を使えます。`--path` を省くときは `$HOME/.local/share/cerune/bin/cerune` を実行します。`uninstall --user` はこの方法で導入したキットと追加した `PATH` の設定を削除します。
+
+すべての OS で、次の書式を使って新しいディレクトリにキットを配置できます。配置した `cerune` で `doctor` を実行すると、同梱の `cerune-kit.json` に記録したファイルの SHA-256 を照合し、インストールした部品を表示します。
 
 ```text
 cerune install <new-directory> [--without-gui] [--without-process-runtime]
@@ -149,11 +160,11 @@ cerune project lock --manifest <path> --allow-read <project-directory> (--check 
 
 ### テスト、ビルド、配布を行う
 
-`project test` は登録済みのケースを実行します。v0.12.0 では `--case <名前>` と `--route <経路>` で絞り込めます。
+`project test` は登録したテストを実行します。v0.12.0 から使える `--case <名前>` と `--route <経路>` に加え、v0.13.0 では `--target <登録名>` で実行対象を絞り込めます。
 
-開発版では `project test preview` での事前確認、`--target` での登録名の指定、実行時の `--plan-sha256` による全件の登録内容の照合が加わります。`-` で始まる名前は `--case=-edge` や `--target=-demo` と書きます。[配置と登録](../design/project-core.ja.md#既存のプロジェクトにテストを置く)と[実行例](../design/project-core.ja.md#実行前に対象を確認する開発版)を参照してください。
+`project test preview` で実行前に対象を確認できます。実行時に `--plan-sha256` を付けると、全件の登録内容を照合します。`-` で始まる名前は `--case=-edge` や `--target=-demo` と書きます。[配置と登録](../design/project-core.ja.md#既存のプロジェクトにテストを置く)と[実行例](../design/project-core.ja.md#実行前に対象を確認する)を参照してください。
 
-`Cerune.test.toml` の `[tests.<ケース名>.expect]` では、期待する出力を `stdout` に書きます。開発版では `stdout_lines`、`stdout_file` も含む 3 項目から 1 つを選べます。[複数行の標準出力を指定する](../design/project-core.ja.md#複数行の標準出力を指定する)で、各行末の LF や末尾の改行を設定する方法を説明しています。`project test plan --json` の `expect.stdout` には、指定したファイルの内容も含めて期待する出力の全文が載ります。
+`Cerune.test.toml` の `[tests.<ケース名>.expect]` では、期待する出力を `stdout`、`stdout_lines`、`stdout_file` のいずれか 1 つで指定します。[複数行の標準出力を指定する](../design/project-core.ja.md#複数行の標準出力を指定する)で、各行末の LF や末尾の改行を設定する方法を説明しています。`project test plan --json` の `expect.stdout` には、指定したファイルの内容も含めて期待する出力の全文が載ります。
 
 `project build native` の `[native build options]` には `build native` と同じライブラリ指定が使えます。子プロセス、SQLite、TCP を使うプログラムには、それぞれの操作を実装する静的ライブラリを指定します。
 
@@ -217,39 +228,40 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 
 ## 保存した計算を実行する
 
-開発版の `inspect-image` は保存ファイルを検査し、プログラムを起動する前に[同梱ソースと操作一覧](../design/owned-routes.ja.md#保存した命令とソースを実行前に調べる)を表示します。通常はタブ区切りで、`--json` を付けると `cerune-image-inspection-v1` の JSON が得られます。`--image-stdin` はパイプやファイルから保存データを受け取ります。形式や参照先が不正な場合は、標準エラーに理由を出し、終了コード 1 を返します。
+`inspect-image` は保存ファイルを検査し、プログラムを起動する前に[同梱ソースと操作一覧](../design/owned-routes.ja.md#保存した命令とソースを実行前に調べる)を表示します。通常はタブ区切りで、`--json` を付けると `cerune-image-inspection-v1` の JSON が得られます。`--image-stdin` はパイプやファイルから保存データを受け取ります。形式や参照先が不正な場合は、標準エラーに理由を出し、終了コード 1 を返します。
 
-開発版の `release ir` と `release vm` は、ソースを含む保存ファイルと検査用の目録を新しいディレクトリに書きます。`inspect-release` で照合できます。コマンドの使用例は[配布と受取時の検査](../design/owned-routes.ja.md#保存したプログラムを配布する開発版)をご覧ください。
+`release ir` と `release vm` は、ソースを含む保存ファイルと検査用の目録を新しいディレクトリに書きます。`inspect-release` で照合できます。コマンドの使用例は[配布と受取時の検査](../design/owned-routes.ja.md#保存したプログラムを配布する)をご覧ください。
 
 [1 から 10 まで足す例](../../experiments/images/triangular.ceru) を `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json` で保存します。`cerune run-image vm sum.vm.json` で 0 と 55 が順に表示されます。IR で試すには両方の `vm` を `ir` に替えます。**ファイルには元のソース全文が含まれます。** 対象は整数・浮動小数点数・真偽値・文字列連結・固定長配列・動的配列（最大8次元）・[`type` で宣言した値のコピーと更新](../../examples/packet_counter.ceru)・[フィールドの既定値](../../examples/product_update_order.ceru)・[`enum` と条件付き `match`](../../examples/match_guards.ceru)を使う[小さな計算](../design/owned-routes.ja.md)です。
 
 単一ファイルや標準入力から [同梱の `std:option` を使う例](../../experiments/images/optional_byte.ceru)も保存できます。読込み時に同梱モジュールの名前、版、本文を照合します。相対パスで他のファイルを読むときは [登録アプリの例](../design/owned-routes.ja.md#保存したアプリの停止位置をたどる) を参照してください。利用者が渡すファイルまたは標準入力の上限は 32 KiB です。ファイルと標準入力からの `build` は、先頭から最大32,769バイトを読み、上限内のときにUTF-8を検査します。[保存形式と上限](../design/owned-routes.ja.md#標準モジュールを含めて32-kibを超える場合)を確認してください。
 
-POSIX シェルでは [配列を表示する例](../../experiments/images/display.ceru) を次のように実行できます。上限は UTF-8 のバイト数で数えます。保存データにはソース全文が含まれるため、`--stdout` の出力先にはパイプかファイルを指定します。検証ツールでは最初のコマンドの終了コードと標準エラーを確認し、成功したときだけ[保存形式ごとの上限](../design/owned-routes.ja.md#同じ表示を65回書くとどの形式になるか)に収まるデータ（開発版で最大 8 MiB）を次のプロセスへ渡します。実行するプログラムの標準入力は未接続です。
+POSIX シェルでは [配列を表示する例](../../experiments/images/display.ceru) を次のように実行できます。上限は UTF-8 のバイト数で数えます。保存データにはソース全文が含まれるため、`--stdout` の出力先にはパイプかファイルを指定します。検証ツールでは最初のコマンドの終了コードと標準エラーを確認し、成功したときだけ[保存形式ごとの上限](../design/owned-routes.ja.md#同じ表示を65回書くとどの形式になるか)に収まるデータ（最大 8 MiB）を次のプロセスへ渡します。実行するプログラムの標準入力は未接続です。
 
 ```sh
 cerune build vm --source-stdin --include-sources --stdout < experiments/images/display.ceru |
   cerune run-image vm --image-stdin
 ```
 
-開発版の `cerune run-image ir seed.ir.json -- 1337 3` は、[保存した数列の例](../design/owned-routes.ja.md#保存したプログラムに引数を渡す)に2個の引数を渡します。個数と合計バイト数の上限は `--` の前に `--argument-count-limit` と `--argument-byte-limit` で指定できます。
+`cerune run-image ir seed.ir.json -- 1337 3` は、[保存した数列の例](../design/owned-routes.ja.md#保存したプログラムに引数を渡す)に2個の引数を渡します。個数と合計バイト数の上限は `--` の前に `--argument-count-limit` と `--argument-byte-limit` で指定できます。
 
 保存したプログラムで行を読むときは、JSON をファイルで渡し、`cerune run-image vm lines.vm.json --allow-stdin` と指定します。[2行を読み取る例](../design/owned-routes.ja.md#保存したプログラムに行を渡す)で、入力を許可した場合と省略した場合を試せます。
 
-開発版では [`flush();` を含むプログラム](../design/owned-routes.ja.md#次の入力を待つ前に返信する)も保存できます。次の行を読む前に相手へ返信を送るときに使います。
+[`flush();` を含むプログラム](../design/owned-routes.ja.md#次の入力を待つ前に返信する)も保存できます。次の行を読む前に相手へ返信を送るときに使います。
 
-開発版の `project build` で[複数のファイル](../design/owned-routes.ja.md#複数ファイルのアプリを保存する)を保存するときは、入口、依存先、標準モジュールを合わせて最大 64 件です。入口だけなら 32 KiB、入口と依存先が計 2 件以上なら 1 件 64 KiB、合計 192 KiB までです。
+`project build` で[複数のファイル](../design/owned-routes.ja.md#複数ファイルのアプリを保存する)を保存するときは、入口、依存先、標準モジュールを合わせて最大 64 件です。入口だけなら 32 KiB、入口と依存先が計 2 件以上なら 1 件 64 KiB、合計 192 KiB までです。
 
 標準モジュールは 1 件 32 KiB、合計 64 KiB までです。読込み時に名前、版、本文を照合します。ファイル操作や子プロセスの実行には起動時に指定した許可を使います。
 
 外部の C 関数を呼ぶ[距離の計算例](../../examples/ffi/hypot.ceru)は、[FFI の設定](../design/c-ffi.ja.md)を用意してソースから実行します。IR・VM の保存時に `images do not support extern "C" declarations` と表示された場合は、取り込んだモジュールも含めて `extern "C"` の宣言を確認してください。
 
-開発版の `build vm` と `project build vm` は、保存する関数ごとに、引数・局所変数・一時値の保存場所（スロット）と VM 命令を数えます。どちらかが上限を超えると、関数名（トップレベルなら `entry`）、実際の個数、保存形式ごとの上限を表示します。例えば `function "summarize" has 257 slots (limit 256)` と出たら、`summarize` の処理の一部を小さな関数に移してください。
+`build vm` と `project build vm` は、保存する関数ごとに、引数・局所変数・一時値の保存場所（スロット）と VM 命令を数えます。どちらかが上限を超えると、関数名（トップレベルなら `entry`）、実際の個数、保存形式ごとの上限を表示します。例えば `function "summarize" has 257 slots (limit 256)` と出たら、`summarize` の処理の一部を小さな関数に移してください。
 
-開発版は下の表を上から順に調べ、最初に当てはまる形式を選びます。`const fn` で[送信長の整数配列](../../examples/packet_sizes.ceru)を作る例は IR 65・VM 58、[パケット名の文字列配列](../../experiments/images/packet_labels.ceru)を作る例は IR 67・VM 60 です。[気温の記録例](../../experiments/images/packet_record.ceru)では、パケット名と気温の配列をレコードにまとめるため、IR 68・VM 61 を使います。
+v0.13.0 は下の表を上から順に調べ、最初に当てはまる形式を選びます。`const fn` で[送信長の整数配列](../../examples/packet_sizes.ceru)を作る例は IR 65・VM 58、[パケット名の文字列配列](../../experiments/images/packet_labels.ceru)を作る例は IR 67・VM 60 です。[気温の記録例](../../experiments/images/packet_record.ceru)では、パケット名と気温の配列をレコードにまとめるため、IR 68・VM 61 を使います。
 
 | プログラムで使うもの | IR | VM |
 | --- | --- | --- |
+| [`attempt` で計算結果や配列の要素を受け取る](../design/owned-routes.ja.md#ゼロ除算を受け取って処理を続ける) | 71 | 64 |
 | [名前付き関数](../../examples/symbol_order.ceru)や[無名関数](../../examples/thresholds.ceru)を `invoke` で呼び出す | 70 | 63 |
 | [`const fn` が列挙値を扱う場合（レコードや配列に含む場合も該当）](../design/owned-routes.ja.md#届いたバイト数から残りを求める) | 69 | 62 |
 | [`type` で宣言したレコードを `const fn` の引数、戻り値または関数内の式に使う](../design/owned-routes.ja.md#気温を記録したパケットを読み戻す) | 68 | 61 |
@@ -268,7 +280,7 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 | 合計32 KiBを超える標準モジュール | 51 | 45 |
 | [パケットから名前を読む例](../design/owned-routes.ja.md#必要な区間だけを文字列にする)のように、IR 35 の JSON だけが 1 MiB を超え、2 MiB 以内に収まる場合 | 55 | 30（上限 1 MiB） |
 
-開発版の IR 70 と VM 63 では、`invoke` の呼び出し先を関数の型ごとに 1〜16 個保存できます。値を返す関数と `void` の関数が対象です。関数の型は、引数の型とその順序、戻り値の型で決まります。引数は 0 個でも、異なる型の組み合わせでもかまいません。
+IR 70 と VM 63 では、`invoke` の呼び出し先を関数の型ごとに 1〜16 個保存できます。値を返す関数と `void` の関数が対象です。関数の型は、引数の型とその順序、戻り値の型で決まります。引数は 0 個でも、異なる型の組み合わせでもかまいません。
 
 次の例では、名前付き関数 `fn by_name` を `sort::stable_indices_by` に渡して名前順に並べます。どちらの `run-image` でも、同じ名前 `"add"` の行番号が 7、12 の順に表示されます。
 
@@ -284,11 +296,11 @@ cerune run-image vm symbol_order.vm.json
 - [測定値の例](../../examples/thresholds.ceru)では、`above(18)` と `above(22)` が同じ無名関数に異なるしきい値を取り込みます。各しきい値を超えた件数が `4`、`2` の順に表示されます。
 - [行を表示する例](../../examples/visit_lines.ceru)では、`fn(i64, string) -> void` の候補が 2 つあります。`plain` は各行の本文を表示します。`numbered` は取り込んだファイル名と行番号を添え、空行も `("ops.txt", 2, "")` と表示します。
 
-開発版では、`std:runtime` の `attempt` で整数の二項演算、単項の負号（`-n`）、真偽値の式を評価するプログラムを IR 71・VM 64 で保存できます。[4 つの保存例](../design/owned-routes.ja.md#ゼロ除算を受け取って処理を続ける)では、関数呼出し、条件分岐、ループも使います。
+v0.13.0 では、`std:runtime` の `attempt` で整数の二項演算、単項の負号（`-n`）、真偽値の式を評価するプログラムを IR 71・VM 64 で保存できます。[保存と実行の例](../design/owned-routes.ja.md#ゼロ除算を受け取って処理を続ける)では、関数呼出し、条件分岐、ループも使います。
 
 上のコマンドの `symbol_order` をすべて `runtime_capture` に替えて、[除算の例](../../examples/runtime_capture.ceru)を実行してみましょう。どちらの形式でも `4`、`division-by-zero`、`continued` を 1 行ずつ表示します。`cerune inspect-image vm runtime_capture.vm.json` で確認すると、`format_version` は `64` です。
 
-[整数変換の例](../../examples/runtime_conversion.ceru)では `convert<u8>(value)` が `0` と `255` を受け取り、`-1` と `256` で範囲外を返します。`attempt` 内で配列操作や検査付きの浮動小数点変換を使う場合は、`cerune run` でソースから実行してください。
+[整数変換の例](../../examples/runtime_conversion.ceru)では `convert<u8>(value)` が `0` と `255` を受け取り、`-1` と `256` で範囲外を返します。`attempt` 内で[配列の要素を読む処理](../../examples/runtime_index.ceru)や[浮動小数点数から整数への変換](../design/owned-routes.ja.md#浮動小数点数から整数へ変換する)も保存できます。[範囲を借りる例](../../examples/runtime_slice.ceru)、[添字への代入](../../examples/runtime_assignment.ceru)、[`f32` への変換を含む例](../../examples/runtime_float.ceru)は `cerune run` でソースから実行してください。
 
 `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json` で送信長の例を保存します。`cerune inspect-image vm packet.vm.json` を実行すると、`format_version` の行に `58` と表示されます。
 
@@ -300,15 +312,15 @@ IR 46・VM 40 で保存を試みたとき、関数の総数や番号が上限を
 
 短いソースでも、補助関数が増えると IR 60・VM 53 を使うことがあります。例えば IR 43・VM 37 に収まる操作でも、関数が2,049個になると切り替わります。[関数の数と番号の上限](../design/owned-routes.ja.md#関数や番号が増えた場合)を参照してください。
 
-IR 47〜54・56〜71 と VM 41〜64 の JSON は最大 8 MiB です。上限を超えた経路だけ、IR 60 なら IR 61、VM 53 なら VM 54 で保存を試みます。どちらも[項目名を一度だけ書いて容量を節約します](../design/owned-routes.ja.md#ir-60-または-vm-53-で-8-mib-を超える場合)。それでも上限を超えると、`image too large` と表示してビルドを止めます。再実行にはその形式に対応する開発版を使います。
+IR 47〜54・56〜71 と VM 41〜64 の JSON は最大 8 MiB です。上限を超えた経路だけ、IR 60 なら IR 61、VM 53 なら VM 54 で保存を試みます。どちらも[項目名を一度だけ書いて容量を節約します](../design/owned-routes.ja.md#ir-60-または-vm-53-で-8-mib-を超える場合)。それでも上限を超えると、`image too large` と表示してビルドを止めます。再実行にはその形式を読み込める版を使います。
 
 ファイル単体が大きすぎる場合、`source too large` の後に、最初に上限を超えたファイルの番号、名前、実際のバイト数と上限が表示されます。合計が大きすぎる場合は、対象の種類と合計も表示されます。例えば `bundled modules total 65537 bytes (limit 65536)` は、標準モジュールの合計が上限を 1 バイト超えたことを示します。
 
-開発版で[保存したアプリにファイル操作を許可する](../design/owned-routes.ja.md#保存したアプリにファイル操作を許可する)ときは、信頼できる JSON ファイルを選びます。`--manifest` と `--target` でアプリを指定し、`--permissions-sha256` に `project plan` で確認した許可一覧の SHA-256、`--file-root` に操作先を渡します。4項目をすべて省くと最初のファイル操作で `unconfigured` になります。
+[保存したアプリにファイル操作を許可する](../design/owned-routes.ja.md#保存したアプリにファイル操作を許可する)ときは、信頼できる JSON ファイルを選びます。`--manifest` と `--target` でアプリを指定し、`--permissions-sha256` に `project plan` で確認した許可一覧の SHA-256、`--file-root` に操作先を渡します。4項目をすべて省くと最初のファイル操作で `unconfigured` になります。
 
 [子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。
 
-開発版の IR 48・51〜54・56〜57・59〜71 と VM 42・45〜50・52〜64 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
+IR 48・51〜54・56〜57・59〜71 と VM 42・45〜50・52〜64 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
 
 ## 標準入力からソースを実行する
 
@@ -351,7 +363,7 @@ cerune run-vm --source-stdin --diagnostic-format runtime-v1 < example.ceru
 
 ### プロジェクトの設定で整える
 
-開発版の[構文プロファイル](../design/syntax-profile.ja.md)では、[`Cerune.toml` の `[syntax]`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) で `let` と `infer` を個別に選べます。`project list --manifest Cerune.toml --json` で設定した表の両方の値を確認できます。
+[構文プロファイル](../design/syntax-profile.ja.md)では、[`Cerune.toml` の `[syntax]`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) で `let` と `infer` を個別に選べます。`project list --manifest Cerune.toml --json` で設定した表の両方の値を確認できます。
 
 | 値 | `project check` | `project fmt` とエディタの整形 |
 | --- | --- | --- |

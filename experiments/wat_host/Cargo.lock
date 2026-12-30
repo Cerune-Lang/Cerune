@@ -113,10 +113,11 @@ dependencies = [
 
 [[package]]
 name = "cerune-lang"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
+ "find-msvc-tools",
  "flate2",
  "goblin",
  "httparse",

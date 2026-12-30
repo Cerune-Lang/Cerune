@@ -1,6 +1,6 @@
 # 途中で関数を抜けるとき、何をいつ解放するか
 
-[English](scope-exit.en.md) · [開発版の文法](../reference/language.ja.md) · [実行例](../../examples/scope_exit.ceru) · [設計の検討 #672](https://github.com/Cerune-Lang/Cerune/issues/672)
+[English](scope-exit.en.md) · [v0.13.0 の文法](../reference/language.ja.md) · [実行例](../../examples/scope_exit.ceru) · [設計の検討 #672](https://github.com/Cerune-Lang/Cerune/issues/672)
 
 ## 2件目の予約に失敗したら
 
@@ -48,7 +48,7 @@ Cerune では接続名や番号を値としてコピーできます。コピー�
 | `using` のように利用範囲を囲む書き方 | 囲んだ範囲から抜けるとき、各型のどの操作を呼ぶか取り決めておく |
 | 所有者の寿命に合わせた自動解放（RAII） | 所有者を一つに決め、所有者が変わったら新しい所有者に解放を任せる |
 
-開発版では既存の関数に `defer` を使えます。登録のたびに1回呼び出します。接続名だけを保存すると、退出前に同じ名前で開き直した接続が切断対象になります。[切断用の票](tcp-client.ja.md#接続を別の関数に引き渡す)を保存しておくと、移譲後に元の票で閉じようとしたときに `PermissionDenied` が返り、次の担当者が通信を続けられます。
+v0.13.0 では既存の関数に `defer` を使えます。登録のたびに1回呼び出します。接続名だけを保存すると、退出前に同じ名前で開き直した接続が切断対象になります。[切断用の票](tcp-client.ja.md#接続を別の関数に引き渡す)を保存しておくと、移譲後に元の票で閉じようとしたときに `PermissionDenied` が返り、次の担当者が通信を続けられます。
 
 ## 終了処理で失敗したとき
 

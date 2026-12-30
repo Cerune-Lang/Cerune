@@ -4,7 +4,7 @@
 
 ## どこで省略できるか
 
-開発版の [構文プロファイルの比較表](syntax-profile.ja.md) で、`let` と `infer` を組み合わせた四通りの宣言を確認できます。例えば `Cerune.toml` の `[syntax]` で `let = "required"` と `infer = "forbidden"` を選ぶと、次の例のように `let` を付けて `infer` を省けます。
+[構文プロファイルの比較表](syntax-profile.ja.md) で、`let` と `infer` を組み合わせた四通りの宣言を確認できます。例えば `Cerune.toml` の `[syntax]` で `let = "required"` と `infer = "forbidden"` を選ぶと、次の例のように `let` を付けて `infer` を省けます。
 
 `value: = 1;` と `value: infer = 1;` は、どちらも初期値の `1` から型を決めます。`:` が新しい名前の宣言を示します。すでに宣言した変数に値を代入するときは `value = 2;` と書きます。
 
@@ -21,7 +21,7 @@ print(value);
 | 通常の束縛（トップレベル・関数・ブロック） | `let mut value: = 1;` | 初期値。先頭の `let` は任意で、再代入する変数に `mut` を付ける |
 | タプルから取り出す宣言 | `(a, (_, b)): = (1, (false, 2));` | タプル全体の型を初期値から決める。`infer` を書けるのは一番外側の `)` に続く `:` の後だけ |
 | `for` の初期化 | `for (mut i: = 0; i < 3; i = i + 1) {}` | 初期値の `0`。更新節の `i = i + 1` は既存の変数への代入 |
-| [配列の反復](array-iteration.ja.md) | `for (i:, value: in values) {}` | 添字は `i64`。要素は配列の要素型。開発版ではそれぞれの `infer` を省略できる |
+| [配列の反復](array-iteration.ja.md) | `for (i:, value: in values) {}` | 添字は `i64`。要素は配列の要素型。v0.13.0 ではそれぞれの `infer` を省略できる |
 | 定数・引数・戻り値・フィールド | `fn twice(value: i64) -> i64 { return value * 2; }` | 宣言に型を明記する |
 
 [`binding-else`](error-handling.ja.md) の `E::A { x: n } = v else { return; };` では、`x: n` はフィールド `x` の値を名前 `n` で取り出す指定です。ここでは `syntax.let` が文の先頭に効き、`x: n` はどの `syntax.infer` 設定でも同じです。
@@ -48,7 +48,7 @@ print(value);
 
 ## 条件で初期値を選ぶ
 
-[#105](https://github.com/Cerune-Lang/Cerune/issues/105) の [`else if` 文](../../examples/else_if.ceru)に加え、開発版では [`if` 式](../../examples/value_selection.ceru)を初期値に使えます。`count: = if ready { 1u8 } else { 0 };` は `count: infer =` と書いた場合と同じく、最初の選択肢の `1u8` から `count` と `0` の型を `u8` に決めます。
+[#105](https://github.com/Cerune-Lang/Cerune/issues/105) の [`else if` 文](../../examples/else_if.ceru)に加え、v0.13.0 では [`if` 式](../../examples/value_selection.ceru)を初期値に使えます。`count: = if ready { 1u8 } else { 0 };` は `count: infer =` と書いた場合と同じく、最初の選択肢の `1u8` から `count` と `0` の型を `u8` に決めます。
 
 条件式には文と同じ `if` と `else if` を使うため、条件を上から順に読むと、どの値を選ぶかが分かります。候補の `?:` を使うと、式が重なったときの結び付きを新しく覚える必要があります。今の書き方では、式の末尾の `?` は失敗を呼出し元へ返す箇所を示します。
 
