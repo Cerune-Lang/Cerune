@@ -1,6 +1,8 @@
 //! The two C prototypes in abi/cerune_ffi_bytes_v1.h. No native pointer
 //! escapes this module. Only the trusted operator can choose the context.
-use super::{Error, Origin, Registry};
+#[cfg(any(unix, windows))]
+use super::Registry;
+use super::{Error, Origin};
 #[cfg(any(unix, windows))]
 use std::ffi::c_char;
 
