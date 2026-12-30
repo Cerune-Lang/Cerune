@@ -1,0 +1,8 @@
+Err{error: Full{}}
+Err{error: Full{}}
+None{}
+false
+Ok{value: [{key: "空", value: 3}, {key: "月", value: 2}, {key: "海", value: 4}]}
+Ok{value: ["空", "月", "海"]}
+[{key: "空", value: 3}, {key: "海", value: 1}, {key: "月", value: 2}]
+["空", "海", "月"]

@@ -24,11 +24,12 @@
 | 計算結果を検査する | `test` | [中点の例](../../examples/modules/checks.ceru)で誤差を調べ、許容差を超えた理由を返す。 |
 | C 関数を呼ぶ | `ffi` | [登録先](c-ffi.ja.md)を名前で選び、成否、処理数、解放結果を読む。 |
 | 同じ名前の出現順を保って並べる | `string::order`, `collections::sort` | [名前順の添字](../../examples/symbol_order.ceru)で元の配列から行番号を読む。 |
-| 店名にある記号を見つける | `string::scalars` | [月の印](../../examples/scalar_positions.ceru)の先頭と直後のバイト位置を調べて、元の文字列からそのまま読む。 |
+| 店名にある記号を見つける（v0.14.0 開発版） | `string::scalars` | [月の印](../../examples/scalar_positions.ceru)の先頭と直後のバイト位置を調べて、元の文字列からそのまま読む。 |
 | 受け取った順に取り出す | `collections::fifo` | [送信待ちの 2 枠](../../examples/packet_fifo.ceru)を繰り返し使い、満杯のときは先頭を届けてから追加をやり直す。 |
 | 文字列を区切る | `string::split` | [項目ごとのバイト数](../../examples/split_fields.ceru)を求め、連続する区切りの間と末尾の空の項目も数える。 |
 | 一覧から行を抽出し、文章を整える | `collections::select`, `string::edit` | [検索した行の位置](../../examples/matching_rows.ceru)を保存し、検索語を消すと選択を解除する。 |
 | 重さを集計して条件に合う荷物を探す（v0.14.0 開発版） | `collections::transform` | [各組の重さ](../../examples/parcel_totals.ceru)を `map` で求め、`fold` で外箱の重さに加える。[500 g を超える荷物](../../examples/parcel_limits.ceru)を `filter` で集め、`any` と `all` が何個目まで調べるかを比べる。 |
+| [倉庫ごとに入出庫を集計する](collection-map-set.ja.md)（v0.14.0 開発版） | `collections::map`, `collections::set` | [在庫の例](../../examples/inventory_map.ceru)で、倉庫 11 は記録がなく、倉庫 12 は 2 件で増減の合計が 0 個だと確かめる。 |
 | 整数を表示用の文字列にする | `num::format` | [コードの位置と大きさ](../../examples/integer_format.ceru)を16進と10進で1行にまとめる。 |
 | 値を読む | `string`, `num`, `num::range`, `num::float` | [借りたバイト列を UTF-8 として検査](strings.ja.md)し、最初の誤りの位置を調べる。バイト数や Unicode スカラー値の個数を求め、整数と浮動小数点数を読む。 |
 | 入力を指定する | `io`, `env` | [行と EOF](line-input.ja.md)を判別し、引数を取得する。Windows の直接コンソール入力は未対応。 |
@@ -59,5 +60,7 @@ Cerune の呼出し位置 → 要求 4 バイト       → 処理数または失
 [v0.10.0 の受付番号と取消](async-io.ja.md)を使い、Repolarium で選択中の項目と Git の照会先が変わる場合を試します。開始時の項目へ結果を返し、古い応答が次の選択を上書きするのを防ぎます。通信試験では経路ごとにローカルの相手を用意します。[#104](https://github.com/Cerune-Lang/Cerune/issues/104) で外部操作の回数を追います。
 
 ## 標準に加える判断材料
+
+公開版 v0.13.0 の[在庫検索](../../examples/lookup_field.ceru)では、倉庫番号に一致する行を探してから増減を足します。開発版の[辞書を使う例](../../examples/inventory_map.ceru)では、入出庫のたびに合計を更新します。[同じ 6 件を使った計測](../../experiments/timing/README.md#在庫の記録を追加して倉庫番号で引く)では、配列と辞書で登録時間、検索時間、必要な配列の容量を比べます。記録の有無だけを調べる場合は、番号の列と集合を比べます。
 
 時刻や乱数は同じ入力列を再生できます。HTTPS では [試験用サーバー](../../tests/tcp_client/tls.rs) に接続し、証明書の名前が違う場合や途中で応答が切れた場合も調べます。最初に利用例と失敗例を書き、既存モジュールで表現できる部分を確認します。宣言、対応経路、必要な権限、失敗時に残る変更を [#342](https://github.com/Cerune-Lang/Cerune/issues/342) に記録し、呼出し側が扱える失敗と停止理由を [#341](https://github.com/Cerune-Lang/Cerune/issues/341) で検討します。

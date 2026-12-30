@@ -22,7 +22,34 @@ pub fn lower_bound<T: Integer>(borrow items: [T], needle: T) -> i64 {
     mut high: i64 = array_len(items);
     while low < high {
         mid: i64 = low + (high - low) / 2;
-        if items[mid] < needle { low = mid + 1; } else { high = mid; }
+        if items[mid] < needle {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
     }
     return low;
+}
+
+// The caller sets a limit on distinct keys. Array allocation has its own budget.
+pub enum InsertError {
+    InvalidLimit,
+    InvalidKey,
+    Full
+}
+
+// Keep the order of the remaining items. An absent index leaves every item in the copy.
+pub fn without_at<T>(borrow items: [T], index: i64) -> [T] {
+    size: i64 = array_len(items);
+    if index < 0 || index >= size {
+        return array_copy(items);
+    }
+    mut kept: [T] = array_empty::<T>();
+    array_reserve(kept, size - 1);
+    for (mut i: i64 = 0; i < size; i = i + 1) {
+        if i != index {
+            added: bool = array_try_push(kept, items[i]);
+        }
+    }
+    return kept;
 }

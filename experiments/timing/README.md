@@ -467,3 +467,34 @@ cerune build native experiments/timing/parcel_totals.ceru --target x86_64-pc-win
 | Native | 16.05 µs | 50.05 µs |
 
 この入力で合計だけが必要なら、ループで 3 組を 1 回ずつ読む方が速く、動的配列の使用量は 0 バイトでした。各組の重さを残す方は、1 件ごとに変換と加算の関数を 3 回ずつ呼びます。`map` の結果を返す間は、3 個の `i64` を入れる 24 バイトと、コピー先の 24 バイトを合わせて 48 バイト使います。表の時間にはこの予約とコピーも含みます。
+
+## 在庫の記録を追加して倉庫番号で引く
+
+[計測例](stock_lookup.ceru)は、[在庫の例](../../examples/lookup_field.ceru)の 6 行を倉庫番号の昇順で受け取り、4、10、11、12 番をこの順に調べます。毎回、記録の有無を `[true, true, false, true]` と照合します。`rows` と `map` では件数と増減の合計も確かめます。11 番には記録がなく、12 番では 2 件の増減が相殺して合計が 0 になります。
+
+リポジトリの先頭で開発版を使って実行します。
+
+```sh
+cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --target stock-lookup
+cerune run-vm experiments/timing/stock_lookup.ceru
+cerune run-vm experiments/timing/stock_lookup.ceru --array-heap-limit 288 --clock-samples-ns 0,3,8 -- map
+```
+
+引数を省くと各方式を 3 回ずつ慣らし、実行順を毎回逆にして 10 組測ります。出力の各行には 2 個の配列が並びます。左は 6 行の登録時間、右は 4 件の検索時間です。単位はナノ秒で、どちらも表の上から順に値が並びます。入力の準備、検算、表示は計測の外です。
+
+Windows x64、Ryzen 9 5950X で開発版をデバッグビルドし、VM で測りました。時間はそれぞれ 10 回の中央値です。
+
+| 引数 | 登録と検索の方法 | 登録 6 行 (ms) | 検索 4 件 (ms) | 動的配列の最小上限 (バイト) |
+| --- | --- | ---: | ---: | ---: |
+| `rows` | 番号と増減を 2 列に追加し、`equal_range` で見つけた範囲を集計 | 0.243 | 1.332 | 96 |
+| `map` | `Map` の件数と合計を更新し、`get` で取得 | 2.826 | 0.700 | 288 |
+| `ids` | 番号だけを追加し、`lower_bound` の位置を確認 | 0.159 | 0.645 | 48 |
+| `set` | `Set` に番号を登録し、`contains` で確認 | 1.718 | 0.665 | 96 |
+
+ここでは 4 方式とも新しい表に 6 行を順に登録します。配列は列ごとに 6 行分を予約し、昇順で受け取った番号をそのまま二分探索に使います。手元の固定長配列を直接借りて読む場合は、`cerune run-vm examples/lookup_field.ceru --array-heap-limit 0` で動作を確かめられます。
+
+`rows` は検索時に増減を足し、`map` は登録のたびに合計を更新します。この開発版の `Map` と `Set` は先頭から順に番号を探します。上限を 6 種類に設定し、計時後に 3 種類の番号が残っていることを確かめます。
+
+最後のコマンドでは `map` だけを実行します。時計に 0、3、8 を順に渡すと、表示は `[3, 5]` です。表の右端は各方式を単独で実行できる最小の `--array-heap-limit` です。予約した空きやコピー中の配列も含め、同時に使う動的配列の要素領域を数えます。各値から 1 バイト引くと `allocation-limit-exceeded` で止まります。
+
+例えば `map` が 6 行目で 12 番の在庫を更新するとき、表には倉庫 3 件の番号・件数・合計が入っています。1 件あたり 24 バイトで、表一つに 72 バイト使います。更新前の表、`try_insert` の戻り値、`Ok` から取り出した `next`、`stock = next` のコピー先が一時的にそろい、合計 288 バイトになります。

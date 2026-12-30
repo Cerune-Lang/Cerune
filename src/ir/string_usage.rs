@@ -164,11 +164,21 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         return Some(expr.span);
     }
     match &expr.kind {
-        ExprKind::ArrayCopy { value, range } => string_expr(value).or_else(|| {
-            range
-                .as_ref()
-                .and_then(|(a, b)| string_expr(a).or_else(|| string_expr(b)))
-        }),
+        ExprKind::ArrayCopy { value, range }
+        | ExprKind::ArrayAppend {
+            source: value,
+            range,
+            ..
+        } => string_expr(value)
+            .or_else(|| {
+                range
+                    .as_ref()
+                    .and_then(|(a, b)| string_expr(a).or_else(|| string_expr(b)))
+            })
+            .or_else(|| match &expr.kind {
+                ExprKind::ArrayAppend { item, .. } => string_expr(item),
+                _ => None,
+            }),
         ExprKind::ArrayAllocate { length: value, .. } | ExprKind::ArrayReleaseOwner { value } => {
             string_expr(value)
         }
@@ -197,10 +207,6 @@ fn string_expr(expr: &Expr) -> Option<Span> {
         | ExprKind::Unary { value, .. }
         | ExprKind::FieldAccess { base: value, .. } => string_expr(value),
         ExprKind::ArrayTryPush {
-            source: left,
-            item: right,
-        }
-        | ExprKind::ArrayAppend {
             source: left,
             item: right,
         }

@@ -66,7 +66,6 @@ fn a_borrowed_slice_can_be_read_and_explicitly_copied_but_cannot_escape() {
         "print([x]);",
         "owned(x);",
         "print(array_capacity(x));",
-        "print(array_append(x,1));",
     ] {
         rejects(
             &format!(
@@ -89,6 +88,34 @@ fn a_borrowed_slice_can_be_read_and_explicitly_copied_but_cannot_escape() {
     }
     compile("fn f(borrow x:[[i64]])->[i64]{return x[0];}").unwrap();
     compile("fn f(borrow x:[i64])->[i64]{return array_copy_range(x,0,array_len(x));}").unwrap();
+}
+
+#[test]
+fn append_copies_only_the_borrowed_items_and_owns_nested_arrays() {
+    let source = r#"
+        type Batch<T> = [T];
+        fn with_last<T>(borrow items: Batch<T>, last: T) -> Batch<T> {
+            return array_append(items, last);
+        }
+        fn pair(borrow rows: [[i64]]) -> [[i64]] {
+            return with_last(borrow rows[1 .. 2], rows[0]);
+        }
+        mut rows: [[i64]] = array_copy([array_copy([7]), array_copy([8]), array_copy([9])]);
+        mut saved: = pair(borrow rows[1 .. 3]);
+        rows[2][0] = 0;
+        saved[1][0] = 1;
+        print(saved);
+        print(rows);
+        print(with_last(borrow rows[3 .. 3], array_copy([4, 5])));
+    "#;
+    let expected = "[[9], [1]]\n[[7], [8], [0]]\n[[4, 5]]\n";
+    assert_eq!(cerune_lang::run_ir(source).unwrap(), expected);
+    assert_eq!(cerune_lang::run_vm(source).unwrap(), expected);
+    rejects(
+        "fn f(borrow x:[i64])->[i64]{return array_append(x,true);}",
+        "array_append expected i64",
+        "true",
+    );
 }
 
 #[test]

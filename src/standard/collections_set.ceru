@@ -1,0 +1,50 @@
+import "std:collections" as col;
+import "std:option" as opt;
+import "std:result" as res;
+
+pub type Set<T> = [T];
+
+pub fn empty<T>() -> Set<T> {
+    return array_empty::<T>();
+}
+
+pub fn contains<T>(borrow items: Set<T>, key: T) -> bool {
+    return match col::position(borrow items, key) {
+        opt::Option::<i64>::Some { value: i } => true,
+        opt::Option::<i64>::None {} => false,
+    };
+}
+
+// Check imported data once, before treating the array as a set.
+pub fn is_valid<T>(borrow items: Set<T>) -> bool {
+    for (mut i: i64 = 0; i < array_len(items); i = i + 1) {
+        expected: = opt::Option::<i64>::Some { value: i };
+        if col::position(borrow items, items[i]) != expected {
+            return false;
+        }
+    }
+    return true;
+}
+
+pub fn try_insert<T>(borrow items: Set<T>, key: T, limit: i64) -> res::Result<Set<T>, col::InsertError> {
+    if limit < array_len(items) {
+        return res::Result::<Set<T>, col::InsertError>::Err { error: col::InsertError::InvalidLimit {} };
+    }
+    if key != key {
+        return res::Result::<Set<T>, col::InsertError>::Err { error: col::InsertError::InvalidKey {} };
+    }
+    if contains(borrow items, key) {
+        return res::Result::<Set<T>, col::InsertError>::Ok { value: array_copy(items) };
+    }
+    if array_len(items) == limit {
+        return res::Result::<Set<T>, col::InsertError>::Err { error: col::InsertError::Full {} };
+    }
+    return res::Result::<Set<T>, col::InsertError>::Ok { value: array_append(items, key) };
+}
+
+pub fn remove<T>(borrow items: Set<T>, key: T) -> Set<T> {
+    opt::Option::<i64>::Some { value: i } = col::position(borrow items, key) else {
+        return array_copy(items);
+    };
+    return col::without_at(borrow items, i);
+}

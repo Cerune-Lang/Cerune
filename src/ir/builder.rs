@@ -938,8 +938,13 @@ impl<'a> Builder<'a> {
                 let semantic::Type::DynamicArray { element } = &ty else {
                     unreachable!()
                 };
+                let source = self.build_expr(&arguments[0], None, bindings)?;
+                let range = self
+                    .window_for(&source)
+                    .map(|window| self.window_bounds(window, expr.span));
                 ExprKind::ArrayAppend {
-                    source: Box::new(self.build_expr(&arguments[0], None, bindings)?),
+                    source: Box::new(source),
+                    range,
                     item: Box::new(self.build_expr(
                         &arguments[1],
                         Some(*element.clone()),

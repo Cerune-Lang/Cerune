@@ -26,7 +26,7 @@ The [dynamic array tests](../../tests/dynamic_arrays.rs) compare results, failur
 | `array_copy_range(values, start, end)` | Copy the half-open range `[start, end)` into a new `[T]` |
 | `array_empty::<T>()` | Create a `[T]` with length and capacity zero using only the element type |
 | `array_repeat::<T>(value, count)` | Evaluate value once and create count independent copies |
-| `array_append(values, item)` | Return an independent `[T]` containing the fixed or dynamic array’s elements followed by one item of the same type |
+| `array_append(values, item)` | Return an independent `[T]` with the elements of a fixed array, a dynamic array or a borrowed parameter (development), followed by one item of the same type |
 | `array_len(values)` | Return a fixed or dynamic array's element count as i64 |
 | `values[index]` | Read through an i64 index; a mut array binding permits element updates |
 
@@ -109,6 +109,8 @@ For `array_copy_range`, evaluate target, start, and end once from left to right.
 A negative start value does not skip evaluating end if the start expression itself succeeded. A failure in end therefore precedes a range diagnostic. Empty ranges at the beginning or end are valid and allocate no result element storage.
 
 `array_append` evaluates the array and then the item once each. It checks the result length, allocates storage, copies the existing elements in order and copies the new item last. Nested arrays are independent. In `values = array_append(values, item);`, assignment takes place after the result is ready. An array budget failure during copying points to the append expression.
+
+In the development build, when `values` is a [borrowed parameter](slice-parameters.en.md), `array_append(values, item)` allocates one result slot per element of the range plus one. It copies from the start of the range and places `item` in the final slot. Nested arrays also need storage for their elements.
 
 `array_empty::<T>()` creates an empty array given only the element type `T`. `array_repeat::<T>(value, count)` takes a `value` of type `T` and an `i64` count. It builds the array in the following order.
 

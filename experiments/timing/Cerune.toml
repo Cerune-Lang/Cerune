@@ -69,3 +69,7 @@ entry = "fifo_notifications.ceru"
 [targets.parcel-totals]
 kind = "application"
 entry = "parcel_totals.ceru"
+
+[targets.stock-lookup]
+kind = "application"
+entry = "stock_lookup.ceru"

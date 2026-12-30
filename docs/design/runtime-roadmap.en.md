@@ -24,11 +24,12 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Check a value | `test` | [Check a midpoint](../../examples/modules/checks.ceru) and report a missed tolerance. |
 | Call C functions | `ffi` | Select a [registration](c-ffi.en.md) by name and inspect status, progress and cleanup. |
 | Keep equal names in source order | `string::order`, `collections::sort` | [Sort indices by name](../../examples/symbol_order.ceru) and read line numbers from the original array. |
-| Find a symbol in a shop name | `string::scalars` | Find the byte offsets before and after [the moon](../../examples/scalar_positions.ceru) and read the matching bytes from the original text. |
+| Find a symbol in a shop name (v0.14.0 development) | `string::scalars` | Find the byte offsets before and after [the moon](../../examples/scalar_positions.ceru) and read the matching bytes from the original text. |
 | Deliver in arrival order | `collections::fifo` | Reuse [two slots](../../examples/packet_fifo.ceru). When both are full, deliver the oldest packet and retry. |
 | Split text | `string::split` | [Count bytes per field](../../examples/split_fields.ceru), including empty fields between adjacent separators and after a trailing separator. |
 | Select rows and edit text | `collections::select`, `string::edit` | Keep [matching row indices](../../examples/matching_rows.ceru) and clear the selection when the query is empty. |
 | Total weights and find matching parcels (v0.14.0 development) | `collections::transform` | Compute the [weight of each batch](../../examples/parcel_totals.ceru) with `map` and add the weights to the crate weight with `fold`. Use `filter` to list [parcels over 500 g](../../examples/parcel_limits.ceru) and compare how many parcels `any` and `all` check. |
+| [Total stock movements by warehouse](collection-map-set.en.md) (v0.14.0 development) | `collections::map`, `collections::set` | Check the [inventory example](../../examples/inventory_map.ceru). Warehouse 11 has no records. Warehouse 12 has two with a net change of zero. |
 | Format integers | `num::format` | Combine a hexadecimal offset and a decimal byte count in [one line of output](../../examples/integer_format.ceru). |
 | Read values | `string`, `num`, `num::range`, `num::float` | [Validate a borrowed UTF-8 range](strings.en.md) and locate the first error. Count bytes and Unicode scalars, parse integers and floating-point values. |
 | Supply inputs | `io`, `env` | Distinguish [a line from EOF](line-input.en.md) and retrieve arguments. Direct Windows console input is unsupported. |
@@ -59,5 +60,7 @@ Source call site         → request four bytes → count or failure → cleanup
 Use [v0.10.0 tickets and cancellation](async-io.en.md) in Repolarium to change selection during a Git query. Route results to their original item so late replies preserve the new selection. TCP tests give each route its own local peer. Track external operation counts in [#104](https://github.com/Cerune-Lang/Cerune/issues/104).
 
 ## Evaluating standard library additions
+
+The [inventory lookup in v0.13.0](../../examples/lookup_field.ceru) finds rows with the requested warehouse ID and sums their changes. The [map example in the development build](../../examples/inventory_map.ceru) updates totals as goods arrive and leave. [Measurements with the same six records](../../experiments/timing/README.en.md#record-stock-changes-and-look-up-warehouses) compare the time to insert and look up records and the array space needed by each approach. To check only whether a warehouse has records, compare the ID column with a set.
 
 Clocks and pseudorandom generators can replay the same input sequence. The [local HTTPS tests](../../tests/tcp_client/tls.rs) also exercise certificate name mismatches and early disconnects. Start with usage and failure examples and exercise existing modules first. Track declarations, route support, permissions and persistent effects in [#342](https://github.com/Cerune-Lang/Cerune/issues/342). Use [#341](https://github.com/Cerune-Lang/Cerune/issues/341) to review recoverable outcomes and reasons to stop.

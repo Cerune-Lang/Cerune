@@ -39,9 +39,9 @@ Run `cerune run examples/lookup_field.ceru` from the repository root. The [inven
 | 11 | None | No | `(0, 0)` |
 | 12 | `2, -2` | Yes | `(2, 0)` |
 
-Both 11 and 12 have a net change of zero. The proposed **set** `Set<T>` could store each ID with records once. A **map** `Map<K, V>` could use the ID to look up the count and net change. Warehouse 11 would have no entry and warehouse 12 would have `(2, 0)`.
+Warehouses 11 and 12 both have a net change of zero. In the [development example](../../examples/inventory_map.ceru), a **set** `Set<T>` holds each recorded ID once and a **map** `Map<K, V>` stores the count and net change for each ID. Looking up 11 returns `None`. Looking up 12 returns `Some{value: (2, 0)}`.
 
-For occasional lookups, the sorted array already supports binary search. Frequent updates and repeated lookups make a good test for [standard collection APIs in #671](https://github.com/Cerune-Lang/Cerune/issues/671). Check duplicate updates, removal, iteration order, what remains when capacity runs out and whether copies stay independent. Compare storage, insertion time and lookup time with the array. For a hash table, test that equal keys hash alike and that distinct keys with the same hash keep their own entries.
+Sorted arrays support binary search. The development [map and set](collection-map-set.en.md) scan keys in insertion order using `==`. In the [six-record comparison](../../experiments/timing/README.en.md#record-stock-changes-and-look-up-warehouses), reading stored totals took less time and copying updates needed more array storage. A future hash table in [#671](https://github.com/Cerune-Lang/Cerune/issues/671) would need equal keys to hash alike and distinct keys to stay accessible when their hashes coincide.
 
 The Cerune compiler itself illustrates both uses. Its Rust code uses a map to [associate names with function IDs](../../src/semantic.rs) and a set to [detect repeated enum variants](../../src/sums.rs).
 

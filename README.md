@@ -225,6 +225,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | v0.13.0 | [名前を探す](examples/lookup_binding.ceru) | 関数に検索条件を渡し、借りた範囲の中で最後に一致した位置と値を返す |
 | v0.14.0 開発版 | [荷物を選ぶ](examples/parcel_limits.ceru)・[名前を探す](examples/symbol_lookup.ceru) | 判定関数を使い回し、検索する名前とレコードを比較する |
 | v0.14.0 開発版 | [字下げで書く](examples/formatting/blocks.ceru)・[点を動かす](examples/point_path.ceru)・[荷物を量る](examples/parcel_totals.ceru) | 波括弧と字下げ、関数呼出しとドット記法、ループと `map`・`fold` を比べる |
+| v0.14.0 開発版 | [在庫を調べる](examples/inventory_map.ceru) | [辞書と集合](docs/design/collection-map-set.ja.md)で記録がない倉庫と増減が 0 の倉庫を見分ける |
 
 ## サンプルと開発
 

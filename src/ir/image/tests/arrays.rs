@@ -227,6 +227,35 @@ fn append_needs_space_for_one_more_element() {
 }
 
 #[test]
+fn borrowed_append_counts_the_exact_checked_window() {
+    let (ir, vm) = images(
+        "fn add(borrow a:[i64])->[i64] { return array_append(a, 4); }
+         x: = array_copy([1,2,3]);
+         print(add(borrow x[1 .. 3]));",
+    );
+    // Both bounds have the right type. Reading the end twice would turn
+    // a nonempty slice into an empty one even after a valid range check.
+    let count = "/functions/3/body/11/op/bind/value/op/binary";
+    let read = ir.pointer(&format!("{count}/operands/0/op/read")).unwrap();
+    reject_edits(
+        &ir,
+        &[
+            (&format!("{count}/operands/1/op/read"), read.clone()),
+            (&format!("{count}/operator"), json!("add")),
+        ],
+    );
+    let steps = "/functions/3/body/instructions";
+    let load = vm.pointer(&format!("{steps}/29/op/load")).unwrap();
+    reject_edits(
+        &vm,
+        &[
+            (&format!("{steps}/30/op/load"), load.clone()),
+            (&format!("{steps}/31/op/binary/operator"), json!("add")),
+        ],
+    );
+}
+
+#[test]
 fn unfinished_array_cannot_be_its_own_copy_source() {
     let (a, b) = images("a:[i64]=array_copy([1,2]);b:=array_append(a,3);print(b[2]);");
     let ops = a["functions"][1]["body"].as_array().unwrap();

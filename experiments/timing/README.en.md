@@ -467,3 +467,34 @@ cerune build native experiments/timing/parcel_totals.ceru --target x86_64-pc-win
 | Native | 16.05 µs | 50.05 µs |
 
 For this input, the loop computed the total faster with one pass over the three batches and a zero-byte dynamic array budget. Saving the weights takes three conversion calls and three addition calls per shipment. While `map` returns its result, the three `i64` values occupy 24 bytes and their copy occupies another 24, for a total of 48 bytes. The times include reserving and copying this storage.
+
+## Record stock changes and look up warehouses
+
+The [measurement](stock_lookup.ceru) uses the six rows from the [stock example](../../examples/lookup_field.ceru), already sorted by warehouse number. It looks up warehouses 4, 10, 11 and 12 in that order and checks the answers against `[true, true, false, true]` every time. The `rows` and `map` cases also check counts and net changes. Warehouse 11 has no records. The two movements for warehouse 12 add up to zero.
+
+Run the development build from the repository root.
+
+```sh
+cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --target stock-lookup
+cerune run-vm experiments/timing/stock_lookup.ceru
+cerune run-vm experiments/timing/stock_lookup.ceru --array-heap-limit 288 --clock-samples-ns 0,3,8 -- map
+```
+
+With no arguments, the program warms up each method three times and takes ten samples, reversing the order on each round. Each line gives two arrays in nanoseconds, first for recording six rows and then for looking up four warehouses. Both arrays follow the row order in the table. Input preparation, verification and printing happen outside the timed intervals.
+
+We used a debug build of the development VM on a Ryzen 9 5950X running Windows x64. Each time is the median of ten samples.
+
+| Argument | How the method records and finds data | Six writes (ms) | Four queries (ms) | Minimum dynamic array limit (bytes) |
+| --- | --- | ---: | ---: | ---: |
+| `rows` | Append IDs and changes to two columns and sum the range found by `equal_range` | 0.243 | 1.332 | 96 |
+| `map` | Update counts and totals in a `Map` and read them with `get` | 2.826 | 0.700 | 288 |
+| `ids` | Append IDs and check the position returned by `lower_bound` | 0.159 | 0.645 | 48 |
+| `set` | Add IDs to a `Set` and check membership with `contains` | 1.718 | 0.665 | 96 |
+
+All four methods start with fresh storage and process the six rows in order. The arrays reserve six slots per column and use the sorted input for binary search. To see how borrowing the original fixed arrays works with a zero-byte dynamic array budget, run `cerune run-vm examples/lookup_field.ceru --array-heap-limit 0`.
+
+The `rows` case sums the changes at lookup time. The `map` case updates the total on each insertion. In this build, `Map` and `Set` search from the start. Both cases set a limit of six distinct IDs and verify after timing that three remain.
+
+The last command runs `map` alone. The clock readings 0, 3 and 8 produce `[3, 5]`. The last column shows the smallest `--array-heap-limit` that lets each method run on its own. This counts dynamic array elements held at the same time, including reserved slots and temporary copies. Reducing each limit by one byte stops execution with `allocation-limit-exceeded`.
+
+For example, during the last update to warehouse 12, a `map` with three entries takes 72 bytes. The previous map, the result of `try_insert`, the `next` value extracted from `Ok`, and the destination of `stock = next` briefly coexist, bringing the total to 288 bytes.

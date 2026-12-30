@@ -4,7 +4,7 @@
 
 このディレクトリ直下の `.ceru` は、単独で実行できる例です。[Cerune をインストール](../docs/getting-started.ja.md)したら、リポジトリのルートで `cerune run examples/hello.ceru` を実行してみましょう。`42` と表示されます。
 
-[v0.13.0 の配布版](https://github.com/Cerune-Lang/Cerune/tree/v0.13.0/examples)を使う場合は、同じ版の作例を選んでください。`master` では [空席を探す](formatting/blocks.ceru)、[点を動かす](point_path.ceru)、[荷物を量る](parcel_totals.ceru)、[パケット番号を桁ぞろえする](packet_log.ceru)例を追加しました。Rust と Cargo を用意し、`cargo run --locked --bin cerune -- run examples/point_path.ceru` で v0.14.0 開発版を試せます。
+[v0.13.0 の配布版](https://github.com/Cerune-Lang/Cerune/tree/v0.13.0/examples)を使う場合は、同じ版の作例を選んでください。`master` では [空席を探す](formatting/blocks.ceru)、[点を動かす](point_path.ceru)、[荷物を量る](parcel_totals.ceru)、[在庫を調べる](inventory_map.ceru)、[パケット番号を桁ぞろえする](packet_log.ceru)例を追加しました。Rust と Cargo を用意し、`cargo run --locked --bin cerune -- run examples/point_path.ceru` で v0.14.0 開発版を試せます。
 
 | 場所 | 内容 |
 | --- | --- |
@@ -276,6 +276,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [symbol_order.ceru](symbol_order.ceru) | 名前順に添字をたどり、同じ名前の行番号を出現順に表示する |
 | [packet_fifo.ceru](packet_fifo.ceru) | 送信待ちの 2 枠が埋まったら、先頭を届けてから同じパケットを再登録する |
 | [lookup_field.ceru](lookup_field.ceru) | 読点で区切った倉庫番号を読み、二分探索と全件走査で入出庫の集計を比べる |
+| [inventory_map.ceru](inventory_map.ceru) | [辞書と集合](../docs/design/collection-map-set.ja.md)に入出庫順で登録し、記録がない倉庫と増減が 0 の倉庫を見分ける（開発版） |
 | [lookup_binding.ceru](lookup_binding.ceru) | 同じ名前の変数を末尾から探し、位置と格納先の番号を返す |
 | [sample_window.ceru](sample_window.ceru) | 配列の一部を借りて合計・位置を調べ、初期値から数列を再現する |
 | [path_record.ceru](path_record.ceru) | NULを探し、UTF-8文字列を切り出してファイル名と拡張子を読む |

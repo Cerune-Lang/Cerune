@@ -29,8 +29,21 @@ Run the [range example](../../examples/dynamic_arrays/slice_argument.ceru) to se
 | `values[i]`, `array_len(values)` | Index zero selects the first element in the range. Reading `values[2]` from a two-element slice stops at the index expression even if the backing array has more elements. |
 | `borrow values[a .. b]` | Forward part of the received range, with both bounds relative to that range. |
 | `array_copy(values)`, `array_copy_range(values, a, b)` | Create an array that owns the selected elements. The caller can store it in a variable or field or return it. |
+| `array_append(values, item)` (development) | Return a new array containing the borrowed range followed by one item. An empty range gives `[item]`. |
 
 The borrow starts when the caller selects the source and lasts through the call. The type checker identifies a write to that array in a bound or a later argument. Several arguments may read the same array. Earlier arguments retain their side effects, and the caller can reassign the array after the function returns.
+
+### Appending to a borrowed range (v0.14.0 development build)
+
+```cerune
+fn extend(borrow values: [i64], item: i64) -> [i64] {
+    return array_append(values, item);
+}
+data: = array_copy([90, 10, 20, 30, 99]);
+print(extend(borrow data[2 .. 4], 40));
+```
+
+The result is `[20, 30, 40]`. The original five items and the three result items coexist, so they need `(5 + 3) × 8 = 64` bytes of dynamic array storage. With `--array-heap-limit 63` execution stops at `array_append`. The [regression tests](../../tests/dynamic_arrays.rs) also cover narrowing a borrowed range and appending nested arrays.
 
 ### Search only the active routes (v0.14.0 development build)
 

@@ -4,14 +4,17 @@
 
 The compiler bundles the standard module sources. For example, `import "std:io" as io;` makes `io::read_line(4096)` available to read a line of up to 4096 bytes. `print` and `flush` are built-in statements.
 
-The compiler recognizes these exact import names.
+Use these names in `import` declarations. Modules added since the v0.13.0 release are marked “v0.14.0 development”.
 
 | Task | Module |
 | --- | --- |
 | Lines and arguments | `std:io`, `std:env` |
 | [Numeric limits, math constants, fixed units and ASCII](../reference/language.en.md#standard-module-constants) | `std:num::limits`, `std:num::float::limits`, `std:math::constants`, `std:time::units`, `std:bytes::units`, `std:ascii` |
-| Numbers, strings and bytes | `std:num`, `std:num::range`, `std:num::float`, [`std:num::format`](standard-library.en.md#formatting-integers), `std:string`, `std:string::order`, [`std:string::scalars`](standard-library.en.md#reading-one-scalar-at-a-byte-offset), `std:string::split`, `std:string::edit`, `std:bytes` |
-| Collections, math and pseudorandom sequences | `std:collections`, [`std:collections::fifo`](standard-library.en.md#reusing-slots-in-a-queue), `std:collections::ordered`, `std:collections::search`, `std:collections::select`, `std:collections::sort`, [`std:collections::transform`](collection-transform.en.md), `std:math`, `std:random` |
+| Numbers, strings and bytes | `std:num`, `std:num::range`, `std:num::float`, [`std:num::format`](standard-library.en.md#formatting-integers), `std:string`, `std:string::order`, `std:string::split`, `std:string::edit`, `std:bytes` |
+| Collections, math and pseudorandom sequences | `std:collections`, [`std:collections::fifo`](standard-library.en.md#reusing-slots-in-a-queue), `std:collections::ordered`, `std:collections::search`, `std:collections::select`, `std:collections::sort`, `std:math`, `std:random` |
+| Read Unicode scalars (v0.14.0 development) | [`std:string::scalars`](standard-library.en.md#reading-one-scalar-at-a-byte-offset) |
+| Transform and summarize arrays (v0.14.0 development) | [`std:collections::transform`](collection-transform.en.md) |
+| [Maps and sets](collection-map-set.en.md) (v0.14.0 development) | [`std:collections::map`](../../src/standard/collections_map.ceru), [`std:collections::set`](../../src/standard/collections_set.ceru) |
 | Path strings | `std:path` |
 | Values and failures | `std:option`, `std:result`, `std:runtime` |
 | Files | `std:fs`, `std:fs::bytes` |
@@ -66,10 +69,20 @@ index in this window         0    1    2    3       → first 12 at position 1
 | [`collections::get`](../../src/standard/collections.ceru) | Return the item as `Option<T>`. Negative indices and positions past the last element give `None` |
 | `collections::position` | First match by `==`, as `Option<i64>` |
 | `collections::lower_bound` | First position whose integer value is at least the requested value, or the length if all are smaller, including zero for an empty input. Supply a sequence in ascending order |
+| `collections::without_at` (v0.14.0 development) | Return an array omitting the element at the given index and preserving the order of the rest. An out-of-range index gives a copy of all elements |
 
 For a `borrow` argument the compiler uses the original element type. Index evaluation, range checks and the actual call follow the same order as with explicit type arguments. An item returned from `get` follows ordinary copy rules.
 
 The [parcel example](collection-transform.en.md) passes a function that weighs each batch to `map`, then passes the crate weight and an addition function to `fold`.
+
+### Look up stock movements by warehouse ID
+
+The [inventory lookup in v0.13.0](../../examples/lookup_field.ceru) uses `equal_range` to find matching rows in a sorted column of warehouse IDs. With the v0.14.0 development build, use `cerune run examples/inventory_map.ceru` to read [the same six records](../../examples/inventory_map.ceru) in the order the movements took place.
+
+- Import `std:collections::set` as `set` and record the warehouse IDs in the set `seen`. It lists the IDs in order of first appearance, `[10, 4, 12]`. The call `set::contains(borrow seen, 11u64)` returns `false`.
+- Import `std:collections::map` as `dict` and store each warehouse's row count and net change in the map `stock`. The call `dict::get(borrow stock, 11u64)` returns `None`. Looking up warehouse 12, which received two units and shipped two, gives `Some{value: (2, 0)}`.
+
+Start with `empty` for both [maps and sets](collection-map-set.en.md). On success, `try_insert` returns `Ok` containing the updated map or set. On failure, `Err` holds an `InsertError` from `std:collections`. The `remove` function returns a copy without the requested ID. You can still read the original.
 
 ### Replay a sequence
 

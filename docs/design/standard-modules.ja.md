@@ -4,14 +4,17 @@
 
 標準モジュールのソースはコンパイラに同梱しています。たとえば `import "std:io" as io;` と書くと、`io::read_line(4096)` で最大 4096 バイトの行を読めます。`print` と `flush` は組込み文です。
 
-次の名前を `import` に指定できます。
+表のモジュール名を `import` に指定します。v0.13.0 の公開後に加わったモジュールには「v0.14.0 開発版」と記しています。
 
 | 用途 | モジュール |
 | --- | --- |
 | 行入力・起動引数 | `std:io`・`std:env` |
 | [数値の範囲・数学定数・固定単位・ASCII](../reference/language.ja.md#標準モジュールの定数) | `std:num::limits`・`std:num::float::limits`・`std:math::constants`・`std:time::units`・`std:bytes::units`・`std:ascii` |
-| 数値・文字列・バイト列 | `std:num`・`std:num::range`・`std:num::float`・[`std:num::format`](standard-library.ja.md#整数を文字列にする)・`std:string`・`std:string::order`・[`std:string::scalars`](standard-library.ja.md#utf-8-の位置から一つ読む)・`std:string::split`・`std:string::edit`・`std:bytes` |
-| 配列・数値計算・疑似乱数 | `std:collections`・[`std:collections::fifo`](standard-library.ja.md#配列の空いた位置を順に使う)・`std:collections::ordered`・`std:collections::search`・`std:collections::select`・`std:collections::sort`・[`std:collections::transform`](collection-transform.ja.md)・`std:math`・`std:random` |
+| 数値・文字列・バイト列 | `std:num`・`std:num::range`・`std:num::float`・[`std:num::format`](standard-library.ja.md#整数を文字列にする)・`std:string`・`std:string::order`・`std:string::split`・`std:string::edit`・`std:bytes` |
+| 配列・数値計算・疑似乱数 | `std:collections`・[`std:collections::fifo`](standard-library.ja.md#配列の空いた位置を順に使う)・`std:collections::ordered`・`std:collections::search`・`std:collections::select`・`std:collections::sort`・`std:math`・`std:random` |
+| Unicode スカラー値を順に読む（v0.14.0 開発版） | [`std:string::scalars`](standard-library.ja.md#utf-8-の位置から一つ読む) |
+| 配列を変換・集計する（v0.14.0 開発版） | [`std:collections::transform`](collection-transform.ja.md) |
+| [辞書と集合](collection-map-set.ja.md)（v0.14.0 開発版） | [`std:collections::map`](../../src/standard/collections_map.ceru)・[`std:collections::set`](../../src/standard/collections_set.ceru) |
 | パスの文字列操作 | `std:path` |
 | 値と失敗の扱い | `std:option`・`std:result`・`std:runtime` |
 | ファイル | `std:fs`・`std:fs::bytes` |
@@ -66,10 +69,20 @@ borrow samples[1 .. 5]      10   12   12   25       → sum = 59
 | [`collections::get`](../../src/standard/collections.ceru) | 借りた範囲内の値を `Option<T>` で返す。負の位置や末尾以降なら `None` |
 | `collections::position` | `==` で最初に一致した位置を `Option<i64>` で返す |
 | `collections::lower_bound` | 昇順の整数列で、指定値以上の最初の位置を返す。全部小さければ長さ、空なら 0。呼出し前に昇順に揃える |
+| `collections::without_at`（v0.14.0 開発版） | 指定した添字の要素を取り除き、残りを元の順に並べた配列を返す。添字が範囲外なら全要素をコピーする |
 
 配列を `borrow` で渡すと、型の推論には元の要素型を使います。添字の計算、範囲の検査、関数呼出しの順は明示指定と同じです。`get` から返った値には通常のコピー規則が適用されます。
 
 [荷物の重さを求めて合計する例](collection-transform.ja.md)では `map` に各組の重さを求める関数を渡し、`fold` に外箱の重さと足し算の関数を渡します。
+
+### 倉庫番号で入出庫を調べる
+
+公開版 v0.13.0 の[在庫検索](../../examples/lookup_field.ceru)は、昇順の倉庫番号から `equal_range` で一致する行を探します。v0.14.0 開発版で `cerune run examples/inventory_map.ceru` を実行すると、[同じ 6 件](../../examples/inventory_map.ceru)を入出庫の順に読みます。
+
+- `std:collections::set` を `set` として読み込み、集合 `seen` に倉庫番号を登録します。最初に登場した順に `[10, 4, 12]` が残ります。`set::contains(borrow seen, 11u64)` は `false` です。
+- `std:collections::map` を `dict` として読み込み、辞書 `stock` に番号ごとの件数と増減の合計を保存します。`dict::get(borrow stock, 11u64)` は `None`、2 個入庫して 2 個出庫した 12 番は `Some{value: (2, 0)}` です。
+
+[辞書と集合](collection-map-set.ja.md)はどちらも `empty` で作ります。`try_insert` が成功すると `Ok` に更新後の辞書や集合が入り、失敗すると `Err` に `std:collections` の `InsertError` が入ります。`remove` は指定した番号を取り除いた結果を返し、元の値も引き続き読めます。
 
 ### 同じ数列を再生する
 

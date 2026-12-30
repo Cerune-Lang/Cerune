@@ -48,6 +48,14 @@ fn released_images_follow_bundled_standard_sources() {
         b"cerune 0.13.0\n"
     );
 
+    let collections = r#"import "std:collections" as col;
+ids: [i64; 3] = [10, 4, 12];
+print(col::get(borrow ids, 2));"#;
+    // v0.13.0 filled the inactive array by taking an empty range of one record.
+    let rows = "type Point { id: i64, flag: bool }
+enum Maybe { None, Some { values: [Point] } }
+x: Maybe = Maybe::None {};
+print(x);";
     let select = r#"import "std:collections::select" as select;
 fn positive(n: i64) -> bool { return n > 0; }
 values: = [-1, 2, 5];
@@ -62,6 +70,8 @@ print(ord::equal_range(borrow keys, 10i64));"#;
     let control = r#"import "std:option" as opt; print(opt::Option::<i64>::Some { value: 3 });"#;
     let array = "a: = array_repeat::<i64>(0, 0); print(array_append(a, 5)); print(a);";
     for (source, expected, changed) in [
+        (collections, "Some{value: 12}\n", Some("std:collections")),
+        (rows, "None{}\n", None),
         (select, "[1, 2]\n", Some("std:collections::select")),
         (ordered, "(0, 2)\n", Some("std:collections::ordered")),
         (text, "[]\n", Some("std:string")),

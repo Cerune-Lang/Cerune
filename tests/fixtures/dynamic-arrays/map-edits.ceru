@@ -1,0 +1,37 @@
+import "std:collections" as col;
+import "std:collections::map" as dict;
+import "std:collections::set" as set;
+import "std:result" as res;
+
+type Table = dict::Map<string, i64>;
+type Names = set::Set<string>;
+type Update = res::Result<Table, col::InsertError>;
+type Add = res::Result<Names, col::InsertError>;
+
+fn main() -> void {
+    mut table: Table = dict::empty::<string, i64>();
+    mut names: Names = set::empty::<string>();
+    keys: = ["空", "海", "月", "空"];
+    for (i: i64, key: string in borrow keys) {
+        Update::Ok { value: updated } = dict::try_insert(borrow table, key, i, 3) else {
+            return;
+        };
+        Add::Ok { value: added } = set::try_insert(borrow names, key, 3) else {
+            return;
+        };
+        table = updated;
+        names = added;
+    }
+    saved: = table;
+    all: = names;
+    print(dict::try_insert(borrow table, "風", 4, 3));
+    print(set::try_insert(borrow names, "風", 3));
+    table = dict::remove(borrow table, "海");
+    names = set::remove(borrow names, "海");
+    print(dict::get(borrow table, "海"));
+    print(set::contains(borrow names, "海"));
+    print(dict::try_insert(borrow table, "海", 4, 3));
+    print(set::try_insert(borrow names, "海", 3));
+    print(dict::remove(borrow saved, "風"));
+    print(set::remove(borrow all, "風"));
+}

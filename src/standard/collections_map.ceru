@@ -1,0 +1,67 @@
+import "std:collections" as col;
+import "std:option" as opt;
+import "std:result" as res;
+
+pub type Entry<K, V> {
+    key: K,
+    value: V
+}
+pub type Map<K, V> = [Entry<K, V>];
+
+pub fn empty<K, V>() -> Map<K, V> {
+    return array_empty::<Entry<K, V>>();
+}
+
+pub fn position<K, V>(borrow items: Map<K, V>, key: K) -> opt::Option<i64> {
+    for (mut i: i64 = 0; i < array_len(items); i = i + 1) {
+        if items[i].key == key {
+            return opt::Option::<i64>::Some { value: i };
+        }
+    }
+    return opt::Option::<i64>::None {};
+}
+
+pub fn get<K, V>(borrow items: Map<K, V>, key: K) -> opt::Option<V> {
+    opt::Option::<i64>::Some { value: i } = position(borrow items, key) else {
+        return opt::Option::<V>::None {};
+    };
+    return opt::Option::<V>::Some { value: items[i].value };
+}
+
+// A raw array is a map when looking up each key leads back to its own row.
+pub fn is_valid<K, V>(borrow items: Map<K, V>) -> bool {
+    for (mut i: i64 = 0; i < array_len(items); i = i + 1) {
+        expected: = opt::Option::<i64>::Some { value: i };
+        if position(borrow items, items[i].key) != expected {
+            return false;
+        }
+    }
+    return true;
+}
+
+pub fn try_insert<K, V>(borrow items: Map<K, V>, key: K, value: V, limit: i64) -> res::Result<Map<K, V>, col::InsertError> {
+    if limit < array_len(items) {
+        return res::Result::<Map<K, V>, col::InsertError>::Err { error: col::InsertError::InvalidLimit {} };
+    }
+    // A key such as NaN could never be found again using ==.
+    if key != key {
+        return res::Result::<Map<K, V>, col::InsertError>::Err { error: col::InsertError::InvalidKey {} };
+    }
+    opt::Option::<i64>::Some { value: i } = position(borrow items, key) else {
+        if array_len(items) == limit {
+            return res::Result::<Map<K, V>, col::InsertError>::Err { error: col::InsertError::Full {} };
+        }
+        return res::Result::<Map<K, V>, col::InsertError>::Ok { value: array_append(items, Entry::<K, V> { key: key, value: value }) };
+    };
+    // Keep the original key, including the sign of a floating-point zero.
+    mut next: Map<K, V> = array_copy(items);
+    next[i] = Entry::<K, V> { key: items[i].key, value: value };
+    return res::Result::<Map<K, V>, col::InsertError>::Ok { value: next };
+}
+
+pub fn remove<K, V>(borrow items: Map<K, V>, key: K) -> Map<K, V> {
+    opt::Option::<i64>::Some { value: i } = position(borrow items, key) else {
+        return array_copy(items);
+    };
+    return col::without_at(borrow items, i);
+}

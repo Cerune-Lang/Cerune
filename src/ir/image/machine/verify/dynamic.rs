@@ -84,6 +84,25 @@ fn allocation(
             Op::I64(1),
             Op::Add(Scalar::I64),
         ] if a == c => (pc - 3, *c, true),
+        // The slice length must use both operands of the preceding check,
+        // in reverse order. Protect the check itself from incoming jumps.
+        [
+            prefix @ ..,
+            Op::DynamicLength(_) | Op::I64(0..),
+            Op::Load(start),
+            Op::Load(end),
+            Op::RangeCheck,
+            Op::Load(hi),
+            Op::Load(lo),
+            Op::Binary {
+                operator: BinaryOp::Subtract,
+                ty: Scalar::I64,
+            },
+            Op::Store(a),
+            Op::Load(c),
+            Op::I64(1),
+            Op::Add(Scalar::I64),
+        ] if a == c && hi == end && lo == start => (prefix.len(), *c, true),
         _ => return Err("invalid VM array count"),
     };
     let [

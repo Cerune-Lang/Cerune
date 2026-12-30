@@ -1,0 +1,44 @@
+import "std:collections" as col;
+import "std:collections::map" as dict;
+import "std:collections::set" as set;
+import "std:option" as opt;
+import "std:result" as res;
+
+type Stock = dict::Map<u64, (i64, i64)>;
+type Warehouses = set::Set<u64>;
+type Inventory = res::Result<(Stock, Warehouses), col::InsertError>;
+
+// The same deliveries as lookup_field.ceru, here in order of arrival.
+fn collect(limit: i64) -> Inventory {
+    ids: [u64; 6] = [10, 4, 12, 10, 12, 10];
+    changes: [i64; 6] = [4, 1, 2, -3, -2, 8];
+    mut stock: Stock = dict::empty::<u64, (i64, i64)>();
+    mut seen: Warehouses = set::empty::<u64>();
+    for (i: i64, id: u64 in borrow ids) {
+        (rows, net): = match dict::get(borrow stock, id) {
+            opt::Option::<(i64, i64)>::Some { value: totals } => totals,
+            opt::Option::<(i64, i64)>::None {} => (0, 0),
+        };
+        next: Stock = dict::try_insert(borrow stock, id, (rows + 1, net + changes[i]), limit)?;
+        keys: Warehouses = set::try_insert(borrow seen, id, limit)?;
+        stock = next;
+        seen = keys;
+    }
+    return Inventory::Ok { value: (stock, seen) };
+}
+
+fn main() -> void {
+    match collect(3) {
+        Inventory::Ok { value: inventory } => {
+            (stock, seen): = inventory;
+            print(seen);
+            queries: [u64; 3] = [10, 11, 12];
+            for (id: u64 in borrow queries) {
+                print((id, set::contains(borrow seen, id), dict::get(borrow stock, id)));
+            }
+        },
+        Inventory::Err { error: reason } => {
+            print(reason);
+        },
+    }
+}

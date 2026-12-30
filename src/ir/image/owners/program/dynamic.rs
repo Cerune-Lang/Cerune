@@ -98,6 +98,19 @@ pub(super) fn check(
     Ok(())
 }
 
+// A borrowed window contributes exactly the checked end minus the checked
+// start. An unrelated subtraction does not establish a nonnegative count.
+fn checked_window_count(prefix: &[Statement], size: &Expr) -> bool {
+    let Some(S::ArrayRangeCheck { length, start, end }) = prefix.last().map(|s| &s.kind) else {
+        return false;
+    };
+    matches!(length.kind, E::ArrayLength { .. } | E::Integer(0..))
+        && variable(start).is_some()
+        && variable(end).is_some()
+        && matches!(&size.kind, E::Binary { op: BinaryOp::Subtract, left, right }
+            if variable(left) == variable(end) && variable(right) == variable(start))
+}
+
 fn sequences(body: &[Statement], remaining: &mut Remaining<'_>) -> Check {
     let mut covered = 0;
     for (i, s) in body.iter().enumerate() {
@@ -149,7 +162,9 @@ fn sequences(body: &[Statement], remaining: &mut Remaining<'_>) -> Check {
         };
         let append = arithmetic(length, BinaryOp::Add, *count, 1);
         if append {
-            if !matches!(size.kind, E::ArrayLength { .. } | E::Integer(0..)) {
+            if !matches!(size.kind, E::ArrayLength { .. } | E::Integer(0..))
+                && !checked_window_count(&body[..i - 1], size)
+            {
                 return Err("invalid append count");
             }
         } else if variable(length) != Some(count.0) {

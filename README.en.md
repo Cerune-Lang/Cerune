@@ -225,6 +225,7 @@ From the repository root, use `cerune run FILE` for the release or `cargo run --
 | v0.13.0 | [Look up a name](examples/lookup_binding.ceru) | Pass a predicate to find the last matching position and value within a borrowed slice |
 | v0.14.0 development | [Select parcels](examples/parcel_limits.ceru), [look up a name](examples/symbol_lookup.ceru) | Reuse a predicate and compare a search string with a record |
 | v0.14.0 development | [Use indentation](examples/formatting/blocks.ceru), [move a point](examples/point_path.ceru), [weigh parcels](examples/parcel_totals.ceru) | Compare braces with indentation, nested calls with dot notation, and a loop with `map` and `fold` |
+| v0.14.0 development | [Look up stock changes](examples/inventory_map.ceru) | Use a [map and a set](docs/design/collection-map-set.en.md) to distinguish missing records from a net change of zero |
 
 ## Examples and Development
 
