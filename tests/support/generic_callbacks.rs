@@ -187,28 +187,111 @@ fn a_loop_and_a_predicate_find_the_same_readings_and_stop_at_the_same_item() {
         readings:[i64;5]=[17,19,23,20,26];
         print(search(borrow readings,18));
         print(search(borrow readings[1..5],22));
-        print(search(borrow readings,26));"#;
-    let expected = "17\n19\nSome{value: 1}\n19\n23\nSome{value: 1}\n17\n19\n23\n20\n26\nNone{}\n";
-    compare(&format!("{explicit}{calls}"), expected);
-    let src = format!("{callback}{calls}");
-    compare(&src, expected);
+        print(search(borrow readings,26));
+        print(search(borrow readings[2..2],0));"#;
+    // Each visited item prints once, including when tracing is disabled or truncated.
+    let expected = concat!(
+        "17\n19\nSome{value: 1}\n",
+        "19\n23\nSome{value: 1}\n",
+        "17\n19\n23\n20\n26\nNone{}\n",
+        "None{}\n",
+    );
+    for (implementation, condition) in [
+        (explicit, "value > limit"),
+        (callback, "invoke(matches, items[index])"),
+    ] {
+        let src = format!("{implementation}{calls}");
+        compare(&src, expected);
+        let module = cerune_lang::modules::from_source(&src).unwrap();
+        let ir = module.to_ir().unwrap();
+        let (result, trace) = ir_executor::run_with_trace(&ir, 256);
+        assert_eq!(result.unwrap(), expected);
+        assert_eq!(trace.incomplete(), None);
+        let decisions: Vec<_> = trace
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                Event::Branch { site, taken }
+                    if module.sources.slice(site.span) == Some(condition) =>
+                {
+                    Some(*taken)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            decisions,
+            [false, true, false, true, false, false, false, false, false]
+        );
+        if implementation == callback {
+            let site = src.find("fn [limit").unwrap();
+            let closure = ir
+                .function_definitions
+                .iter()
+                .find(|f| f.span.start() == site && f.lowering.is_none())
+                .expect("the callback keeps its source position after module resolution");
+            let count = trace
+                .events()
+                .iter()
+                .filter(|event| matches!(event, Event::Call { function, .. } if *function == closure.id))
+                .count();
+            assert_eq!(count, 2 + 2 + 5);
+        }
+        assert_eq!(ir_executor::run_with_trace(&ir, 1).0.unwrap(), expected);
+        check_search_replay(&ir, &module.sources, expected, trace.events());
+    }
+}
 
-    let ir = compile_to_ir(&src).unwrap();
-    let site = src.find("fn [limit").unwrap();
-    let closure = ir
-        .function_definitions
-        .iter()
-        .find(|f| f.span.start() == site && f.lowering.is_none())
-        .expect("the callback keeps its source position after module resolution");
-    let (result, trace) = ir_executor::run_with_trace(&ir, 4096);
-    assert_eq!(result.unwrap(), expected);
-    let count = trace
-        .events()
-        .iter()
-        .filter(|event| matches!(event, Event::Call { function, .. } if *function == closure.id))
-        .count();
-    assert_eq!(count, 2 + 2 + 5);
-    assert_eq!(ir_executor::run_with_trace(&ir, 1).0.unwrap(), expected);
+fn check_search_replay(
+    program: &cerune_lang::ir::Program,
+    sources: &cerune_lang::source::SourceMap,
+    expected: &str,
+    reference: &[cerune_lang::runtime::trace::Event],
+) {
+    use cerune_lang::{ir::image, ir_executor, runtime, vm};
+    #[cfg(not(any(windows, target_os = "linux")))]
+    use runtime::process::configuration::OsBackend as Backend;
+    #[cfg(target_os = "linux")]
+    use runtime::process::linux::Linux as Backend;
+    #[cfg(windows)]
+    use runtime::process::windows::Windows as Backend;
+
+    // search calls position_if, which calls the predicate.
+    let depth = std::num::NonZeroU32::new(3).unwrap();
+    let saved = image::save_ir_with_sources(program, sources, depth).unwrap();
+    let ir = image::load_ir(saved.as_slice()).unwrap();
+    assert_eq!(ir.call_depth_limit(), depth);
+    assert_eq!(ir_executor::run(ir.program()).unwrap(), expected);
+    let (output, trace) = ir_executor::run_with_trace(ir.program(), 256);
+    assert_eq!(output.unwrap(), expected);
+    assert_eq!(trace.incomplete(), None);
+    assert_eq!(trace.events(), reference);
+
+    let saved = image::save_vm_with_sources(program, sources, depth).unwrap();
+    let loaded = image::load_vm(saved.as_slice()).unwrap();
+    assert_eq!(loaded.call_depth_limit(), depth);
+    assert_eq!(
+        vm::run_with_call_limit(loaded.program(), depth).unwrap(),
+        expected
+    );
+    let mut stdout = runtime::output::Output::new(Vec::new());
+    let (result, trace) = cerune_lang::run_bytecode_connected::<_, _, _, Backend>(
+        loaded.program(),
+        &mut runtime::input::Input::<std::io::Empty>::unconfigured(),
+        &mut stdout,
+        &mut runtime::files::Files::<runtime::files::Directory>::unconfigured(),
+        &runtime::arguments::Arguments::unconfigured(),
+        None,
+        runtime::RunOptions {
+            call_depth_limit: depth,
+            trace_event_limit: Some(256),
+        },
+    );
+    result.unwrap();
+    assert_eq!(stdout.into_inner(), expected.as_bytes());
+    let trace = trace.unwrap();
+    assert_eq!(trace.incomplete(), None);
+    assert_eq!(trace.events(), reference);
 }
 
 #[test]
