@@ -1,4 +1,4 @@
-//! Compare generated integer checks with the operand slots used by the
+//! Compare generated checks with the operand slots used by the
 //! protected instruction. The saved instructions still perform every check.
 use super::super::super::{BinaryOp, IntegerType};
 use super::*;
@@ -19,7 +19,11 @@ fn binary(op: &Op) -> Option<(BinaryOp, Scalar)> {
 
 fn arithmetic(op: &Op) -> bool {
     use BinaryOp::*;
-    matches!(op, Op::Negate(Scalar::Integer(_)))
+    matches!(
+        op,
+        Op::Index(_) | Op::DynamicIndex(_) | Op::Negate(Scalar::Integer(_))
+    ) || matches!(op, Op::ConvertNumeric { from, to, mode }
+            if attempt::conversion_needs_check(*from, *to, *mode))
         || matches!(op, Op::ConvertInteger{from:Scalar::Integer(a),to:Scalar::Integer(b)}
             if a.minimum() < b.minimum() || a.maximum() > b.maximum())
         || matches!(
@@ -37,11 +41,47 @@ fn predicate(steps: &[Step], end: usize, expr: &Expr) -> Option<usize> {
     let pc = end.checked_sub(1)?;
     match &expr.kind {
         ExprKind::Variable { id, .. } if matches!(steps[pc].op,Op::Load(i) if i==id.0) => Some(pc),
+        ExprKind::ArrayLength { value }
+            if matches!(steps[pc].op,
+            Op::DynamicLength(dynamic) if (ValueType::Dynamic { dynamic }).ir() == value.ty) =>
+        {
+            predicate(steps, pc, value)
+        }
         ExprKind::Integer(value) => match steps[pc].op {
             Op::I64(n) if i128::from(n) == *value && expr.ty == Scalar::I64.ir() => Some(pc),
             Op::Integer(n) if n.value == *value && n.ty.ir() == expr.ty => Some(pc),
             _ => None,
         },
+        ExprKind::Float { text } => match steps[pc].op {
+            Op::F32Bits(n)
+                if expr.ty == Scalar::F32.ir() && n == text.parse::<f32>().ok()?.to_bits() =>
+            {
+                Some(pc)
+            }
+            Op::F64Bits(n)
+                if expr.ty == Scalar::F64.ir() && n == text.parse::<f64>().ok()?.to_bits() =>
+            {
+                Some(pc)
+            }
+            _ => None,
+        },
+        ExprKind::Unary {
+            op: crate::ir::UnaryOp::Negate,
+            value,
+        } if matches!(steps[pc].op, Op::Negate(ty) if ty.ir() == expr.ty) => {
+            predicate(steps, pc, value)
+        }
+        ExprKind::ConvertNumeric {
+            from,
+            to,
+            mode,
+            value,
+            ..
+        } if matches!(steps[pc].op, Op::ConvertNumeric { from: a, to: b, mode: m }
+                if a == Scalar::from(*from) && b == Scalar::from(*to) && m == *mode) =>
+        {
+            predicate(steps, pc, value)
+        }
         ExprKind::Binary { op, left, right }
             if binary(&steps[pc].op) == Some((*op, Scalar::from_ir(&left.ty).ok()?)) =>
         {
@@ -76,14 +116,15 @@ fn predicate(steps: &[Step], end: usize, expr: &Expr) -> Option<usize> {
     }
 }
 
-fn operand(body: &Body, pc: usize, ty: Scalar) -> Result<Parameter, &'static str> {
+fn operand(body: &Body, pc: usize, ty: impl Into<ValueType>) -> Result<Parameter, &'static str> {
+    let ty = ty.into();
     let Op::Load(slot) = body.instructions[pc].op else {
         return Err("missing VM checked operand");
     };
     if !body
         .slots
         .get(slot)
-        .is_some_and(|s| s.name == "$operand" && s.ty == ValueType::Scalar(ty) && !s.mutable)
+        .is_some_and(|s| s.name == "$operand" && s.ty == ty && !s.mutable)
     {
         return Err("invalid VM checked operand");
     }
@@ -98,17 +139,14 @@ fn operand(body: &Body, pc: usize, ty: Scalar) -> Result<Parameter, &'static str
 
 // Reject other operations that could raise a recoverable stop if a check were removed.
 fn unsupported(op: &Op) -> bool {
-    match *op {
+    matches!(
+        *op,
         Op::StringIndex
-        | Op::Index(_)
-        | Op::DynamicIndex(_)
-        | Op::IndexCheck
-        | Op::RangeCheck
-        | Op::CheckElement(_)
-        | Op::CheckPath { .. } => true,
-        Op::ConvertNumeric { from, to, mode } => attempt::conversion_needs_check(from, to, mode),
-        _ => false,
-    }
+            | Op::IndexCheck
+            | Op::RangeCheck
+            | Op::CheckElement(_)
+            | Op::CheckPath { .. }
+    )
 }
 
 pub(super) fn inspect(
@@ -158,6 +196,33 @@ pub(super) fn inspect(
                     aggregates::integer_conversion_checks(&x, *to, Span::empty(0)),
                 )
             }
+            Op::Index(_) | Op::DynamicIndex(_) => {
+                let ty = match steps[target].op {
+                    Op::Index(array) => ValueType::Array(array),
+                    Op::DynamicIndex(dynamic) => ValueType::Dynamic { dynamic },
+                    _ => unreachable!(),
+                };
+                let base = operand(body, target - 2, ty)?;
+                let index = operand(body, target - 1, Scalar::I64)?;
+                if base.id.0 >= index.id.0 {
+                    return Err("invalid protected VM index operands");
+                }
+                (
+                    target - 2,
+                    vec![aggregates::index_check(&base, &index, Span::empty(0))],
+                )
+            }
+            Op::ConvertNumeric {
+                from: from @ (Scalar::F32 | Scalar::F64),
+                to: Scalar::Integer(to),
+                mode,
+            } => {
+                let x = operand(body, target - 1, *from)?;
+                (
+                    target - 1,
+                    aggregates::float_integer_checks(&x, *to, *mode, Span::empty(0)),
+                )
+            }
             Op::Negate(ty) => {
                 let x = operand(body, target - 1, *ty)?;
                 let check = aggregates::negation_check(&x, Span::empty(0))
@@ -180,6 +245,8 @@ pub(super) fn inspect(
         if !same(&steps[first..target], span) || !verified.insert(target) {
             return Err("invalid VM arithmetic operand origin");
         }
+        let grouped = matches!(steps[target].op, Op::ConvertNumeric { .. });
+        let mut group_exit = None;
         let mut previous = None;
         let mut test = pc;
         for (condition, reason) in checks {
@@ -202,17 +269,32 @@ pub(super) fn inspect(
             }
             let mut start = predicate(
                 steps,
-                test.checked_sub(if mode.is_some() { 2 } else { 0 })
+                test.checked_sub(if mode.is_some() && !grouped { 2 } else { 0 })
                     .ok_or("missing VM stop mode")?,
                 &condition,
             )
-            .ok_or("invalid VM integer guard")?;
-            if let Some(flag) = mode {
+            .ok_or("invalid VM arithmetic guard")?;
+            if let Some(flag) = mode
+                && grouped
+                && previous.is_none()
+            {
+                start = start.checked_sub(2).ok_or("missing VM conversion mode")?;
+                let Op::CaptureCheck(to) = steps[start + 1].op else {
+                    return Err("missing VM conversion mode branch");
+                };
+                if !matches!(steps[start].op, Op::Load(i) if i == flag) {
+                    return Err("invalid VM conversion mode");
+                }
+                group_exit = Some(to);
+                checked.checks.insert(start + 1);
+            } else if let Some(flag) = mode
+                && !grouped
+            {
                 start = start.checked_sub(2).ok_or("missing VM stop mode")?;
                 if !matches!(steps[start].op,Op::Load(i) if i==flag)
                     || !matches!(steps[start+1].op,Op::AndThen(to) if to==test-1)
                 {
-                    return Err("invalid VM integer guard mode");
+                    return Err("invalid VM arithmetic guard mode");
                 }
             }
             if previous.is_some_and(|end| start != end) || !same(&steps[start..end], span) {
@@ -233,6 +315,9 @@ pub(super) fn inspect(
             previous = Some(end);
         }
         let last = previous.ok_or("missing VM arithmetic check")?;
+        if group_exit.is_some_and(|to| to != last) {
+            return Err("invalid VM conversion guard exit");
+        }
         if steps[last..first].iter().any(|s| {
             matches!(
                 s.op,
@@ -260,7 +345,7 @@ pub(super) fn inspect(
         .enumerate()
         .any(|(i, s)| arithmetic(&s.op) && !verified.contains(&i))
     {
-        return Err("missing VM integer guard");
+        return Err("missing VM arithmetic guard");
     }
     Ok(())
 }

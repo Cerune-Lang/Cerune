@@ -289,7 +289,7 @@ fn success(
     {
         return Err("invalid VM attempt success");
     }
-    checked.constructors.insert(n - 2);
+    checked.constructors.extend([n - 3, n - 2]);
     checked.returns.insert(n - 1);
     Ok(())
 }

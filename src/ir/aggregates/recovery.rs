@@ -11,8 +11,9 @@ mod calls;
 mod conditions;
 mod conversions;
 pub(in crate::ir) use arithmetic::integer_checks;
+pub(in crate::ir) use arrays::index_check;
 use calls::ProtectedCalls;
-pub(in crate::ir) use conversions::integer_conversion_checks;
+pub(in crate::ir) use conversions::{float_integer_checks, integer_conversion_checks};
 
 struct Capture<'a> {
     template: &'a Expr,

@@ -17,6 +17,7 @@ pub(in crate::ir::image) fn verify(
     records: &[records::Record],
     sources: Option<&SourceMap>,
     pending: HashSet<NodeId>,
+    literal_stops: &HashSet<NodeId>,
 ) -> Check {
     let functions = &program.function_definitions;
     let mut reads = HashMap::new();
@@ -38,6 +39,7 @@ pub(in crate::ir::image) fn verify(
     let copies = copies::Copies::inspect(program, records, layouts, pending)?;
     let frame = Frame {
         static_iteration,
+        literal_stops,
         copies: &copies,
         function: None,
         sources,
@@ -343,6 +345,7 @@ fn decode_range(
 
 struct Frame<'a> {
     static_iteration: bool,
+    literal_stops: &'a HashSet<NodeId>,
     copies: &'a copies::Copies,
     function: Option<&'a FunctionDefinition>,
     sources: Option<&'a SourceMap>,
@@ -387,7 +390,11 @@ impl Frame<'_> {
                 }
                 if self.managed(&e.ty) {
                     let count = fields.iter().filter(|f| self.managed(&f.value.ty)).count();
-                    state.record(base.is_some(), count)?;
+                    if self.literal_stops.contains(&e.id) {
+                        state.literal_stop()?;
+                    } else {
+                        state.record(base.is_some(), count)?;
+                    }
                 }
             }
             E::FieldAccess { base, .. } | E::Index { base, .. } => {

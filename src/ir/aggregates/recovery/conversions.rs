@@ -17,6 +17,22 @@ pub(in crate::ir) fn integer_conversion_checks(
     checks
 }
 
+// Use the same limits, signed-zero test and rounding rules in both image readers.
+pub(in crate::ir) fn float_integer_checks(
+    operand: &Parameter,
+    to: IntegerType,
+    mode: ConversionMode,
+    span: Span,
+) -> Vec<(Expr, FailureCode)> {
+    let mut checks = Vec::new();
+    let Ok(()) =
+        Lowerer::default().emit_float_integer_checks(operand, to, mode, span, |_, test, code| {
+            checks.push((test, code));
+            Ok::<_, std::convert::Infallible>(())
+        });
+    checks
+}
+
 impl Lowerer {
     // Compare in the source type. Emit each reachable bound and its failure
     // branch before assigning node IDs to the next comparison.
@@ -78,7 +94,9 @@ impl Lowerer {
                 self.guard_significand(input, bits, site, &active, &mut checks)?;
             }
             (_, N::Integer(ty)) => {
-                self.guard_float_to_integer(input, ty, mode, site, &active, &mut checks)?;
+                self.emit_float_integer_checks(input, ty, mode, span, |lowerer, test, code| {
+                    lowerer.return_if_failure(test, code, site, &active, &mut checks)
+                })?;
             }
             _ => {
                 let a = self.var(input, span);
@@ -191,26 +209,18 @@ impl Lowerer {
         Ok(())
     }
 
-    fn guard_float_to_integer(
+    fn emit_float_integer_checks<E>(
         &mut self,
         input: &Parameter,
         ty: IntegerType,
         mode: ConversionMode,
-        site: (NodeId, Span),
-        capture: &Capture<'_>,
-        checks: &mut Vec<Statement>,
-    ) -> Result<(), Diagnostic> {
-        let span = site.1;
+        span: Span,
+        mut emit: impl FnMut(&mut Self, Expr, FailureCode) -> Result<(), E>,
+    ) -> Result<(), E> {
         let from = builder::numeric_type(&input.ty);
         let to = NumericType::Integer(ty);
         let nonfinite = self.nonfinite(input, span);
-        self.return_if_failure(
-            nonfinite,
-            FailureCode::ConversionNotFinite,
-            site,
-            capture,
-            checks,
-        )?;
+        emit(self, nonfinite, FailureCode::ConversionNotFinite)?;
         if mode == ConversionMode::Exact {
             let zero = self.compare_float(input, BinaryOp::Equal, 0.0, span);
             let one = self.float_literal(&input.ty, 1.0, span);
@@ -219,25 +229,13 @@ impl Lowerer {
             let bound = self.float_literal(&input.ty, 0.0, span);
             let negative = self.binary(Type::Bool, BinaryOp::Less, reciprocal, bound, span);
             let signed_zero = self.combine_checks(LogicalOp::And, zero, negative, span);
-            self.return_if_failure(
-                signed_zero,
-                FailureCode::ConversionNegativeZero,
-                site,
-                capture,
-                checks,
-            )?;
+            emit(self, signed_zero, FailureCode::ConversionNegativeZero)?;
         }
         let [(lo, min), (hi, max)] = integer_limits(ty, from, mode);
         let low = self.compare_float(input, lo, min, span);
         let high = self.compare_float(input, hi, max, span);
         let outside = self.combine_checks(LogicalOp::Or, low, high, span);
-        self.return_if_failure(
-            outside,
-            FailureCode::ConversionOutOfRange,
-            site,
-            capture,
-            checks,
-        )?;
+        emit(self, outside, FailureCode::ConversionOutOfRange)?;
         if mode == ConversionMode::Exact {
             // In range, truncation of a finite float always produces an
             // integer exactly representable in the original float width.
@@ -269,13 +267,7 @@ impl Lowerer {
             );
             let x = self.var(input, span);
             let fractional = self.binary(Type::Bool, BinaryOp::NotEqual, back, x, span);
-            self.return_if_failure(
-                fractional,
-                FailureCode::ConversionInexact,
-                site,
-                capture,
-                checks,
-            )?;
+            emit(self, fractional, FailureCode::ConversionInexact)?;
         }
         Ok(())
     }
@@ -338,7 +330,20 @@ impl Lowerer {
 
     fn compare_float(&mut self, input: &Parameter, op: BinaryOp, n: f64, span: Span) -> Expr {
         let x = self.var(input, span);
-        let y = self.float_literal(&input.ty, n, span);
+        // Match source expressions: the sign is an operator, never part of a literal.
+        let magnitude = self.float_literal(&input.ty, n.abs(), span);
+        let y = if n.is_sign_negative() {
+            self.expr(
+                input.ty.clone(),
+                ExprKind::Unary {
+                    op: UnaryOp::Negate,
+                    value: Box::new(magnitude),
+                },
+                span,
+            )
+        } else {
+            magnitude
+        };
         self.binary(Type::Bool, op, x, y, span)
     }
 }

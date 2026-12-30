@@ -482,12 +482,70 @@ impl Context<'_> {
                     verify(check, code)?;
                 }
             }
+            E::ConvertNumeric {
+                from: crate::types::NumericType::F32 | crate::types::NumericType::F64,
+                to: crate::types::NumericType::Integer(to),
+                mode,
+                value: child,
+                ..
+            } if !mode.saturates() => {
+                let operand = parameter(child)?;
+                if operand.span != value.span {
+                    return Err("invalid float conversion operand origin");
+                }
+                let checks = aggregates::float_integer_checks(&operand, *to, *mode, value.span);
+                // A function shared by ordinary calls and attempt wraps the whole
+                // conversion in one conditional. Direct attempts check unconditionally.
+                if let Some(id) = self.mode {
+                    let Some(Statement {
+                        kind:
+                            S::If {
+                                branch: BranchOrigin::Check,
+                                condition,
+                                then_body,
+                                else_body,
+                            },
+                        span,
+                        ..
+                    }) = guards.pop_front()
+                    else {
+                        return Err("missing float conversion mode");
+                    };
+                    if read(condition) != Some(id)
+                        || condition.span != value.span
+                        || *span != value.span
+                        || !else_body.is_empty()
+                        || then_body.len() != checks.len()
+                    {
+                        return Err("invalid float conversion mode");
+                    }
+                    for (statement, (mut check, code)) in then_body.iter().zip(checks) {
+                        guard(statement, None, &mut check, code, value)?;
+                    }
+                } else {
+                    for (check, code) in checks {
+                        verify(check, code)?;
+                    }
+                }
+            }
             E::ConvertNumeric { from, to, mode, .. }
                 if conversion_needs_check((*from).into(), (*to).into(), *mode) =>
             {
                 return Err("unsupported protected numeric conversion");
             }
-            E::Index { .. } | E::StringByteAt { .. } => return Err("unsupported protected index"),
+            E::Index { base, index } => {
+                let array = parameter(base)?;
+                let position = parameter(index)?;
+                if array.id.0 >= position.id.0
+                    || array.span != value.span
+                    || position.span != value.span
+                {
+                    return Err("invalid protected index operands");
+                }
+                let (check, code) = aggregates::index_check(&array, &position, value.span);
+                verify(check, code)?;
+            }
+            E::StringByteAt { .. } => return Err("unsupported protected string index"),
             _ => {}
         }
         Ok(())
@@ -517,6 +575,10 @@ impl Context<'_> {
                             }
                         }
                         BranchOrigin::Check if self.protected => {
+                            if self.mode.is_some() && read(condition) == self.mode {
+                                guards.push_back(statement);
+                                continue;
+                            }
                             if matches!(
                                 then_body.as_slice(),
                                 [Statement {
@@ -619,7 +681,12 @@ impl Context<'_> {
     }
 }
 
-pub(super) fn check(program: &Program, records: &[records::Record], stop: usize) -> Check {
+pub(super) fn check(
+    program: &Program,
+    records: &[records::Record],
+    stop: usize,
+) -> Result<HashSet<NodeId>, &'static str> {
+    let mut literal_stops = HashSet::new();
     let functions = &program.function_definitions;
     let entry = Context {
         functions,
@@ -661,6 +728,22 @@ pub(super) fn check(program: &Program, records: &[records::Record], stop: usize)
         };
         cx.calls(&f.body)?;
         cx.block(&f.body)?;
+        // Only the validated failure and success returns produce a literal
+        // Stop. A forwarded error keeps the lifetime of its source.
+        if helper {
+            crate::ir::visit_body(&f.body, &mut |_| {}, &mut |s| {
+                if let S::Return {
+                    value: Some(result),
+                } = &s.kind
+                    && let Ok([_, _, error]) = generated(result, 3)
+                    && error.value.ty == Type::Named(crate::ir::TypeId(stop))
+                    && let Ok([code, ..]) = generated(&error.value, 5)
+                    && matches!(code.value.kind, E::String(_))
+                {
+                    literal_stops.insert(error.value.id);
+                }
+            });
+        }
     }
-    Ok(())
+    Ok(literal_stops)
 }
