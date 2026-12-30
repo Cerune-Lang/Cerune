@@ -63,6 +63,15 @@ pub struct ConstantDefinition {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FieldId(pub usize);
 
+/// One step from a record binding to a fixed array. The order follows
+/// the source, so `scene.graph.edges` visits `graph` before `edges`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FixedField {
+    pub type_id: TypeId,
+    pub field_id: FieldId,
+    pub field_name: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FunctionId(pub usize);
 
@@ -519,6 +528,7 @@ pub enum ExprKind {
     BorrowFixed {
         id: BindingId,
         name: String,
+        path: Vec<FixedField>,
         length: usize,
     },
     Variable {

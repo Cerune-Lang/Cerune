@@ -33,6 +33,79 @@ struct Field {
     default: Option<SourceRange>,
 }
 
+// The path is stored in declaration order from the root to the array.
+// Carry the spelling as well as the field number. Loading moves each name
+// into the restored instruction instead of expanding repeated short IDs.
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+pub(super) struct FixedPath(Vec<FixedField>);
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FixedField {
+    record: usize,
+    field: usize,
+    name: String,
+}
+
+impl FixedPath {
+    pub(super) fn encode(path: &[crate::ir::FixedField]) -> Self {
+        Self(
+            path.iter()
+                .map(|f| FixedField {
+                    record: f.type_id.0,
+                    field: f.field_id.0,
+                    name: f.field_name.clone(),
+                })
+                .collect(),
+        )
+    }
+
+    pub(super) fn check(
+        &self,
+        records: &[Record],
+        mut owner: ValueType,
+        array: Fixed,
+    ) -> Result<(), &'static str> {
+        if self.0.is_empty() || self.0.len() > MAX_DEPTH {
+            return Err("invalid fixed array field depth");
+        }
+        for item in &self.0 {
+            if owner
+                != (ValueType::Record {
+                    record: item.record,
+                })
+            {
+                return Err("wrong record in fixed array field path");
+            }
+            let def = get(records, item.record)?;
+            let field = def
+                .fields
+                .get(item.field)
+                .ok_or("unknown fixed array field")?;
+            if def.variants.is_some() || field.name != item.name {
+                return Err("invalid fixed array field");
+            }
+            owner = field.ty;
+        }
+        if owner != ValueType::Array(array) {
+            return Err("fixed array field type mismatch");
+        }
+        Ok(())
+    }
+
+    pub(super) fn decode(self) -> Vec<crate::ir::FixedField> {
+        self.0
+            .into_iter()
+            .map(|f| crate::ir::FixedField {
+                type_id: TypeId(f.record),
+                field_id: FieldId(f.field),
+                field_name: f.name,
+            })
+            .collect()
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Initializer {
@@ -532,6 +605,7 @@ pub(super) enum Data {
     EnumFunctions,
     FunctionDispatch,
     StopCapture,
+    FixedFieldSlices,
 }
 
 impl Data {
@@ -687,6 +761,7 @@ impl Data {
             Self::EnumFunctions => Some((IR_ENUM_FUNCTIONS, VM_ENUM_FUNCTIONS)),
             Self::FunctionDispatch => Some((IR_FUNCTION_DISPATCH, VM_FUNCTION_DISPATCH)),
             Self::StopCapture => Some((IR_STOP_CAPTURE, VM_STOP_CAPTURE)),
+            Self::FixedFieldSlices => Some((IR_FIXED_FIELD_SLICES, VM_FIXED_FIELD_SLICES)),
             Self::ConstantFunctions => Some((IR_CONSTANT_FUNCTIONS, VM_CONSTANT_FUNCTIONS)),
             Self::ConstantOperations => Some((IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
@@ -795,6 +870,9 @@ pub(super) fn program_arrays(
                 ExprKind::ReadLine { .. } => Data::Stdin,
                 ExprKind::FileReadText { .. } | ExprKind::FileReadBytes { .. } => Data::Files,
                 ExprKind::StringFromUtf8Bytes { .. } => Data::Utf8,
+                ExprKind::BorrowFixed { ref path, .. } if !path.is_empty() => {
+                    Data::FixedFieldSlices
+                }
                 ExprKind::BorrowFixed { .. } => Data::Slices,
                 ExprKind::ConvertNumeric { .. } => Data::NumericConversions,
                 ExprKind::ConvertInteger {

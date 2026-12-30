@@ -1299,11 +1299,38 @@ impl<'a> Builder<'a> {
                 let window =
                     self.borrow_window(&source, slice.bounds.as_deref(), argument.span, bindings)?;
                 if let Type::Array { element, length } = source.ty {
-                    let ExprKind::Variable { id, name } = source.kind else {
-                        unreachable!("a fixed slice argument names an array binding")
+                    // Project from the binding at the call site. Reading the field
+                    // as an ordinary expression would materialize a copy first.
+                    let mut path = Vec::new();
+                    let mut root = source.kind;
+                    while let ExprKind::FieldAccess {
+                        type_id,
+                        field_id,
+                        field_name,
+                        base,
+                    } = root
+                    {
+                        path.push(super::FixedField {
+                            type_id,
+                            field_id,
+                            field_name,
+                        });
+                        root = base.kind;
+                    }
+                    let ExprKind::Variable { id, name } = root else {
+                        return Err(Diagnostic::new(
+                            "expected a fixed array binding or field",
+                            argument.span,
+                        ));
                     };
+                    path.reverse();
                     source.ty = Type::DynamicArray { element };
-                    source.kind = ExprKind::BorrowFixed { id, name, length };
+                    source.kind = ExprKind::BorrowFixed {
+                        id,
+                        name,
+                        path,
+                        length,
+                    };
                 }
                 lowered.push(source);
                 lowered.push(window);

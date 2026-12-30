@@ -1031,11 +1031,14 @@ impl Lowerer<'_> {
                 }
             },
 
-            cerune_ir::ExprKind::BorrowFixed { id, length, .. } => {
+            cerune_ir::ExprKind::BorrowFixed {
+                id, length, path, ..
+            } => {
                 let dest = self.next_temp();
                 self.push(Instruction::BorrowFixed {
                     dest,
                     source: self.slot(*id),
+                    path: path.iter().map(|field| field.field_id.0).collect(),
                     length: *length,
                 });
                 Value {

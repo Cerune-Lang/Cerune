@@ -228,7 +228,10 @@ pub enum Operation<R = LocalId> {
         arguments: Vec<R>,
         ownership: ir::ArgumentOwnership,
     },
-    BorrowFixed(R),
+    BorrowFixed {
+        source: R,
+        path: Vec<ir::FixedField>,
+    },
     ArrayCapacity(R),
     ArrayLength(R),
     MonotonicNs,

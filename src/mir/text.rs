@@ -210,7 +210,13 @@ fn operation<R: Copy + std::fmt::Display>(op: &Operation<R>) -> String {
             arguments,
             ownership,
         } => call(*function, arguments, ownership),
-        Operation::BorrowFixed(v) => format!("array.borrow_fixed {}", value(*v)),
+        Operation::BorrowFixed { source, path } => {
+            let mut text = format!("array.borrow_fixed {}", value(*source));
+            for field in path {
+                write!(text, ".{}", field.field_name).unwrap();
+            }
+            text
+        }
         Operation::ArrayCapacity(v) => format!("array.capacity {}", value(*v)),
         Operation::ArrayLength(v) => format!("array.length {}", value(*v)),
         Operation::MonotonicNs => "time.monotonic_ns".into(),

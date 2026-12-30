@@ -211,10 +211,10 @@ struct Frame<'a> {
     values: Vec<Option<Value>>,
 }
 impl semantics::Frame<mir::LocalId> for Frame<'_> {
-    fn get(&self, id: mir::LocalId) -> Result<Value> {
+    fn get_ref(&self, id: mir::LocalId) -> Result<&Value> {
         self.values
             .get(id.0)
-            .and_then(|v| v.clone())
+            .and_then(Option::as_ref)
             .ok_or_else(|| Fault::invalid("uninitialized MIR local"))
     }
     fn store_root(&mut self, id: mir::LocalId) -> Result<&mut Value> {

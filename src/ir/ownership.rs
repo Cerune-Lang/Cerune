@@ -744,20 +744,24 @@ impl Lowerer {
         let span = value.span;
         let ty = value.ty.clone();
         // Capture a fixed-array loan at its source so the helper receives only the view.
-        let mut captures: Vec<(BindingId, Parameter, Expr)> = Vec::new();
+        // Two fields of the same record can have the same element type.
+        // Compare the complete read (including its path), ignoring the use site.
+        let mut captures: Vec<(Parameter, Expr)> = Vec::new();
         visit_expr(&mut value, &mut |e| {
-            let id = match &e.kind {
-                ExprKind::Variable { id, .. } | ExprKind::BorrowFixed { id, .. } => *id,
-                _ => return,
-            };
-            let parameter = if let Some((_, p, _)) = captures
+            if !matches!(
+                e.kind,
+                ExprKind::Variable { .. } | ExprKind::BorrowFixed { .. }
+            ) {
+                return;
+            }
+            let parameter = if let Some((p, _)) = captures
                 .iter()
-                .find(|(key, p, _)| *key == id && p.ty == e.ty)
+                .find(|(p, read)| p.ty == e.ty && read.kind == e.kind)
             {
                 p.clone()
             } else {
                 let p = self.param(e.ty.clone(), e.span);
-                captures.push((id, p.clone(), e.clone()));
+                captures.push((p.clone(), e.clone()));
                 p
             };
             e.kind = ExprKind::Variable {
@@ -765,10 +769,7 @@ impl Lowerer {
                 name: parameter.name,
             };
         });
-        let (parameters, mut arguments): (Vec<_>, Vec<_>) = captures
-            .into_iter()
-            .map(|(_, p, argument)| (p, argument))
-            .unzip();
+        let (parameters, mut arguments): (Vec<_>, Vec<_>) = captures.into_iter().unzip();
         let (id, name) = self.function(
             LoweringKind::OwnershipExpression,
             parameters,

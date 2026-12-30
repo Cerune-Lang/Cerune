@@ -933,7 +933,9 @@ impl Lowerer {
     ) -> (Vec<Parameter>, Vec<Expr>) {
         // A fixed array can be both read by value and lent as a view in one expression.
         // Create the view at the original binding and pass only its descriptor.
-        let mut captures: Vec<(BindingId, Parameter, Expr)> = Vec::new();
+        // Two fields of the same record can have the same element type.
+        // Compare the complete read (including its path), ignoring the use site.
+        let mut captures: Vec<(Parameter, Expr)> = Vec::new();
         visit_expr(expr, &mut |e| {
             let id = match e.kind {
                 ExprKind::Variable { id, .. } | ExprKind::BorrowFixed { id, .. }
@@ -943,19 +945,24 @@ impl Lowerer {
                 }
                 _ => return,
             };
-            let p = if let Some((_, p, _)) = captures
+            let p = if let Some((p, _)) = captures
                 .iter()
-                .find(|(key, p, _)| *key == id && p.ty == e.ty)
+                .find(|(p, read)| p.ty == e.ty && read.kind == e.kind)
             {
                 p.clone()
             } else {
-                let prefix = if matches!(e.kind, ExprKind::BorrowFixed { .. }) {
-                    "$capture_view"
+                let name = if let ExprKind::BorrowFixed { path, .. } = &e.kind {
+                    use std::fmt::Write;
+                    let mut name = format!("$capture_view{}", id.0);
+                    for field in path {
+                        write!(name, "_field{}", field.field_id.0).unwrap();
+                    }
+                    name
                 } else {
-                    "$capture"
+                    format!("$capture{}", id.0)
                 };
-                let p = self.param(&format!("{prefix}{}", id.0), e.ty.clone(), e.span);
-                captures.push((id, p.clone(), e.clone()));
+                let p = self.param(&name, e.ty.clone(), e.span);
+                captures.push((p.clone(), e.clone()));
                 p
             };
             e.kind = ExprKind::Variable {
@@ -963,7 +970,7 @@ impl Lowerer {
                 name: p.name,
             };
         });
-        captures.into_iter().map(|(_, p, e)| (p, e)).unzip()
+        captures.into_iter().unzip()
     }
 
     fn capture_arguments(&mut self, captures: Vec<Expr>) -> Vec<Expr> {

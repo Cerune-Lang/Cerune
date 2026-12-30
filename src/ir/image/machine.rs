@@ -154,6 +154,12 @@ enum Op {
         slot: usize,
         array: Fixed,
     },
+    BorrowFixedField {
+        slot: usize,
+        name: String,
+        array: Fixed,
+        path: records::FixedPath,
+    },
     IndexCheck,
     RangeCheck,
     Allocate(Element),
@@ -286,6 +292,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_FIXED_FIELD_SLICES => super::IR_FIXED_FIELD_SLICES,
         super::VM_STOP_CAPTURE => super::IR_STOP_CAPTURE,
         super::VM_FUNCTION_DISPATCH => super::IR_FUNCTION_DISPATCH,
         super::VM_ENUM_FUNCTIONS => super::IR_ENUM_FUNCTIONS,
@@ -359,9 +366,11 @@ impl VmImage {
         fields.chain(results).chain(bodies.flat_map(|body| {
             let slots = body.slots.iter().map(|s| s.ty);
             slots.chain(body.instructions.iter().filter_map(|step| match step.op {
-                Op::Array(a) | Op::Length(a) | Op::Index(a) | Op::BorrowFixed { array: a, .. } => {
-                    Some(ValueType::Array(a))
-                }
+                Op::Array(a)
+                | Op::Length(a)
+                | Op::Index(a)
+                | Op::BorrowFixed { array: a, .. }
+                | Op::BorrowFixedField { array: a, .. } => Some(ValueType::Array(a)),
                 Op::Allocate(dynamic)
                 | Op::DynamicLength(dynamic)
                 | Op::DynamicIndex(dynamic)
@@ -420,6 +429,7 @@ impl VmImage {
                         Op::Array(a)
                         | Op::Index(a)
                         | Op::Length(a)
+                        | Op::BorrowFixedField { array: a, .. }
                         | Op::BorrowFixed { array: a, .. } => {
                             used = used.max(named.of(&ValueType::Array(a).ir()))
                         }
@@ -446,20 +456,22 @@ impl VmImage {
 
     // The VM verifier works before restoring source text. During loading
     // we also check this ID against the type declared by std:runtime.
-    fn stop_type(&self) -> Result<usize, &'static str> {
-        let Some(ValueType::Record { record }) = self
+    fn stop_type(&self) -> Result<Option<usize>, &'static str> {
+        let capture = self
             .functions
             .iter()
-            .find(|f| f.helper == Some(Helper::StopCapture))
-            .and_then(|f| f.result)
-        else {
+            .find(|f| f.helper == Some(Helper::StopCapture));
+        if capture.is_none() && self.vm_format_version != super::VM_STOP_CAPTURE {
+            return Ok(None);
+        }
+        let Some(ValueType::Record { record }) = capture.and_then(|f| f.result) else {
             return Err("missing VM attempt result");
         };
         let ValueType::Record { record: stop } = records::get(&self.records, record)?.field(2)?
         else {
             return Err("missing VM stop type");
         };
-        Ok(stop)
+        Ok(Some(stop))
     }
 
     fn data_version(
@@ -481,6 +493,7 @@ impl VmImage {
             .flat_map(|body| &body.instructions)
         {
             data = data.max(match step.op {
+                Op::BorrowFixedField { .. } => records::Data::FixedFieldSlices,
                 Op::MonotonicNs => records::Data::Clock,
                 Op::Flush => records::Data::Flush,
                 Op::ConvertInteger { .. } => records::Data::Extended,
@@ -799,6 +812,7 @@ impl Step {
     fn encode(
         i: &bc::Instruction,
         branches: &Branches,
+        slots: &[bc::Slot],
         types: &[crate::ir::TypeDefinition],
     ) -> Result<Self, &'static str> {
         let node = match i.origin {
@@ -836,10 +850,21 @@ impl Step {
                 slot,
                 element,
                 length,
-            } => Op::BorrowFixed {
-                slot: *slot,
-                array: Fixed::from_machine(element, *length)?,
-            },
+                path,
+            } => {
+                let array = Fixed::from_machine(element, *length)?;
+                if path.is_empty() {
+                    Op::BorrowFixed { slot: *slot, array }
+                } else {
+                    let owner = slots.get(*slot).ok_or("unknown fixed field owner")?;
+                    Op::BorrowFixedField {
+                        slot: *slot,
+                        name: owner.name.clone(),
+                        array,
+                        path: records::FixedPath::encode(path),
+                    }
+                }
+            }
             I::ArrayIndexCheck => Op::IndexCheck,
             I::ArrayRangeCheck => Op::RangeCheck,
             I::ArrayAllocate {
@@ -1049,6 +1074,15 @@ impl Step {
                 slot,
                 element: array.element.machine(),
                 length: array.length,
+                path: Vec::new(),
+            },
+            Op::BorrowFixedField {
+                slot, array, path, ..
+            } => I::BorrowFixed {
+                slot,
+                element: array.element.machine(),
+                length: array.length,
+                path: path.decode(),
             },
             Op::IndexCheck => I::ArrayIndexCheck,
             Op::RangeCheck => I::ArrayRangeCheck,
@@ -1224,6 +1258,7 @@ impl Body {
             Op::ProcessTask { .. } => super::VM_PROCESS_TASKS,
             Op::ReadLine => super::VM_STDIN,
             Op::DecodeUtf8 => super::VM_UTF8,
+            Op::BorrowFixedField { .. } => super::VM_FIXED_FIELD_SLICES,
             Op::IndexCheck | Op::BorrowFixed { .. } => super::VM_SLICES,
             Op::RetainArray => super::VM_ARRAY_FIELDS,
             Op::Reserve(_) | Op::Capacity(_) | Op::OpenSlot => 13,
@@ -1291,6 +1326,10 @@ impl Body {
                         .map(|&(id, site)| (pc, id, site.0))
                 })
                 .collect(),
+            instructions: instructions
+                .iter()
+                .map(|i| Step::encode(i, branches, &slots, types))
+                .collect::<Result<_, _>>()?,
             slots: slots
                 .into_iter()
                 .enumerate()
@@ -1304,10 +1343,6 @@ impl Body {
                     })
                 })
                 .collect::<Result<_, &'static str>>()?,
-            instructions: instructions
-                .iter()
-                .map(|i| Step::encode(i, branches, types))
-                .collect::<Result<_, _>>()?,
         })
     }
     fn decode(
@@ -1646,9 +1681,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         image.array_heap_limit,
         image.call_depth_limit,
     )?;
-    let stop_type = (image.vm_format_version == super::VM_STOP_CAPTURE)
-        .then(|| image.stop_type())
-        .transpose()?;
+    let stop_type = image.stop_type()?;
     let function_values = image.function_values();
     let (layouts, data_version) =
         verify::program(&image, &function_values).map_err(VmSaveError::message)?;

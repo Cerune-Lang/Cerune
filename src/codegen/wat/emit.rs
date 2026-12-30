@@ -125,6 +125,7 @@ fn emit_module(
             limit,
             module.string_heap_start,
             !(module.uses_strings && module.string_heap_limit.is_some()),
+            module.uses_fixed_field_views,
         ));
     }
     super::frame::support(module, &mut output);

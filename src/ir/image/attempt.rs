@@ -21,10 +21,13 @@ impl Origin {
             )),
         })
     }
-    pub(super) fn decode(origin: Option<Self>, version: u16) -> Result<BranchOrigin, &'static str> {
+    pub(super) fn decode(
+        origin: Option<Self>,
+        captures_stops: bool,
+    ) -> Result<BranchOrigin, &'static str> {
         match origin {
             None => Ok(BranchOrigin::Condition),
-            Some(_) if version != IR_STOP_CAPTURE => Err("protected branch requires IR format 71"),
+            Some(_) if !captures_stops => Err("protected branch requires IR format 71"),
             Some(Self::Check) => Ok(BranchOrigin::Check),
             Some(Self::Protected(id)) => Ok(BranchOrigin::Protected(NodeId(id as usize))),
         }

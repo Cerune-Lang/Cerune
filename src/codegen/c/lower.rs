@@ -574,10 +574,22 @@ fn lower_expr_unchecked(expr: &cerune_ir::Expr) -> Expr {
             suffix_f32: expr.ty == cerune_ir::Type::F32,
         },
 
-        cerune_ir::ExprKind::BorrowFixed { id, name, length } => ExprKind::BorrowFixed {
-            name: binding_name(*id, name),
-            length: *length,
-        },
+        cerune_ir::ExprKind::BorrowFixed {
+            id,
+            name,
+            length,
+            path,
+        } => {
+            let mut name = binding_name(*id, name);
+            for field in path {
+                name.push('.');
+                name.push_str(&storage_field_name(&field.field_name));
+            }
+            ExprKind::BorrowFixed {
+                name,
+                length: *length,
+            }
+        }
         cerune_ir::ExprKind::Variable { id, name } => ExprKind::Variable(binding_name(*id, name)),
 
         cerune_ir::ExprKind::Unary {

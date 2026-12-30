@@ -764,8 +764,17 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
         ExprKind::Float { text } => {
             write!(output, "{text}{}", type_name(&expr.ty, program)).unwrap();
         }
-        ExprKind::BorrowFixed { id, name, length } => {
-            write!(output, "array.borrow-fixed(%{name}@{}, {length})", id.0).unwrap();
+        ExprKind::BorrowFixed {
+            id,
+            name,
+            path,
+            length,
+        } => {
+            write!(output, "array.borrow-fixed(%{name}@{}", id.0).unwrap();
+            for field in path {
+                write!(output, ".{}", field.field_name).unwrap();
+            }
+            write!(output, ", {length})").unwrap();
         }
         ExprKind::Variable { id, name } => {
             write!(output, "%{name}@{}:{}", id.0, type_name(&expr.ty, program)).unwrap();

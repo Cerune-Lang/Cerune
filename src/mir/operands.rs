@@ -63,7 +63,10 @@ impl<R: Copy> O<R> {
                 arguments: arguments.iter().map(|v| f(*v)).collect(),
                 ownership: ownership.clone(),
             },
-            O::BorrowFixed(v) => O::BorrowFixed(f(*v)),
+            O::BorrowFixed { source, path } => O::BorrowFixed {
+                source: f(*source),
+                path: path.clone(),
+            },
             O::ArrayCapacity(v) => O::ArrayCapacity(f(*v)),
             O::ArrayLength(v) => O::ArrayLength(f(*v)),
             O::MonotonicNs => O::MonotonicNs,

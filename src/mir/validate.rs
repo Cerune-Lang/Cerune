@@ -279,8 +279,19 @@ fn operation(p: &Program, f: &Function, op: &Operation, dst: &T, o: Origin) -> R
             ir::ReturnType::Value(t) => same(dst, t),
             _ => Err(Error::new("void call used as a value", o)),
         },
-        Operation::BorrowFixed(v) => {
-            let super::ir::Type::Array { element, .. } = ty(*v)? else {
+        Operation::BorrowFixed { source, path } => {
+            let mut array = ty(*source)?;
+            for step in path {
+                same(array, &T::Named(step.type_id))?;
+                let field = p
+                    .types
+                    .get(step.type_id.0)
+                    .and_then(|t| t.fields.get(step.field_id.0))
+                    .filter(|(id, name, _)| *id == step.field_id && *name == step.field_name)
+                    .ok_or_else(|| Error::new("unknown fixed array field", o))?;
+                array = &field.2;
+            }
+            let T::Array { element, .. } = array else {
                 return Err(Error::new("fixed array borrow source", o));
             };
             same(
@@ -639,7 +650,7 @@ pub(super) fn operation_reads<R: Copy>(op: &Operation<R>) -> Vec<R> {
     match op {
         Operation::MonotonicNs | Operation::ArgumentCount | Operation::Literal(_) => vec![],
         Operation::Copy(v)
-        | Operation::BorrowFixed(v)
+        | Operation::BorrowFixed { source: v, .. }
         | Operation::ArrayCapacity(v)
         | Operation::ArrayLength(v)
         | Operation::ArgumentGet(v)

@@ -281,6 +281,27 @@ pub(crate) enum Value {
 }
 
 impl Value {
+    fn project_fields(&self, path: &[crate::ir::FixedField]) -> VmResult<&Self> {
+        let mut value = self;
+        for step in path {
+            value = match value {
+                Self::Aggregate { type_id, fields } if *type_id == step.type_id.0 => fields
+                    .get(step.field_id.0)
+                    .ok_or(VmErrorKind::InvalidField {
+                        type_id: *type_id,
+                        field_id: step.field_id.0,
+                    })?,
+                _ => {
+                    return Err(VmErrorKind::TypeMismatch {
+                        expected: Type::Named(step.type_id.0),
+                        actual: value.ty(),
+                    });
+                }
+            };
+        }
+        Ok(value)
+    }
+
     // 成功時は値の要素型と長さを直接比較し、診断を作るときにだけ型を複製する。
     fn fixed_array(&self, element: &Type, length: usize) -> VmResult<&std::rc::Rc<[Value]>> {
         match self {
@@ -1825,6 +1846,7 @@ fn execute_until_event(
 
             InstructionKind::BorrowFixed {
                 slot,
+                path,
                 element,
                 length,
             } => {
@@ -1835,6 +1857,7 @@ fn execute_until_event(
                     .ok_or_else(|| {
                         VmError::new(VmErrorKind::UninitializedSlot { slot: *slot }, pc)
                     })?;
+                let value = at_instruction(value.project_fields(path), pc)?;
                 let values = at_instruction(value.fixed_array(element, *length), pc)?;
                 stack.push(Value::BorrowedFixed {
                     element: element.clone(),
