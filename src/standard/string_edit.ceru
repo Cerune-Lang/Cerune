@@ -1,0 +1,83 @@
+import "std:ascii" as ascii;
+import "std:option" as opt;
+import "std:result" as result;
+import "std:string" as str;
+
+pub enum ReplaceError { EmptyNeedle, InvalidUtf8 { offset: i64 } }
+
+pub fn contains(text: string, needle: string) -> bool {
+    return match str::find(text, needle) {
+        opt::Option::<i64>::Some { value: _ } => true,
+        opt::Option::<i64>::None {} => false,
+    };
+}
+
+fn ascii_space(byte: u8) -> bool {
+    return byte == ascii::SPACE || (byte >= ascii::TAB && byte <= ascii::CR);
+}
+
+pub fn trim_ascii(text: string) -> string {
+    mut start: i64 = 0;
+    mut end: i64 = byte_len(text);
+    while start < end && ascii_space(text[start]) { start = start + 1; }
+    while start < end && ascii_space(text[end - 1]) { end = end - 1; }
+
+    // Removing single-byte ASCII characters leaves whole UTF-8 sequences.
+    opt::Option::<string>::Some { value: trimmed } = str::slice(text, start, end) else {
+        return "";
+    };
+    return trimmed;
+}
+
+pub fn replace_all(text: string, needle: string, replacement: string) -> result::Result<string, ReplaceError> {
+    width: i64 = byte_len(needle);
+    if width == 0 {
+        return result::Result::<string, ReplaceError>::Err { error: ReplaceError::EmptyNeedle {} };
+    }
+    if needle == replacement {
+        return result::Result::<string, ReplaceError>::Ok { value: text };
+    }
+    length: i64 = byte_len(text);
+    added: i64 = byte_len(replacement);
+
+    // Advance past each match in the original text, counting output bytes.
+    mut start: i64 = 0;
+    mut size: i64 = length;
+    while start < length {
+        opt::Option::<i64>::Some { value: at } = str::find_in(text, start, length, needle) else {
+            break;
+        };
+        size = size - width + added;
+        start = at + width;
+    }
+    if start == 0 { return result::Result::<string, ReplaceError>::Ok { value: text }; }
+    if size == 0 { return result::Result::<string, ReplaceError>::Ok { value: "" }; }
+
+    mut data: [u8] = array_repeat::<u8>(0u8, size);
+    start = 0;
+    mut out: i64 = 0;
+    while start < length {
+        end: i64 = match str::find_in(text, start, length, needle) {
+            opt::Option::<i64>::Some { value: at } => at,
+            opt::Option::<i64>::None {} => length,
+        };
+        for (mut i: i64 = start; i < end; i = i + 1) {
+            data[out] = text[i];
+            out = out + 1;
+        }
+        if end == length { break; }
+        for (mut i: i64 = 0; i < added; i = i + 1) {
+            data[out] = replacement[i];
+            out = out + 1;
+        }
+        start = end + width;
+    }
+
+    // The buffer contains whole UTF-8 ranges and complete replacements.
+    return match str::try_from_utf8_slice(borrow data) {
+        str::FromUtf8::Ok { text: edited } => result::Result::<string, ReplaceError>::Ok { value: edited },
+        str::FromUtf8::Invalid { offset: at } => result::Result::<string, ReplaceError>::Err {
+            error: ReplaceError::InvalidUtf8 { offset: at }
+        },
+    };
+}
