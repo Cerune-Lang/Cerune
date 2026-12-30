@@ -174,7 +174,7 @@ The [v0.12.0 table](https://github.com/Cerune-Lang/Cerune/blob/v0.12.0/docs/desi
 | [Constant functions that use strings](#reload-an-array-of-packet-labels) | Parameters and results can have types such as `string` and `[string; 2]`. Use `concat` to join strings and `byte_len` to count bytes in the function body. |
 | [Constant functions that use records](#reload-a-packet-of-temperature-readings) | A function can take a record declared with `type`, read its fields and return a new record. |
 | [Calling a function value](#pass-and-call-a-function-value) | Each function type used with `invoke` can have 1–16 named functions or closures. They may return a value or `void`. Closures can capture numbers, booleans or strings. Arguments and results can be numbers, booleans, strings, tuples, records or enums. |
-| [Read a result from `attempt`](#recover-from-division-by-zero-and-continue) | The development compiler supports binary integer operations, unary negation and boolean expressions. If a calculation fails in a condition or loop within a function, the caller can read the reason and the location of the expression. |
+| [Read a result from `attempt`](#recover-from-division-by-zero-and-continue) | The development compiler supports integer arithmetic, boolean expressions, array reads and floating-point to integer conversions. If a calculation fails in a condition or loop within a function, the caller can read the reason and the location of the expression. |
 | Current limits | The writer rejects a `concat` result inside a two-dimensional enum field such as `[[string; 1]; 1]`. [#733](https://github.com/Cerune-Lang/Cerune/issues/733) covers network, database and C calls. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
@@ -849,7 +849,7 @@ v0.12.0 writes formats through IR 26 and VM 21. Use the development compiler for
 | [A `const fn` uses a record declared with `type` in a parameter, result or expression](#reload-a-packet-of-temperature-readings) (development compiler) | 68 | 61 |
 | [A `const fn` uses an enum, including one in an array or record](#count-the-missing-bytes-in-a-packet) (development compiler) | 69 | 62 |
 | [Call a function with `invoke`](#pass-and-call-a-function-value) (development compiler) | 70 | 63 |
-| [Use `attempt` with an integer or boolean expression](#recover-from-division-by-zero-and-continue) (development compiler) | 71 | 64 |
+| [Use `attempt` to get a calculation result or an array element](#recover-from-division-by-zero-and-continue) (development compiler) | 71 | 64 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -1201,6 +1201,8 @@ Each run captures the two thresholds as it executes. It prints `4` for the numbe
 
 Both `limit` and the reading have type `i64`. Each loader checks that the helper extracts captures in declaration order and passes them before the arguments supplied by the caller. In the [library search example](../../examples/first_alert.ceru), the application declares the capture and the standard module contains `invoke`. The [tests for both formats](../../src/ir/image/tests/captured_dispatch.rs) also check that a changed declaration site, reordered values or a missing string release stops loading before execution.
 
+The [test comparing a loop with a predicate](../../tests/support/generic_callbacks.rs) first checks `17` and `19` and stops at the matching index `1`. It compares the elements visited, their order and the number of predicate calls before and after saving to IR and VM.
+
 #### Choose a function at run time
 
 The [counting example](../../examples/count_matching.ceru) visits the same array twice. First `even` finds four even numbers. Then `positive` finds two positive numbers. The saved program runs `choose` and applies only the selected predicate to each element.
@@ -1215,7 +1217,7 @@ The VM image allows up to 256 slots per function or entry body for arguments, lo
 
 In the [division example](../../examples/runtime_capture.ceru), `rt::attempt::<i64>(divide(8, 0))` returns an `Err` with the reason and the location of `n / d` inside `divide`. A `match` prints the reason and the program continues. Calling `divide(8, 0)` directly stops the program at `n / d`.
 
-The development compiler saves all four examples in this section in IR 71 and VM 64. Start with the division and loop examples. Run these commands from the repository root with new output names.
+The development compiler uses IR 71 and VM 64 to save examples with `attempt`. Start with the division and loop examples. Run these commands from the repository root with new output names.
 
 ```sh
 cerune build ir examples/runtime_capture.ceru --include-sources --call-depth-limit 1 -o capture.ir.json
@@ -1239,9 +1241,29 @@ To try integer overflow and short-circuit evaluation, replace `examples/runtime_
 
 For an `i64` variable `n`, you can also save `rt::attempt::<i64>(-n)` to apply unary negation. The [integer conversion example](../../examples/runtime_conversion.ceru) tries to convert `-1`, `0`, `255` and `256` to `u8` in that order. It receives `integer-conversion-out-of-range` for the first and last values, continues execution and prints `continued`.
 
-In the current development compiler, use `cerune run` from source for [array operations](../../examples/runtime_index.ceru) and [checked floating-point conversions](../../examples/runtime_float.ceru) inside `attempt`.
+#### Read array elements by index
 
-Swap `ir` and `vm` to try each of the four examples on the other route. Use a [development build that reads IR 71 and VM 64](https://github.com/Cerune-Lang/Cerune/issues/734). It still reads earlier files such as the symbol table example with `invoke` in IR 70 and VM 63.
+The [index example](../../examples/runtime_index.ceru) copies two elements from the fixed array `fixed` into the dynamic array `values`. Both `fixed[-1]` and `values[array_len(values)]` return `array-index-out-of-bounds`. Between them, `values[1]` yields `20`. After `values[1] = 30`, the program prints `[10, 30]` and then `[10, 20]`.
+
+Here `attempt` borrows the existing array and evaluates the index once. The [loader tests](../../src/ir/image/tests/runtime_guards_ir.rs) check that the bounds test and the read use the same array and index. Both readers reject images that substitute capacity for length or change the stop code or expression ID.
+
+#### Convert floating-point values to integers
+
+The development compiler can save `attempt` expressions that convert `f32` or `f64` values to integers. In the [conversion tests](../../src/ir/image/tests/runtime_attempt/float.rs), `convert<u8>(42.5)` produces `conversion-inexact`, `round<u8>(255.5)` produces `conversion-out-of-range` and `saturating_round<u8>(255.5)` yields `255`. Both readers check the bounds for the input type and the rounding mode.
+
+Swap `ir` and `vm` in the commands to try each supported example on both routes. Use a development build that reads IR 71 and VM 64. It also reads the [symbol table example with `invoke`](../../examples/symbol_order.ceru) saved in IR 70 and VM 63.
+
+#### Checks still needed for saved programs
+
+Use `cerune run` to try the following examples in full from source. The next step in [#734](https://github.com/Cerune-Lang/Cerune/issues/734) covers helpers shared by borrowing and assignment. These helpers retain the string that describes the failure and build `Stop` and `Result` from local variables. The readers need to verify which operation failed, which value the helper returns and which temporaries it releases.
+
+| Priority | Example to run from source | What to verify on replay |
+| --- | --- | --- |
+| 1 | [Read a borrowed range](../../examples/runtime_slice.ceru) | The first element of `values[1 .. 3]` is `20`. Index `2` within that view gives `array-index-out-of-bounds`. The range `1 .. 5` exceeds the original array and gives `array-range-out-of-bounds`. Each check names the original expression. The last read from the original array yields `40`. |
+| 2 | [Assign through an index](../../examples/runtime_assignment.ceru) | Check the row before evaluating the column, then evaluate the right side only if both indices are valid. A bad row prints nothing before the error. A bad column prints `column`. Division by zero follows `column` and `value`. The successful write uses the checked indices and yields `8`. |
+| In parallel | [Floating-point conversions](../../examples/runtime_float.ceru) | The last three calls convert to `f32`. Verify the checks for each input type and precision. The last four lines should be `0.5`, `conversion-nan`, `conversion-inexact` and `continued`. |
+
+Compare output, stop locations, branches and call order before and after saving each example. For arrays, reuse the inputs from the [source execution tests](../../tests/dynamic_arrays.rs) and check that both readers reject edits to the indices or the order of the checks before execution.
 
 ### Copy dynamic rows inside fixed arrays
 
