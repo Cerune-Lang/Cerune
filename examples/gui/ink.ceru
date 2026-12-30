@@ -4,8 +4,7 @@ import "std:gui" as ui;
 type Sample { p: d::Point, start: bool }
 
 fn main() -> void {
-    seed: Sample = Sample { p: d::point(0, 0), start: true };
-    mut path: [Sample] = array_copy_range([seed], 0, 0);
+    mut path: [Sample] = array_empty::<Sample>();
     array_reserve(path, 128);
     mut repeat: bool = true;
     mut brush: i64 = 2;
@@ -44,7 +43,7 @@ fn main() -> void {
             if answer.kind == ui::CLOSE || answer.kind == ui::INVALID { return; }
             if answer.kind == ui::ACTIVATE && answer.id == 5 { confirming = false; }
             if answer.kind == ui::ACTIVATE && answer.id == 6 {
-                path = array_copy_range([seed], 0, 0);
+                path = array_empty::<Sample>();
                 array_reserve(path, 128);
                 confirming = false;
             }

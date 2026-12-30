@@ -7,12 +7,52 @@ fn run(w: &Workspace, path: &str, grant: &str, options: &[&str]) -> Output {
 }
 
 #[test]
+fn all_project_syntax_profiles_preserve_call_order() {
+    use cerune_lang::{format::format_with_style, ir_executor, project::read_targets};
+
+    const SOURCE: &str = r#"fn record(n: i64) -> i64 { print(n); return n; }
+fn main() -> void:
+    let a: = record(1);
+    b: infer = (a + 1).record();
+    print(a + b);"#;
+    let w = project();
+    let base = include_str!("../../examples/project/Cerune.toml");
+    let words = ["optional", "required", "forbidden"];
+    for prefix in words {
+        for infer in words {
+            for blocks in ["either", "braces", "indent"] {
+                let rules =
+                    format!("[syntax]\nlet = '{prefix}'\ninfer = '{infer}'\nblocks = '{blocks}'\n");
+                let path = w.put("Cerune.toml", &format!("{base}\n{rules}"));
+                let list = read_targets(&path).unwrap();
+                let style = list.syntax.unwrap().format_style();
+                let text = format_with_style(SOURCE, style).unwrap();
+                assert_eq!(format_with_style(&text, style).unwrap(), text, "{rules}");
+                assert_eq!(text.contains("let a:"), prefix != "forbidden", "{rules}");
+                assert_eq!(text.contains("let b:"), prefix == "required", "{rules}");
+                assert_eq!(text.contains("a: infer"), infer == "required", "{rules}");
+                assert_eq!(text.contains("b: infer"), infer != "forbidden", "{rules}");
+                assert_eq!(text.contains("-> i64:"), blocks == "indent", "{rules}");
+                assert_eq!(text.contains("-> void:"), blocks != "braces", "{rules}");
+
+                w.put("src/main.ceru", &text);
+                let app = list.load_application(&path, &w.0, "count").unwrap();
+                let output = ir_executor::run(&app.to_ir().unwrap()).unwrap();
+                assert_eq!(output, "1\n2\n3\n", "{rules}");
+            }
+        }
+    }
+}
+
+#[test]
 fn check_and_preview_match_explicit_edits_on_the_selected_source_only() {
     let w = project();
     let original = include_str!("../../examples/project/Cerune.toml");
     w.put(
         "Cerune.toml",
-        &format!("{original}\n[syntax]\nlet = \"forbidden\"\ninfer = \"required\"\n"),
+        &format!(
+            "{original}\n[syntax]\nlet = \"forbidden\"\ninfer = \"required\"\nblocks = \"indent\"\n"
+        ),
     );
     const BEFORE: &str = "let v:=2;\nprint(v);\n";
     const AFTER: &str = "v: infer = 2;\nprint(v);\n";
@@ -37,11 +77,15 @@ fn check_and_preview_match_explicit_edits_on_the_selected_source_only() {
     let registered = w.put("src/main.ceru", "fn main() -> void {let x: = 2;print(x);}");
     let edited = run(&w, "src/main.ceru", ".", &["--write"]);
     assert!(edited.status.success(), "{edited:?}");
-    assert!(
-        fs::read_to_string(registered)
-            .unwrap()
-            .contains("x: infer = 2;")
+    assert_eq!(
+        fs::read_to_string(&registered).unwrap(),
+        "fn main() -> void:\n    x: infer = 2;\n    print(x);\n"
     );
+    let invalid = "fn main() -> void:\nprint(1);";
+    fs::write(&registered, invalid).unwrap();
+    let out = run(&w, "src/main.ceru", ".", &["--write"]);
+    assert!(!out.status.success());
+    assert_eq!(fs::read_to_string(registered).unwrap(), invalid);
 }
 
 #[test]

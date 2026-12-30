@@ -2,7 +2,9 @@
 
 [日本語](README.md)
 
-The `.ceru` files in this directory are standalone examples. After [installing Cerune v0.13.0](../docs/getting-started.en.md), run `cerune run examples/hello.ceru` from the repository root. It prints `42`.
+The `.ceru` files in this directory are standalone examples. After [installing Cerune](../docs/getting-started.en.md), run `cerune run examples/hello.ceru` from the repository root. It prints `42`.
+
+If you installed v0.13.0, use the [examples from that release](https://github.com/Cerune-Lang/Cerune/tree/v0.13.0/examples). On `master`, try [finding seats](formatting/blocks.ceru), [moving a point](point_path.ceru), [weighing parcels](parcel_totals.ceru) and [padding packet numbers](packet_log.ceru). With Rust and Cargo, use `cargo run --locked --bin cerune -- run examples/point_path.ceru` to run the v0.14.0 development compiler.
 
 | Location | Purpose |
 | --- | --- |
@@ -22,7 +24,7 @@ The `.ceru` files in this directory are standalone examples. After [installing C
 | [dynamic_arrays](dynamic_arrays/README.en.md) | Dynamic array copies, ranges, nesting; IR/MIR/VM/C/LLVM/QBE/WAT/ASM/native-object execution |
 | [build_native](build_native/README.en.md) | Build an executable with an explicit target/Clang; arguments, array copies, and generation records |
 | [arguments](arguments/README.en.md) | Program arguments, empty values, UTF-8 bytes and seed selection; all existing routes |
-| [formatting](formatting/README.en.md) | Optional let, infer omission, [nested comments](formatting/comments.ceru) and execution before and after formatting |
+| [Formatting](formatting/README.en.md) | Convert the [bus example](formatting/blocks.ceru) from indentation to braces. Try `let`, `infer` and [nested comments](formatting/comments.ceru) |
 | [integer_parsing](integer_parsing/README.en.md) | Read integers from a whole string or a field and handle invalid syntax and overflow |
 | [files](files/README.en.md) | Save and read back text, write binary integer fields, copy an ELF object, and look up a relocation's symbol name |
 | [stdin](stdin/README.en.md) | Actual stdin lines/blank lines/EOF, prompt flush, UTF-8 byte counts; compared across routes |
@@ -91,7 +93,7 @@ In the [timetable example](matching_rows.ceru), where would you make a blank sea
 | Reader's question | Example |
 | --- | --- |
 | How do I find the original line? | `lines: [string; 5]` holds the text and `rows: [i64]` holds the indices to display. When searching a slice, name its starting index in the original array `first_row`. Then `first_row + row` explains how to find the original line. |
-| Who decides what a blank field means? | `matching_rows` returns `[]` early for an empty query. The comment explains that the early return clears the highlights when the user clears the field. Since `contains` returns `true` for an empty query, removing this branch and its comment selects all rows, including the header. |
+| Who decides what a blank field means? | `matching_rows` uses `array_empty::<i64>()` to return an empty array of indices `[]` for an empty query. The comment explains that the early return clears the highlights when the user clears the field. Since `contains` returns `true` for an empty query, removing this branch and its comment selects all rows, including the header. |
 | Which parts can we reuse? | Let `contains` do the text matching. Choose `positions_if` from `std:collections::select` to collect all matching indices or `position_if` from `std:collections::search` to stop at the [first match](first_alert.ceru). |
 | What does a number mean? | The [whitespace test in `trim_ascii`](../src/standard/string_edit.ceru) spells the byte value 32 as [`ascii::SPACE`](../src/standard/ascii.ceru). The constant names the character and the parameter `byte: u8` tells us the unit. |
 | What happens on an error? | For an empty search string, [`replace_all`](../docs/design/standard-library.en.md#selecting-matching-timetable-rows) returns `Err` with `EmptyNeedle`. As in the [input validation example](lookup_field.ceru), use `match` to show what to print and what to do next for each result. |
@@ -220,6 +222,7 @@ Run `cerune run examples/symbol_order.ceru` to compare names with [`std:string::
 | Example | Checks |
 | --- | --- |
 | [product_update.ceru](product_update.ceru) | Update u64, strings, arrays, and nested structs while preserving originals |
+| [point_path.ceru](point_path.ceru) | Compare `start.move_right(5).climb(2)` with `climb(move_right(start, 5), 2)` and check that they reach the same point |
 | [product_update_order.ceru](product_update_order.ceru) | Evaluate the base once, preserve field order, skip inherited defaults, short circuiting and loops |
 | [modules/product_update.ceru](modules/product_update.ceru) | Update using imported types and functions |
 
@@ -247,6 +250,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [greeting.ceru](greeting.ceru) | Pass a `string` name to a function and build a greeting with `concat` |
 | [shopping_total.ceru](shopping_total.ceru) | Sum a `u64` price array with `for … in` and print the total and change |
 | [integer_format.ceru](integer_format.ceru) | Use `std:num::format` to report the code offset, byte count and change in size as `code offset=0x1af0 bytes=960 delta=-64` |
+| [packet_log.ceru](packet_log.ceru) | Use `std:num::format` for a four-digit packet number, two hexadecimal flag digits and three digits after the sign of the byte count change |
 | [countdown.ceru](countdown.ceru) | Use a mutable `i64` and `while` to print 3, 2, 1 and finish |
 | [short_circuit.ceru](short_circuit.ceru) | combining conditions with `&&`/`\|\|` to skip unnecessary division, indexing, and function calls |
 | [conditional.ceru](conditional.ceru) | `if` / `else` and scope |
@@ -263,6 +267,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [line_sizes.ceru](line_sizes.ceru) | Find CRLF and return byte counts on each side |
 | [first_alert.ceru](first_alert.ceru) | Find the first reading above a threshold, counting from the start of the borrowed slice |
 | [matching_rows.ceru](matching_rows.ceru) | Collect the indices of timetable rows containing `港` and print those rows in order |
+| [parcel_totals.ceru](parcel_totals.ceru) | Compare a loop total with [saving three batch weights using `map` and adding them with `fold`](../docs/design/collection-transform.en.md) |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights |
 | [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names |
 | [packet_fifo.ceru](packet_fifo.ceru) | When both slots are full, deliver the oldest packet and retry the pending one. |
@@ -347,6 +352,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `packet_sizes.ceru` | `[4, 4, 4, 8] → true`. A 3-byte payload brings the total to 5 bytes, so 3 bytes of padding make 8. At runtime, `packet_size` agrees with all four entries in `TABLE`. |
 | `packet_offsets.ceru` | `[0, 4, 8, 12, 20] → true → [0, 4, 12, 16, 24] → [4, 4, 4, 8]`. The runtime calculation matches `OFFSETS`. Increasing the second packet from 4 to 8 bytes in a copy raises the total from 20 to 24 bytes. The last line shows the original `SIZES`. |
 | `product_update.ceru` | Original/updated sequence: `9223372036854775808 / 9223372036854775809`; array element: `10 / 99` |
+| `point_path.ceru` | `(10, 20) → (15, 22) → true`. Move 5 right and 2 up while keeping the starting point |
 | `product_update_order.ceru` | Starts with `base → default → replacement → 2`. Defaults run only when creating the base, never on updates or copies |
 | `function_arguments.ceru` | Starts with `引数の評価順`, `1` through `7`, then `28` |
 | `string_origins.ceru` | `日本語\0\ntrue\nfalse\n`; no `skipped`. Compare IR and annotated LLVM: equality `#7` and short circuit `#14` lead to calls/branches ([walkthrough](../docs/reference/cli.en.md#following-llvm-origins)) |
@@ -363,9 +369,11 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
 | `matching_rows.ceru` | `[1, 3, 4] → -港 08:30 → +港 08:45 → +空港 09:30 → [1, 2] → []` |
+| `parcel_totals.ceru` | `1650 → [500, 550, 500] → 1650`. Both totals include the 100 g crate |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `packet_fifo.ceru` | `("full", 9) → (7, 2) → (8, 1) → (9, 3)` |
+| `packet_log.ceru` | `packet=0007 flags=0x0a delta=-003`. The byte count fell from 64 to 61, giving `-003` |
 | `lookup_field.ceru` | `{warehouse: 10, rows: 3, net: 9} → ("invalid format", 5, 11) → {warehouse: 11, rows: 0, net: 0} → ("out of range", 19, 39) → {warehouse: 12, rows: 2, net: 0}` |
 | `lookup_binding.ceru` | `Some{value: (2, 30)} → Some{value: (0, 10)} → Some{value: (1, 30)} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |

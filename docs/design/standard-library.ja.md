@@ -37,6 +37,7 @@ cargo test --locked --lib modules::compatibility
 | --- | --- |
 | `num::limits`、`num::float::limits`、`math::constants`、`time::units`、`bytes::units`、`ascii` | [定数の型と値](../reference/language.ja.md#標準モジュールの定数)を調べ、必要な単位に換算します。 |
 | `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
+| `collections::transform` | [荷物の例](collection-transform.ja.md)では `map` で各組の重さを順に求め、`fold` で外箱の重さから足し始めます。 |
 | `collections::select`、`string::edit` | [時刻表から「港」を含む行を探す](#時刻表から一致する行を集める)ときは、`contains` で各行を調べ、`positions_if` で添字を集めます。 |
 | `bytes`、`string`、`string::split`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
 | `bytes::read_le` と `encode_u16_le`・`encode_u32_le`・`encode_u64_le` | 読取りは範囲不足で `None`。書き出す値は固定長配列。[ELF の読取りとファイルへの保存](../../examples/files/README.md) |
@@ -141,11 +142,23 @@ v0.13.0 では、上の 3 例を IR と VM の両形式で保存できます。�
 
 ## 整数を文字列にする
 
-[コードの配置を表示する例](../../examples/integer_format.ceru)は、開始位置 6896 を `0x1af0`、前回との差を `-64` と書きます。`import "std:num::format" as fmt;` と書くと、符号付きの10進には `fmt::decimal_i64`、符号なしの10進と16進には `fmt::decimal_u64` と `fmt::hex_u64` を使えます。`0x` や単位は呼び出し側で付けます。
+[コードの配置を表示する例](../../examples/integer_format.ceru)は、開始位置 6896 を `0x1af0`、前回との差を `-64` と表示します。`std:num::format` を `fmt` として読み込み、符号付きの 10 進数には `fmt::decimal_i64`、符号なしの 10 進数と 16 進数には `fmt::decimal_u64` と `fmt::hex_u64` を使います。`0x` や単位は呼び出し側で付けます。
 
-[標準モジュール](../../src/standard/num_format.ceru)は、20 バイトの固定長配列の末尾から順に、余りに対応する数字を書き込みます。負数の大きさは、先に 1 を足してから符号を反転し、`u64` に変換して 1 を戻します。この順序なら `-9223372036854775808` も計算できます。数字と負号を書いた範囲を借りて一度だけ文字列を作ります。
+[パケットのログ](../../examples/packet_log.ceru)では、[最小桁数を指定する関数](../reference/language.ja.md#整数を文字列に変換する)で `packet=0007 flags=0x0a delta=-003` と表示します。バイト数が 64 から 61 に減ったので、増減は −3 です。`decimal_i64_padded(-3, 3)` は数字を 3 桁にそろえてから、先頭に負号を付けます。
 
-[実行試験](../../tests/modules/integer_format.rs)では文字列用の上限を 20 バイトにして、符号付き最小値と符号なし最大値を続けて表示します。19 バイトに下げると、先に表示した16進の値を残し、符号付き最小値を文字列にする位置で停止します。[桁ごとの連結と比べる手順](../../experiments/timing/README.md#整数を文字列にする)で所要時間を測れます。
+[標準モジュール](../../src/standard/num_format.ceru)は、21 バイトの固定長配列を使います。最大の `u64` を 10 進数で書いたときの 20 桁と、負号 1 文字が収まる大きさです。負の値には先に 1 を足してから符号を反転し、`u64` に変換して 1 を戻します。この順序なら `-9223372036854775808` の大きさも計算できます。配列の末尾から割り算の余りに対応する数字を書き、足りない桁に `0` を入れ、負の値には `-` を加えます。書いた範囲を借りて一度だけ文字列を作ります。
+
+[実行試験](../../tests/modules/integer_format.rs)では配列用のヒープ上限を 0 バイトにして、次の結果を確かめます。
+
+| 操作 | 文字列用のヒープ上限と結果 |
+| --- | --- |
+| 桁数を指定せず、符号付き最小値と符号なし最大値を続けて表示する | 20 バイトで両方を表示できます。19 バイトでは符号付き最小値の文字列を作るときに停止し、先に表示した 16 進数が残ります。 |
+| `-3` の数字を 20 桁にそろえる | 負号を含めて 21 バイトで表示できます。20 バイトでは文字列を作るときに停止し、直前の出力が残ります。 |
+| 最小桁数に負の値や 21 以上を渡す | 0 バイトでも `None` が返ります。 |
+
+[桁ごとの連結と比べる手順](../../experiments/timing/README.md#整数を文字列にする)で所要時間を測れます。
+
+保存した IR と VM を読み込むときは、標準モジュールの本文も照合します。旧版の `std:num::format` を含むファイルは、v0.14.0 で元のソースから[保存し直してください](../reference/cli.ja.md#保存した計算を実行する)。
 
 ## 共通の定数を選ぶ
 

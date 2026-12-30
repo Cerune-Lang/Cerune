@@ -157,6 +157,14 @@ impl Expander<'_> {
                     length: items.len(),
                 }
             }
+            E::GenericCall(call) if call.is_array_constructor() => {
+                let [GenericArgument::Type(element)] = call.generic_arguments.as_slice() else {
+                    return None;
+                };
+                TypeRefKind::DynamicArray {
+                    element: Box::new(element.clone()),
+                }
+            }
             E::Call { name, .. } => self.evidence.results.get(name)?.kind.clone(),
             E::BorrowSlice(slice) => match self.evidence(&slice.source)?.kind {
                 TypeRefKind::Array { element, .. }

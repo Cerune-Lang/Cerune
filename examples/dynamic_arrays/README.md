@@ -13,7 +13,7 @@ IR／MIR／SSA Executor・VM・生成C・LLVM・QBE・WAT・Windows/Linux ASM・
 | [fixed_slice_argument.ceru](fixed_slice_argument.ceru) | 固定長配列の一部を借りて合計し、更新後も保存した2要素を保持する |
 | [borrowed_range.ceru](borrowed_range.ceru) | 3件の測定値のうち後ろ2件を相対添字とともに表示し、ループ後に先頭を更新して合計を求める |
 | [reserve_retry.ceru](reserve_retry.ceru) | `[10]` への追加で満杯を確認し、3枠を予約して20を追加する。保存したコピーも表示 |
-| [append.ceru](append.ceru) | 空配列に測定値を2件追加し、保存した配列と更新後の配列を表示 |
+| [append.ceru](append.ceru) | `array_empty::<i64>()` で始め、測定値を 2 件追加する。1 件目を保存した配列は `[18]`、更新後の配列は `[19, 21]` |
 | [repeat.ceru](repeat.ceru) | 実行時の行数で表を作り、関数・要素更新・保存したコピー・反復を確認 |
 | [repeat_empty.ceru](repeat_empty.ceru) | 0個でも値→個数の順に評価し、一時値を解放。空配列の長さと反復を確認 |
 | [lowering_order.ceru](lowering_order.ceru) | 短絡・continue／breakと引数コピー。予算48で成功、47で呼出前に停止（[IR段階設計](../../docs/design/ir-stages.ja.md)） |

@@ -1,5 +1,6 @@
 use crate::{diagnostic::Diagnostic, source::Span};
 
+mod layout;
 mod string;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +70,10 @@ pub enum TokenKind {
     RightParen,
     LeftBrace,
     RightBrace,
+    /// A colon introducing an indented statement block.
+    Indent,
+    /// End of an indented block. Its empty span follows the final statement.
+    Dedent,
     LeftBracket,
     RightBracket,
     Semicolon,
@@ -76,6 +81,38 @@ pub enum TokenKind {
     Eof,
 }
 
+pub(crate) fn continues_expression(kind: &TokenKind) -> bool {
+    use TokenKind as K;
+    matches!(
+        kind,
+        K::Else
+            | K::Comma
+            | K::Question
+            | K::Semicolon
+            | K::RightParen
+            | K::RightBracket
+            | K::Dot
+            | K::FatArrow
+            | K::Plus
+            | K::Minus
+            | K::Star
+            | K::Slash
+            | K::Percent
+            | K::Ampersand
+            | K::Pipe
+            | K::Caret
+            | K::ShiftLeft
+            | K::ShiftRight
+            | K::EqualEqual
+            | K::BangEqual
+            | K::AndAnd
+            | K::OrOr
+            | K::Less
+            | K::Greater
+            | K::LessEqual
+            | K::GreaterEqual
+    )
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     pub kind: TokenKind,
@@ -343,8 +380,13 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     i += 1;
                 }
 
-                // A double dot after an integer starts a range.
-                if bytes.get(i) == Some(&b'.') && bytes.get(i + 1) != Some(&b'.') {
+                // Keep ranges and receiver calls (e.g. 2.twice()) out of the literal.
+                if bytes.get(i) == Some(&b'.')
+                    && !matches!(
+                        bytes.get(i + 1),
+                        Some(b'.' | b'a'..=b'z' | b'A'..=b'Z' | b'_')
+                    )
+                {
                     is_float = true;
                     i += 1;
 
@@ -470,7 +512,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
         span: Span::empty(source.len()),
     });
 
-    Ok(tokens)
+    layout::blocks(source, tokens)
 }
 
 #[cfg(test)]

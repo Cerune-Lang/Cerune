@@ -1,6 +1,6 @@
 use super::{execute, hir, snapshot};
 use cerune_lang::{
-    format::{LetStyle, Style, format, format_with_style},
+    format::{BlockStyle, LetStyle, Style, format, format_with_style},
     ir,
 };
 
@@ -89,14 +89,21 @@ pub(super) fn cases() -> Vec<(ir::Program, &'static str)> {
         }
     }
     // Compile just the two opposite settings in the external toolchain tests.
-    for (let_prefix, infer) in [
-        (LetStyle::Show, LetStyle::Hide),
-        (LetStyle::Hide, LetStyle::Show),
+    let buses = include_str!("../../examples/formatting/blocks.ceru");
+    for (let_prefix, infer, blocks) in [
+        (LetStyle::Show, LetStyle::Hide, BlockStyle::Braces),
+        (LetStyle::Hide, LetStyle::Show, BlockStyle::Indent),
     ] {
-        let style = Style { let_prefix, infer };
-        let text = format_with_style(FIRST_ALERT, style).unwrap();
-        assert_eq!(format_with_style(&text, style).unwrap(), text);
-        programs.push((hir(&text), ALERT_TRACE));
+        let style = Style {
+            let_prefix,
+            infer,
+            blocks,
+        };
+        for (input, expected) in [(FIRST_ALERT, ALERT_TRACE), (buses, "1\n2\n2\nwait\n")] {
+            let text = format_with_style(input, style).unwrap();
+            assert_eq!(format_with_style(&text, style).unwrap(), text);
+            programs.push((hir(&text), expected));
+        }
     }
     programs
 }

@@ -15,12 +15,20 @@ pub enum LetStyle {
     Hide,
 }
 
-/// Choose how to spell each optional word in a binding.
-/// The default keeps the author's choices for both words.
+/// Preserve or rewrite each spelling across an entire source file.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Style {
     pub let_prefix: LetStyle,
     pub infer: LetStyle,
+    pub blocks: BlockStyle,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum BlockStyle {
+    #[default]
+    Preserve,
+    Braces,
+    Indent,
 }
 
 pub fn format(source: &str, let_prefix: LetStyle) -> Result<String, Diagnostic> {
@@ -96,9 +104,83 @@ fn angle_tokens(tokens: Vec<Token>, angles: &[crate::source::Span]) -> Vec<Token
     }
     result
 }
+// Change only the delimiters paired by the parser. In particular, braces
+// around a record, an expression arm or an empty body are never edited.
+fn choose_blocks(tokens: &mut [Token], blocks: &[parser::BlockSyntax], style: BlockStyle) {
+    let indent = match style {
+        BlockStyle::Preserve => return,
+        BlockStyle::Braces => false,
+        BlockStyle::Indent => true,
+    };
+    let positions: BTreeSet<_> = blocks
+        .iter()
+        .filter(|b| b.indented != indent)
+        .flat_map(|b| [b.open.start(), b.close.start()])
+        .collect();
+    for token in tokens {
+        if positions.contains(&token.span.start()) {
+            token.kind = match (&token.kind, indent) {
+                (K::LeftBrace, true) => K::Indent,
+                (K::RightBrace, true) => K::Dedent,
+                (K::Indent, false) => K::LeftBrace,
+                (K::Dedent, false) => K::RightBrace,
+                _ => continue,
+            };
+        }
+    }
+}
+
+// The parser closes a block immediately after its last statement. When
+// printing a closing brace, keep trailing comments with that statement.
+// A comment on its own line follows the indentation of the enclosing code.
+fn keep_body_comments(
+    source: &str,
+    tokens: &mut [Token],
+    blocks: &[parser::BlockSyntax],
+) -> Result<(), Diagnostic> {
+    let mut closes = blocks.iter().filter(|b| b.indented).peekable();
+    if closes.peek().is_none() {
+        return Ok(());
+    }
+    let mut position = 0;
+    for token in tokens {
+        if !matches!(token.kind, K::Dedent | K::RightBrace)
+            || token.span.start() != token.span.end()
+        {
+            continue;
+        }
+        let block = closes.next().expect("parser pairs each dedent");
+        position = position.max(block.close.start());
+        let line = source[..block.open.start()].rsplit('\n').next().unwrap();
+        let indent = line.bytes().take_while(|b| *b == b' ').count();
+        loop {
+            let rest = &source[position..];
+            let comment = rest.trim_start();
+            let gap = &rest[..rest.len() - comment.len()];
+            if let Some((_, padding)) = gap.rsplit_once('\n')
+                && padding.len() <= indent
+            {
+                break;
+            }
+            let start = position + gap.len();
+            if comment.starts_with("//") {
+                position = start + comment.find('\n').unwrap_or(comment.len());
+            } else if comment.starts_with("/*") {
+                position = lexer::block_comment_end(source.as_bytes(), start)?;
+            } else {
+                break;
+            }
+        }
+        token.span = crate::source::Span::empty(position);
+    }
+    Ok(())
+}
+
 fn format_tokens(source: &str, tokens: Vec<Token>, style: Style) -> Result<String, Diagnostic> {
     let (_, syntax) = parser::parse_module_with_syntax(tokens.clone())?;
-    let tokens = angle_tokens(tokens, &syntax.type_angles);
+    let mut tokens = angle_tokens(tokens, &syntax.type_angles);
+    choose_blocks(&mut tokens, &syntax.blocks, style.blocks);
+    keep_body_comments(source, &mut tokens, &syntax.blocks)?;
     let written = prefixes(&syntax.bindings);
     let mut removed = BTreeSet::new();
     if style.let_prefix == LetStyle::Hide {
@@ -143,7 +225,13 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: Style) -> Result<Strin
             .map(|t| &t.kind);
         writer.token(
             &token.kind,
-            &source[token.span.start()..end],
+            match token.kind {
+                K::Indent => ":",
+                K::Dedent => "",
+                K::LeftBrace => "{",
+                K::RightBrace => "}",
+                _ => &source[token.span.start()..end],
+            },
             next,
             inline.contains(&token.span.start()),
             angles.contains(&token.span.start()),
@@ -246,6 +334,14 @@ impl Writer {
         self.token(&K::Identifier(word.into()), word, next, false, false);
     }
     fn token(&mut self, kind: &K, text: &str, next: Option<&K>, inline: bool, angle: bool) {
+        if *kind == K::Dedent {
+            self.depth -= 1;
+            self.delimiters.pop();
+            // A comment after an explicit '}' belongs outside the block.
+            self.newline();
+            self.previous = Some(K::Dedent);
+            return;
+        }
         if self.pending_break {
             self.newline();
         }
@@ -263,7 +359,13 @@ impl Writer {
         let after_comment = self.after_block_comment
             && !matches!(
                 kind,
-                K::Comma | K::Semicolon | K::RightParen | K::RightBracket | K::Colon | K::Dot
+                K::Comma
+                    | K::Semicolon
+                    | K::RightParen
+                    | K::RightBracket
+                    | K::Colon
+                    | K::Indent
+                    | K::Dot
             );
         // A declaration reads `let (a, b): ...`; a function call reads `let(a, b);`.
         self.put(text, space || after_comment || self.after_prefix);
@@ -272,9 +374,9 @@ impl Writer {
             || matches!(kind, K::Bang | K::Tilde)
             || (*kind == K::Minus && self.previous.as_ref().is_none_or(|p| !ends_expression(p)));
         match kind {
-            K::LeftBrace => {
+            K::LeftBrace | K::Indent => {
                 self.depth += 1;
-                self.delimiters.push((kind.clone(), inline));
+                self.delimiters.push((K::LeftBrace, inline));
                 self.pending_break = !inline && next != Some(&K::RightBrace);
             }
             K::Less if angle => self.delimiters.push((K::Less, false)),
@@ -284,7 +386,8 @@ impl Writer {
             K::LeftParen | K::LeftBracket => self.delimiters.push((kind.clone(), false)),
             K::RightBrace => {
                 let inline = self.delimiters.pop().unwrap().1;
-                self.pending_break = !inline && next.is_some_and(|n| !continues_expression(n));
+                self.pending_break =
+                    !inline && next.is_some_and(|n| !lexer::continues_expression(n));
             }
             K::RightParen | K::RightBracket => {
                 self.delimiters.pop();
@@ -325,37 +428,6 @@ fn ends_expression(kind: &K) -> bool {
             | K::RightBrace
     )
 }
-fn continues_expression(kind: &K) -> bool {
-    matches!(
-        kind,
-        K::Else
-            | K::Comma
-            | K::Question
-            | K::Semicolon
-            | K::RightParen
-            | K::RightBracket
-            | K::Dot
-            | K::FatArrow
-            | K::Plus
-            | K::Minus
-            | K::Star
-            | K::Slash
-            | K::Percent
-            | K::Ampersand
-            | K::Pipe
-            | K::Caret
-            | K::ShiftLeft
-            | K::ShiftRight
-            | K::EqualEqual
-            | K::BangEqual
-            | K::AndAnd
-            | K::OrOr
-            | K::Less
-            | K::Greater
-            | K::LessEqual
-            | K::GreaterEqual
-    )
-}
 fn needs_space(
     previous: &K,
     current: &K,
@@ -372,6 +444,7 @@ fn needs_space(
             | K::Question
             | K::Semicolon
             | K::Colon
+            | K::Indent
             | K::ColonColon
             | K::Dot
             | K::RightParen

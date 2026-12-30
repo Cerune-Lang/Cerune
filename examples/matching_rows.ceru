@@ -4,7 +4,7 @@ import "std:string::edit" as edit;
 fn matching_rows(borrow lines: [string], query: string) -> [i64] {
     // Clearing the search field removes all highlights.
     if query == "" {
-        return array_repeat::<i64>(0, 0);
+        return array_empty::<i64>();
     }
     return select::positions_if(borrow lines, fn [query: string](line: string) -> bool {
         return edit::contains(line, query);

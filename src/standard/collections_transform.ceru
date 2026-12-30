@@ -1,0 +1,20 @@
+// Reserve one result slot per input before the first call to apply.
+pub fn map<T, U>(borrow items: [T], apply: fn(T) -> U) -> [U] {
+    size: i64 = array_len(items);
+    mut results: [U] = array_empty::<U>();
+    array_reserve(results, size);
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        added: bool = array_try_push(results, invoke(apply, items[index]));
+    }
+    return results;
+}
+
+// Each call receives the previous result first and the next item second.
+pub fn fold<T, A>(borrow items: [T], initial: A, step: fn(A, T) -> A) -> A {
+    size: i64 = array_len(items);
+    mut state: A = initial;
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        state = invoke(step, state, items[index]);
+    }
+    return state;
+}

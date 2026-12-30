@@ -385,7 +385,9 @@ impl ProjectSources {
             })
             .ok_or_else(|| io::Error::other("unknown source project"))
     }
+}
 
+impl ProjectInput for ProjectSources {
     fn syntax_for(&self, path: &Path) -> super::Syntax {
         // Paths have already been resolved and opened by their owning package.
         if self
@@ -396,16 +398,6 @@ impl ProjectSources {
         } else {
             super::Syntax::default()
         }
-    }
-}
-
-impl ProjectInput for ProjectSources {
-    fn let_policy(&self, path: &Path) -> super::LetPolicy {
-        self.syntax_for(path).let_prefix
-    }
-
-    fn infer_policy(&self, path: &Path) -> super::LetPolicy {
-        self.syntax_for(path).infer
     }
 
     fn resolve(&self, path: &Path) -> io::Result<PathBuf> {

@@ -8,7 +8,7 @@ This guide describes the syntax and behavior of expressions and statements in Ce
 
 `let` is optional on ordinary bindings, tuple destructuring, `for` initializers, array-iteration bindings and `binding-else`. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. A variable name requires a following colon. Constants, parameters, fields and `for` updates have their own syntax. You can also use `let` as a variable name, as in `let: i64 = 1;`. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
 
-A [Syntax Profile](../design/syntax-profile.en.md) lets a project choose the spellings of `let` and `infer` independently in `[syntax]`. Standalone files and projects that omit these settings can mix valid spellings. Every spelling follows the same rules for type inference, name resolution, scope, mutability, evaluation order and stop conditions.
+A [Syntax Profile](../design/syntax-profile.en.md) lets a project choose the spellings of `let` and `infer` and the block style independently in `[syntax]`. Standalone files and projects that omit these settings can mix valid spellings. Every spelling follows the same rules for type inference, name resolution, scope, mutability, evaluation order and stop conditions.
 
 ```text
 program     := import_declaration* item* EOF
@@ -43,8 +43,8 @@ external_declaration :=
     "extern" '"C"' "fn" IDENT "(" parameters? ")" "->" return_type ";"
 
 function_definition :=
-    "fn" IDENT generic_parameters? "(" parameters? ")" "->" return_type block
-  | "const" "fn" IDENT "(" parameters? ")" "->" type_ref block
+    "fn" IDENT generic_parameters? "(" parameters? ")" "->" return_type body
+  | "const" "fn" IDENT "(" parameters? ")" "->" type_ref body
 
 generic_parameters := "<" generic_parameter ("," generic_parameter)* ","? ">"
 generic_parameter := type_parameter | "const" IDENT ":" "i64"
@@ -64,8 +64,8 @@ statement   := binding
              | assignment
              | "print" "(" expression ")" ";"
              | "flush" "(" ")" ";"
-             | function_call ";"
-             | "defer" function_call ";"
+             | (function_call | receiver_call) ";"
+             | "defer" (function_call | receiver_call) ";"
              | "return" expression? ";"
              | match_statement
              | if_statement
@@ -75,22 +75,23 @@ statement   := binding
              | "break" ";"
              | "continue" ";"
 
-if_statement := "if" expression block ("else" (block | if_statement))?
+if_statement := "if" expression body ("else" (body | if_statement))?
 
 if_expression := "if" expression value_arm "else" (value_arm | if_expression)
 value_arm     := "{" expression "}"
 
-while_statement := "while" expression block
+while_statement := "while" expression body
 
 for_statement :=
     "for" "(" (binding_clause | binding_assignment_clause) ";"
-    expression ";" binding_assignment_clause ")" block
+    expression ";" binding_assignment_clause ")" body
 
 for_each_statement :=
     "for" "(" ("let"? IDENT ":" type_spec? ",")?
-    "let"? "mut"? IDENT ":" type_spec? "in" (expression | borrowed_slice) ")" block
+    "let"? "mut"? IDENT ":" type_spec? "in" (expression | borrowed_slice) ")" body
 
 block       := "{" (statement | binding_else)* "}"
+body        := block | ":" INDENT (statement | binding_else)+ DEDENT
 
 binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else" block ";"
 
@@ -148,7 +149,9 @@ multiply    := unary (("*" | "/" | "%") unary)*
 unary       := ("-" | "!" | "~") unary
              | postfix
 
-postfix     := primary (("." IDENT) | ("[" expression "]"))*
+postfix     := primary suffix*
+suffix      := "." IDENT | "[" expression "]" | "." function_call
+receiver_call := primary suffix* "." function_call
 
 primary     := if_expression
              | match_expression
@@ -432,6 +435,7 @@ See the [syntax and evaluation design](../design/product-updates.en.md) and [exa
 | --- | --- |
 | `array_copy(values)` | Create an independent `[T]` from a fixed or dynamic array |
 | `array_copy_range(values, start, end)` | Copy a half-open range with i64 bounds, including empty ranges |
+| `array_empty::<T>()` | Specify only the element type `T` to create a `[T]` with length and capacity zero. It uses zero bytes of the array budget. |
 | `array_repeat::<T>(value, count)` | Create `[T]` with an `i64` count of independent copies of an explicitly typed value |
 | `array_append(values, item)` | Return an independent `[T]` containing the fixed or dynamic array’s elements followed by one item of the same type |
 | `array_len(values)`, indexing, display, equality, `for … in` | Existing array rules; compare the same type and iterate an independent entry snapshot |
@@ -439,13 +443,19 @@ See the [syntax and evaluation design](../design/product-updates.en.md) and [exa
 | `array_reserve(a, total);` | Grow a mutable dynamic array to `total` slots (`i64`). A smaller request preserves capacity. Length and elements stay the same. A negative request stops at the call. |
 | `array_try_push(a, item)` | Append one element to a mutable dynamic array variable with a spare slot. Return `true` on success or `false` when full. Evaluate `item` once in either case. |
 
-`[1, 2]` remains fixed; no implicit conversion is added. Create an empty array with `array_copy_range([1], 0, 0)`. Binding, argument, return, and aggregate copies are independent even when nested. A `mut` binding permits element updates and reassignment to a different length. Generic type arguments, modules, structs, and enums can contain dynamic arrays.
+`[1, 2]` is a fixed array. Write `array_copy([1, 2])` to create a dynamic array or `array_empty::<i64>()` to create an empty integer array. The [`map` implementation](../design/collection-transform.en.md) uses `array_empty::<U>()` with its output element type `U`.
+
+Assigning an array to a variable or passing it by value as an argument, a result or part of a record makes an independent copy, including any nested arrays. A `mut` binding permits element updates and reassignment to a different length. Generic type arguments, modules, records and enums can contain dynamic arrays.
+
+Given `fn size<T>(items: [T]) -> i64`, the compiler infers `T = u8` for `size(array_empty::<u8>())` from the explicit element type.
+
+As of v0.14.0, `array_empty` is a built-in function name. If older code uses this name for a function, constant or type parameter, rename the declaration and its references together. See the [example of renaming an imported function](../design/collection-transform.en.md).
 
 Range copies evaluate source, start, and end once from left to right, then check `0 <= start <= end <= length`. Violations stop with `array-range-out-of-bounds`. Indexed assignment checks each index before later indices or the RHS.
 
 `array_append` evaluates the array and then the item once each. It checks the result length, allocates storage, copies the existing elements in order and copies the new item last. Nested arrays are independent. In `values = array_append(values, item);`, assignment takes place after the result is ready. An array budget failure during copying points to the append expression.
 
-`array_repeat` evaluates value and count once, in that order, then checks that count is nonnegative. Negative counts report `array-length-out-of-range`. Zero still evaluates both expressions and releases temporaries without allocating result storage. Nested dynamic arrays in each element are independent.
+`array_repeat::<T>(value, count)` evaluates value and count once, in that order, then checks that count is nonnegative. Negative counts report `array-length-out-of-range`. Zero still evaluates both expressions and releases temporaries without allocating result storage. Nested dynamic arrays in each element are independent.
 
 Import `"std:bytes" as scan` to search a borrowed byte range. `scan::find(borrow data, borrow needle)` returns the first offset relative to that range as `std:option`’s `Option<i64>`, or `None` for no match. `scan::starts_with(borrow data, borrow prefix)` returns `bool`. An empty pattern matches at offset zero even for empty input.
 
@@ -783,6 +793,16 @@ print(concat("0x", fmt::hex_u64(offset)));
 
 The [code size report](../../examples/integer_format.ceru) prints the code offset within an executable in hexadecimal. On the same line, it shows the byte count and the change since the previous build in decimal.
 
+To add leading zeros, pass a minimum digit count as the second argument to one of the following functions. The count covers digits only. All three take `min_digits: i64` from 0 through 20 and return `Option<string>`.
+
+| Function | Example call | Return value |
+| --- | --- | --- |
+| `decimal_i64_padded(value: i64, min_digits: i64)` | `fmt::decimal_i64_padded(-3, 3)` | `Some{value: "-003"}` |
+| `decimal_u64_padded(value: u64, min_digits: i64)` | `fmt::decimal_u64_padded(7u64, 4)` | `Some{value: "0007"}` |
+| `hex_u64_padded(value: u64, min_digits: i64)` | `fmt::hex_u64_padded(10u64, 2)` | `Some{value: "0a"}` |
+
+A count of 0 uses just the digits needed. Longer values retain all their digits, so `fmt::hex_u64_padded(6896u64, 2)` returns `Some{value: "1af0"}`. Counts below 0 or above 20 return `None`. The [packet log](../../examples/packet_log.ceru) uses `?` to extract each string and pass `None` back to its caller if any count is out of range.
+
 ### String byte access and strict UTF-8 decoding
 
 Import `"std:string" as str` to inspect UTF-8 bytes and decode validated byte arrays into strings. Byte reads are provided by `str::byte_at(text: string, index: i64) -> u8` and `str::byte_at_i64(text: string, index: i64) -> i64`, both of which stop via the runtime check on out-of-range indices. Use `str::try_byte_at(text: string, index: i64) -> str::ByteAt` (`Byte { value: u8 }` / `OutOfBounds {}`) to handle out-of-range indices as values, and `str::to_bytes(text: string) -> [u8]` to copy all UTF-8 bytes into a dynamic array.
@@ -846,6 +866,31 @@ Parameters and results accept numbers, `bool`, `string`, user-defined types, fix
 Functions can call themselves or recurse through other functions. CLI call depth defaults to 128 and accepts limits from 1 to 128. A function with large local values can exhaust physical stack space before reaching that limit.
 
 Cerune IR and bytecode expose function IDs, parameter binding IDs, calls, and returns. Backend artifacts expose how those entities become function symbols, arguments, local storage, and ABI registers or memory. See [Function design](../design/functions.en.md) for details.
+
+### Write the first argument before the function
+
+Read `x.shift(2)` as `shift(x, 2)`. Both lines below print `10`.
+
+```cerune
+fn shift(x: i64, dx: i64) -> i64:
+    return x + dx;
+
+print(shift(shift(5, 2), 3));
+print(5.shift(2).shift(3));
+```
+
+Cerune evaluates `x` once, passes it as the first argument and evaluates the remaining arguments from left to right. If evaluation stops, earlier output and the location of the failing expression remain available. Function names resolve as in ordinary calls.
+
+| Spelling | Meaning |
+| --- | --- |
+| `item.count` | Read the field named `count` |
+| `item.count()` | Call `count(item)` |
+| `name.text::scalar_count()` | Call `text::scalar_count(name)` after `import "std:string" as text;` |
+| `n.echo::<i64>()` | Supply a type argument to `echo::<i64>(n)` |
+
+Write `head(borrow values)` to borrow a range. Use `invoke(item.action, n)` to call a function stored in a field. At the start of a statement, put a value-producing `if` or `match` in parentheses, as in `(if ok { 1 } else { 0 }).show();`.
+
+[Move a point](../../examples/point_path.ceru) compares a chain of calls with nested function calls. In Rust, `parser::SourceSyntax.receiver_calls` locates each complete call, its first argument and the function name.
 
 ### Passing functions as values
 
@@ -997,6 +1042,10 @@ value = 0.5;          // error
 Cerune IR preserves initialization and reassignment as different statements. Bytecode likewise distinguishes initialization `store` from reassignment `assign`.
 
 ## Conditionals, loops, and block scope
+
+Named functions (including `const fn`), branches of an `if` statement, `while` and `for` can use a trailing colon and indentation. Indent the first statement further than the header and align the remaining statements with it using spaces. Keep semicolons. Blank lines and comment-only lines do not set the indentation. In the grammar, `INDENT` marks the first indented statement and `DEDENT` marks the return to the enclosing level.
+
+Use `{}` for an empty body and braces for closure bodies, value-producing `if` expressions, `match` arms and the `else` clause of a `binding-else`. See [the bus example](../../examples/formatting/blocks.ceru) and [how to change the spelling](cli.en.md#source-formatting).
 
 **To choose which statements to run**, use an `if` statement. The condition must be `bool`. The final `else` is optional. An `else if` chain checks conditions in order and executes the first matching branch. Each `else if` counts toward the nesting limit just like an `if` inside an `else` block.
 

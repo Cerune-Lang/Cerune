@@ -2,19 +2,19 @@
 
 [English](owned-arrays.en.md)
 
-**`[T]`・`array_copy`・`array_copy_range`・`array_repeat`・配列用予算は共通IR・IR Executor／VM・生成C・LLVM・QBE・WAT・Windows/Linux ASM・自前COFF/ELFで実装済みです。** 実行例は[動的配列のコピー](../../examples/dynamic_arrays/copy.ceru)と[入れ子・関数・enum](../../examples/dynamic_arrays/nested.ceru)です。[実装済みの文字列管理](dynamic-data.ja.md)を土台にしますが、更新できる配列の領域は独立してコピーします。
+動的配列 `[T]` には、同じ型 `T` の値を並べ、実行中にその個数を変えられます。`array_empty::<i64>()` なら 0 個から、`array_repeat::<i64>(7, 3)` なら `[7, 7, 7]` から始められます。[配列をコピーする例](../../examples/dynamic_arrays/copy.ceru)と[配列を含む値を関数に渡す例](../../examples/dynamic_arrays/nested.ceru)で、コピーした先を更新しても元の値が残ることを確かめられます。
 
 ## 実装の進捗
 
-| 段階 | 状態 |
+| 操作 | コンパイラが生成する処理 |
 | --- | --- |
-| 引数の所有受け渡し | 実装済み。呼び出し側が準備した所有を一度だけ渡し、calleeが解放。IRで所有と内部の読み取りを区別 |
-| 読み取りと所有値の準備 | 実装済み。共通IRの`read`束縛で読み取りを区別し、一時値の抽出と解放順を維持 |
-| 動的配列の型・領域確保・独立コピー | IR・VM・C・LLVM・QBE・WAT・ASM・自前Objectで実装済み。範囲コピー、表示・比較・反復、複合値と関数も対応 |
-| `array_repeat::<T>` | 実装済み。実行時の個数から独立したコピーを作り、共通IRの確保・ループ・解放へ展開 |
-| 各生成経路の動的配列対応・下記の完了条件 | C・LLVM・QBE・WAT・Windows/Linux ASM・自前COFF/ELF対応済み |
+| 配列を値で渡す | 呼び出す側が引数の配列を用意し、受け取った関数が使い終わると解放する |
+| 要素を読む | 共通 IR の `read` で元の値を読み、取り出した要素を使う間は読み出し元を保持する |
+| 配列や範囲をコピーする | コピー先に必要な個数の枠を用意し、入れ子の配列も独立して更新できるようにコピーする |
+| `array_empty::<T>()` | 長さと容量を 0 にする。要素の領域は 0 バイトで、初期化する要素は 0 個 |
+| `array_repeat::<T>(value, count)` | 値と個数を 1 回ずつ求め、添字の小さい順に値をコピーする |
 
-全経路で動的配列も結果・停止理由・ソース位置・先行出力を照合しています。[呼び出し境界の所有](dynamic-data.ja.md#呼び出し境界の所有)と[読み取りの設計](dynamic-data.ja.md#読み取りと所有値の準備)、[引数](../../examples/owned_arguments.ceru)・[読み取り](../../examples/borrowed_reads.ceru)のexampleを参照してください。
+[動的配列のテスト](../../tests/dynamic_arrays.rs)では、IR、VM、生成した C、LLVM、QBE、WAT、Windows と Linux のアセンブリやオブジェクトファイルで、結果と停止理由、ソースの位置、停止までの出力を比べます。[関数に渡した値を解放する時期](dynamic-data.ja.md#呼び出し境界の所有)と[読み取りに使う値の準備](dynamic-data.ja.md#読み取りと所有値の準備)は、[引数の例](../../examples/owned_arguments.ceru)と[読み取りの例](../../examples/borrowed_reads.ceru)で追えます。
 
 ## 型と最初の操作
 
@@ -24,14 +24,15 @@
 | `[T; N]` | 従来の固定長配列。既存の構文と意味を維持 |
 | `array_copy(values)` | 固定長・動的配列から同じ要素型の新しい`[T]`を作る |
 | `array_copy_range(values, start, end)` | 半開区間`[start, end)`を新しい`[T]`へコピー |
+| `array_empty::<T>()` | 要素型だけを指定して長さと容量が 0 の `[T]` を作る |
 | `array_repeat::<T>(value, count)` | 一度評価した値の独立したコピーを`count`個持つ配列 |
 | `array_append(values, item)` | 固定長・動的配列の末尾に同じ要素型の値を1件加え、独立した `[T]` を返す |
 | `array_len(values)` | 固定長・動的配列の要素数を`i64`で返す |
 | `values[index]` | `i64`の添字で参照。`mut`な束縛の配列は要素を更新できる |
 
-実装した操作名は既存の`array_len`に揃えています。既存exampleのユーザー関数`copy_range`・`append`を予約語化しません。`array_copy`・`array_copy_range`・`array_repeat`との定義名の衝突は診断します。
+配列の組込み関数の名前には `array_` が付きます。たとえば `array_copy_range` は組込み関数で、`copy_range` は自分で定義する関数の名前に使えます。`array_empty` や `array_repeat` など、組込み関数と同じ名前の関数を定義すると、コンパイラはその名前の位置を示します。
 
-固定長配列と動的配列の間に暗黙変換は設けません。配列リテラル`[1, 2]`は従来どおり固定長です。初回は動的配列リテラルを追加せず、空値は空範囲から作れます。`array_repeat::<T>(seed, 0)`でも作れますが、seedは要素数0でも評価します。`[T; 0]`・空リテラルの現在の制限は別の変更にしません。
+`[1, 2]` は固定長配列で、`array_copy([1, 2])` は動的配列です。空の動的配列を作るときは `array_empty::<T>()` に要素型を指定します。[荷物を集計する例](collection-transform.ja.md)の `map` は、最初の重さを求める前にこの方法で結果の配列を作ります。手元の配列の空範囲をコピーしても空配列になります。`array_repeat::<T>(seed, 0)` は `seed` を 1 回評価してから空配列を返します。固定長配列の長さは 1 以上で、配列リテラルには少なくとも一つの要素を書きます。
 
 以下は全経路で実行できます。
 
@@ -109,14 +110,14 @@ matchは対象を一度所有値として保存し、選択したペイロード
 
 `array_append` は元の配列、追加する値の順に一度ずつ評価します。結果の長さを検査して領域を確保し、元の要素を先頭から順に、最後に追加する値をコピーします。入れ子の配列も独立します。`values = array_append(values, item);` は結果を作り終えてから `values` を更新します。コピー中に配列の割当上限を超えると、診断は呼出し式の位置を示します。
 
-`array_repeat::<T>(value, count)`は要素型`T`を明示し、valueの型を`T`、countの型を`i64`に揃えます。型の推論や他の整数型からの暗黙変換はしません。
+`array_empty::<T>()` は要素型 `T` だけで空の配列を返します。`array_repeat::<T>(value, count)` は `T` 型の `value` と `i64` 型の `count` を受け取り、次の順で配列を作ります。
 
-1. valueをコピー元として一度読み取り、countを一度評価する。コピー元は完了まで生存させ、先に余分な深いコピーを作らない。
-2. countが非負であることを検査し、計算幅・配置サイズ・予算を検査して結果領域を確保する。
-3. 要素を昇順に独立コピーする。入れ子の動的配列もコピーし、文字列の不変内容は保持する。
-4. 結果の所有を渡し、一時的なコピー元を解放する。
+1. `value` を 1 回読み、次に `count` を 1 回評価します。コピーが終わるまで、読み取った `value` を使います。
+2. `count` が 0 以上で、要素数と要素の幅から求めたサイズが配列の上限と実行先のメモリに収まるか検査します。
+3. 必要な領域を確保し、添字の小さい順に各要素をコピーします。要素内の動的配列も独立した値になり、文字列の内容は共有できます。
+4. 結果を返すときに、コピー元の一時値を解放します。
 
-0個でも両式を評価し、一時値を解放します。結果用の領域は確保せず、要素コピーもしません。valueの評価が失敗したらcountは実行せず、countの評価が失敗したらその診断を保ちます。途中の要素コピーで予算が尽きた場合も、repeat式の出自と先行出力を保持します。[表を作る例](../../examples/dynamic_arrays/repeat.ceru)と[0個の例](../../examples/dynamic_arrays/repeat_empty.ceru)で確認できます。
+`count` が 0 のときも両式を評価し、一時値を解放します。結果の要素に使う領域は 0 バイトです。どちらかの式が失敗すると、その式で処理が止まります。コピー中に配列の上限を超えると、診断は `array_repeat` の位置を示し、そこまでの出力が残ります。[表を作る例](../../examples/dynamic_arrays/repeat.ceru)と[0 個の例](../../examples/dynamic_arrays/repeat_empty.ceru)で確認できます。
 
 要素の代入では、各段の添字評価と境界検査を次の添字や右辺より先に行います。`a[bad][later()] = rhs()`の最初の検査が失敗したらlaterもrhsも実行しません。右辺の評価・コピーに失敗した場合、旧要素を先に解放しません。
 
@@ -153,7 +154,9 @@ matchは対象を一度所有値として保存し、選択したペイロード
 
 ## 生成過程で見えること
 
-`array_copy`・`array_copy_range`・`array_repeat`と暗黙の値コピーを共通IRの通常のループ・分岐へ展開しました。`array.check-range`、`array.allocate-elements width=N`、`array.initialize-next`、`array.release-owner-last`、`array.free-elements`が実際の操作名です。
+`array_empty::<T>()` は `array.allocate-elements` に長さ `0` を直接渡します。初期化する要素は 0 個で、配列の使用量も 0 バイトです。保存した IR と VM の読込み時には、初期化ループを省いた確保命令の長さが `0` であることを[検査します](../../src/ir/image/tests/arrays.rs)。
+
+`array_copy`・`array_copy_range`・`array_repeat` と暗黙の値コピーを共通IRの通常のループ・分岐へ展開しました。`array.check-range`、`array.allocate-elements width=N`、`array.initialize-next`、`array.release-owner-last`、`array.free-elements`が実際の操作名です。
 
 - 元の式の一度だけの評価と、読み取り・値コピー・一時値の所有移動の区別。
 - 添字・範囲・長さ・サイズ・予算の検査。

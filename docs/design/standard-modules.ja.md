@@ -11,7 +11,7 @@
 | 行入力・起動引数 | `std:io`・`std:env` |
 | [数値の範囲・数学定数・固定単位・ASCII](../reference/language.ja.md#標準モジュールの定数) | `std:num::limits`・`std:num::float::limits`・`std:math::constants`・`std:time::units`・`std:bytes::units`・`std:ascii` |
 | 数値・文字列・バイト列 | `std:num`・`std:num::range`・`std:num::float`・[`std:num::format`](standard-library.ja.md#整数を文字列にする)・`std:string`・`std:string::order`・`std:string::split`・`std:string::edit`・`std:bytes` |
-| 配列・数値計算・疑似乱数 | `std:collections`・[`std:collections::fifo`](standard-library.ja.md#配列の空いた位置を順に使う)・`std:collections::ordered`・`std:collections::search`・`std:collections::select`・`std:collections::sort`・`std:math`・`std:random` |
+| 配列・数値計算・疑似乱数 | `std:collections`・[`std:collections::fifo`](standard-library.ja.md#配列の空いた位置を順に使う)・`std:collections::ordered`・`std:collections::search`・`std:collections::select`・`std:collections::sort`・[`std:collections::transform`](collection-transform.ja.md)・`std:math`・`std:random` |
 | パスの文字列操作 | `std:path` |
 | 値と失敗の扱い | `std:option`・`std:result`・`std:runtime` |
 | ファイル | `std:fs`・`std:fs::bytes` |
@@ -68,6 +68,8 @@ borrow samples[1 .. 5]      10   12   12   25       → sum = 59
 | `collections::lower_bound` | 昇順の整数列で、指定値以上の最初の位置を返す。全部小さければ長さ、空なら 0。呼出し前に昇順に揃える |
 
 配列を `borrow` で渡すと、型の推論には元の要素型を使います。添字の計算、範囲の検査、関数呼出しの順は明示指定と同じです。`get` から返った値には通常のコピー規則が適用されます。
+
+[荷物の重さを求めて合計する例](collection-transform.ja.md)では `map` に各組の重さを求める関数を渡し、`fold` に外箱の重さと足し算の関数を渡します。
 
 ### 同じ数列を再生する
 

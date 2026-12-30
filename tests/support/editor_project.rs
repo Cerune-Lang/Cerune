@@ -113,6 +113,55 @@ fn project_let_rule_guides_diagnostics_and_requested_edits_in_memory() {
 }
 
 #[test]
+fn block_policy_uses_unsaved_text_and_proposes_edits_only_on_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_project(root);
+    let math = uri(root, "src/math.ceru");
+    let braced = "pub fn one() -> i64 /* 🌊 */ {\n    return 1;\n}\n";
+    let indented = "pub fn one() -> i64 /* 🌊 */:\n    return 1;\n";
+    for (policy, current, expected, token) in [
+        ("indent", braced, indented, '{'),
+        ("braces", indented, braced, ':'),
+    ] {
+        fs::write(
+            root.join("Cerune.toml"),
+            format!("{MANIFEST}\n[syntax]\nblocks='{policy}'\n"),
+        )
+        .unwrap();
+        let replies = session(
+            &mut project(root, "math"),
+            vec![
+                open(&math, current),
+                formatting(&math, 2),
+                edit(&math, 2, expected),
+            ],
+        );
+        let mut events = replies.iter().filter(|r| r["params"]["uri"] == math);
+        let error = &events.next().unwrap()["params"]["diagnostics"][0];
+        assert!(
+            error["message"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("--blocks {policy}")),
+            "{error}"
+        );
+        let column = current.split_once(token).unwrap().0.encode_utf16().count();
+        assert_eq!(
+            error["range"]["start"],
+            json!({"line":0,"character":column})
+        );
+        let result = &replies.iter().find(|r| r["id"] == 2).unwrap()["result"];
+        assert_eq!(result[0]["newText"], expected);
+        assert_eq!(events.next().unwrap()["params"]["diagnostics"], json!([]));
+        assert_eq!(
+            fs::read_to_string(root.join("src/math.ceru")).unwrap(),
+            GOOD
+        );
+    }
+}
+
+#[test]
 fn infer_diagnostics_track_the_unsaved_import_and_its_utf16_positions() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

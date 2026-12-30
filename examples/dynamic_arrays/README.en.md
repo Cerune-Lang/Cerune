@@ -13,7 +13,7 @@ Run with IR/MIR/SSA Executors, VM, generated C, LLVM, QBE, WAT, Windows/Linux AS
 | [fixed_slice_argument.ceru](fixed_slice_argument.ceru) | Read part of a fixed array and keep an independent two-element copy |
 | [borrowed_range.ceru](borrowed_range.ceru) | Print the last two readings with relative indices, then update the first reading and sum all three |
 | [reserve_retry.ceru](reserve_retry.ceru) | Try to add 20 to `[10]`, reserve three slots after `false`, then retry and print the saved copy |
-| [append.ceru](append.ceru) | Append two readings to an empty array and print the saved and updated values |
+| [append.ceru](append.ceru) | Start with `array_empty::<i64>()` and append two readings. The saved copy holds `[18]` and the updated array holds `[19, 21]` |
 | [repeat.ceru](repeat.ceru) | Build a table from a runtime row count; functions, updates, saved copies, and iteration |
 | [repeat_empty.ceru](repeat_empty.ceru) | Evaluate value then count even for zero; release the temporary and check empty length/iteration |
 | [lowering_order.ceru](lowering_order.ceru) | Short-circuiting, continue/break, argument copies; succeeds at budget 48, stops before the call at 47 ([IR stages](../../docs/design/ir-stages.en.md)) |

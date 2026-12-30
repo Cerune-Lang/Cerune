@@ -2,7 +2,9 @@
 
 [English](README.en.md)
 
-このディレクトリ直下の `.ceru` は、単独で実行できる例です。[Cerune v0.13.0 をインストール](../docs/getting-started.ja.md)したら、リポジトリのルートで `cerune run examples/hello.ceru` を実行すると、`42` と表示されます。
+このディレクトリ直下の `.ceru` は、単独で実行できる例です。[Cerune をインストール](../docs/getting-started.ja.md)したら、リポジトリのルートで `cerune run examples/hello.ceru` を実行してみましょう。`42` と表示されます。
+
+[v0.13.0 の配布版](https://github.com/Cerune-Lang/Cerune/tree/v0.13.0/examples)を使う場合は、同じ版の作例を選んでください。`master` では [空席を探す](formatting/blocks.ceru)、[点を動かす](point_path.ceru)、[荷物を量る](parcel_totals.ceru)、[パケット番号を桁ぞろえする](packet_log.ceru)例を追加しました。Rust と Cargo を用意し、`cargo run --locked --bin cerune -- run examples/point_path.ceru` で v0.14.0 開発版を試せます。
 
 | 場所 | 内容 |
 | --- | --- |
@@ -22,7 +24,7 @@
 | [dynamic_arrays](dynamic_arrays/README.md) | 動的配列の作成・範囲コピー・入れ子。IR・MIR・VM・C・LLVM・QBE・WAT・ASM・自前Objectで実行 |
 | [arguments](arguments/README.md) | プログラム引数・空文字・UTF-8バイト数・seed指定。全既存経路対応 |
 | [build_native](build_native/README.md) | Native実行ファイルのbuild・引数付き実行・リンク記録の観測 |
-| [formatting](formatting/README.md) | optional let・infer省略・[入れ子のコメント](formatting/comments.ceru)・整形前後の実行結果 |
+| [整形](formatting/README.md) | [バスの空席を探す例](formatting/blocks.ceru)を字下げから波括弧に変換する。`let`、`infer` と[入れ子のコメント](formatting/comments.ceru)も試せる |
 | [integer_parsing](integer_parsing/README.md) | 文字列全体や指定した範囲からの整数読取り・書式不正・範囲外 |
 | [files](files/README.md) | テキストの保存と読戻し、整数のバイナリ書込み、ELFヘッダのコピーと再配置の読取り |
 | [stdin](stdin/README.md) | 実stdinの行・空行・EOF、promptのflush、UTF-8バイト数。全経路で比較 |
@@ -91,7 +93,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | 読む人の疑問 | 書き方の例 |
 | --- | --- |
 | 元の行をどう探すか | `lines: [string; 5]` は行の本文、`rows: [i64]` は表示する行の添字です。部分配列で検索したときは、元の配列での開始位置に `first_row` と名前を付けると、`first_row + row` で元の行を選ぶ理由が伝わります。 |
-| 空欄のときの動作は誰が決めるか | `matching_rows` は冒頭で空の検索語に `[]` を返します。直前のコメントは「検索欄を消すと強調表示も消す」という理由を伝えます。`contains` は空の検索語に `true` を返すので、この分岐とコメントを外すと見出しを含む全行を選べます。 |
+| 空欄のときの動作は誰が決めるか | `matching_rows` は検索語が空なら、`array_empty::<i64>()` で添字の空配列 `[]` を返します。直前のコメントは「検索欄を消すと強調表示も消す」という理由を伝えます。`contains` は空の検索語に `true` を返すので、この分岐とコメントを外すと見出しを含む全行を選べます。 |
 | どこまで共通化できるか | 文字列の照合は `contains` に任せます。一致した行の添字をすべて集めるなら `std:collections::select` の `positions_if`、[最初の 1 件](first_alert.ceru)で探索を終えるなら `std:collections::search` の `position_if` を選びます。 |
 | 数字の意味をどう示すか | [`trim_ascii` の空白判定](../src/standard/string_edit.ceru)は、バイト値の 32 を [`ascii::SPACE`](../src/standard/ascii.ceru) と書きます。空白の種類は定数名から、単位は引数 `byte: u8` から読めます。 |
 | 失敗したらどうするか | [`replace_all`](../docs/design/standard-library.ja.md#時刻表から一致する行を集める) に空の検索語を渡すと `Err` の中に `EmptyNeedle` が入ります。[入力の誤りを扱う例](lookup_field.ceru)のように、`match` で結果ごとに表示する内容や次の操作を決めます。 |
@@ -220,6 +222,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | サンプル | 確認すること |
 | --- | --- |
 | [product_update.ceru](product_update.ceru) | u64・文字列・配列・入れ子を更新し、元の値が変わらないこと |
+| [point_path.ceru](point_path.ceru) | `start.move_right(5).climb(2)` と `climb(move_right(start, 5), 2)` で同じ点に着くことを確かめる |
 | [product_update_order.ceru](product_update_order.ceru) | 元の値を一度だけ評価、フィールドの記述順、既定値を再評価しないこと、短絡・ループ |
 | [modules/product_update.ceru](modules/product_update.ceru) | importした型・関数を使った更新 |
 
@@ -247,6 +250,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [greeting.ceru](greeting.ceru) | `string`の名前を関数へ渡し、`concat`で挨拶を作る |
 | [shopping_total.ceru](shopping_total.ceru) | `u64`の価格配列を`for … in`で足し、合計とお釣りを表示 |
 | [integer_format.ceru](integer_format.ceru) | `std:num::format` でコードの開始位置、バイト数、前回からの増減を `code offset=0x1af0 bytes=960 delta=-64` と表示する |
+| [packet_log.ceru](packet_log.ceru) | `std:num::format` でパケット番号を 4 桁、フラグを 16 進 2 桁、バイト数の増減を符号の後に 3 桁で表示する |
 | [countdown.ceru](countdown.ceru) | `mut i64`と`while`で3・2・1を表示して終了 |
 | [short_circuit.ceru](short_circuit.ceru) | `&&`・`\|\|`で条件を組み合わせ、不要な割り算・配列参照・関数呼び出しを省略する |
 | [conditional.ceru](conditional.ceru) | `if` / `else`とscope |
@@ -263,6 +267,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [line_sizes.ceru](line_sizes.ceru) | CRLF を検索し、改行の前後のバイト数を組にして返す |
 | [first_alert.ceru](first_alert.ceru) | 基準値を超える最初の測定値を探し、借りた範囲の先頭から数えた位置を返す |
 | [matching_rows.ceru](matching_rows.ceru) | 時刻表から「港」を含む行の添字を集め、元の行を順に表示する |
+| [parcel_totals.ceru](parcel_totals.ceru) | 3 組の荷物をループで合計し、各組の重さを [`map` で配列に残して `fold` で足した結果](../docs/design/collection-transform.ja.md)と比べる |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | 同じ分に届いた荷物を二分探索でまとめて探し、重さを合計する |
 | [symbol_order.ceru](symbol_order.ceru) | 名前順に添字をたどり、同じ名前の行番号を出現順に表示する |
 | [packet_fifo.ceru](packet_fifo.ceru) | 送信待ちの 2 枠が埋まったら、先頭を届けてから同じパケットを再登録する |
@@ -347,6 +352,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `packet_sizes.ceru` | `[4, 4, 4, 8] → true`。ペイロードが3バイトなら合計5バイトに3バイト足して8バイト。実行時に `packet_size` が計算した長さと `TABLE` の全4件が一致します。 |
 | `packet_offsets.ceru` | `[0, 4, 8, 12, 20] → true → [0, 4, 12, 16, 24] → [4, 4, 4, 8]`。実行時の計算結果は定数 `OFFSETS` と一致します。コピーした配列で2個目の送信長を4バイトから8バイトに変えると、合計は20バイトから24バイトになります。最後の行は元の送信長 `SIZES` です。 |
 | `product_update.ceru` | 元／更新後の番号は`9223372036854775808 / 9223372036854775809`、配列要素は`10 / 99` |
+| `point_path.ceru` | `(10, 20) → (15, 22) → true`。出発点を保ちながら、右へ 5、上へ 2 移動する |
 | `product_update_order.ceru` | 冒頭は`base → default → replacement → 2`。既定値は元の構築時だけ実行し、更新・コピーでは再実行しない |
 | `function_arguments.ceru` | 冒頭は`引数の評価順`、`1`〜`7`、`28` |
 | `string_origins.ceru` | `日本語\0\ntrue\nfalse\n`。`skipped`は出ない。IRと注釈付きLLVMで比較`#7`・短絡評価`#14`から呼び出し・分岐へ辿る（[手順](../docs/reference/cli.ja.md#llvmの出自を辿る)） |
@@ -363,9 +369,11 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
 | `matching_rows.ceru` | `[1, 3, 4] → -港 08:30 → +港 08:45 → +空港 09:30 → [1, 2] → []` |
+| `parcel_totals.ceru` | `1650 → [500, 550, 500] → 1650`。どちらの合計にも外箱の 100 g が入る |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `packet_fifo.ceru` | `("full", 9) → (7, 2) → (8, 1) → (9, 3)` |
+| `packet_log.ceru` | `packet=0007 flags=0x0a delta=-003`。64 バイトから 61 バイトに減ったので、増減は `-003` |
 | `lookup_field.ceru` | `{warehouse: 10, rows: 3, net: 9} → ("invalid format", 5, 11) → {warehouse: 11, rows: 0, net: 0} → ("out of range", 19, 39) → {warehouse: 12, rows: 2, net: 0}` |
 | `lookup_binding.ceru` | `Some{value: (2, 30)} → Some{value: (0, 10)} → Some{value: (1, 30)} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |

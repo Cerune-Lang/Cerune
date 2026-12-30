@@ -655,7 +655,7 @@ impl Target {
                 let Role::Server(listener) = &mut self.role else {
                     return Err(Failure::PermissionDenied);
                 };
-                drop(listener.take());
+                *listener = None;
             }
             Request::Connect => {
                 if !matches!(self.role, Role::Client) {
@@ -671,7 +671,7 @@ impl Target {
                 self.eof = false;
             }
             Request::Disconnect => {
-                drop(self.stream.take().ok_or(Failure::NotConnected)?);
+                self.stream.take().ok_or(Failure::NotConnected)?;
                 self.eof = false;
             }
             Request::Send(bytes) => {

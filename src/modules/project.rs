@@ -12,13 +12,9 @@ use std::{
 
 /// Resolve and open only files authorized for this project invocation.
 pub trait ProjectInput {
-    /// Spelling rule for a resolved user source. Custom loaders accept both by default.
-    fn let_policy(&self, _path: &Path) -> crate::project::LetPolicy {
-        crate::project::LetPolicy::Optional
-    }
-    /// Whether to write `infer` in bindings with an inferred type.
-    fn infer_policy(&self, _path: &Path) -> crate::project::LetPolicy {
-        crate::project::LetPolicy::Optional
+    /// All spelling choices for a source file belong to its owning project.
+    fn syntax_for(&self, _path: &Path) -> crate::project::Syntax {
+        crate::project::Syntax::default()
     }
     fn resolve(&self, path: &Path) -> io::Result<PathBuf>;
     fn resolve_import(&self, from: &Path, path: &str) -> io::Result<PathBuf> {

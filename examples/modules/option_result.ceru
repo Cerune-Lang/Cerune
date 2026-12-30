@@ -27,4 +27,4 @@ fn show(value: result::Result<i64, string>) -> void {
 }
 
 show(require::<i64>(first::<i64>(array_copy([42]))));
-show(require::<i64>(first::<i64>(array_repeat::<i64>(0, 0))));
+show(require::<i64>(first::<i64>(array_empty::<i64>())));

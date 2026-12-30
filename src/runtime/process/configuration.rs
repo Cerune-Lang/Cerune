@@ -122,7 +122,11 @@ impl Config {
     #[cfg(not(any(windows, target_os = "linux")))]
     fn backend(self) -> Result<OsBackend, String> {
         // 他OSでも構文は同じです。実行可能な接続は作りません。
-        let _ = (self.linux_supervisor, self.targets);
+        let _ = (
+            self.linux_supervisor,
+            self.limits.memory_bytes,
+            self.targets,
+        );
         Err("process-config-v1: unsupported host platform".into())
     }
 }

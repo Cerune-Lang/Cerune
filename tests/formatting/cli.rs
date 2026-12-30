@@ -56,6 +56,8 @@ fn formatter_errors_preserve_input_and_output_and_do_not_load_imports() {
         vec!["--write"],
         vec!["-o", output.to_str().unwrap()],
         vec!["--let", "bad"],
+        vec!["--blocks", "bad"],
+        vec!["--blocks", "indent", "--blocks", "braces"],
         vec!["--write", "--check"],
         vec!["--let", "show", "--let", "hide"],
     ] {
@@ -98,12 +100,18 @@ fn formatter_errors_preserve_input_and_output_and_do_not_load_imports() {
 #[test]
 fn formatted_failures_refer_to_their_own_source_positions() {
     let w = Workspace::new();
-    let before = "// original\nlet x: =0; /* 港\r\n/* nested */ */ print(7);print(1/x);print(99);";
+    let before = "// original\nif true { let x: =0; /* 港\r\n/* nested */ */ print(7);print(1/x);print(99); }";
     let after = format(before, LetStyle::Hide).unwrap();
     let explicit = before.replace(": =", ": infer =");
     let mut spans = vec![];
     let hidden_explicit = format(&explicit, LetStyle::Hide).unwrap();
-    for source in [before, &explicit, &after, &hidden_explicit] {
+    let input = w.put("input.ceru", before);
+    let indented = w.cli("fmt", &input, &["--blocks", "indent", "--let", "hide"]);
+    assert!(indented.status.success(), "{indented:?}");
+    let indented = String::from_utf8(indented.stdout).unwrap();
+    assert!(indented.contains("if true:\n    x: = 0;"), "{indented}");
+    assert_eq!(fs::read_to_string(&input).unwrap(), before);
+    for source in [before, &explicit, &after, &hidden_explicit, &indented] {
         let file = w.put("origin.ceru", source);
         let c = modules::load(&file).unwrap();
         let p = c.to_ir().unwrap();

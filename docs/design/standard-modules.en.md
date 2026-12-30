@@ -11,7 +11,7 @@ The compiler recognizes these exact import names.
 | Lines and arguments | `std:io`, `std:env` |
 | [Numeric limits, math constants, fixed units and ASCII](../reference/language.en.md#standard-module-constants) | `std:num::limits`, `std:num::float::limits`, `std:math::constants`, `std:time::units`, `std:bytes::units`, `std:ascii` |
 | Numbers, strings and bytes | `std:num`, `std:num::range`, `std:num::float`, [`std:num::format`](standard-library.en.md#formatting-integers), `std:string`, `std:string::order`, `std:string::split`, `std:string::edit`, `std:bytes` |
-| Collections, math and pseudorandom sequences | `std:collections`, [`std:collections::fifo`](standard-library.en.md#reusing-slots-in-a-queue), `std:collections::ordered`, `std:collections::search`, `std:collections::select`, `std:collections::sort`, `std:math`, `std:random` |
+| Collections, math and pseudorandom sequences | `std:collections`, [`std:collections::fifo`](standard-library.en.md#reusing-slots-in-a-queue), `std:collections::ordered`, `std:collections::search`, `std:collections::select`, `std:collections::sort`, [`std:collections::transform`](collection-transform.en.md), `std:math`, `std:random` |
 | Path strings | `std:path` |
 | Values and failures | `std:option`, `std:result`, `std:runtime` |
 | Files | `std:fs`, `std:fs::bytes` |
@@ -68,6 +68,8 @@ index in this window         0    1    2    3       → first 12 at position 1
 | `collections::lower_bound` | First position whose integer value is at least the requested value, or the length if all are smaller, including zero for an empty input. Supply a sequence in ascending order |
 
 For a `borrow` argument the compiler uses the original element type. Index evaluation, range checks and the actual call follow the same order as with explicit type arguments. An item returned from `get` follows ordinary copy rules.
+
+The [parcel example](collection-transform.en.md) passes a function that weighs each batch to `map`, then passes the crate weight and an addition function to `fold`.
 
 ### Replay a sequence
 

@@ -1,4 +1,7 @@
 use super::*;
+
+#[path = "blocks.rs"]
+mod blocks;
 const STYLES: [LetStyle; 3] = [LetStyle::Preserve, LetStyle::Show, LetStyle::Hide];
 
 #[test]
@@ -164,6 +167,20 @@ fn all_example_sources_and_standard_modules_format_idempotently() {
     files(&root.join("src/standard"), &mut paths);
     for path in paths {
         let source = std::fs::read_to_string(&path).unwrap();
+        for blocks in [BlockStyle::Indent, BlockStyle::Braces] {
+            let style = Style {
+                blocks,
+                ..Style::default()
+            };
+            let output = format_with_style(&source, style)
+                .unwrap_or_else(|e| panic!("{} {style:?}: {e:?}", path.display()));
+            assert_eq!(
+                format_with_style(&output, style).unwrap(),
+                output,
+                "{}",
+                path.display()
+            );
+        }
         for style in STYLES {
             let text = format(&source, style)
                 .unwrap_or_else(|e| panic!("{} {style:?}: {e:?}", path.display()));
@@ -351,8 +368,20 @@ fn all_self_contained_examples_preserve_semantic_ir() {
                 .unwrap()
                 .to_ir()
                 .unwrap();
-            for style in STYLES {
-                let output = format(&source, style).unwrap();
+            for style in STYLES
+                .map(|let_prefix| Style {
+                    let_prefix,
+                    ..Style::default()
+                })
+                .into_iter()
+                .chain(
+                    [BlockStyle::Indent, BlockStyle::Braces].map(|blocks| Style {
+                        blocks,
+                        ..Style::default()
+                    }),
+                )
+            {
+                let output = format_with_style(&source, style).unwrap();
                 let after = crate::modules::from_source(&output)
                     .unwrap()
                     .to_ir()
@@ -574,7 +603,11 @@ fn let_and_infer_choices_preserve_names_patterns_and_execution() {
     let file = sources.get(id).unwrap();
     for let_prefix in STYLES {
         for infer in STYLES {
-            let style = Style { let_prefix, infer };
+            let style = Style {
+                let_prefix,
+                infer,
+                ..Style::default()
+            };
             let text = format_with_style(source, style).unwrap();
             assert_eq!(format_source_with_style(file, style).unwrap(), text);
             assert_eq!(format_with_style(&text, style).unwrap(), text);

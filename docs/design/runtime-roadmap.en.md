@@ -6,7 +6,7 @@
 
 [Repolarium](https://github.com/Cerune-Lang/Repolarium) reads NUL-delimited Git records. [Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/8) checks the ELF prefix and finds the end of a symbol inside the string table. Both need offsets relative to a borrowed slice. The compiler now bundles [the same two Cerune functions](../../src/standard/bytes.ceru) as `std:bytes`. [Run the examples](../../examples/repolarium/search.ceru) with `--array-heap-limit 0`.
 
-## Standard modules in v0.13.0
+## Choose a standard module by task
 
 In the [project comparison](ecosystem.en.md), Symnexa uses `bytes::encode_u32_le` to write four bytes of a relative address. Sashimi uses `bytes::read_le` to read lengths and positions. Paletta and Luve use [`str::slice`](../../src/standard/string.ceru), which returns `None` when an offset falls inside a UTF-8 scalar.
 
@@ -27,6 +27,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Deliver in arrival order | `collections::fifo` | Reuse [two slots](../../examples/packet_fifo.ceru). When both are full, deliver the oldest packet and retry. |
 | Split text | `string::split` | [Count bytes per field](../../examples/split_fields.ceru), including empty fields between adjacent separators and after a trailing separator. |
 | Select rows and edit text | `collections::select`, `string::edit` | Keep [matching row indices](../../examples/matching_rows.ceru) and clear the selection when the query is empty. |
+| Transform items and sum the results (v0.14.0 development) | `collections::transform` | Compute the [weight of each batch](../../examples/parcel_totals.ceru) with `map` and add the weights to the crate weight with `fold`. |
 | Format integers | `num::format` | Combine a hexadecimal offset and a decimal byte count in [one line of output](../../examples/integer_format.ceru). |
 | Read values | `string`, `num`, `num::range`, `num::float` | [Validate a borrowed UTF-8 range](strings.en.md) and locate the first error. Count bytes and Unicode scalars, parse integers and floating-point values. |
 | Supply inputs | `io`, `env` | Distinguish [a line from EOF](line-input.en.md) and retrieve arguments. Direct Windows console input is unsupported. |

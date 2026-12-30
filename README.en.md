@@ -132,7 +132,7 @@ For projects that publish or consume libraries such as the [temperature library]
 
 ## Execution and Output
 
-The frontend reads `value: i64 = 42;` and `let value: i64 = 42;` as the same variable declaration. Both require `:`. Use `fmt` to choose whether to show `let`. [Source formatting](docs/design/formatting.en.md)
+The frontend reads `value: i64 = 42;` and `let value: i64 = 42;` as the same declaration. Both use `:`. [Source formatting](docs/design/formatting.en.md) lets you choose how to write `let` and `infer`.
 
 With either spelling, `emit-ir` shows the type and initial value. `run` executes that IR directly. The backends translate the common IR into bytecode, C, LLVM IR and other formats.
 
@@ -142,7 +142,7 @@ With either spelling, `emit-ir` shows the type and initial value. `run` executes
 | `run-image ir` / `run-image vm` | Execution of saved instructions | [Compare output with the source program](experiments/README.en.md) |
 | `build native` | Executable and generation/link records | Explicit Windows/Linux target and Clang path |
 | `release native` | Distribution directory, requirements and SHA-256 | Package a successful build without regeneration |
-| `fmt` | Source formatting | Keep comments; preserve/show/hide let; check or explicitly save |
+| `fmt` | Source formatting | Preserve comments and spelling, check for differences with `--check`, save with `--write` |
 | `check` | Syntax and type checking | Validate Cerune source (`.ceru`) |
 | `run` / `run-ir` | Direct IR execution | Execute Cerune source (`.ceru`) from common IR |
 | `run-mir` | MIR execution | Compare lowered control flow; `--ssa` executes SSA directly |
@@ -213,6 +213,7 @@ From the repository root, use `cerune run FILE` for the release or `cargo run --
 | v0.13.0 | [Tuple bindings](examples/tuple_bindings.ceru) and [`if` expressions](examples/value_selection.ceru) | Return a quotient and a final digit together. Skip division when capacity is zero |
 | v0.13.0 | [Reserve and release](examples/scope_exit.ceru) | When the second reservation fails, `?` returns early and `defer` releases the first one |
 | v0.13.0 | [Look up a name](examples/lookup_binding.ceru) | Pass a predicate to find the last matching position and value within a borrowed slice |
+| v0.14.0 development | [Use indentation](examples/formatting/blocks.ceru), [move a point](examples/point_path.ceru), [weigh parcels](examples/parcel_totals.ceru) | Compare braces with indentation, nested calls with dot notation, and a loop with `map` and `fold` |
 
 ## Examples and Development
 

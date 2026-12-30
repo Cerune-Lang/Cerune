@@ -18,6 +18,7 @@ pub(super) fn delimiters(tokens: &[Token]) -> Result<(), Diagnostic> {
             TokenKind::LeftParen => Some(TokenKind::RightParen),
             TokenKind::LeftBracket => Some(TokenKind::RightBracket),
             TokenKind::LeftBrace => Some(TokenKind::RightBrace),
+            TokenKind::Indent => Some(TokenKind::Dedent),
             _ => None,
         };
         if let Some(closing) = closing {

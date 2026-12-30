@@ -9,7 +9,7 @@ fn index(found: opt::Option<i64>) -> i64 {
 }
 
 data: [u8; 6] = [255u8, 0u8, 0u8, 0u8, 13u8, 10u8];
-empty: [u8] = array_copy_range([0u8], 0, 0);
+empty: [u8] = array_empty::<u8>();
 nul: [u8; 1] = [0u8];
 print(index(scan::find(borrow empty, borrow empty)));
 print(index(scan::find(borrow empty, borrow nul)));

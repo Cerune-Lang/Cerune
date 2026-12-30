@@ -105,7 +105,7 @@ Windows x64 での実測例です。表は 16 件あたりの中央値で、コ�
 | デバッグ版 VM | 57.224 ms | 17.190 ms |
 | Native | 188.50 µs | 37.65 µs |
 
-[Paletta の JSON 出力](https://github.com/Cerune-Lang/Paletta/blob/328651e/lib/json.ceru) でも、`decimal` の本体を `fmt::decimal_i64(value)` に置き換えて比較しました。元の関数と置換後の関数で最大の `i64` を 1 件表示し、文字列用と動的配列用の上限を一方ずつ下げて、成功する最小値を調べました。HIR・MIR・SSA・VM のすべてで文字列は 38 B から 19 B、動的配列は 8 B から 0 B になりました。固定長の作業配列は 20 B です。これらの数値は Cerune が上限の判定に使うバイト数です。
+[Paletta の JSON 出力](https://github.com/Cerune-Lang/Paletta/blob/328651e/lib/json.ceru) でも、`decimal` の本体を `fmt::decimal_i64(value)` に置き換えて比較しました。元の関数と置換後の関数で最大の `i64` を 1 件表示し、文字列用と動的配列用の上限を一方ずつ下げて、成功する最小値を調べました。HIR・MIR・SSA・VM のすべてで文字列は 38 B から 19 B、動的配列は 8 B から 0 B になりました。これらの数値は Cerune が上限の判定に使うバイト数です。計測時の固定長の作業配列は `[u8; 20]` でした。v0.14.0 では、[20 桁にそろえた数字と負号](../../docs/design/standard-library.ja.md#整数を文字列にする)が収まるように `[u8; 21]` を使います。
 
 ## 二次元配列の書き換え
 
@@ -439,3 +439,31 @@ cerune build native experiments/timing/fifo_notifications.ceru --target x86_64-p
 | 128 | 24,384 | 495.66 | 93.50 | 626.50 | 270.65 |
 
 時間は 10 回の中央値です。32 枠の Native では左詰めが速く、128 枠では FIFO が速くなりました。VM ではどちらも FIFO が速い結果です。移した件数は取り出すたびに後ろに残る件数を足した値です。FIFO では残りの番号を元の位置に置いたまま、次に読む位置を進めます。
+
+## 荷物 32 件の重さを合計する
+
+[計測例](parcel_totals.ceru)では、[荷物の例](../../docs/design/collection-transform.ja.md)と同じ 3 組の箱で 1 件分の重さを求めます。`for` はその場で合計に足します。`map` は各組の重さを配列に残し、`fold` がその配列を読みます。どちらも 1 件で 1,650 g、32 件で 52,800 g です。
+
+リポジトリのルートで実行します。テストでは `check` で両方の合計を、`loop` で配列の上限が 0 バイトのときのループの合計を確かめます。さらに、決めておいた時刻を順に渡して、先に測る方法を交互に替えても表示の列が同じ順に並ぶことを確かめます。
+
+```sh
+cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --target parcel-totals
+cerune run-vm experiments/timing/parcel_totals.ceru
+```
+
+引数を省くと両方を 3 回ずつ試してから、10 組を測ります。表示は 32 件あたりのナノ秒で、左がループ、右が `map` と `fold` です。入力の用意と合計の照合、表示は計測の外です。
+
+Windows x64 の Ryzen 9 5950X で、開発版のデバッグビルドの VM と、次のコマンドで作った実行ファイルを使いました。リンクには Clang 22.1.8 を使いました。出力先には新しいディレクトリを指定します。
+
+```powershell
+$clang = (Get-Command clang.exe).Source
+cerune build native experiments/timing/parcel_totals.ceru --target x86_64-pc-windows-msvc --linker $clang -o target/parcel-totals
+.\target\parcel-totals\program.exe
+```
+
+| 32 件あたりの中央値 | ループ | `map` と `fold` |
+| --- | ---: | ---: |
+| VM | 4.976 ms | 14.486 ms |
+| Native | 16.05 µs | 50.05 µs |
+
+この入力で合計だけが必要なら、ループで 3 組を 1 回ずつ読む方が速く、動的配列の使用量は 0 バイトでした。各組の重さを残す方は、1 件ごとに変換と加算の関数を 3 回ずつ呼びます。`map` の結果を返す間は、3 個の `i64` を入れる 24 バイトと、コピー先の 24 バイトを合わせて 48 バイト使います。表の時間にはこの予約とコピーも含みます。

@@ -73,7 +73,7 @@ fn summarize(name: string, borrow bytes: [u8]) -> void {
 }
 
 fn inspect(name: string) -> void {
-    result: types::Outcome = process::run(types::Request { target: name, arguments: array_copy(["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "-z", "--no-renames", "--untracked-files=normal", "--ignore-submodules=all"]), stdin: array_repeat::<u8>(0u8, 0), stdout_limit: 65536, stderr_limit: 4096, timeout_ms: 10000, });
+    result: types::Outcome = process::run(types::Request { target: name, arguments: array_copy(["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch", "-z", "--no-renames", "--untracked-files=normal", "--ignore-submodules=all"]), stdin: array_empty::<u8>(), stdout_limit: 65536, stderr_limit: 4096, timeout_ms: 10000, });
     match result.report.failure {
         types::Failure::None {} => {},
         types::Failure::Reason { code: code, phase: phase } => {

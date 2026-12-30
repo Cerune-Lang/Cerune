@@ -1,0 +1,88 @@
+import "std:collections::transform" as transform;
+import "std:env" as env;
+import "std:time" as time;
+
+type Batch {
+    boxes: i64,
+    grams_per_box: i64
+}
+
+const SHIPMENTS: i64 = 32;
+const EXPECTED: i64 = SHIPMENTS * 1650;
+
+fn add(total: i64, grams: i64) -> i64 {
+    return total + grams;
+}
+
+fn shipment(borrow batches: [Batch], use_map: bool) -> i64 {
+    wrapping: i64 = 50;
+    crate_weight: i64 = 100;
+    if use_map {
+        weigh: = fn [wrapping: i64](batch: Batch) -> i64 {
+            return batch.boxes * (batch.grams_per_box + wrapping);
+        };
+        weights: = transform::map(borrow batches, weigh);
+        return transform::fold(borrow weights, crate_weight, fn add);
+    }
+
+    mut total: i64 = crate_weight;
+    for (batch: Batch in borrow batches) {
+        total = total + batch.boxes * (batch.grams_per_box + wrapping);
+    }
+    return total;
+}
+
+fn measure(borrow batches: [Batch], use_map: bool) -> i64 {
+    mut grams: i64 = 0;
+    for (mut i: i64 = 0; i < SHIPMENTS; i = i + 1) {
+        grams = grams + shipment(borrow batches, use_map);
+    }
+    return grams;
+}
+
+fn main() -> void {
+    small: = Batch { boxes: 2, grams_per_box: 200 };
+    large: = Batch { boxes: 1, grams_per_box: 500 };
+    batches: = [small, large, small];
+    match env::arg(0) {
+        env::Argument::Value { text: mode } => {
+            if mode == "check" {
+                print([measure(borrow batches, false), measure(borrow batches, true)]);
+            } else if mode == "loop" {
+                print(measure(borrow batches, false));
+            } else {
+                print("usage: parcel-totals [check|loop]");
+            }
+            return;
+        },
+        env::Argument::Missing {} => {},
+    }
+
+    for (mut i: i64 = 0; i < 3; i = i + 1) {
+        direct: = measure(borrow batches, false);
+        mapped: = measure(borrow batches, true);
+        if direct != EXPECTED || mapped != EXPECTED {
+            print("warmup mismatch");
+            return;
+        }
+    }
+    print("ns per 32 shipments [loop, map + fold]");
+    for (mut i: i64 = 0; i < 10; i = i + 1) {
+        map_first: = i % 2 == 1;
+        map_second: = !map_first;
+        start: = time::monotonic_ns();
+        first: = measure(borrow batches, map_first);
+        middle: = time::monotonic_ns();
+        second: = measure(borrow batches, map_second);
+        finish: = time::monotonic_ns();
+        if first != EXPECTED || second != EXPECTED {
+            print("result mismatch");
+            return;
+        }
+        if map_first {
+            print([finish - middle, middle - start]);
+        } else {
+            print([middle - start, finish - middle]);
+        }
+    }
+}

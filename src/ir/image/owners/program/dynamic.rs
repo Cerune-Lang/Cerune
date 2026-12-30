@@ -131,6 +131,12 @@ fn sequences(body: &[Statement], remaining: &mut Remaining<'_>) -> Check {
         let E::ArrayAllocate { length, .. } = &expr.kind else {
             continue;
         };
+        // A literal zero has no elements to initialize. Every other length
+        // still requires a counted loop before the array can be read.
+        if length.kind == E::Integer(0) {
+            remaining.allocations -= 1;
+            continue;
+        }
         let Some(S::Binding {
             id: count,
             value: size,

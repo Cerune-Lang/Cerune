@@ -109,7 +109,7 @@ cerune doctor
 cerune lsp
 cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
-cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--check | --write | -o <file>]
+cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -356,14 +356,19 @@ Standalone `cerune fmt <file>` reads one file's syntax and prints the result to 
 | --- | --- |
 | `--let preserve` / `show` / `hide` | Keep, insert or omit the declaration prefix |
 | `--infer preserve` / `show` / `hide` | Keep, insert or omit the inference keyword. Explicit types and identifiers named `infer` stay intact |
+| `--blocks preserve` / `braces` / `indent` | Keep each block’s spelling, use braces, or indent nonempty named function bodies, statement branches and loops after `:`. Closure bodies keep their braces. |
 | `--check` | Exit 0 for formatted input, 1 for differences including spaces and line endings |
 | `--write` / `-o <file>` | Replace the input or save to a named file. Choose one output action, including `--check` |
 
-Both spelling options default to `preserve`. For example, `cerune fmt file.ceru --let hide --infer show` turns `let n: = 1;` into `n: infer = 1;`. Input is limited to 8 MiB. Syntax, UTF-8 and save errors also exit 1.
+All three spelling options default to `preserve`. For example, `cerune fmt file.ceru --let hide --infer show` turns `let n: = 1;` into `n: infer = 1;`. Input is limited to 8 MiB. Syntax, UTF-8 and save errors also exit 1.
+
+```sh
+cerune fmt examples/formatting/blocks.ceru --blocks braces
+```
 
 ### Apply project settings
 
-The [Syntax Profile](../design/syntax-profile.en.md) supports individual choices for `let` and `infer` in [the `[syntax]` table in `Cerune.toml`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). When the table is present, `project list --manifest Cerune.toml --json` reports both values.
+Set the [Syntax Profile](../design/syntax-profile.en.md) in [the `[syntax]` table in `Cerune.toml`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). Inspect it with `project list --manifest Cerune.toml --json`. The default `blocks = "either"` preserves each block’s spelling. `"braces"` and `"indent"` apply the matching `--blocks` style above. Choose a value for each of `let` and `infer` from this table.
 
 | Value | `project check` | `project fmt` and editor formatting |
 | --- | --- | --- |

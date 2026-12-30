@@ -53,6 +53,15 @@ fn list_reports_explicit_policy_and_validates_it_without_sources() {
     let report: serde_json::Value = serde_json::from_slice(&list().stdout).unwrap();
     assert_eq!(report["syntax"]["let"], "optional");
     assert_eq!(report["syntax"]["infer"], "optional");
+    assert_eq!(report["syntax"]["blocks"], "either");
+    for blocks in ["braces", "indent", "either"] {
+        w.put(
+            "Cerune.toml",
+            &format!("{MANIFEST}\n[syntax]\nblocks = '{blocks}'\n"),
+        );
+        let report: serde_json::Value = serde_json::from_slice(&list().stdout).unwrap();
+        assert_eq!(report["syntax"]["blocks"], blocks);
+    }
     let reject = |text: &str| {
         w.put("Cerune.toml", text);
         let out = list();
@@ -68,6 +77,10 @@ fn list_reports_explicit_policy_and_validates_it_without_sources() {
         "[syntax]\nlet = \"show\"",
         "[syntax]\nlet = true",
         "[syntax]\nlett = \"required\"",
+        "[syntax]\nblocks = 'optional'",
+        "[syntax]\nblocks = 'braces'\nblocks = 'indent'",
+        "[syntax]\nblocks = { indent = {} }",
+        "[syntax]\nblocks = false",
         "[syntax]\ninfer = { required = {} }",
         "[syntax.infer.forbidden]",
         "[syntax]\ninfer = \"show\"",
@@ -144,6 +157,59 @@ fn project_spelling_checks_both_words_and_preserves_each_division_site() {
             }
         }
     }
+}
+
+#[test]
+fn project_requires_the_selected_blocks_only_in_its_own_sources() {
+    let w = project();
+    let code =
+        "import \"counter.ceru\" as counter;\nfn main() -> void:\n    print(counter::next(4));\n";
+    w.put("src/main.ceru", code);
+    w.put(
+        "src/counter.ceru",
+        "pub fn next(x: i64) -> i64 { if true { print(0); } return x + 1; }\n",
+    );
+    for (policy, reason, fix, at) in [
+        (
+            "indent",
+            "requires indentation",
+            "--blocks indent",
+            "src/counter.ceru:1:28",
+        ),
+        (
+            "braces",
+            "requires braces",
+            "--blocks braces",
+            "src/main.ceru:2:18",
+        ),
+    ] {
+        w.put(
+            "Cerune.toml",
+            &format!("{MANIFEST}\n[syntax]\nblocks = '{policy}'\n"),
+        );
+        rejected(run(&w, "count"), reason, fix, at);
+        let standalone = w.cli("run", Path::new("src/main.ceru"), &[]);
+        assert_eq!(standalone.stdout, b"0\n5\n", "{standalone:?}");
+    }
+    w.put(
+        "Cerune.toml",
+        &format!("{MANIFEST}\n[syntax]\nblocks = 'either'\n"),
+    );
+    assert_eq!(run(&w, "count").stdout, b"0\n5\n");
+    w.put(
+        "Cerune.toml",
+        &format!("{MANIFEST}\n[syntax]\nblocks = 'indent'\nlet = 'required'\n"),
+    );
+    w.put(
+        "src/main.ceru",
+        "fn main() -> void:\n    for (v: in [1, 2]) { print(v); }\n",
+    );
+    rejected(
+        run(&w, "count"),
+        "requires 'let'",
+        "--let show",
+        "src/main.ceru:2:10",
+    );
 }
 
 #[test]
@@ -338,9 +404,10 @@ fn root_policy_stops_at_package_imports_including_their_relative_imports() {
     let manifest = include_str!("../../examples/project_dependencies/Cerune.toml");
     w.put(
         "Cerune.toml",
-        &format!("{manifest}\n[syntax]\nlet = \"forbidden\"\ninfer = \"forbidden\"\n"),
+        &format!("{manifest}\n[syntax]\nlet = \"forbidden\"\ninfer = \"forbidden\"\nblocks = \"indent\"\n"),
     );
-    let main = "import \"pkg:units::degrees\" as d;\nfn main() -> void {\n    n: = d::read(); print(n);\n}";
+    let main =
+        "import \"pkg:units::degrees\" as d;\nfn main() -> void:\n    n: = d::read(); print(n);\n";
     w.put("src/main.ceru", main);
     w.put(
         "packages/temperature/Cerune.toml",
@@ -358,12 +425,27 @@ fn root_policy_stops_at_package_imports_including_their_relative_imports() {
     let locked = manifest.replace("[project]", "[project]\nlock-dependencies = true");
     let path = w.put(
         "Cerune.toml",
-        &format!("{locked}\n[syntax]\nlet = \"forbidden\"\ninfer = \"forbidden\"\n"),
+        &format!(
+            "{locked}\n[syntax]\nlet = \"forbidden\"\ninfer = \"forbidden\"\nblocks = \"indent\"\n"
+        ),
     );
     let mut args = ACCESS.to_vec();
     args.extend(["-o", "Cerune.lock"]);
+    // The lock contains dependency libraries. Only the subsequent app run
+    // reads the entry and enforces its block spelling.
+    w.put(
+        "src/main.ceru",
+        &format!("{} }}", main.replace("void:", "void {")),
+    );
     let lock = w.cli("project", Path::new("lock"), &args);
     assert!(lock.status.success(), "{lock:?}");
+    rejected(
+        run(&w, "report"),
+        "requires indentation",
+        "--blocks indent",
+        "src/main.ceru:2:19",
+    );
+    w.put("src/main.ceru", main);
     let out = run(&w, "report");
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"20\n");

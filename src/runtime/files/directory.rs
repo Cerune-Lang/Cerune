@@ -115,7 +115,6 @@ impl Handle for FileHandle {
         }
         #[cfg(not(any(windows, target_os = "linux")))]
         {
-            drop(self);
             Err(io::ErrorKind::Unsupported.into())
         }
     }

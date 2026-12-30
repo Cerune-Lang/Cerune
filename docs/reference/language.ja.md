@@ -8,7 +8,7 @@ Cerune v0.13.0 の構文と、各式や文がどのように動くかを説明�
 
 `let` は通常の宣言、タプルの分解、`for` の初期化、配列を反復するときの宣言と、列挙型の値を取り出す `binding-else` で省略できます。`let mut total: infer = 0;` と `mut total: infer = 0;` は同じ意味です。変数名の後には `:` を書きます。定数・引数・フィールド・`for` の更新節はそれぞれの文法に従います。`let: i64 = 1;` のように `let` を変数名として使うこともできます。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
 
-[構文プロファイル](../design/syntax-profile.ja.md)の `[syntax]` で、プロジェクトで受け付ける `let` と `infer` の表記を個別に選べます。単独実行と設定を省いたプロジェクトでは、有効な表記を混ぜて使えます。どの表記でも、型推論、名前の解決、変数の有効範囲、可変性、評価順、停止条件には同じ規則が適用されます。
+[構文プロファイル](../design/syntax-profile.ja.md)の `[syntax]` で、プロジェクトで受け付ける `let` と `infer` の表記、ブロックの書き方を個別に選べます。単独実行と設定を省いたプロジェクトでは、有効な表記を混ぜて使えます。どの表記でも、型推論、名前の解決、変数の有効範囲、可変性、評価順、停止条件には同じ規則が適用されます。
 
 ```text
 program     := import_declaration* item* EOF
@@ -43,8 +43,8 @@ external_declaration :=
     "extern" '"C"' "fn" IDENT "(" parameters? ")" "->" return_type ";"
 
 function_definition :=
-    "fn" IDENT generic_parameters? "(" parameters? ")" "->" return_type block
-  | "const" "fn" IDENT "(" parameters? ")" "->" type_ref block
+    "fn" IDENT generic_parameters? "(" parameters? ")" "->" return_type body
+  | "const" "fn" IDENT "(" parameters? ")" "->" type_ref body
 
 generic_parameters := "<" generic_parameter ("," generic_parameter)* ","? ">"
 generic_parameter := type_parameter | "const" IDENT ":" "i64"
@@ -64,8 +64,8 @@ statement   := binding
              | assignment
              | "print" "(" expression ")" ";"
              | "flush" "(" ")" ";"
-             | function_call ";"
-             | "defer" function_call ";"
+             | (function_call | receiver_call) ";"
+             | "defer" (function_call | receiver_call) ";"
              | "return" expression? ";"
              | match_statement
              | if_statement
@@ -75,22 +75,23 @@ statement   := binding
              | "break" ";"
              | "continue" ";"
 
-if_statement := "if" expression block ("else" (block | if_statement))?
+if_statement := "if" expression body ("else" (body | if_statement))?
 
 if_expression := "if" expression value_arm "else" (value_arm | if_expression)
 value_arm     := "{" expression "}"
 
-while_statement := "while" expression block
+while_statement := "while" expression body
 
 for_statement :=
     "for" "(" (binding_clause | binding_assignment_clause) ";"
-    expression ";" binding_assignment_clause ")" block
+    expression ";" binding_assignment_clause ")" body
 
 for_each_statement :=
     "for" "(" ("let"? IDENT ":" type_spec? ",")?
-    "let"? "mut"? IDENT ":" type_spec? "in" (expression | borrowed_slice) ")" block
+    "let"? "mut"? IDENT ":" type_spec? "in" (expression | borrowed_slice) ")" body
 
 block       := "{" (statement | binding_else)* "}"
+body        := block | ":" INDENT (statement | binding_else)+ DEDENT
 
 binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else" block ";"
 
@@ -148,7 +149,9 @@ multiply    := unary (("*" | "/" | "%") unary)*
 unary       := ("-" | "!" | "~") unary
              | postfix
 
-postfix     := primary (("." IDENT) | ("[" expression "]"))*
+postfix     := primary suffix*
+suffix      := "." IDENT | "[" expression "]" | "." function_call
+receiver_call := primary suffix* "." function_call
 
 primary     := if_expression
              | match_expression
@@ -432,6 +435,7 @@ if enabled(Flags { enabled: true }) {
 | --- | --- |
 | `array_copy(values)` | 固定長・動的配列から独立した`[T]`を作る |
 | `array_copy_range(values, start, end)` | 半開区間をコピー。境界は`i64`、空範囲も可 |
+| `array_empty::<T>()` | 要素型 `T` だけを指定して長さと容量が 0 の `[T]` を作る。配列の使用量は 0 バイト。 |
 | `array_repeat::<T>(value, count)` | 明示した型`T`の値を`i64`の個数だけ独立コピーして`[T]`を作る |
 | `array_append(values, item)` | 固定長・動的配列の末尾に同じ要素型の値を1件加え、独立した `[T]` を返す |
 | `array_len(values)`・添字・表示・等値比較・`for … in` | 固定長配列と同じ規則。比較は同じ型同士、反復は開始時の独立コピー |
@@ -439,13 +443,19 @@ if enabled(Flags { enabled: true }) {
 | `array_reserve(a, total);` | `mut` な動的配列を合計 `total` 枠（`i64`）に広げる。小さい値を指定しても容量は元のまま。長さと要素は保たれる。負の値では呼出し位置で停止する。 |
 | `array_try_push(a, item)` | `mut` な動的配列変数の空き枠に1要素を追加する。成功は `true`、満杯は `false`。どちらも `item` を一度評価する。 |
 
-`[1, 2]`は固定長のままで、暗黙変換はありません。空配列は`array_copy_range([1], 0, 0)`で作れます。束縛・引数・返却・複合値へのコピーは入れ子も独立し、`mut`では要素更新と異なる長さへの再代入ができます。型引数・モジュール・構造体・enumにも使用できます。
+`[1, 2]` は固定長配列です。動的配列にするときは `array_copy([1, 2])` と書きます。空の整数配列は `array_empty::<i64>()` で作れます。[`map` の実装](../design/collection-transform.ja.md)では、変換後の要素型を `U` として `array_empty::<U>()` を使います。
+
+変数に代入したり、関数の引数や戻り値、レコードなどの一部として渡したりすると、入れ子の配列も独立した値としてコピーされます。`mut` で宣言した変数では、要素を更新したり、長さの異なる配列を代入したりできます。動的配列は型引数、モジュール、レコード、列挙型でも使えます。
+
+`fn size<T>(items: [T]) -> i64` に `size(array_empty::<u8>())` と渡すと、明示した `u8` から `size` の `T` が決まります。
+
+v0.14.0 から `array_empty` は組込み関数の名前です。以前のコードで同じ名前を付けた関数、定数、型パラメータは、宣言と参照先を一緒に改名してください。[読み込み先の関数を改名する例](../design/collection-transform.ja.md)も参考にしてください。
 
 範囲コピーは対象・開始・終了を左から一度ずつ評価してから`0 <= start <= end <= length`を検査し、違反すると`array-range-out-of-bounds`で停止します。要素代入は各添字の検査を次の添字・右辺より先に行います。
 
 `array_append` は元の配列、追加する値の順に一度ずつ評価します。結果の長さを検査して領域を確保し、元の要素を先頭から順に、最後に追加する値をコピーします。入れ子の配列も独立します。`values = array_append(values, item);` は結果を作り終えてから `values` を更新します。コピー中に配列の割当上限を超えると、診断は呼出し式の位置を示します。
 
-`array_repeat`は値、個数の順に一度ずつ評価してから、個数が非負か検査します。負なら`array-length-out-of-range`です。0個でも両式を評価して一時値を解放し、結果の領域は確保しません。各要素内の動的配列も独立します。
+`array_repeat::<T>(value, count)` は値、個数の順に 1 回ずつ評価してから、個数が非負か検査します。負なら `array-length-out-of-range` です。0 個でも両式を評価し、一時値を解放してから空配列を返します。複数個なら各要素内の動的配列も独立します。
 
 `import "std:bytes" as scan;` で借りたバイト列を検索できます。`scan::find(borrow data, borrow needle)` は範囲の先頭を0として最初に一致した位置を `std:option` の `Option<i64>` で返し、一致がなければ `None` です。`scan::starts_with(borrow data, borrow prefix)` は先頭の一致を `bool` で返します。空の検索語は空の入力でも位置0で一致します。
 
@@ -764,7 +774,7 @@ print(item.amount);
 
 ### 整数を文字列に変換する
 
-`std:num::format` には、整数を `string` に変換する関数が 3 つあります。整数の型と表示したい進数に合わせて選びます。
+`std:num::format` で整数を `string` に変換できます。整数の型と表示したい進数に合わせて関数を選びます。
 
 | 関数 | 表記 | 引数 | 戻り値 |
 | --- | --- | --- | --- |
@@ -782,6 +792,16 @@ print(concat("0x", fmt::hex_u64(offset)));
 ```
 
 [コードの大きさを報告する例](../../examples/integer_format.ceru)では、実行ファイル内のコードの開始位置を 16 進数で表示します。同じ行に、バイト数と前回からの増減を 10 進数で表示します。
+
+先頭に `0` を付けて桁をそろえるときは、次の 3 関数を使います。第 2 引数 `min_digits: i64` は数字だけを数えた最小桁数で、0 から 20 まで指定できます。戻り値は `Option<string>` です。
+
+| 関数 | 呼出し例 | 戻り値 |
+| --- | --- | --- |
+| `decimal_i64_padded(value: i64, min_digits: i64)` | `fmt::decimal_i64_padded(-3, 3)` | `Some{value: "-003"}` |
+| `decimal_u64_padded(value: u64, min_digits: i64)` | `fmt::decimal_u64_padded(7u64, 4)` | `Some{value: "0007"}` |
+| `hex_u64_padded(value: u64, min_digits: i64)` | `fmt::hex_u64_padded(10u64, 2)` | `Some{value: "0a"}` |
+
+`min_digits` が 0 なら必要な桁だけを使います。値の桁数が指定を超えてもすべての桁を保つので、`fmt::hex_u64_padded(6896u64, 2)` は `Some{value: "1af0"}` です。最小桁数が負の値や 21 以上なら `None` が返ります。[パケットのログ](../../examples/packet_log.ceru)では `?` で各結果から文字列を取り出し、`None` のときは呼び出し元に伝えます。
 
 ### 文字列のバイト読出しと厳密UTF-8復元
 
@@ -846,6 +866,31 @@ show(answer);
 自分自身を呼ぶ再帰と、複数の関数が互いを呼ぶ再帰を使えます。CLI の呼出し深さは既定で128段、指定範囲は1〜128段です。大きな局所変数があると、指定した深さに達する前にスタックを使い切る場合があります。
 
 Cerune IRとbytecodeでは、関数ID、parameterの束縛ID、呼び出し、戻り値を観測できます。各backendの成果物では、これらが関数シンボル、引数、ローカル領域、ABI上のレジスタやメモリへ変わった結果を観測できます。詳細は[関数の設計](../design/functions.ja.md)を参照してください。
+
+### 値を先に書いて関数を呼ぶ
+
+`x.shift(2)` は `shift(x, 2)` を左から読める書き方です。次の例はどちらも `10` を表示します。
+
+```cerune
+fn shift(x: i64, dx: i64) -> i64:
+    return x + dx;
+
+print(shift(shift(5, 2), 3));
+print(5.shift(2).shift(3));
+```
+
+`x` を一度評価して第1引数に渡し、続く引数を左から評価します。途中で停止したら、そこまでの出力と停止した式の位置が残ります。名前の検索先は通常の呼出しと同じです。
+
+| 書き方 | 読み方 |
+| --- | --- |
+| `item.count` | フィールド `count` を読む |
+| `item.count()` | 関数 `count(item)` を呼ぶ |
+| `name.text::scalar_count()` | `import "std:string" as text;` の後で `text::scalar_count(name)` を呼ぶ |
+| `n.echo::<i64>()` | 型引数を指定して `echo::<i64>(n)` を呼ぶ |
+
+借用が必要なときは `head(borrow values)` と書きます。関数を格納したフィールドを呼ぶときは `invoke(item.action, n)` を使います。文の先頭で `if` や `match` が値を返すときは式を丸括弧で囲みます。例えば `(if ok { 1 } else { 0 }).show();` です。
+
+[点を動かす例](../../examples/point_path.ceru)では、入れ子の関数呼出しとドットを使った呼出しの結果を比較できます。Rust から `parser::SourceSyntax.receiver_calls` を読むと、各呼出し全体、最初の値、関数名の範囲が分かります。
 
 ### 関数を値として渡す
 
@@ -997,6 +1042,10 @@ value = 0.5;          // エラー
 Cerune IRでは、最初の初期化と再代入を別の文として保持します。bytecodeでも初期化の`store`と再代入の`assign`を区別します。
 
 ## 条件分岐、繰り返し、ブロックスコープ
+
+名前付き関数（`const fn` を含む）の本体、`if` 文の各分岐、`while` と `for` の本体では、波括弧の代わりに行末の `:` と字下げを使えます。最初の文を見出しより深く、続く文を同じ数の空白でそろえます。文末の `;` は残します。空行とコメントだけの行は飛ばして、次の文の位置で字下げを判定します。文法の `INDENT` は最初の文の字下げ、`DEDENT` は外側に戻る位置を表します。
+
+空の本体には `{}` を使います。クロージャの本体、値を返す `if` 式、`match` の各腕、`binding-else` の `else` 節には波括弧を使います。[バスの空席を探す例](../../examples/formatting/blocks.ceru)と[書き換え方](cli.ja.md#ソース整形)を参照してください。
 
 **実行する文を選ぶとき**は `if` 文を使います。条件は `bool` で、最後の `else` は省略できます。`else if` を続けると、上から順に条件を評価し、最初に真になった分岐の文を実行します。`else if` は `else` の中に `if` を書いた場合と同じく、入れ子の深さに数えます。
 

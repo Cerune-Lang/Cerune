@@ -37,6 +37,7 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 | --- | --- |
 | `num::limits`, `num::float::limits`, `math::constants`, `time::units`, `bytes::units`, `ascii` | Check [constant types and values](../reference/language.en.md#standard-module-constants) and convert to the required units. |
 | `math`, `collections` | `sum` adds in order using the element type and stops on integer overflow. An out-of-range `get` returns `None`. Pass ascending integers to `lower_bound`. [Example](../../examples/sample_window.ceru) |
+| `collections::transform` | The [parcel example](collection-transform.en.md) uses `map` to weigh each batch in order and `fold` to total the weights starting with the crate. |
 | `collections::select`, `string::edit` | To [find timetable rows containing `港`](#selecting-matching-timetable-rows), test each row with `contains` and collect its index with `positions_if`. |
 | `bytes`, `string`, `string::split`, `path` | `bytes::find` returns a [byte offset from the start of the borrowed slice](error-handling.en.md). Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
 | `bytes::read_le`, `encode_u16_le`, `encode_u32_le`, `encode_u64_le` | Short reads return `None`. Encoders return fixed arrays. [Read ELF fields and write a file](../../examples/files/README.en.md) |
@@ -143,9 +144,21 @@ Matching uses exact UTF-8 bytes. NUL, CR and LF can all serve as separators. A s
 
 The [code layout example](../../examples/integer_format.ceru) writes offset 6896 as `0x1af0` and the change in size as `-64`. Import `"std:num::format"` as `fmt`. Use `fmt::decimal_i64` for signed decimal, `fmt::decimal_u64` for unsigned decimal and `fmt::hex_u64` for lowercase hexadecimal. The caller supplies any prefix such as `0x` and any units.
 
-The [module](../../src/standard/num_format.ceru) writes each remainder as a digit starting from the end of a fixed 20-byte array. For a negative input, it adds one before negating, converts to `u64`, then adds one to the magnitude. This also handles `-9223372036854775808`. The function borrows the written portion with any minus sign and creates the string once.
+The [packet log](../../examples/packet_log.ceru) [sets a minimum digit count](../reference/language.en.md#format-an-integer-as-a-string) to print `packet=0007 flags=0x0a delta=-003`. The packet shrank from 64 bytes to 61, a change of −3. The call `decimal_i64_padded(-3, 3)` pads the number to three digits, then adds the minus sign.
 
-The [execution test](../../tests/modules/integer_format.rs) prints the smallest signed and largest unsigned inputs successively with a string limit of 20 bytes. At 19 bytes, execution stops while formatting the smallest signed value and preserves the earlier hexadecimal output. [Compare the time with one concatenation per digit](../../experiments/timing/README.en.md#formatting-integers).
+The [module](../../src/standard/num_format.ceru) uses a 21-byte fixed array. This leaves room for 20 digits, enough for the largest `u64` in decimal, plus a minus sign. For a negative input, it adds one before negating, converts to `u64`, then adds one to the magnitude. This also handles `-9223372036854775808`. Starting at the end of the array, the function writes each remainder as a digit, fills in any leading zeros and adds `-` for a negative value. It borrows the written portion to create the string once.
+
+The [execution tests](../../tests/modules/integer_format.rs) check the following results with the array heap limit set to zero.
+
+| Operation | String heap limit and result |
+| --- | --- |
+| Print the smallest signed and largest unsigned inputs in succession with no padding | Both fit with a 20-byte limit. With 19 bytes, execution stops while formatting the smallest signed value and preserves the earlier hexadecimal output. |
+| Pad `-3` to 20 digits | The result takes 21 bytes including the sign. With 20 bytes, execution stops while creating the string and preserves all earlier output. |
+| Request fewer than 0 or more than 20 digits | The call returns `None` even with a zero-byte limit. |
+
+[Compare the time with one concatenation per digit](../../experiments/timing/README.en.md#formatting-integers).
+
+When loading a saved IR or VM image, Cerune checks the text of each standard module. For images containing an earlier `std:num::format`, [rebuild the image from the original source](../reference/cli.en.md#run-a-saved-program) with v0.14.0.
 
 ## Choosing shared constants
 

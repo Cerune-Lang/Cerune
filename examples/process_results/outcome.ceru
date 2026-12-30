@@ -41,7 +41,7 @@ fn label(value: process::Failure) -> string {
 nonzero: process::Outcome = process::Outcome {
     report: report(process::Failure::None {}, process::Exit::Code { value: 4294967295 }, true),
     stdout: array_copy([u8(255), u8(0), u8(13), u8(10)]),
-    stderr: array_repeat::<u8>(u8(0), 0),
+    stderr: array_empty::<u8>(),
 };
 print(label(nonzero.report.failure));
 print(match nonzero.report.exit {
