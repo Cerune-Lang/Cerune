@@ -77,9 +77,9 @@ impl Builder<'_> {
                     ast::ExprKind::Match { .. } => {
                         unreachable!("match is expanded before constants")
                     }
-                    ast::ExprKind::GenericCall(call) if call.name == "array_repeat" => {
+                    ast::ExprKind::GenericCall(call) if call.is_array_constructor() => {
                         return Err(Diagnostic::new(
-                            "array_repeat is not allowed in constant expressions",
+                            format!("{} is not allowed in constant expressions", call.name),
                             expr.span,
                         ));
                     }

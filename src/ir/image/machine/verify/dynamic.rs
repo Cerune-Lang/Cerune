@@ -65,6 +65,15 @@ fn allocation(
     functions: &[Procedure],
     copies: &Copies,
 ) -> Result<(usize, i32), &'static str> {
+    // An empty array has no initialization loop. Forbid jumps that could
+    // replace the literal zero on the stack or skip the allocation.
+    if let [.., Op::I64(0)] = &ops[..pc]
+        && let Some(Op::Store(dst)) = ops.get(pc + 1)
+        && b.slots.get(*dst).is_some_and(|slot| !slot.mutable)
+    {
+        reject_incoming(ops, pc..pc + 2, &[])?;
+        return Ok((pc + 2, 0));
+    }
     let (start, count, append) = match &ops[..pc] {
         [.., Op::Store(a), Op::Load(c)] if a == c => (pc - 1, *c, false),
         [

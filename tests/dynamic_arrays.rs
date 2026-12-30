@@ -1095,10 +1095,91 @@ fn repeat_scalar_types_and_exact_strings() {
     );
 }
 #[test]
+fn array_empty_builds_typed_storage_without_a_seed() {
+    let src = r#"
+        const N: i64 = 2;
+        type Row { bytes: [u8] }
+        fn empty<T>() -> [T] { return array_empty::<T>(); }
+        fn size<T>(items: [T]) -> i64 { return array_len(items); }
+        print(size(array_empty::<u8>()));
+        print(size(array_repeat::<u8>(0, 0)));
+        rows: = empty::<Row>();
+        print(rows);
+        print(array_len(rows));
+        print(array_capacity(rows));
+        print(array_empty::<[string; N]>());
+        print(array_empty::<(u8, bool)>());
+        print(array_empty::<[i64]>());
+    "#;
+    assert_eq!(compare(src, 0).unwrap(), "0\n0\n[]\n0\n0\n[]\n[]\n[]\n");
+    let src = r#"
+        mut values: = array_empty::<i64>();
+        print(array_try_push(values, 4));
+        array_reserve(values, 1);
+        print(array_try_push(values, 5));
+        print(values);
+    "#;
+    assert_eq!(compare(src, 8).unwrap(), "false\ntrue\n[5]\n");
+    failure(src, 7, "allocation-limit-exceeded", "false\n");
+}
+
+#[test]
+fn array_empty_requires_one_element_type_and_no_value_arguments() {
+    for source in [
+        "array_empty::<u8>();",
+        "print(array_empty());",
+        "print(array_empty::<i64>(1));",
+        "print(array_empty::<i64,u64>());",
+        "print(array_empty::<2>());",
+        "print(array_empty::<Unknown>());",
+        "values: [u8] = array_empty::<i64>();",
+        "const N: i64 = array_len(array_empty::<u8>());",
+    ] {
+        assert!(compile_to_ir(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn array_empty_reports_previously_valid_local_names() {
+    for (source, expected) in [
+        (
+            "fn array_empty() -> i64 { return 4; } fn main() -> void { print(array_empty()); }",
+            "function name `array_empty` is reserved",
+        ),
+        (
+            "fn array_empty<T>(x:T) -> T { return x; } fn main() -> void { print(array_empty::<i64>(7)); }",
+            "reserved name `array_empty`",
+        ),
+        (
+            "const array_empty:i64 = 9; fn main() -> void { print(array_empty); }",
+            "constant name `array_empty` conflicts",
+        ),
+        (
+            "fn id<array_empty>(x:array_empty) -> array_empty { return x; } fn main() -> void { print(id::<i64>(5)); }",
+            "conflicting generic parameter array_empty",
+        ),
+    ] {
+        let error = compile_to_ir(source).unwrap_err();
+        assert!(error.message().contains(expected), "{source} {error:?}");
+    }
+}
+
+#[test]
+fn parcel_totals_match_generated_programs() {
+    let source = include_str!("../examples/parcel_totals.ceru");
+    assert_eq!(
+        compare(source, 48).unwrap(),
+        "1650\n[500, 550, 500]\n1650\n"
+    );
+    failure(source, 47, "allocation-limit-exceeded", "1650\n");
+}
+
+#[test]
 fn repeat_requires_explicit_types_and_rejects_invalid_calls() {
     for source in [
         "array_repeat::<i64>(1,2);",
         "print(array_repeat(1,2));",
+        "print(array_repeat::<i64>());",
         "print(array_repeat::<i64>(1));",
         "print(array_repeat::<i64>(1,2,3));",
         "print(array_repeat::<i64,u64>(1,2));",

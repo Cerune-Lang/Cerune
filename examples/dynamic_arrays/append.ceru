@@ -1,4 +1,4 @@
-mut readings: [i64] = array_copy_range([0], 0, 0);
+mut readings: [i64] = array_empty::<i64>();
 readings = array_append(readings, 18);
 saved: [i64] = readings;
 readings = array_append(readings, 21);

@@ -209,6 +209,34 @@ pub struct GenericCall {
     pub arguments: Vec<Expr>,
 }
 
+/// Names of source-level operations that occupy the function namespace.
+/// Module resolution and the single-file checker must agree on this list.
+pub(crate) fn is_builtin_function(name: &str) -> bool {
+    is_array_constructor(name)
+        || matches!(
+            name,
+            "byte_len"
+                | "concat"
+                | "array_capacity"
+                | "array_len"
+                | "array_copy"
+                | "array_copy_range"
+                | "array_append"
+                | "array_try_push"
+                | "array_reserve"
+        )
+}
+
+pub(crate) fn is_array_constructor(name: &str) -> bool {
+    matches!(name, "array_empty" | "array_repeat")
+}
+
+impl GenericCall {
+    pub(crate) fn is_array_constructor(&self) -> bool {
+        is_array_constructor(&self.name)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parameter {
     /// The `borrow` marker on a read-only slice parameter.

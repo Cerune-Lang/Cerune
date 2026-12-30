@@ -766,7 +766,7 @@ impl<'a> Resolver<'a> {
                     self.expr(&mut f.value)?;
                 }
             }
-            ExprKind::GenericCall(call) if call.name == "array_repeat" => {
+            ExprKind::GenericCall(call) if call.is_array_constructor() => {
                 for argument in &mut call.arguments {
                     self.expr(argument)?;
                 }

@@ -9,7 +9,8 @@ mod arrays;
 fn creates_owner(kind: &ExprKind) -> bool {
     matches!(
         kind,
-        ExprKind::StringConcat { .. }
+        ExprKind::ArrayAllocate { .. }
+            | ExprKind::StringConcat { .. }
             | ExprKind::StringFromUtf8Bytes { .. }
             | ExprKind::ArgumentGet { .. }
             | ExprKind::ReadLine { .. }

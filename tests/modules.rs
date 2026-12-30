@@ -92,6 +92,8 @@ mod upgrade_v011;
 #[path = "modules/upgrade_v012.rs"]
 mod upgrade_v012;
 
+#[path = "modules/collection_transform.rs"]
+mod collection_transform;
 #[path = "modules/field_lookup.rs"]
 mod field_lookup;
 #[path = "modules/fifo.rs"]
@@ -100,6 +102,8 @@ mod fifo;
 mod integer_format;
 #[path = "modules/ordered_lookup.rs"]
 mod ordered_lookup;
+#[path = "modules/route_checks.rs"]
+mod route_checks;
 #[path = "modules/stable_order.rs"]
 mod stable_order;
 #[path = "modules/string_order.rs"]

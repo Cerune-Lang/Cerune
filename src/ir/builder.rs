@@ -761,10 +761,11 @@ impl<'a> Builder<'a> {
             ));
         }
         if !self.constant_stack.borrow().is_empty()
-            && matches!(&expr.kind, ast::ExprKind::GenericCall(call) if call.name == "array_repeat")
+            && let ast::ExprKind::GenericCall(call) = &expr.kind
+            && call.is_array_constructor()
         {
             return Err(Diagnostic::new(
-                "array_repeat is not allowed in constant expressions",
+                format!("{} is not allowed in constant expressions", call.name),
                 expr.span,
             ));
         }
@@ -1056,6 +1057,23 @@ impl<'a> Builder<'a> {
                 then_value: Box::new(self.build_expr(then_value, Some(ty.clone()), bindings)?),
                 else_value: Box::new(self.build_expr(else_value, Some(ty.clone()), bindings)?),
             },
+            ast::ExprKind::GenericCall(call) if call.name == "array_empty" => {
+                let semantic::Type::DynamicArray { element } = &ty else {
+                    unreachable!()
+                };
+                ExprKind::ArrayAllocate {
+                    length: Box::new(Expr {
+                        id: self.allocate_node_id(),
+                        ty: Type::Integer(IntegerType::I64),
+                        kind: ExprKind::Integer(0),
+                        span: expr.span,
+                    }),
+                    element_width: super::element_width(
+                        &self.type_definitions,
+                        &ir_type(*element.clone()),
+                    ),
+                }
+            }
             ast::ExprKind::GenericCall(call) if call.name == "array_repeat" => {
                 let semantic::Type::DynamicArray { element } = &ty else {
                     unreachable!()

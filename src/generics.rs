@@ -131,21 +131,8 @@ fn check_parameters<'a>(
         if !seen.insert(p.name.as_str())
             || globals.contains(p.name.as_str())
             || Type::from_name(&p.name).is_some()
-            || matches!(
-                p.name.as_str(),
-                "infer"
-                    | "byte_len"
-                    | "array_capacity"
-                    | "array_len"
-                    | "concat"
-                    | "array_copy"
-                    | "array_copy_range"
-                    | "array_append"
-                    | "array_try_push"
-                    | "array_reserve"
-                    | "array_repeat"
-                    | "convert"
-            )
+            || is_builtin_function(&p.name)
+            || matches!(p.name.as_str(), "infer" | "convert")
         {
             return Err(Diagnostic::new(
                 format!("conflicting generic parameter {}", p.name),
@@ -212,23 +199,12 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             if d.generic_parameters.is_empty() {
                 continue;
             }
-            if matches!(
-                d.name.as_str(),
-                "main"
-                    | "byte_len"
-                    | "array_capacity"
-                    | "array_len"
-                    | "concat"
-                    | "array_copy"
-                    | "array_copy_range"
-                    | "array_append"
-                    | "array_try_push"
-                    | "array_reserve"
-                    | "array_repeat"
-            ) || Type::from_name(&d.name).is_some()
+            if d.name == "main"
+                || is_builtin_function(&d.name)
+                || Type::from_name(&d.name).is_some()
             {
                 return Err(Diagnostic::new(
-                    "this function cannot have generic parameters",
+                    format!("reserved name `{}` cannot name a generic function", d.name),
                     d.name_span,
                 ));
             }
@@ -1023,10 +999,10 @@ impl Expander<'_> {
                 }
             }
             ExprKind::GenericCall(call) => {
-                if call.name == "array_repeat" {
+                if call.is_array_constructor() {
                     let [GenericArgument::Type(ty)] = call.generic_arguments.as_mut_slice() else {
                         return Err(Diagnostic::new(
-                            "array_repeat requires exactly one explicit element type",
+                            format!("{} requires exactly one explicit element type", call.name),
                             expr.span,
                         ));
                     };

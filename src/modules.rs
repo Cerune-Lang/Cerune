@@ -330,6 +330,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
         "std:collections::sort",
         include_str!("standard/collections_sort.ceru"),
     ),
+    (
+        "std:collections::transform",
+        include_str!("standard/collections_transform.ceru"),
+    ),
     ("std:db", include_str!("standard/db.ceru")),
     ("std:db::run", include_str!("standard/db_run.ceru")),
     ("std:draw", include_str!("standard/draw.ceru")),

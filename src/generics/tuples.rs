@@ -230,17 +230,6 @@ impl Expander<'_> {
                 None => self.value_type(left)?,
             },
             E::Index { base, .. } => self.value_type(base)?.and_then(element_type),
-            E::GenericCall(call) if call.name == "array_repeat" => {
-                match call.generic_arguments.as_slice() {
-                    [GenericArgument::Type(t)] => Some(TypeRef {
-                        span,
-                        kind: TypeRefKind::DynamicArray {
-                            element: Box::new(t.clone()),
-                        },
-                    }),
-                    _ => None,
-                }
-            }
             E::Match { arms, .. } => match arms.first() {
                 Some(arm) => self.arm_type(arm)?,
                 None => None,

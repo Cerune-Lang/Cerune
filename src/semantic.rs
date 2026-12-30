@@ -383,19 +383,7 @@ pub(crate) fn analyze_lowered(program: &Program) -> SemanticResult<SemanticModel
     for item in &program.items {
         if let Item::ConstantDefinition(d) = item {
             if ast::Type::from_name(&d.name).is_some()
-                || matches!(
-                    d.name.as_str(),
-                    "byte_len"
-                        | "array_capacity"
-                        | "array_len"
-                        | "concat"
-                        | "array_copy"
-                        | "array_copy_range"
-                        | "array_append"
-                        | "array_try_push"
-                        | "array_reserve"
-                        | "array_repeat"
-                )
+                || ast::is_builtin_function(&d.name)
                 || model.function_names.contains_key(&d.name)
                 || model.type_names.contains_key(&d.name)
             {
@@ -488,19 +476,7 @@ fn register_function_names(program: &Program) -> SemanticResult<HashMap<String, 
         let Item::FunctionDefinition(definition) = item else {
             continue;
         };
-        if matches!(
-            definition.name.as_str(),
-            "byte_len"
-                | "array_capacity"
-                | "array_len"
-                | "concat"
-                | "array_copy"
-                | "array_copy_range"
-                | "array_append"
-                | "array_try_push"
-                | "array_reserve"
-                | "array_repeat"
-        ) {
+        if ast::is_builtin_function(&definition.name) {
             return Err(Diagnostic::new(
                 format!(
                     "function name `{}` is reserved for a built-in operation",
@@ -1168,13 +1144,15 @@ fn check_statements(
                         value.span,
                     ));
                 }
-                if matches!(&value.kind, ExprKind::GenericCall(call) if call.name == "array_repeat")
+                if let ExprKind::GenericCall(call) = &value.kind
+                    && call.is_array_constructor()
                 {
                     let ty = model.expr_type(value, bindings)?;
                     return Err(Diagnostic::new(
                         format!(
-                            "the {} result of function `array_repeat` must be used",
-                            model.type_name(ty)
+                            "the {} result of function `{}` must be used",
+                            model.type_name(ty),
+                            call.name
                         ),
                         value.span,
                     ));
@@ -1500,13 +1478,24 @@ fn type_of_expr_expected(
             }
             Ok(target_ty)
         }
-        ExprKind::GenericCall(call) if call.name == "array_repeat" => {
+        ExprKind::GenericCall(call) if call.is_array_constructor() => {
             let [ast::GenericArgument::Type(element)] = call.generic_arguments.as_slice() else {
                 return Err(Diagnostic::new(
-                    "array_repeat requires exactly one explicit element type",
+                    format!("{} requires exactly one explicit element type", call.name),
                     expr.span,
                 ));
             };
+            if call.name == "array_empty" {
+                if !call.arguments.is_empty() {
+                    return Err(Diagnostic::new(
+                        "array_empty expects 0 arguments",
+                        expr.span,
+                    ));
+                }
+                return Ok(Type::DynamicArray {
+                    element: Box::new(model.resolve_type_ref(element)?),
+                });
+            }
             if call.arguments.len() != 2 {
                 return Err(Diagnostic::new(
                     "array_repeat expects 2 arguments",
@@ -2009,9 +1998,9 @@ fn check_call(
     bindings: &dyn BindingLookup,
     model: &SemanticModel,
 ) -> SemanticResult<ReturnType> {
-    if name == "array_repeat" {
+    if ast::is_array_constructor(name) {
         return Err(Diagnostic::new(
-            "array_repeat requires explicit ::<T> element type",
+            format!("{name} requires explicit ::<T> element type"),
             name_span,
         ));
     }

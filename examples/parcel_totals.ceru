@@ -1,0 +1,29 @@
+import "std:collections::transform" as transform;
+
+type Batch {
+    boxes: i64,
+    grams_per_box: i64
+}
+
+fn add(total: i64, grams: i64) -> i64 {
+    return total + grams;
+}
+
+small: = Batch { boxes: 2, grams_per_box: 200 };
+large: = Batch { boxes: 1, grams_per_box: 500 };
+batches: = [small, large, small];
+wrapping: i64 = 50;
+crate_weight: i64 = 100;
+
+mut total: i64 = crate_weight;
+for (batch: Batch in borrow batches) {
+    total = total + batch.boxes * (batch.grams_per_box + wrapping);
+}
+print(total);
+
+weigh: = fn [wrapping: i64](batch: Batch) -> i64 {
+    return batch.boxes * (batch.grams_per_box + wrapping);
+};
+weights: = transform::map(borrow batches, weigh);
+print(weights);
+print(transform::fold(borrow weights, crate_weight, fn add));

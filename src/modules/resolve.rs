@@ -39,20 +39,7 @@ pub(super) fn resolve(
                 _ => continue,
             };
             if Type::from_name(name).is_some()
-                || (kind != Kind::Type
-                    && matches!(
-                        name.as_str(),
-                        "byte_len"
-                            | "array_capacity"
-                            | "array_len"
-                            | "concat"
-                            | "array_copy"
-                            | "array_copy_range"
-                            | "array_append"
-                            | "array_try_push"
-                            | "array_reserve"
-                            | "array_repeat"
-                    ))
+                || (kind != Kind::Type && crate::ast::is_builtin_function(name))
             {
                 return Err(Diagnostic::new(
                     format!("definition name `{name}` is reserved"),
@@ -588,7 +575,7 @@ impl Resolver<'_> {
                 *arms = new_arms;
             }
             ExprKind::GenericCall(call) => {
-                if call.name == "array_repeat" {
+                if call.is_array_constructor() {
                     for argument in &mut call.generic_arguments {
                         if let GenericArgument::Type(ty) = argument {
                             self.ty(ty, false)?;
@@ -670,17 +657,8 @@ impl Resolver<'_> {
                             | "$arg_get"
                             | "$string_byte_at"
                             | "$string_from_utf8_bytes"
-                            | "byte_len"
-                            | "array_capacity"
-                            | "array_len"
-                            | "concat"
-                            | "array_copy"
-                            | "array_copy_range"
-                            | "array_append"
-                            | "array_try_push"
-                            | "array_reserve"
-                            | "array_repeat"
                     )
+                    && !crate::ast::is_builtin_function(name)
                 {
                     *name = self.name(name, *name_span, Kind::Function, false)?;
                 }

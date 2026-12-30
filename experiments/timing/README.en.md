@@ -105,7 +105,7 @@ These sample medians cover one batch of 16 IDs on Windows x64, excluding compila
 | Debug VM | 57.224 ms | 17.190 ms |
 | Native | 188.50 µs | 37.65 µs |
 
-We also tested a copy of [Paletta's JSON writer](https://github.com/Cerune-Lang/Paletta/blob/328651e/lib/json.ceru) with the body of `decimal` replaced by a call to `fmt::decimal_i64(value)`. For each version we printed the largest `i64` once and lowered one heap limit at a time to find the smallest passing value. HIR, MIR, SSA and VM all went from 38 B to 19 B for strings and from 8 B to 0 B for dynamic arrays. The fixed scratch array holds 20 B. The measurements count the bytes Cerune uses to enforce each limit.
+We also tested a copy of [Paletta's JSON writer](https://github.com/Cerune-Lang/Paletta/blob/328651e/lib/json.ceru) with the body of `decimal` replaced by a call to `fmt::decimal_i64(value)`. For each version we printed the largest `i64` once and lowered one heap limit at a time to find the smallest passing value. HIR, MIR, SSA and VM all went from 38 B to 19 B for strings and from 8 B to 0 B for dynamic arrays. The measurements count the bytes Cerune uses to enforce each limit. The fixed scratch array was `[u8; 20]` at the time of the measurement. In v0.14.0, the formatter uses `[u8; 21]` to hold [20 padded digits and a minus sign](../../docs/design/standard-library.en.md#formatting-integers).
 
 ## Updating a two-dimensional array
 
@@ -439,3 +439,31 @@ cerune build native experiments/timing/fifo_notifications.ceru --target x86_64-p
 | 128 | 24,384 | 495.66 | 93.50 | 626.50 | 270.65 |
 
 Times are medians of ten runs. Native ran faster with shifting at 32 slots and with FIFO at 128. The VM ran faster with FIFO at both sizes. The move count sums the number of IDs left after each removal. FIFO advances the read position while the remaining IDs stay in their slots.
+
+## Summing the weights of 32 shipments
+
+The [timing program](parcel_totals.ceru) uses the three batches in the [parcel example](../../docs/design/collection-transform.en.md) for each shipment. The `for` loop adds each weight directly to the running total. `map` saves the weights in an array, then `fold` reads it. Both paths yield 1,650 g per shipment and 52,800 g for 32 shipments.
+
+Run these commands from the repository root. The tests use `check` to compare the totals and `loop` to run the loop with a zero-byte array budget. A third test supplies fixed clock readings to verify column order as the methods take turns running first.
+
+```sh
+cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --target parcel-totals
+cerune run-vm experiments/timing/parcel_totals.ceru
+```
+
+With no arguments, the program warms up each method three times, then measures ten pairs. Each row shows nanoseconds per 32 shipments, with the loop on the left and `map` plus `fold` on the right. Preparing the input, checking totals and printing take place outside the timed intervals.
+
+We used a debug build of the development VM on a Ryzen 9 5950X running Windows x64. For Native we used the following commands with Clang 22.1.8 as the linker. Choose a fresh output directory.
+
+```powershell
+$clang = (Get-Command clang.exe).Source
+cerune build native experiments/timing/parcel_totals.ceru --target x86_64-pc-windows-msvc --linker $clang -o target/parcel-totals
+.\target\parcel-totals\program.exe
+```
+
+| Median per 32 shipments | Loop | `map` plus `fold` |
+| --- | ---: | ---: |
+| VM | 4.976 ms | 14.486 ms |
+| Native | 16.05 µs | 50.05 µs |
+
+For this input, the loop computed the total faster with one pass over the three batches and a zero-byte dynamic array budget. Saving the weights takes three conversion calls and three addition calls per shipment. While `map` returns its result, the three `i64` values occupy 24 bytes and their copy occupies another 24, for a total of 48 bytes. The times include reserving and copying this storage.

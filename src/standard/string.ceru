@@ -39,7 +39,7 @@ pub fn try_byte_at(text: string, index: i64) -> ByteAt {
 pub fn to_bytes(text: string) -> [u8] {
     length: i64 = byte_len(text);
     if length == 0 {
-        return array_copy_range([0u8], 0, 0);
+        return array_empty::<u8>();
     }
     mut out: [u8] = array_repeat::<u8>(0u8, length);
     for (mut i: i64 = 0; i < length; i = i + 1) {

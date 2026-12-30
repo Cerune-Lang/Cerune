@@ -2,6 +2,22 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn array_empty_requires_a_literal_zero_without_an_initialization_loop() {
+    let (ir, vm) = images("a: = array_empty::<i64>(); print(array_len(a));");
+    reject_edits(
+        &ir,
+        &[(
+            "/functions/0/body/0/op/bind/value/op/allocate/length/op/i64",
+            json!(1),
+        )],
+    );
+    reject_edits(
+        &vm,
+        &[("/functions/0/body/instructions/0/op/i64", json!(1))],
+    );
+}
+
+#[test]
 fn managers_must_visit_each_item_once_and_in_order() {
     let (a, b) = images(r#"a:[string;2]=[concat("a","b"),"c"];saved:=a;print(saved[0]);"#);
     assert_eq!(a["format_version"], 15);
