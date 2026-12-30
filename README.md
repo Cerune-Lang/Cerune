@@ -166,13 +166,23 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 ### 型
 
-| 分類 | 型・操作 |
+| 分類 | 型と使い方 |
 | --- | --- |
 | 符号付き整数 | `i8`・`i16`・`i32`・`i64` |
 | 符号なし整数 | `u8`・`u16`・`u32`・`u64` |
-| 浮動小数点 | `f32`・`f64` |
+| 浮動小数点数 | `f32`・`f64` |
 | 真偽値 | `bool`（`true` / `false`） |
-| 文字列 | 不変なUTF-8の`string`。表示、等値比較、バイト数・`text[i]` によるバイト読取り、Unicodeスカラー値の個数、`concat`による連結 |
+| 文字列 | 不変の UTF-8 文字列 `string`。表示、等値比較、`concat` による連結、バイト数や Unicode スカラー値の個数の取得。`text[i]` で 1 バイトを読む |
+| 配列 | `[u8; 4]` は長さ 4 の固定長配列、`[u8]` は長さを変えられる動的配列 |
+| [タプル](examples/tuple_bindings.ceru) | `(i64, u8)` に商と末尾の数字の文字コードをまとめて返す |
+| [名前付き積型](examples/generic_pairs.ceru) | `type Pair<T> { first: T, second: T }` で 2 個の値に名前を付ける。`Pair<string>` なら両方とも文字列 |
+| [直和型](docs/design/sum-types.ja.md) | `enum` で選択肢を定義する。標準の `Option<T>` は値がある場合とない場合、`Result<T, E>` は成功と失敗を表す |
+| [関数型](examples/count_matching.ceru) | `fn(i64) -> bool` は整数を受け取って真偽値を返す関数の型。名前付き関数やクロージャを渡せる |
+| [型の別名](examples/parcel_types.ceru)（開発版） | `type Mass = i64;` で重さを `Mass` と書ける。`i64` と同じ型 |
+
+[型や配列長を引数にする](docs/design/generic-functions.ja.md)と、同じ関数を複数の型や長さで使えます。`borrow` は配列を借りて読む引数に、`void` は値を返さない関数に使います。
+
+[型の選び方](docs/design/type-choices.ja.md)では、倉庫番号と荷物番号の取り違えをコンパイル時に見つける例を試せます。
 
 ### 構文・操作
 
@@ -213,6 +223,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | v0.13.0 | [タプルの分解](examples/tuple_bindings.ceru)と [`if` 式](examples/value_selection.ceru) | 商と末尾の数字を一度に受け取る。容量が 0 のときは割り算を省く |
 | v0.13.0 | [予約と後片付け](examples/scope_exit.ceru) | 2 件目の予約に失敗して `?` で戻るときも、`defer` で 1 件目を解放する |
 | v0.13.0 | [名前を探す](examples/lookup_binding.ceru) | 関数に検索条件を渡し、借りた範囲の中で最後に一致した位置と値を返す |
+| v0.14.0 開発版 | [荷物を選ぶ](examples/parcel_limits.ceru)・[名前を探す](examples/symbol_lookup.ceru) | 判定関数を使い回し、検索する名前とレコードを比較する |
 | v0.14.0 開発版 | [字下げで書く](examples/formatting/blocks.ceru)・[点を動かす](examples/point_path.ceru)・[荷物を量る](examples/parcel_totals.ceru) | 波括弧と字下げ、関数呼出しとドット記法、ループと `map`・`fold` を比べる |
 
 ## サンプルと開発

@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 mod callable;
-pub(crate) use callable::{dispatch_name, signature_name};
+pub(crate) use callable::{check_callable_value, dispatch_name, signature_name};
 mod infer;
 mod tuples;
 mod types;
@@ -122,7 +122,7 @@ fn check_protected_expression(expr: &Expr) -> Result<(), Diagnostic> {
     }
 }
 
-fn check_parameters<'a>(
+pub(crate) fn check_parameters<'a>(
     parameters: &'a [GenericParameter],
     globals: &HashSet<&str>,
 ) -> Result<HashSet<&'a str>, Diagnostic> {
@@ -143,6 +143,18 @@ fn check_parameters<'a>(
     Ok(seen)
 }
 pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
+    // parser::parse also feeds the public AST API directly, without a module loader.
+    let local;
+    let program = if program
+        .items
+        .iter()
+        .any(|i| matches!(i, Item::TypeAlias(_)))
+    {
+        local = crate::modules::resolve_local_aliases(program.clone())?;
+        &local
+    } else {
+        program
+    };
     let mut templates = HashMap::new();
     let mut functions = HashMap::new();
     let mut evidence = infer::Evidence::default();
@@ -184,6 +196,16 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             }
         }
         if let Item::FunctionDefinition(d) = item {
+            for parameter in &d.parameters {
+                if parameter.borrow.is_some()
+                    && !matches!(parameter.type_ref.kind, TypeRefKind::DynamicArray { .. })
+                {
+                    return Err(Diagnostic::new(
+                        "borrowed slice parameters use [T]",
+                        parameter.type_ref.span,
+                    ));
+                }
+            }
             let header = FunctionHeader {
                 external: d.external.is_some(),
                 generic_parameters: &d.generic_parameters,
@@ -433,18 +455,42 @@ struct Expander<'a> {
     pending: VecDeque<Pending<FunctionDefinition>>,
     substitutions: HashMap<String, Argument>,
 }
+fn type_keys(types: &[TypeRef]) -> String {
+    types.iter().map(type_key).collect::<Vec<_>>().join(", ")
+}
+
 fn type_key(ty: &TypeRef) -> String {
     match &ty.kind {
         TypeRefKind::Named(n) => n.clone(),
         TypeRefKind::DynamicArray { element } => format!("[{}]", type_key(element)),
         TypeRefKind::Array { element, length } => format!("[{}; {length}]", type_key(element)),
-        TypeRefKind::Function { .. }
-        | TypeRefKind::Applied(_)
-        | TypeRefKind::ArrayConstant { .. } => unreachable!(),
+        // A diagnostic for an alias can precede specialization. Preserve
+        // the individual components even for a one-element tuple.
+        TypeRefKind::Function { parameters, result } => {
+            let result = match result.as_ref() {
+                ReturnTypeRef::Void(_) => "void".into(),
+                ReturnTypeRef::Value(value) => type_key(value),
+            };
+            format!("fn({}) -> {result}", type_keys(parameters))
+        }
+        TypeRefKind::Applied(t) => {
+            let args = type_keys(&t.arguments);
+            match t.name.as_str() {
+                TUPLE if t.arguments.len() == 1 => format!("({args},)"),
+                TUPLE => format!("({args})"),
+                name => format!("{name}<{args}>"),
+            }
+        }
+        TypeRefKind::ArrayConstant { element, constant } => {
+            format!("[{}; {}]", type_key(element), constant.name)
+        }
     }
 }
 
-fn check_constraint(parameter: &GenericParameter, ty: &TypeRef) -> Result<(), Diagnostic> {
+pub(crate) fn check_constraint(
+    parameter: &GenericParameter,
+    ty: &TypeRef,
+) -> Result<(), Diagnostic> {
     let Some((constraint, at)) = parameter.constraint else {
         return Ok(());
     };
@@ -752,6 +798,7 @@ impl Expander<'_> {
                     }
                 }
             }
+            Item::TypeAlias(_) => unreachable!("aliases resolved before generic expansion"),
             Item::FunctionDefinition(d) => self.function(d)?,
             Item::Statement(s) => self.statement(s)?,
         }

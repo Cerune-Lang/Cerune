@@ -1014,7 +1014,7 @@ fn print_help() {
            cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--clock-samples-ns <0,...>] [--diagnostic-format runtime-v1] [--trace <new-file>] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
-           cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--check | --write | -o <file>]\n\
+           cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--check | --write | -o <file>]\n\
          Inspect and generate:\n\
            cerune backends [--json]\n\
            cerune emit-sources <file> [-o <sources.json>]\n\

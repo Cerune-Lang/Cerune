@@ -2,23 +2,27 @@
 
 [English](language.en.md)
 
-Cerune v0.13.0 の構文と、各式や文がどのように動くかを説明します。
+Cerune v0.13.0 の式と文を解説します。開発版の例にはその旨を記しています。次の文法には v0.14.0 開発版の型の別名とブロックの書き方も含みます。
 
 ## 文法
 
 `let` は通常の宣言、タプルの分解、`for` の初期化、配列を反復するときの宣言と、列挙型の値を取り出す `binding-else` で省略できます。`let mut total: infer = 0;` と `mut total: infer = 0;` は同じ意味です。変数名の後には `:` を書きます。定数・引数・フィールド・`for` の更新節はそれぞれの文法に従います。`let: i64 = 1;` のように `let` を変数名として使うこともできます。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
 
-[構文プロファイル](../design/syntax-profile.ja.md)の `[syntax]` で、プロジェクトで受け付ける `let` と `infer` の表記、ブロックの書き方を個別に選べます。単独実行と設定を省いたプロジェクトでは、有効な表記を混ぜて使えます。どの表記でも、型推論、名前の解決、変数の有効範囲、可変性、評価順、停止条件には同じ規則が適用されます。
+[構文プロファイル](../design/syntax-profile.ja.md)の `[syntax]` で、プロジェクトで使う `let` と `infer` の表記を個別に選べます。v0.14.0 開発版では、ブロックの書き方を `blocks` で、`if`、`else if`、`while` の[条件全体を丸括弧で囲むかどうか](../design/syntax-profile.ja.md#条件全体を丸括弧で囲むか選ぶ)を `conditions` で選べます。例えば `if n > 0` と `if (n > 0)` は同じ条件です。
+
+単独実行と設定を省いたプロジェクトでは、有効な表記を混ぜて使えます。どの表記でも、型推論、名前の解決、変数の有効範囲、可変性、評価順、停止条件には同じ規則が適用されます。
 
 ```text
 program     := import_declaration* item* EOF
 import_declaration := "pub"? "import" STRING "as" IDENT ";"
 
-item        := "pub"? (enum_definition | type_definition | function_definition
+item        := "pub"? (enum_definition | type_definition | type_alias | function_definition
                        | external_declaration | constant_definition)
              | statement
 
 path        := IDENT ("::" IDENT)*
+
+type_alias  := "type" IDENT ("<" IDENT ("," IDENT)* ","? ">")? "=" type_ref ";"
 
 type_definition :=
     "type" IDENT type_parameters? "{" field_definition ("," field_definition)* ","? "}"
@@ -55,7 +59,7 @@ function_call := function_path generic_arguments? "(" arguments? ")"
 
 parameters  := parameter ("," parameter)* ","?
 
-parameter   := IDENT ":" type_ref | "borrow" IDENT ":" dynamic_array_type
+parameter   := "borrow"? IDENT ":" type_ref
 
 return_type := type_ref | "void"
 
@@ -178,6 +182,8 @@ borrowed_slice := "borrow" IDENT ("." IDENT)* ("[" expression ".." expression "]
 
 field_value := IDENT ":" expression
 ```
+
+`borrow` を付ける引数には `[T]` を指定します。開発版では `[T]` を指す[型の別名](../design/type-aliases.ja.md)も使えます。例えば `type Batch<T> = [T];` を宣言すると、`borrow weights: Batch<i64>` で整数の並びを借りて読めます。
 
 変数束縛は標準では不変です。`mut`を付けた束縛だけが再代入できます。式から参照できるのは、その式より前に宣言された変数束縛だけです。
 
@@ -919,6 +925,10 @@ print(invoke(keep, 8));
 - `fn((u8, bool)) -> bool` に `invoke(f, (7, true))` と渡すと、`7` は `u8` になります。レコードと列挙値は宣言した型と型引数まで照合します。配列を含む値の受渡しには通常の関数と同じコピー規則が適用されます。
 - モジュールの外からは `fn filters::even` のように公開名を使います。
 
+開発版の[荷物を選ぶ例](../design/collection-transform.ja.md)では、`filter`、`any`、`all` に同じ判定関数を渡します。`any` は最初の `true`、`all` は最初の `false` で判定を終えます。
+
+開発版の `equal_range_by` は名前順に並んだレコードから、指定した名前に一致する範囲を探せます。[レコードと検索キーを比べる関数](../design/ordered-lookup.ja.md)を渡します。
+
 #### 元の配列を保ったまま添字を並べる
 
 `std:collections::sort` にある `stable_indices_by<T>(borrow items: [T], less: fn(T, T) -> bool) -> [i64]` は、要素を読む順番を添字の配列で返します。比較関数 `less(a, b)` は、`a` が `b` より先に並ぶときだけ `true` を返すように書きます。どちらを先に渡しても `false` になる要素は、入力に現れた順に並びます。これを安定ソートと呼びます。比較には一貫した順序を使います。たとえば、同じ名前なら何度比べても `false`、`a` が `b` より先で `b` が `c` より先なら `a` は `c` より先です。
@@ -1179,32 +1189,28 @@ print(count());
 
 ## 型
 
-次の一覧には真偽値、10 種類の数値、文字列、配列、利用者が定義する型を示します。
+次の表の最初の 4 行は[組み込み型](../../src/ast.rs)です。これらの型名は言語が予約しています。同じ名前で関数や型を宣言すると、その宣言位置にエラーが出ます。
 
-組み込み型名`bool`、`i8`、`u8`、`i16`、`u16`、`i32`、`u32`、`i64`、`u64`、`f32`、`f64`、`string`と同名の関数や型は定義できません。定義位置でエラーになります。
+| 種類 | 書き方 | 何を表すか |
+| --- | --- | --- |
+| 真偽値 | `bool` | `true` または `false` |
+| [整数](../../src/types.rs) | `i8`、`i16`、`i32`、`i64`、`u8`、`u16`、`u32`、`u64` | `i` は符号付き、`u` は符号なし。数値の範囲は末尾のビット数で決まる |
+| 浮動小数点数 | `f32`、`f64` | 単精度、倍精度の数値 |
+| [文字列](#文字列) | `string` | 不変の UTF-8 文字列 |
+| [固定長配列](#固定長配列) | `[T; N]` | 型 `T` の値を正の整数 `N` 個並べる。長さも型の一部 |
+| [動的配列](#動的配列) | `[T]` | 型 `T` の値を 0 個以上持つ。長さは実行時に決まる |
+| [タプル](#タプルと分解束縛) | `(i64, bool)`、`(i64,)` | 要素の個数、順序、型で決まる。1 要素なら末尾にコンマを付ける |
+| [名前付き積型](#名前付きproduct-type) | `type Point { x: i64, y: i64 }` | 名前を付けたフィールドをすべて持つ値 |
+| [直和型](#直和型とmatch) | `enum State { Waiting, Ready }` | いずれか 1 つの選択肢。選択肢ごとにフィールドを持てる |
+| [関数型](#関数を値として渡す) | `fn(i64) -> bool` | 引数と戻り値の型が一致する名前付き関数やクロージャ |
 
-```text
-bool
-i8
-u8
-i16
-u16
-i32
-u32
-i64
-u64
-f32
-f64
-string
-固定長配列 [T; N]
-動的配列 [T]
-名前付きの型 type
-enum（型引数も指定可）
-```
+[型引数](../design/generic-functions.ja.md)は `type`、`enum`、関数に使えます。例えば `Pair<string>` では `Pair<T>` の `T` が `string` になります。関数は配列長も引数にできます。[型の選び方](../design/type-choices.ja.md)では、値の用途に合わせて型を決める例を扱います。
 
-バックエンドへのlowering時に、各バックエンドが対応する型を自身の表現へ対応付けます。文字列は全出力経路で対応しています。
+開発版で[型の別名](../design/type-aliases.ja.md)を `type Mass = i64;` と書くと、重さを表す `Mass` を `i64` と同じ型として使えます。[荷物を選ぶ例](../../examples/parcel_types.ceru)では `type Batch<T> = [T];` と `type Predicate<T> = fn(T) -> bool;` も使います。`Batch<Mass>` は `[i64]`、`Predicate<Mass>` は `fn(i64) -> bool` です。
 
-たとえば、Cバックエンドでは次のように対応付けます。
+`infer` は型を推論する指定、`mut` は再代入できる変数の指定です。`borrow values: [T]` は[呼び出し中に配列を借りて読む](../design/slice-parameters.ja.md)引数を表し、`-> void` は値を返さない関数を表します。
+
+各生成先では、対応する型をその環境で扱える形式に変換します。C・LLVM・QBE・WAT・Native はいずれも文字列に対応しています。次の表は C に出力する真偽値と数値の例です。
 
 ```text
 Cerune    C
@@ -1234,7 +1240,9 @@ f64       double
 | `i64` | -9223372036854775808 | 9223372036854775807 |
 | `u64` | 0 | 18446744073709551615 |
 
-値の範囲と格納幅は別です。現在はすべての整数型を生成先の64ビット領域に格納します。配列や構造体も8・16・32ビットへ詰めて格納しないため、`i64`から小さい型へ変更してもメモリ使用量は減りません。外部のバイト列を直接読み書きする機能は未実装です。
+`u8` が表す値は 0〜255 です。格納に使うメモリ量は生成先によります。例えば、現在の生成 C や [x86-64 の Native](../../src/codegen/x86_64/layout.rs) では、配列の要素やレコードのフィールドに `u8` を選んでも、整数 1 個につき `i64` と同じ 8 バイトを使います。
+
+バイナリファイルの読み取りと新規保存には [`std:fs::bytes`](#ファイルの読取りと新規保存) を使います。[登録した C 関数にバイト列を渡す](../design/c-ffi-bytes.ja.md)ときは `std:ffi` の `call_bytes` を使います。例えば `u8` の 4 要素を渡すと、C 側は連続した 4 バイトを呼び出し中に読み取れます。
 
 ## 真偽値と比較
 

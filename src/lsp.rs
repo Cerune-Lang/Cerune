@@ -61,6 +61,7 @@ enum Phase {
 #[derive(Default)]
 struct Server {
     phase: Phase,
+    struct_symbols: bool,
     open: BTreeMap<String, Document>,
     updates: Vec<Value>,
     #[cfg(any(unix, windows))]
@@ -109,6 +110,12 @@ impl Server {
         let result = match (&self.phase, method) {
             (Phase::Waiting, "initialize") => {
                 self.phase = Phase::Active;
+                self.struct_symbols = params
+                    .pointer("/capabilities/textDocument/documentSymbol/symbolKind/valueSet")
+                    .and_then(Value::as_array)
+                    .is_some_and(|kinds| {
+                        kinds.iter().any(|k| k.as_u64() == Some(document::STRUCT))
+                    });
                 json!({
                     "capabilities":{
                         "positionEncoding":"utf-16",
@@ -144,7 +151,7 @@ impl Server {
                         .map_or(style, project::Project::format_style);
                     doc.format(style)
                 } else {
-                    doc.symbols(uri)
+                    doc.symbols(uri, self.struct_symbols)
                 }
             }
             _ => return Some(error(id, -32601, "Method not found")),

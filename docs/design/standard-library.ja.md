@@ -37,7 +37,7 @@ cargo test --locked --lib modules::compatibility
 | --- | --- |
 | `num::limits`、`num::float::limits`、`math::constants`、`time::units`、`bytes::units`、`ascii` | [定数の型と値](../reference/language.ja.md#標準モジュールの定数)を調べ、必要な単位に換算します。 |
 | `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
-| `collections::transform` | [荷物の例](collection-transform.ja.md)では `map` で各組の重さを順に求め、`fold` で外箱の重さから足し始めます。 |
+| `collections::transform` | [荷物の例](collection-transform.ja.md)では、`map` で各組の重さを求め、`fold` で合計します。`filter` は上限を超えた重さを並べます。`any` で上限を超える荷物があるか、`all` ですべてが超えるかを調べます。 |
 | `collections::select`、`string::edit` | [時刻表から「港」を含む行を探す](#時刻表から一致する行を集める)ときは、`contains` で各行を調べ、`positions_if` で添字を集めます。 |
 | `bytes`、`string`、`string::split`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
 | `bytes::read_le` と `encode_u16_le`・`encode_u32_le`・`encode_u64_le` | 読取りは範囲不足で `None`。書き出す値は固定長配列。[ELF の読取りとファイルへの保存](../../examples/files/README.md) |
@@ -62,7 +62,9 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 
 ## 借りた範囲から探す
 
-昇順の整数列から同じ値をまとめて探すときは、[`std:collections::ordered`](ordered-lookup.ja.md) の `equal_range` を使います。文字列の一部から検索キーを読むときは、[`std:num::range`](integer-parsing.ja.md) に開始位置と終了位置をバイト単位で渡せます。
+昇順の整数列から同じ値をまとめて探すときは、[`std:collections::ordered`](ordered-lookup.ja.md) の `equal_range` を使います。開発版の[名前順の一覧](../../examples/symbol_lookup.ceru)では、`equal_range_by` にレコードと検索したい名前を比較する関数を渡します。`"size"` の検索結果は `(3, 5)` で、添字 3 と 4 の両方から定義行を読めます。
+
+文字列の一部から検索キーを読むときは、[`std:num::range`](integer-parsing.ja.md) に開始位置と終了位置をバイト単位で渡せます。
 
 `import "std:collections::search" as items;` を使います。三つの関数は、渡した範囲の先頭を 0 と数えます。
 

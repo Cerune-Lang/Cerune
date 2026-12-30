@@ -1175,6 +1175,42 @@ fn parcel_totals_match_generated_programs() {
 }
 
 #[test]
+fn parcel_types_match_generated_programs() {
+    let source = include_str!("../examples/parcel_types.ceru");
+    assert_eq!(compare(source, 48).unwrap(), "3\n[550, 700, 550]\n3\n");
+    failure(source, 47, "allocation-limit-exceeded", "3\n");
+}
+
+#[test]
+fn symbol_lookup_matches_generated_programs() {
+    let source = include_str!("../examples/symbol_lookup.ceru");
+    assert_eq!(compare(source, 0).unwrap(), "(3, 5)\n3\n10\n(3, 3)\n");
+}
+
+#[test]
+fn parcel_limits_match_generated_programs() {
+    let source = include_str!("../examples/parcel_limits.ceru");
+    assert_eq!(
+        compare(source, 48).unwrap(),
+        "[550, 700, 550]\ntrue\nfalse\n"
+    );
+
+    // Only filter reaches zero. Each printed argument records one predicate call.
+    let source = r#"import "std:collections::transform" as t;
+        fn over(n: i64) -> bool { print(n); return 6 / n > 1; }
+        data: = [6, 3, 6, 0, 1];
+        print(t::any(borrow data, fn over));
+        print(t::all(borrow data[1 .. 5], fn over));
+        print(t::filter(borrow data, fn over));"#;
+    failure(
+        source,
+        48,
+        "division-by-zero",
+        "6\n3\ntrue\n3\n6\nfalse\n6\n3\n6\n0\n",
+    );
+}
+
+#[test]
 fn repeat_requires_explicit_types_and_rejects_invalid_calls() {
     for source in [
         "array_repeat::<i64>(1,2);",

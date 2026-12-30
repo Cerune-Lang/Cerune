@@ -2,23 +2,27 @@
 
 [日本語](language.ja.md)
 
-This guide describes the syntax and behavior of expressions and statements in Cerune v0.13.0.
+This guide covers expressions and statements in Cerune v0.13.0. Examples that require a development compiler are marked. The grammar below also includes type aliases and block spellings from the v0.14.0 development build.
 
 ## Grammar
 
 `let` is optional on ordinary bindings, tuple destructuring, `for` initializers, array-iteration bindings and `binding-else`. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. A variable name requires a following colon. Constants, parameters, fields and `for` updates have their own syntax. You can also use `let` as a variable name, as in `let: i64 = 1;`. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
 
-A [Syntax Profile](../design/syntax-profile.en.md) lets a project choose the spellings of `let` and `infer` and the block style independently in `[syntax]`. Standalone files and projects that omit these settings can mix valid spellings. Every spelling follows the same rules for type inference, name resolution, scope, mutability, evaluation order and stop conditions.
+A [Syntax Profile](../design/syntax-profile.en.md) lets a project choose the spellings of `let` and `infer` independently in `[syntax]`. The v0.14.0 development compiler adds `blocks` for block style and `conditions` for [parentheses around the whole condition](../design/syntax-profile.en.md#choosing-parentheses-around-conditions) in `if`, `else if` and `while`. For example, `if n > 0` and `if (n > 0)` test the same condition.
+
+Standalone files and projects that omit these settings can mix valid spellings. Every spelling follows the same rules for type inference, name resolution, scope, mutability, evaluation order and stop conditions.
 
 ```text
 program     := import_declaration* item* EOF
 import_declaration := "pub"? "import" STRING "as" IDENT ";"
 
-item        := "pub"? (enum_definition | type_definition | function_definition
+item        := "pub"? (enum_definition | type_definition | type_alias | function_definition
                        | external_declaration | constant_definition)
              | statement
 
 path        := IDENT ("::" IDENT)*
+
+type_alias  := "type" IDENT ("<" IDENT ("," IDENT)* ","? ">")? "=" type_ref ";"
 
 type_definition :=
     "type" IDENT type_parameters? "{" field_definition ("," field_definition)* ","? "}"
@@ -55,7 +59,7 @@ function_call := function_path generic_arguments? "(" arguments? ")"
 
 parameters  := parameter ("," parameter)* ","?
 
-parameter   := IDENT ":" type_ref | "borrow" IDENT ":" dynamic_array_type
+parameter   := "borrow"? IDENT ":" type_ref
 
 return_type := type_ref | "void"
 
@@ -178,6 +182,8 @@ borrowed_slice := "borrow" IDENT ("." IDENT)* ("[" expression ".." expression "]
 
 field_value := IDENT ":" expression
 ```
+
+A `borrow` parameter requires `[T]`. The development compiler also accepts a [type alias](../design/type-aliases.en.md) for `[T]`. For example, after `type Batch<T> = [T];`, `borrow weights: Batch<i64>` borrows a slice of integers for reading.
 
 Bindings are immutable by default. Only a binding declared with `mut` can be reassigned. Expressions may only refer to bindings declared earlier in the file.
 
@@ -921,6 +927,10 @@ In [count_matching.ceru](../../examples/count_matching.ceru), `choose` returns t
 
 #### Sort indices while keeping the input in place
 
+The development [parcel example](../design/collection-transform.en.md) passes one predicate to `filter`, `any` and `all`. `any` stops at the first `true` and `all` at the first `false`.
+
+In the development build, `equal_range_by` locates a range of matching names in records already sorted by name. Supply a function that [compares a record with a search key](../design/ordered-lookup.en.md).
+
 `stable_indices_by<T>(borrow items: [T], less: fn(T, T) -> bool) -> [i64]` in `std:collections::sort` returns the indices in the order in which to read the elements. Pass a function that returns `true` only when its first argument comes before its second. If both argument orders give `false`, the elements retain their input order. This is a stable sort. Use a consistent ordering. For example, comparing identical names always gives `false`, and if `a` precedes `b` and `b` precedes `c`, then `a` precedes `c`.
 
 ```cerune
@@ -1179,30 +1189,28 @@ Follow the API's rules for who owns a resource and how to cancel an asynchronous
 
 ## Types
 
-The list below covers booleans, ten numeric types, strings, arrays and user-defined types.
+The first four rows list [built-in types](../../src/ast.rs). Cerune reserves their names. Declaring a function or a type with one of these names produces an error at the declaration.
 
-```text
-bool
-i8
-u8
-i16
-u16
-i32
-u32
-i64
-u64
-f32
-f64
-string
-fixed arrays [T; N]
-dynamic arrays [T]
-named product types (type)
-enums with optional type parameters
-```
+| Kind | Notation | Meaning |
+| --- | --- | --- |
+| Boolean | `bool` | `true` or `false` |
+| [Integers](../../src/types.rs) | `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64` | `i` indicates signed and `u` unsigned. The number of bits determines the range. |
+| Floating point | `f32`, `f64` | Single and double precision |
+| [Strings](#strings) | `string` | Immutable UTF-8 text |
+| [Fixed arrays](#fixed-arrays) | `[T; N]` | A positive number `N` of elements of type `T`. The length is part of the type. |
+| [Dynamic arrays](#dynamic-arrays) | `[T]` | Zero or more elements of type `T`. The length is determined at runtime. |
+| [Tuples](#tuples-and-destructuring-declarations) | `(i64, bool)`, `(i64,)` | The count, order and types of the elements determine the type. A single element needs a trailing comma. |
+| [Named product types](#named-product-types) | `type Point { x: i64, y: i64 }` | A value with all the named fields |
+| [Sum types](#sum-types-and-match) | `enum State { Waiting, Ready }` | One of the alternatives. Each alternative can have its own fields. |
+| [Function types](#passing-functions-as-values) | `fn(i64) -> bool` | Named functions or closures with matching parameter and result types |
 
-Backends map supported types to their own representations during lowering. Strings are supported by every output route.
+[Type parameters](../design/generic-functions.en.md) work with `type`, `enum` and functions. In `Pair<string>`, for instance, `string` takes the place of `T` in `Pair<T>`. Functions can also take array lengths as parameters. [Choosing types](../design/type-choices.en.md) shows how to select a type for a particular use.
 
-For example, the C backend maps them as follows:
+In the development build, the [type alias](../design/type-aliases.en.md) `type Mass = i64;` gives weights the name `Mass`, with the same type as `i64`. The [parcel selection example](../../examples/parcel_types.ceru) also declares `type Batch<T> = [T];` and `type Predicate<T> = fn(T) -> bool;`. Then `Batch<Mass>` means `[i64]` and `Predicate<Mass>` means `fn(i64) -> bool`.
+
+Use `infer` to request type inference and `mut` to permit reassignment. A parameter written as `borrow values: [T]` [borrows an array for reading during the call](../design/slice-parameters.en.md). The result annotation `-> void` marks a function that returns no value.
+
+Each backend maps supported types to its own representations. The C, LLVM, QBE, WAT and Native backends all support strings. The next table shows how Cerune represents booleans and numbers in generated C.
 
 ```text
 Cerune    C
@@ -1219,7 +1227,7 @@ f32       float
 f64       double
 ```
 
-Integer ranges are:
+The following table lists the integer ranges.
 
 | Type | Minimum | Maximum |
 | --- | --- | --- |
@@ -1232,7 +1240,9 @@ Integer ranges are:
 | `i64` | -9223372036854775808 | 9223372036854775807 |
 | `u64` | 0 | 18446744073709551615 |
 
-Range and storage width are separate. All integer types currently use 64-bit locations in generated targets. Arrays and products do not pack them into 8, 16, or 32 bits, so changing from `i64` to a smaller type does not reduce memory use. Direct external byte I/O is not implemented.
+A `u8` represents values from 0 to 255. Storage depends on the target. In generated C and [x86-64 Native code](../../src/codegen/x86_64/layout.rs), an integer array element or record field currently occupies eight bytes for both `u8` and `i64`.
+
+Use [`std:fs::bytes`](#file-reads-and-new-file-creation) to read binary files and save new ones. Use `call_bytes` from `std:ffi` to [pass bytes to a registered C function](../design/c-ffi-bytes.en.md). For example, when you pass four `u8` elements, C can read four contiguous bytes for the duration of the call.
 
 ## Booleans and comparisons
 

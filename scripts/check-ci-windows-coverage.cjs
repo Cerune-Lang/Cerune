@@ -89,6 +89,14 @@ assert.match(windows, /\$serialTest = '\$\{\{ matrix\.serial_test \}\}'\r?\n +if
 const runs = [...windows.matchAll(/^ +cargo test (.*(?:@testArgs|\$serialTest).*) 2>&1 \| Tee-Object /gm)];
 assert.deepEqual(runs.map(run => run[1]), ['@testArgs', '--features sqlite --test $serialTest -- --test-threads=1'],
   'only the SQLite target should run with a single test thread');
+const graphics = windows.split(/^      - name: /m)
+  .filter(step => step.includes('cargo test --locked --manifest-path tools/gui/native/Cargo.toml'));
+assert.equal(graphics.length, 1, 'replay the Windows GUI examples exactly once');
+assert.match(graphics[0], /if: \$\{\{ matrix\.suite == 'ssa-replay' \}\}/, 'reuse the SSA replay CLI');
+assert.match(graphics[0], /\$env:CERUNE = \(Resolve-Path target\/debug\/cerune\.exe -ErrorAction Stop\)\.Path/,
+  'GUI comparisons need a compiler, otherwise they return early');
+assert.match(graphics[0], /\$env:CERUNE_GUI_LINKER = \(Get-Command clang\.exe -ErrorAction Stop\)\.Source/,
+  'include Native in the Windows GUI comparisons');
 assert.equal(libCount, 1, '--lib must be assigned exactly once');
 assert.deepEqual(qbeTests.sort(), qbeExpected.sort(), 'QBE suite coverage changed');
 assert.ok(qbeOnly.every(name => qbeTests.includes(name)), 'QBE-only targets lost coverage');

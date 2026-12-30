@@ -52,6 +52,9 @@ fn released_images_follow_bundled_standard_sources() {
 fn positive(n: i64) -> bool { return n > 0; }
 values: = [-1, 2, 5];
 print(select::positions_if(borrow values, fn positive));"#;
+    let ordered = r#"import "std:collections::ordered" as ord;
+keys: = [10, 10, 12];
+print(ord::equal_range(borrow keys, 10i64));"#;
     let text = r#"import "std:string" as text; print(text::to_bytes(""));"#;
     let num = r#"import "std:num::format" as fmt; print(fmt::decimal_i64(-3));"#;
     // std:string::edit brings in std:string even though the entry only names edit.
@@ -60,6 +63,7 @@ print(select::positions_if(borrow values, fn positive));"#;
     let array = "a: = array_repeat::<i64>(0, 0); print(array_append(a, 5)); print(a);";
     for (source, expected, changed) in [
         (select, "[1, 2]\n", Some("std:collections::select")),
+        (ordered, "(0, 2)\n", Some("std:collections::ordered")),
         (text, "[]\n", Some("std:string")),
         (num, "-3\n", Some("std:num::format")),
         (indirect, "true\n", Some("std:string")),

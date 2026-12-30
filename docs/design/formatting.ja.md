@@ -4,7 +4,7 @@
 
 ## ファイル一つで試す
 
-`cerune fmt` は v0.13.0 から宣言の先頭に付ける `let` と[型を推論する位置の `infer`](infer-omission.ja.md) を、v0.14.0 からブロックを囲む波括弧と字下げも整えられます。`--let`、`--infer`、`--blocks` はそれぞれ 1 回ずつ指定できます。既定値はどれも `preserve` で、元の書き方を保ちます。`let` と `infer` は `show` で付け、`hide` で省きます。
+`cerune fmt` は v0.13.0 から宣言の先頭に付ける `let` と[型を推論する位置の `infer`](infer-omission.ja.md) を、v0.14.0 開発版ではブロックの波括弧と字下げ、条件の丸括弧も整えられます。`--let`、`--infer`、`--blocks`、`--conditions` はそれぞれ 1 回ずつ指定できます。既定値はどれも `preserve` で、元の書き方を保ちます。`let` と `infer` は `show` で付け、`hide` で省きます。
 
 最初の二つのコマンドで整形結果を標準出力に表示します。三つ目で変更が必要かを調べ、最後のコマンドで保存します。
 
@@ -76,9 +76,23 @@ fn main() -> void:
 
 `--blocks preserve` は、字下げと波括弧を同じファイルで使っているときも各ブロックの書き方を保ちます。[変換できる本体と入れ子の例](syntax-profile.ja.md#波括弧と字下げを選ぶ)では、`else` がどちらの `if` に対応するかを確かめられます。
 
+## 条件の丸括弧を変換する
+
+上の `show.ceru` で、文の `if` と値を選ぶ `if` の両方を変換してみます。保存先には新しいファイル名を使います。
+
+```sh
+cerune fmt show.ceru --blocks indent --conditions parenthesized -o wrapped.ceru
+cerune fmt wrapped.ceru --conditions parenthesized --check
+cerune fmt wrapped.ceru --conditions bare
+```
+
+`wrapped.ceru` では `if (n > 0): // positive` と `value: = if (n == 1) { 10 } else { 20 };` になります。二つ目のコマンドは終了コード 0 を返します。最後のプレビューでは `if n > 0:` と `if n == 1` に戻り、字下げとコメントは残ります。
+
+`--conditions parenthesized` は条件全体を囲む丸括弧があるとき、その組数を保ちます。`--conditions bare` は `while ((n > 0))` を一度で `while n > 0` にします。[式の一部や値の組み立てを囲む丸括弧](syntax-profile.ja.md#条件全体を丸括弧で囲むか選ぶ)は残ります。丸括弧の追加で構文の入れ子の上限を超えると、整形器はその理由を報告し、保存先の内容を保ちます。
+
 ## プロジェクトでの表記の検査
 
-[カウンタを字下げにする手順](project-core.ja.md#カウンタの関数を字下げで書く)では、`Cerune.toml` の `[syntax]` に `let`、`infer`、`blocks` を指定します。`cerune project fmt` と `cerune project lsp` はこの設定を使います。ファイル一つだけで試すときは、右の列の指定を組み合わせます。
+[カウンタを字下げにする手順](project-core.ja.md#カウンタの関数を字下げで書く)では、`Cerune.toml` の `[syntax]` に `let`、`infer`、`blocks` を指定します。条件の書き方もそろえるときは `conditions` を追加します。`cerune project fmt` と `cerune project lsp` はこの設定を使います。ファイル一つだけで試すときは、右の列の指定を組み合わせます。
 
 | `Cerune.toml` の項目 | 値 | 単独の `cerune fmt` で使う指定 |
 | --- | --- | --- |
@@ -88,12 +102,15 @@ fn main() -> void:
 | `blocks` | `"either"` または省略 | `--blocks preserve` |
 | `blocks` | `"braces"` | `--blocks braces` |
 | `blocks` | `"indent"` | `--blocks indent` |
+| `conditions` | `"either"` または省略 | `--conditions preserve` |
+| `conditions` | `"parenthesized"` | `--conditions parenthesized` |
+| `conditions` | `"bare"` | `--conditions bare` |
 
 プロジェクトを検査するときは、入口とそこから読み込むプロジェクト内のファイルについて、構文解析後に最初の表記違反を報告します。例えば `mut let: = 1;` の変数名は `let` です。両方の語が必須なら、まず `mut` の位置に `let` を追加するよう案内します。次に `:` の後に `infer` を補うと、`let mut let: infer = 1;` になります。この検査を通ってから型検査、実行、コード生成、ライブラリの梱包へ進みます。
 
 `cerune project lsp` は選んだターゲットが読むソースを、編集中の未保存の内容も含めて診断します。整形を依頼すると、プロジェクトのソースディレクトリにある未参照のファイルにも設定に沿った編集案を返します。適用と保存はエディタで行います。設定を変更したらサーバーを再起動します。
 
-依存パッケージとそこから相対パスで読むファイル、同梱の標準モジュールは、利用側の設定にかかわらず元の表記で読み込めます。依存先の文書や仮想文書を開くと、単独の `cerune lsp` と同様、文書ごとに診断し、整形時には`let` と `infer` の有無と各ブロックの書き方を保ちます。依存パッケージ自身の設定を使うには、そのパッケージをプロジェクトとして開きます。
+依存パッケージとそこから相対パスで読むファイル、同梱の標準モジュールは、利用側の設定にかかわらず元の表記で読み込めます。依存先の文書や仮想文書を開くと、単独の `cerune lsp` と同様、文書ごとに診断し、整形時には `let` と `infer` の有無、各ブロックと条件の書き方を保ちます。依存パッケージ自身の設定を使うには、そのパッケージをプロジェクトとして開きます。
 
 ## 出力と保存
 
@@ -118,6 +135,6 @@ fn main() -> void:
 
 ## 整形前後で意味とエラーの位置を確かめる
 
-[整形器](../../src/format.rs)は、パーサーが `BindingSyntax` に記録した宣言の位置と `BlockSyntax` に記録したブロックの開始・終了位置を使います。指定に応じて対応する記号を置き換え、コメントを引き継いで出力します。出力をもう一度解析し、宣言の接頭辞 `let` と型推論の `infer` を除いたトークン列が、指定どおりに記号を置き換えた列と一致するかを確かめます。[変換のテスト](../../src/format/blocks.rs)では、同じ指定で 2 回整形しても結果が変わらないことを確認します。
+[整形器](../../src/format.rs)は、パーサーが `BindingSyntax` に記録した宣言の位置、`BlockSyntax` に記録したブロックの開始・終了位置、`ConditionSyntax` に記録した条件の位置を使います。指定に応じて対応する記号を置き換え、コメントを引き継いで出力します。出力をもう一度解析し、宣言の接頭辞 `let`、型推論の `infer`、[条件全体を囲む省略可能な丸括弧](../../src/format/conditions.rs)を除いたトークン列が、指定どおりに記号を置き換えた列と一致するかを確かめます。[変換のテスト](../../src/format/blocks.rs)では、同じ指定で 2 回整形しても結果が変わらないことを確認します。
 
 [割り算の例](syntax-profile.ja.md#同じ意味をどう確かめるか) では、同じ行の宣言に `let` を加えるとエラーの列が 4 つ、`infer` を加えると 6 つ移ります。整形前後のソースをそれぞれコンパイルすると、各ファイルの `SourceId` と `Span` から原因の式をたどれます。`emit-sources` は読み込んだソースをそのまま表示します。

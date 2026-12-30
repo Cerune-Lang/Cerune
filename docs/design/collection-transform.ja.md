@@ -1,4 +1,4 @@
-# 荷物の重さを求めて合計する
+# 荷物の重さを集計し、制限を超えた荷物を探す
 
 [English](collection-transform.en.md) · [標準ライブラリ](standard-library.ja.md)
 
@@ -24,12 +24,15 @@ cerune run examples/parcel_totals.ceru --array-heap-limit 48 --call-depth-limit 
 
 ## どの関数を渡すか
 
-`import "std:collections::transform" as transform;` で[二つの関数](../../src/standard/collections_transform.ceru)を読み込みます。固定長配列と動的配列のどちらも `borrow` で渡せます。たとえば `borrow batches[1 .. 3]` は 2 組目と 3 組目を指します。
+`import "std:collections::transform" as transform;` で[配列を扱う関数](../../src/standard/collections_transform.ceru)を読み込みます。固定長配列と動的配列のどちらも `borrow` で渡せます。たとえば `borrow batches[1 .. 3]` は 2 組目と 3 組目を指します。
 
-| 関数 | 各要素で呼ぶ関数 | 空の範囲での戻り値 |
+| 関数 | 処理と戻り値 | 空の範囲での戻り値 |
 | --- | --- | --- |
 | `map<T, U>(borrow items: [T], apply: fn(T) -> U) -> [U]` | `apply(要素)` の戻り値を入力と同じ順に並べる | 長さと容量が 0 の `[U]` |
 | `fold<T, A>(borrow items: [T], initial: A, step: fn(A, T) -> A) -> A` | `step(直前の結果, 要素)` の戻り値を次の呼出しに渡す | 初期値 `initial` |
+| `filter<T>(borrow items: [T], matches: fn(T) -> bool) -> [T]` | `matches(要素)` が `true` になる要素を入力順に集める | 長さと容量が 0 の `[T]` |
+| `any<T>(borrow items: [T], matches: fn(T) -> bool) -> bool` | 最初の `true` で `true` を返す。最後まで見つからなければ `false` | `false` |
+| `all<T>(borrow items: [T], matches: fn(T) -> bool) -> bool` | 最初の `false` で `false` を返す。最後まで全件が当てはまれば `true` | `true` |
 
 ```cerune
 weigh: = fn [wrapping: i64](batch: Batch) -> i64 {
@@ -56,11 +59,66 @@ print(transform::fold(borrow weights, crate_weight, fn add));
 
 いずれの停止でも理由は `allocation-limit-exceeded` です。`cerune emit-ir examples/parcel_totals.ceru` の `array.reserve` と `array.allocate-elements` で、予約とコピーに使う命令を読めます。
 
-要素数を n とすると、関数呼出しはそれぞれ n 回です。1 回の計算と値のコピーにかかる時間が一定なら、どちらも O(n) 時間です。`map` の配列には O(n) 個の枠が必要です。`fold` で数値の合計だけを持つ場合、追加の作業領域は O(1) です。要素や途中の結果が動的配列を含むレコードなら、値を渡すときに中の配列もコピーされます。見積もりにはその長さも含めます。
+要素数を n とすると、`map` と `fold` はそれぞれ渡された関数を n 回呼びます。1 回の計算と値のコピーにかかる時間が一定なら、どちらも O(n) 時間です。`map` の配列には O(n) 個の枠が必要です。`fold` で数値の合計だけを持つ場合、追加の作業領域は O(1) です。要素や途中の結果が動的配列を含むレコードなら、値を渡すときに中の配列もコピーされます。見積もりにはその長さも含めます。
 
-[実行順と失敗の試験](../../tests/modules/collection_transform.rs)では IR、MIR、SSA、各最適化後の SSA、VM を照合し、荷物の例を保存した IR と VM でも実行します。[生成コードの試験](../../tests/dynamic_arrays.rs)では、利用できる処理系で C、LLVM、QBE、WAT、x86-64 アセンブリとオブジェクトを実行し、上限 48 バイトと 47 バイトの結果を比べます。
+[実行順と失敗の試験](../../tests/modules/collection_transform.rs)では IR、MIR、SSA、各最適化後の SSA、VM を照合し、荷物の例を二つとも保存した IR と VM で実行します。[生成コードの試験](../../tests/dynamic_arrays.rs)では、利用できる処理系で C、LLVM、QBE、WAT、x86-64 アセンブリとオブジェクトを実行し、上限 48 バイトと 47 バイトの結果を比べます。
 
 [32 件ずつ測る例](../../experiments/timing/README.md#荷物-32-件の重さを合計する)では、ループの合計と `map` と `fold` の合計がともに 52,800 g になることを確かめてから、処理時間を測ります。表の時間には `map` の予約と戻り値のコピーも含みます。
+
+## 500 g を超える荷物を探す
+
+[重さを調べる例](../../examples/parcel_limits.ceru)では、`[500, 550, 700, 480, 550]` の 5 個の荷物を調べます。条件を満たすと `true` を返す関数を述語と呼びます。ここでは `over_limit` が作成時に上限の 500 g を保存し、受け取った重さが上限を超えるかを答えます。
+
+```sh
+cerune run examples/parcel_limits.ceru --array-heap-limit 48 --call-depth-limit 2
+```
+
+```text
+[550, 700, 550]
+true
+false
+```
+
+| 知りたいこと | 関数 | 述語に渡す重さ（g） |
+| --- | --- | --- |
+| どの重さが上限を超えるか | `filter` | 500、550、700、480、550 |
+| 上限を超える荷物が一つでもあるか | `any` | 500、550 |
+| すべての荷物が上限を超えるか | `all` | 500 |
+
+各関数は先頭から順に、調べる要素ごとに 1 回だけ述語を呼びます。`filter` は 550 g の荷物を 2 個とも残します。元の配列での位置を知りたいときは、[`positions_if`](../../src/standard/collections_select.ceru) に同じ述語を渡せます。
+
+`any` と `all` は答えが決まるとすぐに値を返します。これを短絡評価と呼びます。たとえば 700 g のときにメッセージを表示する処理を述語に足しても、`any` の判定は最初の 550 g で終わります。空の範囲では、条件を満たす要素が 0 個なので `any` は `false`、条件から外れる要素も 0 個なので `all` は `true` です。
+
+### 選んだ荷物を保存する容量
+
+いまの `filter` は、条件に合う値を追加する空きが足りないときに作業用の配列を広げます。最初に 1 枠を取り、埋まるたびに使用中の枠数の 2 倍に 1 を足した容量まで広げます。残りがすべて一致しても使い切れない枠は省きます。戻り値には一致した個数分をコピーするので、戻り値を変更しても入力の値は保たれます。
+
+この例で `--array-heap-limit` を 7 にすると最初の 550 g、23 にすると 700 g の判定直後に `array_reserve` で止まります。47 では全件を調べた後、`return results` のコピーで止まります。作業用の 3 枠と戻り値の 3 枠に 8 バイトずつ、合わせて 48 バイトあれば 3 行とも表示できます。
+
+`filter` の結果が空のときや `any`、`all` で答えだけを求めるときは、結果用の配列の枠は 0 個です。要素に動的配列が入っている場合は、述語に渡すときにもその配列をコピーします。[試験](../../tests/modules/collection_transform.rs)ではこのコピー、一致した要素の追加、戻り値のコピーで上限に達する例を用意し、停止位置とそれまでの出力を確かめています。
+
+## 借りた行の末尾を除いて文字を確かめる
+
+[Repolarium の入力検査](https://github.com/Cerune-Lang/Repolarium/blob/ae17b666408fb1ae5c7fcb3a880c1bd5a73a7ea5/src/revision.ceru)は、Git が返す 40 桁か 64 桁の小文字の 16 進表記と、その後の改行を確認します。最後の 1 バイトが LF であることを確かめた後、残りの文字の検査を `all` で書くと次のようになります。
+
+```cerune
+import "std:collections::transform" as t;
+
+fn digit(b: u8) -> bool {
+    return (48u8 <= b && b <= 57u8) || (97u8 <= b && b <= 102u8);
+}
+
+fn valid(borrow line: [u8]) -> bool {
+    n: = array_len(line);
+    if n != 41 && n != 65 { return false; }
+    if line[n - 1] != 10u8 { return false; }
+    return t::all(borrow line[0 .. n - 1], fn digit);
+}
+```
+
+長さを先に確認するので、空の行でも安全に検査できます。`digit` は `0` から `9` と `a` から `f` の範囲を調べます。`A` が 2 文字目にあれば 2 回で判定が終わります。行の長さか末尾が不正なら 0 回です。
+
+開発版でこの書き換えを試し、長さ、先頭の全 256 通りのバイト、途中や末尾の文字を変えた 676 件で、元のループと同じ結果を HIR・MIR・SSA・VM で得ました。固定配列から範囲を借りると、どちらも配列用ヒープを 0 バイトに設定して動きます。`main` から `valid` を直接呼ぶ例で必要な深さは、ループなら 2、`all` を通して `digit` を呼ぶなら 4 です。[4 桁に縮めた試験](../../tests/modules/collection_transform.rs)で、読み取る位置と呼出し回数を確認できます。Repolarium が使う v0.12.0 では元のループを利用できます。
 
 ## 空の配列を作るための初期値を省く
 

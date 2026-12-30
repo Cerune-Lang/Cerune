@@ -10,15 +10,20 @@
 
 ## 着手順
 
-[ロードマップ](language-roadmap.ja.md)の順に、候補ごとに次の試験を繰り返します。最初の調査は [3f2bb5d7](https://github.com/Cerune-Lang/Cerune/commit/3f2bb5d7f1f1442d8f3fd5a2d26e10f2b61938bb) を基準にしました。表の 1〜4 の実装は [95122e4d](https://github.com/Cerune-Lang/Cerune/commit/95122e4d32150ed11bd554cdce9dccf77ba5f132) までに統合されました。配布候補は同じコミットからビルドし、実際に展開したキットの結果を [#498](https://github.com/Cerune-Lang/Cerune/issues/498) に記録します。
+[ロードマップ](language-roadmap.ja.md)の順に、候補ごとに次の試験を繰り返します。最初の調査は [3f2bb5d7](https://github.com/Cerune-Lang/Cerune/commit/3f2bb5d7f1f1442d8f3fd5a2d26e10f2b61938bb) を基準にしました。表の 1〜4 の最初の実装は [95122e4d](https://github.com/Cerune-Lang/Cerune/commit/95122e4d32150ed11bd554cdce9dccf77ba5f132) までに統合されました。配布候補は同じコミットからビルドし、実際に展開したキットの結果を [#498](https://github.com/Cerune-Lang/Cerune/issues/498) に記録します。
 
 | 順序 | 何を試すか | 合否の見方 |
 | --- | --- | --- |
 | 1. 試験の再現 [#755](https://github.com/Cerune-Lang/Cerune/issues/755)・[#700](https://github.com/Cerune-Lang/Cerune/issues/700) | [生成結果の比較](verification.ja.md)で、34 例 × 5 形式の期待値を展開し、全文を比較する。配列のコピーを乱数の種と例番号で再現する。 | 命令やソース位置を 1 か所変えると、どの行が違うか分かる。元の配列を更新してもコピーには更新前の値が残る。 |
 | 2. コード生成先 [#742](https://github.com/Cerune-Lang/Cerune/issues/742)・[#732](https://github.com/Cerune-Lang/Cerune/issues/732) | QBE を組み込む場合と省く場合で `cerune backends --json`、`emit-qbe`、`observe` を試す。 | 一覧で生成形式、対象環境、必要なツール、リンクと実行の確認状況が分かる。組込みを省いた QBE の要求は入力や出力を開く前に診断し、共通の生成先は同じ結果になる。 |
-| 3. プロジェクトの表記 | [#646](https://github.com/Cerune-Lang/Cerune/issues/646)・[#654](https://github.com/Cerune-Lang/Cerune/issues/654) の `let` と `infer`、[#306](https://github.com/Cerune-Lang/Cerune/issues/306) の[ブロックの書き方](syntax-profile.ja.md)を CLI とエディタで比べる。 | `let` と `infer` の設定 9 組で 4 通りの宣言を試し、出力 `7` と `1 / x` の停止位置を確認する。ブロックの指定を加えた 27 組で関数の呼出し順と再整形後の結果を確認する。 |
+| 3. プロジェクトの表記 | [#646](https://github.com/Cerune-Lang/Cerune/issues/646)・[#654](https://github.com/Cerune-Lang/Cerune/issues/654) の `let` と `infer`、[#306](https://github.com/Cerune-Lang/Cerune/issues/306) の[ブロックの書き方](syntax-profile.ja.md)、[条件を囲む丸括弧の有無](syntax-profile.ja.md#条件全体を丸括弧で囲むか選ぶ)を CLI とエディタで比べる。 | `let` と `infer` の設定 9 組で 4 通りの宣言を試し、出力 `7` と `1 / x` の停止位置を確認する。ブロックと条件の指定を加えた [81 通り](../../tests/modules/project_fmt.rs)で、関数が `1`、`2`、`1` の順に表示し、最後の出力が `3` になることと、再整形しても同じコードになることを確認する。 |
 | 4. 標準 API [#671](https://github.com/Cerune-Lang/Cerune/issues/671)・[#675](https://github.com/Cerune-Lang/Cerune/issues/675)・[#694](https://github.com/Cerune-Lang/Cerune/issues/694) | 架空の時刻表で `港` を含む行をバイト列で探す方法、`contains` を直接呼ぶ方法、`positions_if` に `contains` を使う判定関数を渡す方法を比べる。 | 空の入力と 64 行中 0・4・64 件の一致で、添字が元の順に並ぶ。4 実行器で時間と必要な配列上限を記録する。 |
 | 5. 更新と配布 [#498](https://github.com/Cerune-Lang/Cerune/issues/498)・[#729](https://github.com/Cerune-Lang/Cerune/issues/729) | [旧版の入力](#更新前のプログラムを試す)と展開した候補で、登録アプリと保存したファイルを試す。 | 出力と停止位置を照合し、古い許可、破損、読み手の対応版を確認する。[公開判断](#リリース判定に残す記録)に必要な修正と判断待ちの件数を記録する。 |
+
+v0.14.0 開発版では、手順 3 と 4 に次の確認を加えます。
+
+- [探索の例](../../tests/formatting/routes.rs)では、`Samples<Reading>` の表記を保ちながら、`if (reading > 18) {` と `if reading > 18:` を使います。ループと `position_if` が 17、19 の順に調べ、どちらも添字 1 を `Some{value: 1}` として返します。
+- [荷物の重さ](../../examples/parcel_limits.ceru)を 500 g と比べます。`filter` は `[550, 700, 550]` を返し、`any` は 2 個目、`all` は 1 個目で判定を終えます。[名前順の一覧](../../examples/symbol_lookup.ceru)では、`ordered::equal_range_by` が `size` に一致する範囲 `(3, 5)` と、`remove` を入れる位置 `(3, 3)` を返します。
 
 各段階で [コンパイル時間とメモリ](compiler-roadmap.ja.md) も測ります。標準 API を検討するときは、Repolarium の Git レコードや Symnexa の ELF を読む操作で、空入力、NUL、途中で切れたデータ、容量上限を試します。
 
@@ -95,8 +100,9 @@ Windows x64 で v0.12.0 と [開発版 17f5318f](https://github.com/Cerune-Lang/
 | 分野 | v0.13.0 で使える機能 | 優先度 | 確認作業と担当候補 |
 | --- | --- | --- | --- |
 | 型・所有 | [型引数付き関数](generic-functions.ja.md)と [enum](sum-types.ja.md)、[読取り専用の引数](slice-parameters.ja.md)、[再帰呼出し](recursion.ja.md)は実装済み | 必須 | 評価順、コピー、借用終了後の値、呼出し深さ、容量不足を照合する。 |
+| 型の別名 [#763](https://github.com/Cerune-Lang/Cerune/issues/763) | 開発版の[型の別名](type-aliases.ja.md)で、重さに `Mass`、重さの配列に `Batch<Mass>` と名前を付けられる。 | 目標 | [別名を使う試験](../../tests/modules/type_aliases.rs)で、元の型を直接書いたときと生成する命令を比べる。別名を使った位置を確かめ、保存した IR・VM でも同じ値が得られるか調べる。[ほかの候補](type-choices.ja.md)は使い道ごとに検討する。 |
 | 型引数 | [`type Pair<T>`](../../examples/generic_pairs.ceru)、[型と長さの推論](../../examples/generic_inference.ceru)、[数値の型制約](../../examples/generic_constraints.ceru)に対応。 | 目標 | 省略しても明示指定と同じ関数が選ばれることを確かめる。[複数モジュールの試験](../../tests/modules.rs)で `Pair<string>` のコピーを更新した後、元の値「海」と新しい値「波」、型の定義と使用箇所を照合する。 |
-| 関数値とパターン | [判定関数の受渡し](../../examples/count_matching.ceru)、値を取り込む[無名関数](../../examples/thresholds.ceru)、`invoke`、`match` のガードと網羅性検査に対応。 | 目標 | 利用者が定義する型制約、入れ子のパターン、再帰的な値の格納と解放は検討中。ブロックの書き方は #306 で検討中。 |
+| 関数値とパターン | [判定関数の受渡し](../../examples/count_matching.ceru)、値を取り込む[無名関数](../../examples/thresholds.ceru)、`invoke`、`match` のガードと網羅性検査に対応。 | 目標 | 利用者が定義する型制約、入れ子のパターン、再帰的な値の格納と解放は検討中。#306 では、対話入力で `else` の行を待つ条件を検討する。 |
 | 型の推論・分岐・タプル | [#105](https://github.com/Cerune-Lang/Cerune/issues/105) の配列反復での `infer` 省略、`else if` と [`if` 式](../../examples/value_selection.ceru)、[#673](https://github.com/Cerune-Lang/Cerune/issues/673) の [入れ子の分解と `_`](../../examples/tuple_bindings.ceru) を v0.13.0 で使える。 | 目標 | `report(17, 0)` で割り算を飛ばし、`0` と `17` を表示する。タプルは右辺の評価回数と順序、取り出した配列を更新したときの元の値を [照合する](product-types.ja.md)。 |
 | コンパイル時の計算 | v0.13.0 では [`const fn`](constants.ja.md) に文字列、固定長配列、レコード、列挙値を渡せる（[#678](https://github.com/Cerune-Lang/Cerune/issues/678)・[#747](https://github.com/Cerune-Lang/Cerune/issues/747)）。 | 目標 | [送信長の表](../../examples/packet_sizes.ceru) `[4, 4, 4, 8]` と実行時の計算を照合する。[上限超過や桁あふれの位置](../../tests/constants/functions.rs) と [保存した値や命令数を書き換えたときの診断](../../src/ir/image/tests/constant_records.rs) も確認する。 |
 | 演算と失敗 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) では [型付き宣言の `?`](error-handling.ja.md) で `Err` や `None` を返す場合と、式の評価中に停止する場合を確認した。検査付き整数演算、v0.11.0 以降に追加した [桁あふれを許す加減乗算](../../examples/wrapping.ceru)、[対応する式の `attempt`](runtime-diagnostics.ja.md) を使える。 | 必須 | [`match` と `?` の試験](../../tests/support/propagate.rs)で、呼出し先が `before` を表示した後、同じ式のゼロ除算で停止することを確かめる。[#677](https://github.com/Cerune-Lang/Cerune/issues/677) では途中まで書き込めた量と再試行する範囲を確認する。 |
@@ -181,8 +187,10 @@ v1.0.0 より前は、同じ働きに同じ書き方を使えることを重視�
 
 - **空の配列**　`array_empty::<T>()` は要素型だけを指定し、長さと容量が 0 の配列を作ります。`array_repeat::<T>(x, 0)` は `x` を評価します。そこに出力や停止の可能性があるときは評価を残してください。
 - **既存の名前**　関数、定数、ジェネリックの引数に `array_empty` を使っていたら、用途に合わせて改名します。[単独の 4 例](../../tests/dynamic_arrays.rs)と[読み込む関数の 2 例](../../tests/modules/collection_transform.rs)は、予約名に変わる影響を確かめるための入力です。整数定数、整数を返す関数、受け取った値を返す関数を使っています。
-- **Rust からの整形**　`format::Style` と `project::Syntax` に `blocks` が加わりました。指定を省いた項目を既定値にするには `..Default::default()` を使えます。`modules::ProjectInput` で `let_policy` と `infer_policy` を実装していた場合は、`syntax_for(path)` からそのファイルの `project::Syntax` を返します。
-- **保存した IR・VM**　`std:collections::select`、`std:string`、`std:num::format` の本文が変わりました。ほかのモジュールから読み込む場合も、保存した本文とコンパイラ同梱の本文が違うと、検査・実行時に再作成を案内します。元のソースを確認し、古いファイルを残して新しい名前に保存します。
+- **Rust で構文木を読む場合**　[`ast::Item`](../../src/ast.rs) の全項目を `match` するコードに `Item::TypeAlias(alias)` を加えます。`alias.name` は別名、`alias.target` はその名前が指す型です。
+- **Rust からの整形**　`format::Style` と `project::Syntax` に `blocks` と `conditions` が加わりました。`..Default::default()` を使うと、条件には整形で `ConditionStyle::Preserve`、プロジェクトで `ConditionPolicy::Either` が入ります。`modules::ProjectInput` で `let_policy` と `infer_policy` を実装していた場合は、`syntax_for(path)` からそのファイルの `project::Syntax` を返します。
+- **ツールで JSON を読む場合**　`Cerune.toml` に `[syntax]` を書くと、`cerune project list --manifest Cerune.toml --json` の `syntax` に `blocks` と `conditions` が加わります。型の別名があるときは `emit-sources` の `type_aliases` で宣言と使用箇所を確認できます。
+- **保存した IR・VM**　v0.13.0 から本文が変わった標準モジュールは `std:collections::ordered`、`std:collections::select`、`std:string`、`std:num::format` です。以前の v0.14.0 開発版で保存した場合は `std:collections::transform` も確認します。ほかのモジュールから読み込む場合も、保存した本文と同梱の本文が違うと `inspect-image` と `run-image` が再作成を案内します。元のソースを確認し、古いファイルを残して新しい名前に保存します。
 
 ```sh
 cerune build ir app.ceru --include-sources -o app-new.ir.json
@@ -191,7 +199,7 @@ cerune build vm app.ceru --include-sources -o app-new.vm.json
 cerune run-image vm app-new.vm.json
 ```
 
-[移行試験](../../tests/modules/upgrade_v013.rs)には公開版の実行ファイルの絶対パスを `CERUNE_V013_BIN` に設定し、`cargo test --locked --test modules upgrade_v013:: -- --ignored` を実行します。3 件の直接読み込みと `std:string::edit` 経由の 1 件は再作成後の出力を照合します。`std:option` だけを使う例と、モジュールを読み込まない配列の例では、旧版の保存ファイルをそのまま実行できます。
+[移行試験](../../tests/modules/upgrade_v013.rs)には公開版の実行ファイルの絶対パスを `CERUNE_V013_BIN` に設定し、`cargo test --locked --test modules upgrade_v013:: -- --ignored` を実行します。4 件の直接読み込みと `std:string::edit` 経由の 1 件は再作成後の出力を照合します。`std:option` だけを使う例と、モジュールを読み込まない配列の例では、旧版の保存ファイルをそのまま実行できます。
 
 ### 変更を知らせるときの書き方（案）
 

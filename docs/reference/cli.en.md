@@ -109,7 +109,7 @@ cerune doctor
 cerune lsp
 cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
-cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--check | --write | -o <file>]
+cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -357,18 +357,23 @@ Standalone `cerune fmt <file>` reads one file's syntax and prints the result to 
 | `--let preserve` / `show` / `hide` | Keep, insert or omit the declaration prefix |
 | `--infer preserve` / `show` / `hide` | Keep, insert or omit the inference keyword. Explicit types and identifiers named `infer` stay intact |
 | `--blocks preserve` / `braces` / `indent` | Keep each block’s spelling, use braces, or indent nonempty named function bodies, statement branches and loops after `:`. Closure bodies keep their braces. |
+| `--conditions preserve` / `parenthesized` / `bare` | Keep, add or remove optional parentheses around the whole condition of `if`, `else if` and `while`. Applies to both `if` statements and `if` expressions. |
 | `--check` | Exit 0 for formatted input, 1 for differences including spaces and line endings |
 | `--write` / `-o <file>` | Replace the input or save to a named file. Choose one output action, including `--check` |
 
-All three spelling options default to `preserve`. For example, `cerune fmt file.ceru --let hide --infer show` turns `let n: = 1;` into `n: infer = 1;`. Input is limited to 8 MiB. Syntax, UTF-8 and save errors also exit 1.
+The v0.14.0 development compiler adds `--blocks` and `--conditions`. All four spelling options default to `preserve`. For example, `cerune fmt file.ceru --let hide --infer show` turns `let n: = 1;` into `n: infer = 1;`. Input is limited to 8 MiB. Syntax, UTF-8 and save errors also exit 1.
 
 ```sh
-cerune fmt examples/formatting/blocks.ceru --blocks braces
+cerune fmt examples/formatting/blocks.ceru --blocks braces --conditions parenthesized
 ```
+
+This example changes `if free >= group:` to `if (free >= group) {`. Use `--conditions bare` to remove optional parentheses around the entire condition. The formatter keeps [parentheses needed for grouping or constructing a value](../design/syntax-profile.en.md#choosing-parentheses-around-conditions) and those in a `for` header.
 
 ### Apply project settings
 
-Set the [Syntax Profile](../design/syntax-profile.en.md) in [the `[syntax]` table in `Cerune.toml`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). Inspect it with `project list --manifest Cerune.toml --json`. The default `blocks = "either"` preserves each block’s spelling. `"braces"` and `"indent"` apply the matching `--blocks` style above. Choose a value for each of `let` and `infer` from this table.
+Set the [Syntax Profile](../design/syntax-profile.en.md) in [the `[syntax]` table in `Cerune.toml`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). With `[syntax]` present, `cerune project list --manifest Cerune.toml --json` shows all four settings, including defaults, under `syntax`.
+
+Both `blocks` and `conditions` default to `"either"`. With this setting, `project check` accepts either spelling and formatting keeps the original choice. To require a particular style, set `blocks` to `"braces"` or `"indent"` and `conditions` to `"parenthesized"` or `"bare"`. Choose a value for each of `let` and `infer` from this table.
 
 | Value | `project check` | `project fmt` and editor formatting |
 | --- | --- | --- |
@@ -427,6 +432,8 @@ Except for `fmt`, `<file>` is the entry file for each command. [Module imports](
 cerune emit-sources examples/modules/main.ceru -o sources.json
 ```
 
+With the development compiler, pass the [parcel example](../../examples/parcel_types.ceru) to the same command. Its optional `type_aliases` list contains `Mass`, `Predicate` and `Batch`. Each entry gives the [source locations](../design/type-aliases.en.md) of the name (`definition`), the right-hand side (`target`) and direct references (`uses`). The list appears when aliases are present.
+
 This explicitly outputs names and source contents. JSON schema `cerune-sources-v1` contains a registration-ordered `files` array with `id`, `name`, and `text`. JSON escaping preserves the exact UTF-8 text without normalization. Inputs without import/pub retain anonymous source ID 0; module inputs start with entry ID 1. Resolve runtime `file` and file-local `bytes` against these contents. This does not embed source text in generated programs. Without `-o`, the JSON goes to stdout.
 
 Default `run`, `run-ir`, and `run-vm` diagnostics show the dependency filename, line, and column. `--diagnostic-format runtime-v1` emits numeric file IDs. Compilation failures do not replace output artifacts.
@@ -438,8 +445,8 @@ Configure an [LSP 3.17](https://microsoft.github.io/language-server-protocol/spe
 | Editor action | Server response |
 | --- | --- |
 | Open or change | The first syntax or type error, or an empty list for a corrected revision. |
-| Show document symbols | Names and locations of functions declared in this document, excluding imported functions. |
-| Format document | Single documents keep their `let` spelling. For files in the project, `project lsp` uses [`syntax.let` / `syntax.infer`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). The editor applies and saves the edits. |
+| Show document symbols | Names and locations of functions declared in the open document. The development compiler also lists records, enums and type aliases in declaration order. |
+| Format document | `cerune lsp` preserves the spelling of declarations, blocks and conditions. For files in the project’s source directories, `project lsp` suggests edits using [all four `[syntax]` settings](../design/formatting.en.md#checking-project-spelling). The editor applies and saves the edits. |
 | Close | Release the text and clear the diagnostics. |
 
 For example, in `print("青🌙");print(missing);` the underline covers `missing`, from offset 19 up to but excluding 26 in zero-based UTF-16 units. A late notification carrying an older revision leaves the newer text in place.

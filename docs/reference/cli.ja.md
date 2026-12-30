@@ -109,7 +109,7 @@ cerune doctor
 cerune lsp
 cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
-cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--check | --write | -o <file>]
+cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -357,18 +357,23 @@ cerune run-vm --source-stdin --diagnostic-format runtime-v1 < example.ceru
 | `--let preserve` / `show` / `hide` | 宣言の接頭辞をそのまま残す／付ける／省く |
 | `--infer preserve` / `show` / `hide` | 型推論のキーワードをそのまま残す／付ける／省く。明記した型や変数名の `infer` はそのまま |
 | `--blocks preserve` / `braces` / `indent` | ブロックごとの書き方を保つ／波括弧にそろえる／空でない名前付き関数・条件分岐・ループの本体を `:` と字下げで書く。クロージャの本体には波括弧を使う |
+| `--conditions preserve` / `parenthesized` / `bare` | `if`、`else if`、`while` の条件全体を囲む丸括弧を元のままにする／付ける／省けるものを外す。文と式の両方の `if` に適用する |
 | `--check` | 整形済みなら終了0、差分があれば終了1。差分は空白と改行も含む |
 | `--write` / `-o <file>` | 入力を置換／指定先へ保存。出力方法は `--check` を含めて一つ選ぶ |
 
-3項目の既定はすべて `preserve` です。例えば `cerune fmt file.ceru --let hide --infer show` は `let n: = 1;` を `n: infer = 1;` に整えます。読込み上限は 8 MiB です。構文・UTF-8・保存エラーも終了1です。
+v0.14.0 開発版では `--blocks` と `--conditions` が加わり、表記を選ぶ 4 項目の既定値はすべて `preserve` です。例えば `cerune fmt file.ceru --let hide --infer show` は `let n: = 1;` を `n: infer = 1;` に整えます。読込み上限は 8 MiB です。構文・UTF-8・保存エラーも終了1です。
 
 ```sh
-cerune fmt examples/formatting/blocks.ceru --blocks braces
+cerune fmt examples/formatting/blocks.ceru --blocks braces --conditions parenthesized
 ```
+
+この例では `if free >= group:` が `if (free >= group) {` に変わります。`--conditions bare` で外すのは、条件全体を囲む省略可能な丸括弧です。[計算の順序や値の組み立てに必要な丸括弧](../design/syntax-profile.ja.md#条件全体を丸括弧で囲むか選ぶ)と `for` の丸括弧は残ります。
 
 ### プロジェクトの設定で整える
 
-[構文プロファイル](../design/syntax-profile.ja.md)の設定は [`Cerune.toml` の `[syntax]`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) に書きます。`project list --manifest Cerune.toml --json` で確認できます。`blocks` の既定値 `"either"` は各ブロックの書き方を保ちます。`"braces"` と `"indent"` は、上の `--blocks` と同じ書き方にそろえます。`let` と `infer` は次の表からそれぞれ選びます。
+[構文プロファイル](../design/syntax-profile.ja.md)の設定は [`Cerune.toml` の `[syntax]`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) に書きます。`[syntax]` を書くと、`cerune project list --manifest Cerune.toml --json` の `syntax` に既定値を含む 4 項目が表示されます。
+
+`blocks` と `conditions` の既定値はどちらも `"either"` です。`project check` は両方の書き方を受け付け、整形では元の書き方を保ちます。表記をそろえるときは `blocks` に `"braces"` か `"indent"`、`conditions` に `"parenthesized"` か `"bare"` を指定します。`let` と `infer` は次の表からそれぞれ選びます。
 
 | 値 | `project check` | `project fmt` とエディタの整形 |
 | --- | --- | --- |
@@ -427,6 +432,8 @@ cerune run-vm examples/dynamic_arrays/copy.ceru --array-heap-limit 1024
 cerune emit-sources examples/modules/main.ceru -o sources.json
 ```
 
+開発版で[荷物を選ぶ例](../../examples/parcel_types.ceru)を同じ方法で調べると、`type_aliases` に `Mass`、`Predicate`、`Batch` が並びます。`definition` が宣言名、`target` が右辺、`uses` が直接使った[ソース上の位置](../design/type-aliases.ja.md)です。別名があるときだけこの一覧が付きます。
+
 ファイル名と本文を明示的に出力します。JSONの`schema`は`cerune-sources-v1`、`files`は登録順の`id`・`name`・`text`です。`text`は正規化前の正確なUTF-8本文をJSONエスケープで保持します。import/pubのない入力のIDは既存の匿名ソース0、モジュール入力は入口1からです。実行時記録の`file`とそのファイル内の`bytes`を、この本文で照合します。生成プログラムへ本文を埋め込む操作ではありません。`-o`がなければstdoutへ出します。
 
 `run`・`run-ir`・`run-vm`の既定診断は依存ファイルの名前・行・列を表示します。`--diagnostic-format runtime-v1`では数値の`file`を含む記録を出します。コンパイル失敗時は出力成果物を書き換えません。
@@ -438,8 +445,8 @@ cerune emit-sources examples/modules/main.ceru -o sources.json
 | 操作 | エディタに届く内容 |
 | --- | --- |
 | 開く・編集する | 構文や型の最初の誤り。修正するとその版の診断一覧が空になります。 |
-| 文書内のシンボルを表示する | この文書で宣言した関数の名前と位置。標準モジュール内の関数は一覧から省きます。 |
-| 文書を整形する | 単一文書は元の `let` の有無を保ちます。`project lsp` はプロジェクト内の文書に [`syntax.let` / `syntax.infer`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) を適用します。編集案の適用と保存はエディタで行います。 |
+| 文書内のシンボルを表示する | 編集中の文書に書いた関数の名前と位置。開発版ではレコード、列挙型、型の別名も宣言した順に並びます。 |
+| 文書を整形する | `cerune lsp` は宣言、ブロック、条件の表記を保ちます。`project lsp` はプロジェクトのソースディレクトリ内で [`[syntax]` の 4 項目](../design/formatting.ja.md#プロジェクトでの表記の検査)に沿った編集案を返します。編集案の適用と保存はエディタで行います。 |
 | 閉じる | 保存していた本文を解放し、診断を消します。 |
 
 たとえば `print("青🌙");print(missing);` の診断は `missing` に付きます。先頭を 0 として UTF-16 で 19 から 26 の手前までです。古い版が遅れて届いた場合は新しい版を維持します。

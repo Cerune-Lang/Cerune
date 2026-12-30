@@ -457,7 +457,7 @@ jobs:
         run: |
           $suite = '${{ matrix.suite }}'
           $tools = @('node')
-          if ($suite -in @('core', 'c-llvm', 'native', 'cross-io', 'cross-runtime', 'qbe')) {
+          if ($suite -in @('core', 'ssa-replay', 'c-llvm', 'native', 'cross-io', 'cross-runtime', 'qbe')) {
             $tools += 'clang'
           }
           if ($suite -in @('native', 'cross-io', 'cross-runtime')) {
@@ -469,7 +469,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "$tool is not usable" }
           }
       - name: Check the first Clang link before parallel tests
-        if: ${{ matrix.suite == 'core' || matrix.suite == 'native' || matrix.suite == 'cross-io' }}
+        if: ${{ matrix.suite == 'core' || matrix.suite == 'ssa-replay' || matrix.suite == 'native' || matrix.suite == 'cross-io' }}
         shell: pwsh
         working-directory: ${{ runner.temp }}
         timeout-minutes: 3
@@ -570,13 +570,17 @@ jobs:
           CERUNE_TEST_OBJDUMP: llvm-objdump
           CERUNE_TEST_OBJCOPY: llvm-objcopy
           CERUNE_TEST_NODE: node
+      # Reuse the SQLite-enabled CLI built by the SSA examples. Keep the GUI host at opt-level 0.
       - name: Replay Windows graphics in private buffers
-        if: ${{ matrix.suite == 'core' }}
+        if: ${{ matrix.suite == 'ssa-replay' }}
         shell: pwsh
+        env:
+          CARGO_PROFILE_TEST_OPT_LEVEL: "0"
         run: |
-          $env:CERUNE = (Resolve-Path target/debug/cerune.exe).Path
-          $env:CERUNE_GUI_LINKER = (Get-Command clang.exe).Source
-          cargo test --locked --manifest-path tools/gui/native/Cargo.toml
+          $env:CERUNE = (Resolve-Path target/debug/cerune.exe -ErrorAction Stop).Path
+          $env:CERUNE_GUI_LINKER = (Get-Command clang.exe -ErrorAction Stop).Source
+          cargo test --locked --manifest-path tools/gui/native/Cargo.toml 2>&1 | Tee-Object -FilePath target/windows-gui.log
+          exit $LASTEXITCODE
       - name: Link and run the C, LLVM and Native TCP clients
         if: ${{ matrix.suite == 'c-llvm' }}
         shell: pwsh
@@ -700,6 +704,7 @@ jobs:
           path: |
             target/windows-${{ matrix.suite }}.log
             target/counter-distribution.json
+            target/windows-gui.log
             target/windows-native-arguments.log
             target/windows-native-files.log
             target/windows-native-files-os.log

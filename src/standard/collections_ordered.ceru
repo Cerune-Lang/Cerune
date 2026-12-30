@@ -10,7 +10,40 @@ pub fn equal_range<T: Integer>(borrow items: [T], key: T) -> (i64, i64) {
     mut high: i64 = array_len(items);
     while low < high {
         mid: i64 = low + (high - low) / 2;
-        if key < items[mid] { high = mid; } else { low = mid + 1; }
+        if key < items[mid] {
+            high = mid;
+        } else {
+            low = mid + 1;
+        }
+    }
+    return (first, low);
+}
+
+// Compare an item with the lookup key. Negative, zero and positive mean
+// the item comes before, matches or comes after the key, respectively.
+pub fn equal_range_by<T, K>(borrow items: [T], key: K, compare: fn(T, K) -> i64) -> (i64, i64) {
+    size: i64 = array_len(items);
+    mut low: i64 = 0;
+    mut high: i64 = size;
+    while low < high {
+        mid: i64 = low + (high - low) / 2;
+        if invoke(compare, items[mid], key) < 0 {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+
+    // The first match or insertion point is the start of the second search.
+    first: i64 = low;
+    high = size;
+    while low < high {
+        mid: i64 = low + (high - low) / 2;
+        if invoke(compare, items[mid], key) > 0 {
+            high = mid;
+        } else {
+            low = mid + 1;
+        }
     }
     return (first, low);
 }

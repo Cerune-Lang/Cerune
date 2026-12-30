@@ -6,7 +6,9 @@
 
 Reject excessively deep syntax or large dependencies with ordinary diagnostics that retain source locations. Checks run in the shared frontend, so the choice of executor/backend does not change them. Evaluation order, types, numeric semantics, and relative-import resolution remain unchanged.
 
-These are compiler acceptance limits, separate from runtime string/array budgets, generic expansion, and import depth. They do not bound all compiler memory, time, or stack usage, promise operation on arbitrarily small host stacks, or validate every externally constructed AST.
+These checks apply when reading source. When [expanding type aliases](type-aliases.en.md#checks-in-the-development-build), the development compiler also checks active declarations, nesting, the number of type nodes copied and the bytes in their names.
+
+Actual memory, time and stack use vary by workload and host. Generic specialization, import depth, runtime strings and arrays each have their own limits. Callers supplying an AST built elsewhere should check its nesting and other assumptions before passing it to the compiler.
 
 ## Syntax and expression depth
 

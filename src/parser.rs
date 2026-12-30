@@ -85,9 +85,25 @@ pub struct ReceiverSyntax {
     pub name: Span,
 }
 
+/// Only parentheses around an entire if/while condition are style choices.
+/// A constructor can need the innermost pair to distinguish it from the body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConditionSyntax {
+    pub span: Span,
+    pub optional: Vec<(Span, Span)>,
+    pub required: bool,
+}
+
+impl ConditionSyntax {
+    pub fn parenthesized(&self) -> bool {
+        self.required || !self.optional.is_empty()
+    }
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SourceSyntax {
     pub receiver_calls: Vec<ReceiverSyntax>,
+    pub conditions: Vec<ConditionSyntax>,
     pub blocks: Vec<BlockSyntax>,
     pub bindings: Vec<BindingSyntax>,
     /// Opening braces belonging to values, match patterns, or enum payloads.
@@ -128,6 +144,8 @@ fn parse_module_inner(tokens: Vec<Token>) -> Result<(Module, SourceSyntax), Diag
         lookahead_splits: None,
         block_nesting: 0,
         allow_construct: true,
+        used_constructor: false,
+        last_group: None,
         closures: Vec::new(),
         syntax: SourceSyntax::default(),
     };
@@ -150,6 +168,8 @@ struct Parser {
     lookahead_splits: Option<Vec<(usize, Token)>>,
     block_nesting: usize,
     allow_construct: bool,
+    used_constructor: bool,
+    last_group: Option<ConditionSyntax>,
     closures: Vec<FunctionDefinition>,
     syntax: SourceSyntax,
 }
@@ -251,7 +271,7 @@ impl Parser {
             } else if matches!(&self.peek().kind, TokenKind::Const) {
                 items.push(Item::ConstantDefinition(self.parse_constant_definition()?));
             } else if matches!(&self.peek().kind, TokenKind::Type) {
-                items.push(Item::TypeDefinition(self.parse_type_definition()?));
+                items.push(self.parse_type_definition()?);
             } else {
                 items.push(Item::Statement(self.parse_statement()?));
             }
@@ -476,7 +496,7 @@ impl Parser {
         expression: bool,
     ) -> ParseResult<(usize, Expr, Vec<crate::ast::MatchArm>, usize)> {
         let start = self.advance().span.start();
-        let value = self.parse_block_condition()?;
+        let (value, _) = self.parse_expression_with_constructors(false)?;
         self.expect_simple(TokenKind::LeftBrace)?;
         let mut arms = Vec::new();
         while !matches!(self.peek().kind, TokenKind::RightBrace) {
@@ -547,10 +567,22 @@ impl Parser {
         Ok(params)
     }
 
-    fn parse_type_definition(&mut self) -> ParseResult<TypeDefinition> {
+    fn parse_type_definition(&mut self) -> ParseResult<Item> {
         let start = self.advance().span.start();
         let (name, name_span) = self.expect_identifier()?;
-        let generic_parameters = self.parse_type_parameters("product type")?;
+        let generic_parameters = self.parse_type_parameters("type")?;
+        if self.peek().kind == TokenKind::Equal {
+            self.advance();
+            let target = self.parse_type_ref()?;
+            let end = self.expect_simple(TokenKind::Semicolon)?.end();
+            return Ok(Item::TypeAlias(crate::ast::TypeAlias {
+                name,
+                name_span,
+                generic_parameters,
+                target,
+                span: self.span(start, end),
+            }));
+        }
         let opening = self.expect_simple(TokenKind::LeftBrace)?;
 
         if matches!(&self.peek().kind, TokenKind::RightBrace) {
@@ -605,14 +637,14 @@ impl Parser {
 
         let closing = self.expect_simple(TokenKind::RightBrace)?;
 
-        Ok(TypeDefinition {
+        Ok(Item::TypeDefinition(TypeDefinition {
             generic_parameters,
             variants: None,
             name,
             name_span,
             fields,
             span: self.span(start, closing.end()),
-        })
+        }))
     }
 
     // Lift the body into its own source function. Its only access to
@@ -663,12 +695,6 @@ impl Parser {
             if type_ref.is_named("infer") {
                 return Err(Diagnostic::new(
                     "function parameters require an explicit type",
-                    type_ref.span,
-                ));
-            }
-            if borrow.is_some() && !matches!(type_ref.kind, TypeRefKind::DynamicArray { .. }) {
-                return Err(Diagnostic::new(
-                    "borrowed slice parameters use [T]",
                     type_ref.span,
                 ));
             }
@@ -1337,26 +1363,49 @@ impl Parser {
 
     fn parse_expression(&mut self) -> ParseResult<Expr> {
         self.parse_expression_with_constructors(true)
+            .map(|(expr, _)| expr)
     }
 
     fn parse_block_condition(&mut self) -> ParseResult<Expr> {
-        // Only the outer expression can consume the brace that starts the block.
-        // Calls, indices and other delimited subexpressions use parse_expression.
-        self.parse_expression_with_constructors(false)
+        let (expr, _) = self.parse_expression_with_constructors(false)?;
+        let condition = self.group_at(expr.span);
+        self.syntax.conditions.push(condition);
+        Ok(expr)
     }
 
-    fn parse_expression_with_constructors(&mut self, allow_construct: bool) -> ParseResult<Expr> {
+    // A completed group can wrap the next outer expression only if the
+    // spans coincide. This excludes both pairs in `if (a) && (b)`.
+    fn group_at(&mut self, span: Span) -> ConditionSyntax {
+        self.last_group
+            .take()
+            .filter(|g| g.span == span)
+            .unwrap_or(ConditionSyntax {
+                span,
+                optional: Vec::new(),
+                required: false,
+            })
+    }
+
+    // Only the outer expression can consume the brace that starts the block.
+    // Track constructs at this level: calls, indices and grouped operands
+    // already have delimiters of their own.
+    fn parse_expression_with_constructors(
+        &mut self,
+        allow_construct: bool,
+    ) -> ParseResult<(Expr, bool)> {
         if self.expression_nesting + self.block_nesting == MAX_SYNTAX_NESTING {
             return Err(self.error(format!("expression nesting exceeds {MAX_SYNTAX_NESTING}")));
         }
         self.expression_nesting += 1;
         let previous = std::mem::replace(&mut self.allow_construct, allow_construct);
+        let outer = std::mem::take(&mut self.used_constructor);
         let result = self.parse_logical_or();
+        let required = std::mem::replace(&mut self.used_constructor, outer);
         self.allow_construct = previous;
         self.expression_nesting -= 1;
         let expr = result?;
         limits::expression(&expr, self.block_nesting)?;
-        Ok(expr)
+        Ok((expr, required))
     }
 
     fn parse_logical_or(&mut self) -> ParseResult<Expr> {
@@ -2029,13 +2078,20 @@ impl Parser {
             }
 
             TokenKind::LeftParen => {
-                let expr = self.parse_expression()?;
+                let (expr, required) = self.parse_expression_with_constructors(true)?;
                 if self.peek().kind == TokenKind::Comma {
                     return self.parse_tuple_value(span.start(), expr);
                 }
-                let closing_span = self.expect_simple(TokenKind::RightParen)?;
-                let span = self.span(span.start(), closing_span.end());
-
+                let close = self.expect_simple(TokenKind::RightParen)?;
+                let mut group = self.group_at(expr.span);
+                if required {
+                    group.required = true;
+                } else {
+                    group.optional.push((span, close));
+                }
+                let span = self.span(span.start(), close.end());
+                group.span = span;
+                self.last_group = Some(group);
                 Ok(Expr { span, ..expr })
             }
 
@@ -2363,14 +2419,16 @@ impl Parser {
             .unwrap_or_else(|| self.peek())
     }
 
-    fn starts_construct(&self) -> bool {
-        self.allow_construct
+    fn starts_construct(&mut self) -> bool {
+        let starts = self.allow_construct
             && matches!(&self.peek().kind, TokenKind::LeftBrace)
             && (matches!(
                 &self.peek_n(1).kind,
                 TokenKind::DotDot | TokenKind::RightBrace
             ) || (matches!(&self.peek_n(1).kind, TokenKind::Identifier(_))
-                && matches!(&self.peek_n(2).kind, TokenKind::Colon)))
+                && matches!(&self.peek_n(2).kind, TokenKind::Colon)));
+        self.used_constructor |= starts;
+        starts
     }
 
     fn advance(&mut self) -> &Token {

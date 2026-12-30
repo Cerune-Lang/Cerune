@@ -166,13 +166,23 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 
 ### Types
 
-| Category | Types / operations |
+| Category | Types and uses |
 | --- | --- |
 | Signed integers | `i8`, `i16`, `i32`, `i64` |
 | Unsigned integers | `u8`, `u16`, `u32`, `u64` |
 | Floating point | `f32`, `f64` |
 | Boolean | `bool` (`true` / `false`) |
-| Strings | Immutable UTF-8 `string`; printing, equality, byte lengths and `text[i]` byte reads, Unicode scalar counts, concatenation with `concat` |
+| Strings | Immutable UTF-8 `string` values support printing, equality, concatenation with `concat`, byte lengths and Unicode scalar counts. Use `text[i]` to read one byte. |
+| Arrays | `[u8; 4]` has a fixed length of four. A dynamic array `[u8]` can change length. |
+| [Tuples](examples/tuple_bindings.ceru) | Return a quotient and the character code of the last digit together as `(i64, u8)`. |
+| [Named product types](examples/generic_pairs.ceru) | `type Pair<T> { first: T, second: T }` names two fields. In `Pair<string>` both fields hold strings. |
+| [Sum types](docs/design/sum-types.en.md) | Declare alternatives with `enum`. The standard `Option<T>` represents presence or absence and `Result<T, E>` represents success or failure. |
+| [Function types](examples/count_matching.ceru) | `fn(i64) -> bool` accepts an integer and returns a Boolean. You can pass a named function or a closure. |
+| [Type aliases](examples/parcel_types.ceru) (development build) | Write `type Mass = i64;` to call a weight `Mass`. It has the same type as `i64`. |
+
+[Type and array length parameters](docs/design/generic-functions.en.md) let you reuse one function with several types or lengths. Use `borrow` for a read-only array parameter and `void` for a function that returns no value.
+
+[Choosing types](docs/design/type-choices.en.md) shows how to catch a parcel ID passed in place of a warehouse ID at compile time.
 
 ### Syntax and Operations
 
@@ -213,6 +223,7 @@ From the repository root, use `cerune run FILE` for the release or `cargo run --
 | v0.13.0 | [Tuple bindings](examples/tuple_bindings.ceru) and [`if` expressions](examples/value_selection.ceru) | Return a quotient and a final digit together. Skip division when capacity is zero |
 | v0.13.0 | [Reserve and release](examples/scope_exit.ceru) | When the second reservation fails, `?` returns early and `defer` releases the first one |
 | v0.13.0 | [Look up a name](examples/lookup_binding.ceru) | Pass a predicate to find the last matching position and value within a borrowed slice |
+| v0.14.0 development | [Select parcels](examples/parcel_limits.ceru), [look up a name](examples/symbol_lookup.ceru) | Reuse a predicate and compare a search string with a record |
 | v0.14.0 development | [Use indentation](examples/formatting/blocks.ceru), [move a point](examples/point_path.ceru), [weigh parcels](examples/parcel_totals.ceru) | Compare braces with indentation, nested calls with dot notation, and a loop with `map` and `fold` |
 
 ## Examples and Development

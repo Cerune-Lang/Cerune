@@ -1,6 +1,6 @@
 use super::{execute, hir, snapshot};
 use cerune_lang::{
-    format::{BlockStyle, LetStyle, Style, format, format_with_style},
+    format::{BlockStyle, ConditionStyle, LetStyle, Style, format, format_with_style},
     ir,
 };
 
@@ -43,14 +43,17 @@ const FIRST_ALERT: &str = r#"
 import "std:collections::search" as items;
 import "std:option" as opt;
 
-fn first_alert(borrow readings: [i64]) -> opt::Option<i64> {
+type Reading = i64;
+type Samples<T> = [T];
+
+fn first_alert(borrow readings: Samples<Reading>) -> opt::Option<i64> {
     for (i:, let reading: infer in borrow readings) {
         print(reading);
-        if reading > 18 { return opt::Option::<i64>::Some { value: i }; }
+        if (reading > 18) { return opt::Option::<i64>::Some { value: i }; }
     }
     return opt::Option::<i64>::None {};
 }
-fn above_limit(reading: i64) -> bool {
+fn above_limit(reading: Reading) -> bool {
     print(reading);
     return reading > 18;
 }
@@ -98,9 +101,23 @@ pub(super) fn cases() -> Vec<(ir::Program, &'static str)> {
             let_prefix,
             infer,
             blocks,
+            conditions: if blocks == BlockStyle::Braces {
+                ConditionStyle::Parenthesized
+            } else {
+                ConditionStyle::Bare
+            },
         };
         for (input, expected) in [(FIRST_ALERT, ALERT_TRACE), (buses, "1\n2\n2\nwait\n")] {
             let text = format_with_style(input, style).unwrap();
+            if input == FIRST_ALERT {
+                assert!(text.contains("borrow readings: Samples<Reading>"), "{text}");
+                let branch = if style.conditions == ConditionStyle::Parenthesized {
+                    "if (reading > 18) {"
+                } else {
+                    "if reading > 18:"
+                };
+                assert!(text.contains(branch), "{text}");
+            }
             assert_eq!(format_with_style(&text, style).unwrap(), text);
             programs.push((hir(&text), expected));
         }

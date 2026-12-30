@@ -15,7 +15,7 @@
 | [v0.11.0](../distribution/v0.11.0-notes.ja.md) | GPU 向けコード生成・並列計算・最適化 | Cerune の式から生成した GPU 命令をたどる。CPU の計算や最適化前の結果と比べ、数値誤差を示す。 |
 | [v0.12.0](../distribution/v0.12.0-notes.ja.md) 公開済み | 開発ツール・標準ライブラリ・言語機能 | 公開キットで[7プロジェクトの9項目](ecosystem.ja.md)が Windows と Linux で通った。[CI の所要時間](ci.ja.md)も導入前後で比較した。 |
 | [v0.13.0](../distribution/v0.13.0-notes.ja.md) | 表記の設定、標準 API、実行前の検査と配布 | [`let` と `infer`](syntax-profile.ja.md) を選び、[時刻表の検索](standard-library.ja.md#時刻表から一致する行を集める)を試す。[IR・VM の配布物](owned-routes.ja.md#保存したプログラムを配布する)を受取側で検査する。 |
-| v0.14.0 開発中 | 字下げ、値から始める関数呼出し、配列の変換と集計、整数の桁揃え | [空席を探す例](../../examples/formatting/blocks.ceru)の波括弧と字下げを変換する。[荷物の合計](collection-transform.ja.md)をループと `map`・`fold` で比べ、[パケットの番号](../../examples/packet_log.ceru)を4桁で表示する。 |
+| v0.14.0 開発中 | 字下げと条件の丸括弧、型の別名、値から始める関数呼出し、配列の変換と検索、整数の桁揃え | [空席を探す例](../../examples/formatting/blocks.ceru)で `fmt --blocks` と `--conditions` を組み合わせる。[荷物の合計](collection-transform.ja.md)をループと `map`・`fold` で比べ、[パケットの番号](../../examples/packet_log.ceru)を 4 桁で表示する。 |
 | 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [開発の順序](#開発の順序と完了の目安)に沿って試験と生成先を整え、[保存したアプリの検証結果](#保存したアプリで確かめたこと)を使って[旧版からの移行](v1-readiness.ja.md)を試す。 |
 | v1.0.0 目標 | 言語仕様・公開 API・互換性・信頼性 | [全 Issue の判断](issue-triage.ja.md)と実機試験を揃え、互換性を約束する範囲を公開する。正式タグと公開にはプロジェクト責任者の明示的な承認が必要。 |
 
@@ -30,7 +30,7 @@ Cerune に機能を実装し、回帰試験と日英の解説をそろえた時�
 | 準備 | 未統合のコミットと作業中のファイルを保護し、統合済みで変更のない作業ツリーを片付ける。 | Cargo の共有キャッシュと自動回収の対象を確認する。Git の再梱包前後でブランチやタグの参照先が一致し、固定した依存先を引き続き使える。 |
 | 1 | 固定例のファイルを小さくする。[配列のコピー](verification.ja.md)では、長さや更新位置を変えた入力を生成し、元の配列を更新してもコピーに以前の値が残るか調べる（[#755](https://github.com/Cerune-Lang/Cerune/issues/755)・[#700](https://github.com/Cerune-Lang/Cerune/issues/700)）。 | 全バックエンドで従来と同じ誤りを検出できる。失敗した入力を乱数の種から再現し、縮めた例を単独でも再実行できる。 |
 | 2 | Cerune のリポジトリ内で、必要な[コード生成先](owned-routes.ja.md)を選んで組み込めるようにする（[#742](https://github.com/Cerune-Lang/Cerune/issues/742)・[#732](https://github.com/Cerune-Lang/Cerune/issues/732)・#103）。 | 型と評価順は共通の処理で決まり、生成・リンク・起動の各段階で必要なツールが分かる。生成先を増減しても、共通の経路で出力・停止位置・実行記録が一致する。 |
-| 3 | [構文プロファイル](syntax-profile.ja.md)で `let`、`infer`、ブロックの書き方を選ぶ（[#306](https://github.com/Cerune-Lang/Cerune/issues/306)）。 | CLI とエディタの診断と整形結果を照合する。表記を変えても型・評価順・停止理由を保ち、各原文で原因の式を指せる。対話入力を導入するときに、入力の続きを待つ条件を決める。 |
+| 3 | [構文プロファイル](syntax-profile.ja.md)で `let`、`infer`、ブロックの書き方、条件を囲む丸括弧の有無を選ぶ（[#654](https://github.com/Cerune-Lang/Cerune/issues/654)・[#306](https://github.com/Cerune-Lang/Cerune/issues/306)）。 | CLI とエディタの診断と整形結果を照合する。表記を変えても型・評価順・停止理由を保ち、各原文で原因の式を指せる。対話入力を導入するときに、入力の続きを待つ条件を決める。 |
 | 4 | [下の実例](#同じ処理をどう書けるか)から[標準 API](standard-library.ja.md)に加える操作を選ぶ（[#342](https://github.com/Cerune-Lang/Cerune/issues/342)）。 | 空入力、容量の上限付近、途中で止まる入出力を試す。[経路ごとの対応表](v1-readiness.ja.md#操作ごとの対応表)に戻り値、処理済みの量、再試行の条件、未対応時の診断を記す。 |
 | 5 | [同じ配布候補で旧版からの移行と安全性・信頼性を確認する](v1-readiness.ja.md#リリース判定に残す記録)（[#498](https://github.com/Cerune-Lang/Cerune/issues/498)）。 | 旧設定、保存した IR・VM、展開したキットで動作を照合し、権限不足・配布物の破損・取消後の解放を検査する。必須の修正と判断待ちがともに 0 件になったら、候補のコミットと試験結果を示して承認を求める。 |
 
@@ -47,9 +47,16 @@ Cerune に機能を実装し、回帰試験と日英の解説をそろえた時�
 
 各例では名前と単位から値の意味が読めるようにし（[#699](https://github.com/Cerune-Lang/Cerune/issues/699)）、実行とは独立に期待値を求めます（#700）。同じソースを複数経路で動かすときは、値、外部操作の順、停止理由と位置を照合します。書き方を変えたときは、[生成した命令](ir-stages.ja.md)から対応する式をたどり、コピー回数、確保量、コンパイル時間と実行時間の差を調べます（#103・#133・#268）。
 
+### 型に名前を付けて検索結果を読む
+
+v0.14.0 開発版では、[型の別名](type-aliases.ja.md)で、数値や関数が何を表すかを示せます。[型の候補を比べる資料（#763）](type-choices.ja.md)と合わせて、[配列の検索（#671）](https://github.com/Cerune-Lang/Cerune/issues/671)で試せます。
+
+- [荷物の重さ](../../examples/parcel_types.ceru)では `type Mass = i64;` と書き、`Predicate<Mass>` で 500 g を超えるか調べます。ループで数えた 3 個と、`filter` が返す `[550, 700, 550]` の長さが一致します。[同じ重さを使う例](../../examples/parcel_limits.ceru)では、`any` は最初の 550 g で `true`、`all` は先頭の 500 g で `false` を返します。
+- [名前順に並べた関数の一覧](../../examples/symbol_lookup.ceru)では `Line` がソースの行番号です。`ordered::equal_range_by` が `size` に返す `(3, 5)` は、配列の添字 3 から 5 の手前までを表します。その 2 件の行番号は 3 と 10 です。
+
 ### 時刻表の行を選ぶ二つの書き方
 
-[構文プロファイル](syntax-profile.ja.md)で `let` の表記を選んだ後も、ループに判定を書く方法と、関数を渡す方法を一つのプログラムで使えます。どの生成先でも、型・評価順・値の受け渡しは[言語仕様](../reference/language.ja.md)に従います。
+[構文プロファイル](syntax-profile.ja.md)で宣言、ブロック、条件の書き方を選んだ後も、ループに判定を書く方法と、関数を渡す方法を一つのプログラムで使えます。どの生成先でも、型・評価順・値の受け渡しは[言語仕様](../reference/language.ja.md)に従います。
 
 v0.13.0 の[時刻表](../../examples/matching_rows.ceru)では、検索語の「港」を取り込んだ `fn(string) -> bool` を [`positions_if<T>`](../../src/standard/collections_select.ceru) に渡します。借りた行の要素型と関数の引数型から `T` は `string` に決まります。判定関数は先頭から各行を値で 1 回ずつ受け取ります。
 

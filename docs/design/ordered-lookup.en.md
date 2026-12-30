@@ -1,6 +1,10 @@
-# Find all deliveries in the same minute
+# Find a range of matching keys by binary search
 
 [日本語](ordered-lookup.ja.md) · [Standard library](standard-library.en.md)
+
+Use `equal_range` to find an integer in a sorted array. Use `equal_range_by` to compare items such as records with a lookup key. Both functions belong to `std:collections::ordered`.
+
+## Find all deliveries in the same minute
 
 The [delivery example](../../examples/ordered_lookup.ceru) records each arrival minute and weight at the same index in two arrays. Both lengths use the constant `COUNT`. The goal is to total the weight of the deliveries in minute 10.
 
@@ -51,4 +55,52 @@ cerune run examples/lookup_field.ceru --array-heap-limit 0 --string-heap-limit 0
 
 Warehouse 11 has no records. Warehouse 12 received two items and shipped two. Both net totals are zero, so the example prints the row count too. For `未定` and the oversized number, it reports the byte positions in the request and continues with the next field.
 
-The [search tests](../../tests/modules/ordered_lookup.rs) check 308 slice and key combinations. The [stock tests](../../tests/modules/field_lookup.rs) reload saved IR and bytecode and check totals, failure locations and output before a stop.
+The [search tests](../../tests/modules/ordered_lookup.rs) check both functions on 308 slice and key combinations. The [stock tests](../../tests/modules/field_lookup.rs) reload saved IR and bytecode and check totals, failure locations and output before a stop.
+
+## Look up source lines by name
+
+The [name lookup example](../../examples/symbol_lookup.ceru) starts with the five entries from the [sorting example](../../examples/symbol_order.ceru) in name order. Each `Symbol` contains a name and a line number. The declaration `type Line = i64;` gives line numbers a readable type name. To look up `size`, supply just the name.
+
+In `equal_range_by<T, K>(borrow items: [T], key: K, compare: fn(T, K) -> i64) -> (i64, i64)`, `T` is the element type and `K` is the key type. Here `T` is `Symbol` and `K` is `string`. The function `by_name` reads the name from the record and calls [`compare` from `std:string::order`](../../src/standard/string_order.ceru) to compare UTF-8 bytes.
+
+```cerune
+fn by_name(symbol: Symbol, key: string) -> i64 {
+    return order::compare(symbol.name, key);
+}
+
+(first, end): = ordered::equal_range_by(borrow symbols, "size", fn by_name);
+print((first, end));
+for (symbol: Symbol in borrow symbols[first .. end]) {
+    print(symbol.line);
+}
+print(ordered::equal_range_by(borrow symbols, "remove", fn by_name));
+```
+
+```sh
+cerune run examples/symbol_lookup.ceru --array-heap-limit 0 --string-heap-limit 0 --call-depth-limit 3
+```
+
+```text
+(3, 5)
+3
+10
+(3, 3)
+```
+
+| Array indices | Name | Source lines | Comparison with `size` |
+| --- | --- | --- | --- |
+| 0, 1 | `add` | 7, 12 | Negative |
+| 2 | `append` | 11 | Negative |
+| 3, 4 | `size` | 3, 10 | Zero |
+
+Arrange the array so that comparisons against a given key return negative values, then zeros, then positive values. These mean that the item comes before, matches or comes after the key. Keep the ordering consistent throughout the search.
+
+For `size`, the first search visits indices 2, 4 and 3. Index 3 is the first with a nonnegative result. Starting there, the second search visits index 4. No result is positive, so the end index is 5, just past the last element. Both searches can compare the same item. A failure inside the comparator retains the location of the failing expression and the output so far.
+
+The name `remove` would go between `append` and `size`, so its range is `(3, 3)`. An empty slice gives `(0, 0)` with zero comparisons. As with `equal_range`, index 0 means the start of the borrowed slice.
+
+### What a sorted array can do
+
+If you sort the entries once and look them up many times, `first < end` answers the same membership question as a set. For a dictionary from names to source lines, borrowing `symbols[first .. end]` gives you every occurrence of the name in order. Inserting a new name in the middle requires shifting later entries to maintain the order.
+
+The two searches make O(log(n + 1)) comparisons in total. The search borrows the array and passes the current item and key by value for each comparison. In this example `equal_range_by` calls `by_name`, which calls `order::compare`, giving a call depth of 3. Passing a record by value also copies any dynamic arrays inside it. The [copy test](../../tests/modules/ordered_lookup.rs) uses two `i64` values in the row and one in the key. Both comparisons finish with 56 bytes of array storage, covering 24 for the originals, 8 for the key passed to the search and 24 for the comparator arguments.

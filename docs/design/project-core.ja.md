@@ -14,7 +14,7 @@ cerune project list --manifest examples/project/Cerune.toml
 | count-overflow | test | tests/overflow.ceru |
 | count-test | test | tests/count.ceru |
 
-指定したUTF-8のTOMLファイル1個を読みます。上限は65,536バイトです。ターゲットは名前順で表示します。末尾に `--json` を指定すると、`cerune-project-list-v1` 形式でプロジェクト、ソースルート、ターゲットを取得できます。エラーは標準エラーと終了コード1で伝えます。
+指定したUTF-8のTOMLファイル1個を読みます。上限は65,536バイトです。ターゲットは名前順で表示します。末尾に `--json` を指定すると、`cerune-project-list-v1` 形式でプロジェクト、ソースルート、ターゲットを取得できます。`Cerune.toml` に `[syntax]` があれば、`syntax` に表記の設定も表示されます。エラーは標準エラーと終了コード1で伝えます。
 
 ## カウンタを新規作成する
 
@@ -55,7 +55,7 @@ cerune project list --manifest Cerune.toml --json
 cerune project check --manifest Cerune.toml --allow-read .
 ```
 
-最初のコマンドで `syntax.let` と `syntax.infer` がどちらも `"required"` になっていることを確認します。v0.14.0 では、指定を省いた `syntax.blocks` も `"either"` と表示されます。次の検査では、2 行 5 列の `n` に `let` を付けるよう案内が出ます。`let n: = value + 1;` に直してもう一度検査すると、今度は 2 行 10 列の `:` の後に `infer` を付けるよう案内が出ます。
+最初のコマンドで `syntax.let` と `syntax.infer` がどちらも `"required"` になっていることを確認します。v0.14.0 開発版では、指定を省いた `syntax.blocks` と `syntax.conditions` にも既定値の `"either"` が表示されます。次の検査では、2 行 5 列の `n` に `let` を付けるよう案内が出ます。`let n: = value + 1;` に直してもう一度検査すると、今度は 2 行 10 列の `:` の後に `infer` を付けるよう案内が出ます。
 
 最初に整形案を表示し、`let n: infer = value + 1;` を確認してから `--write` で保存します。`--check` が成功したら、最後のコマンドで `5` が表示されます。
 
@@ -66,7 +66,7 @@ cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --chec
 cerune project run count --manifest Cerune.toml --allow-read .
 ```
 
-`let` と `infer` には `"required"`（付ける）、`"forbidden"`（省く）、`"optional"`（どちらも受け付け、整形では元の表記を保つ）を指定できます。既定値はどちらも `"optional"` です。`[syntax]` 全体を省くと、三つの設定すべてに既定値が適用され、`project list --json` の出力では `syntax` が省略されます。
+`let` と `infer` には `"required"`（付ける）、`"forbidden"`（省く）、`"optional"`（どちらも受け付け、整形では元の表記を保つ）を指定できます。既定値はどちらも `"optional"` です。`[syntax]` 全体を省くと、4 項目すべてに既定値が適用され、`project list --json` の出力では `syntax` が省略されます。
 
 設定を変えると、桁あふれを起こす式 `value + 1` の位置も変わります。次の列番号は行頭に空白を四つ置いた場合です。
 
@@ -81,7 +81,7 @@ cerune project run count --manifest Cerune.toml --allow-read .
 
 ## カウンタの関数を字下げで書く
 
-v0.14.0 では、関数や繰り返しの本体に[波括弧と字下げのどちらを使うか](syntax-profile.ja.md#波括弧と字下げを選ぶ)も選べます。先ほどの `Cerune.toml` の `[syntax]` に `blocks` の行を足します。
+v0.14.0 開発版では、関数や繰り返しの本体に[波括弧と字下げのどちらを使うか](syntax-profile.ja.md#波括弧と字下げを選ぶ)も選べます。先ほどの `Cerune.toml` の `[syntax]` に `blocks` の行を足します。
 
 ```toml
 [syntax]
@@ -118,6 +118,19 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 `project check` では三つのターゲットがすべて `OK` になり、`project run` は `5` を表示します。`src/main.ceru` の `fn` と `if` の本体は字下げになり、`match` とその各分岐には波括弧が残ります。今回は `value + 1` の先頭が 2 行 20 列に残るので、先ほど直した `next-overflow` も通ります。
 
 `blocks = "braces"` に変えて同じ 4 ファイルを整形すると波括弧に戻せます。`"either"` では各ブロックの書き方を保ちます。[エディタでの整形と診断](formatting.ja.md#プロジェクトでの表記の検査)にもこの設定を使います。依存先にあるコードの表記は、そのパッケージの `Cerune.toml` を指定して検査します。
+
+### カウンタの条件に丸括弧を付ける
+
+字下げにしたカウンタで試します。`Cerune.toml` の `blocks = "indent"` の下に `conditions = "parenthesized"` を足します。[条件全体を囲む丸括弧](syntax-profile.ja.md#条件全体を丸括弧で囲むか選ぶ)を付ける場所を調べて、整形案を表示します。
+
+```sh
+cerune project check --manifest Cerune.toml --allow-read .
+cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read .
+```
+
+診断が指すのは `src/main.ceru` の 7 行 8 列、`env::arg_count()` の先頭です。呼び出しの `()` は引数を書く場所です。整形案では比較式全体を囲み、7 行目は `if (env::arg_count() == 0):`、10 行目は `if (env::arg_count() == 1):` になります。
+
+`project fmt` に `--write` を付けて保存し、もう一度 `project check` を実行します。`project run count` の出力は `5` です。`conditions = "bare"` に変えて整形すると `if env::arg_count() == 0:` に戻ります。`"either"` では条件ごとの表記を保ちます。`project lsp` で試すときは、設定を変えた後にサーバーを再起動します。
 
 ## 既存のアプリを登録する
 

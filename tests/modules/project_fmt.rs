@@ -14,31 +14,41 @@ fn all_project_syntax_profiles_preserve_call_order() {
 fn main() -> void:
     let a: = record(1);
     b: infer = (a + 1).record();
-    print(a + b);"#;
+    if a < b && (a.record() == 1):
+        print(if (b > a) { a + b } else { 0 });"#;
     let w = project();
     let base = include_str!("../../examples/project/Cerune.toml");
     let words = ["optional", "required", "forbidden"];
     for prefix in words {
         for infer in words {
             for blocks in ["either", "braces", "indent"] {
-                let rules =
-                    format!("[syntax]\nlet = '{prefix}'\ninfer = '{infer}'\nblocks = '{blocks}'\n");
-                let path = w.put("Cerune.toml", &format!("{base}\n{rules}"));
-                let list = read_targets(&path).unwrap();
-                let style = list.syntax.unwrap().format_style();
-                let text = format_with_style(SOURCE, style).unwrap();
-                assert_eq!(format_with_style(&text, style).unwrap(), text, "{rules}");
-                assert_eq!(text.contains("let a:"), prefix != "forbidden", "{rules}");
-                assert_eq!(text.contains("let b:"), prefix == "required", "{rules}");
-                assert_eq!(text.contains("a: infer"), infer == "required", "{rules}");
-                assert_eq!(text.contains("b: infer"), infer != "forbidden", "{rules}");
-                assert_eq!(text.contains("-> i64:"), blocks == "indent", "{rules}");
-                assert_eq!(text.contains("-> void:"), blocks != "braces", "{rules}");
+                for conditions in ["either", "parenthesized", "bare"] {
+                    let rules = format!(
+                        "[syntax]\nlet = '{prefix}'\ninfer = '{infer}'\nblocks = '{blocks}'\nconditions = '{conditions}'\n"
+                    );
+                    let path = w.put("Cerune.toml", &format!("{base}\n{rules}"));
+                    let list = read_targets(&path).unwrap();
+                    let style = list.syntax.unwrap().format_style();
+                    let text = format_with_style(SOURCE, style).unwrap();
+                    assert_eq!(format_with_style(&text, style).unwrap(), text, "{rules}");
+                    assert_eq!(text.contains("let a:"), prefix != "forbidden", "{rules}");
+                    assert_eq!(text.contains("let b:"), prefix == "required", "{rules}");
+                    assert_eq!(text.contains("a: infer"), infer == "required", "{rules}");
+                    assert_eq!(text.contains("b: infer"), infer != "forbidden", "{rules}");
+                    assert_eq!(text.contains("-> i64:"), blocks == "indent", "{rules}");
+                    assert_eq!(text.contains("-> void:"), blocks != "braces", "{rules}");
+                    assert_eq!(
+                        text.contains("if (a < b"),
+                        conditions == "parenthesized",
+                        "{rules}"
+                    );
+                    assert_eq!(text.contains("if (b > a)"), conditions != "bare", "{rules}");
 
-                w.put("src/main.ceru", &text);
-                let app = list.load_application(&path, &w.0, "count").unwrap();
-                let output = ir_executor::run(&app.to_ir().unwrap()).unwrap();
-                assert_eq!(output, "1\n2\n3\n", "{rules}");
+                    w.put("src/main.ceru", &text);
+                    let app = list.load_application(&path, &w.0, "count").unwrap();
+                    let output = ir_executor::run(&app.to_ir().unwrap()).unwrap();
+                    assert_eq!(output, "1\n2\n1\n3\n", "{rules}");
+                }
             }
         }
     }

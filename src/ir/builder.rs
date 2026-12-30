@@ -96,7 +96,8 @@ fn build_with_model(
         .iter()
         .filter_map(|item| match item {
             ast::Item::FunctionDefinition(function) => Some(builder.build_function(function)),
-            ast::Item::TypeDefinition(_)
+            ast::Item::TypeAlias(_)
+            | ast::Item::TypeDefinition(_)
             | ast::Item::Statement(_)
             | ast::Item::ConstantDefinition(_) => None,
         })

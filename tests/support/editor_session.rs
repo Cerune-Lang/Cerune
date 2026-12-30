@@ -163,6 +163,59 @@ fn revisions_diagnostics_and_edits_use_the_current_utf16_positions() {
 }
 
 #[test]
+fn document_symbols_show_declared_types_and_functions_in_source_order() {
+    let uri = "untitled:荷物";
+    let text = concat!(
+        "import \"std:option\" as opt;\r\n",
+        "fn first() -> i64 { return 1; }\r\n",
+        "type Parcel { grams: i64 } enum State { Ready, Done }\r\n",
+        "pub type /* 青🌙 */ Batch<T> = [T];\r\n",
+        "callback: = fn []() -> i64 { return 0; };\r\n",
+        "fn last() -> void {}\r\n",
+    );
+    let symbol = |name: &str, kind: u32, line: u32, start: u32, end: u32| {
+        json!({
+            "name": name, "kind": kind,
+            "location": {"uri": uri, "range": {
+                "start": {"line": line, "character": start},
+                "end": {"line": line, "character": end}
+            }}
+        })
+    };
+    for (capabilities, record_kind) in [
+        (json!({}), 5),
+        (
+            json!({"textDocument":{"documentSymbol":{"symbolKind":{"valueSet":[5,10,11,12]}}}}),
+            5,
+        ),
+        (
+            json!({"textDocument":{"documentSymbol":{"symbolKind":{"valueSet":[5,10,11,12,23]}}}}),
+            23,
+        ),
+    ] {
+        let replies = session(vec![
+            json!({"id":1,"method":"initialize","params":{"capabilities":capabilities}}),
+            json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":text}}}),
+            json!({"id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":uri}}}),
+            json!({"id":3,"method":"shutdown"}),
+            json!({"method":"exit"}),
+        ]);
+        assert_eq!(replies[1]["params"]["diagnostics"], json!([]));
+        // The exact list excludes imported and generated names. The moon uses two UTF-16 units.
+        assert_eq!(
+            replies[2]["result"],
+            json!([
+                symbol("first", 12, 1, 3, 8),
+                symbol("Parcel", record_kind, 2, 5, 11),
+                symbol("State", 10, 2, 32, 37),
+                symbol("Batch", 11, 3, 19, 24),
+                symbol("last", 12, 5, 3, 7),
+            ])
+        );
+    }
+}
+
+#[test]
 fn an_editor_uri_never_selects_a_file_or_runs_a_program() {
     let uri = "file:///examples/modules/total.ceru";
     let out = session(vec![
