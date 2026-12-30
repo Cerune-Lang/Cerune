@@ -1271,7 +1271,19 @@ Here `attempt` borrows the existing array and evaluates the index once. The [loa
 
 The compiler can save `attempt` expressions that convert `f32` or `f64` values to integers. In the [conversion tests](../../src/ir/image/tests/runtime_attempt/float.rs), `convert<u8>(42.5)` produces `conversion-inexact`, `round<u8>(255.5)` produces `conversion-out-of-range` and `saturating_round<u8>(255.5)` yields `255`. Both readers check the bounds for the input type and the rounding mode.
 
-Swap `ir` and `vm` in the commands to try each supported example on both routes. Use Cerune v0.13.0 to read IR 71 and VM 64. It also reads the [symbol table example with `invoke`](../../examples/symbol_order.ceru) saved in IR 70 and VM 63.
+#### Which values keep their precision?
+
+The v0.14.0 development build can save and replay the entire [floating-point example](../../examples/runtime_float.ceru). After reporting these three results, the caller prints `continued`.
+
+| Expression passed to `attempt` | Result | Reason |
+| --- | --- | --- |
+| `f32(0.5)` | `0.5` | One half has an exact binary representation. |
+| `f32(0.0 / 0.0)` | `conversion-nan` | The check detects NaN before changing the width. |
+| `f32(16777217)` | `conversion-inexact` | In this range, adjacent `f32` integers are two apart, from 16777216 to 16777218. |
+
+Both readers check that the conversion uses the tested operand. They also check the constants for each type, the order of the checks, the failure reason and its source location. The last three calls require a development reader.
+
+Swap `ir` and `vm` in the commands to try each supported example on both routes. Both builds use IR 71 and VM 64. The development build also reads the six preceding examples saved by v0.13.0. It also reads the [symbol table example with `invoke`](../../examples/symbol_order.ceru) saved in IR 70 and VM 63.
 
 #### Checks still needed for saved programs
 
@@ -1281,7 +1293,6 @@ Use `cerune run` to try the following examples in full from source. The next ste
 | --- | --- | --- |
 | 1 | [Read a borrowed range](../../examples/runtime_slice.ceru) | The first element of `values[1 .. 3]` is `20`. Index `2` within that view gives `array-index-out-of-bounds`. The range `1 .. 5` exceeds the original array and gives `array-range-out-of-bounds`. Each check names the original expression. The last read from the original array yields `40`. |
 | 2 | [Assign through an index](../../examples/runtime_assignment.ceru) | Check the row before evaluating the column, then evaluate the right side only if both indices are valid. A bad row prints nothing before the error. A bad column prints `column`. Division by zero follows `column` and `value`. The successful write uses the checked indices and yields `8`. |
-| In parallel | [Floating-point conversions](../../examples/runtime_float.ceru) | The last three calls convert to `f32`. Verify the checks for each input type and precision. The last four lines should be `0.5`, `conversion-nan`, `conversion-inexact` and `continued`. |
 
 Compare output, stop locations, branches and call order before and after saving each example. For arrays, reuse the inputs from the [source execution tests](../../tests/dynamic_arrays.rs) and check that both readers reject edits to the indices or the order of the checks before execution.
 

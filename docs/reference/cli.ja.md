@@ -300,7 +300,7 @@ v0.13.0 では、`std:runtime` の `attempt` で整数の二項演算、単項�
 
 上のコマンドの `symbol_order` をすべて `runtime_capture` に替えて、[除算の例](../../examples/runtime_capture.ceru)を実行してみましょう。どちらの形式でも `4`、`division-by-zero`、`continued` を 1 行ずつ表示します。`cerune inspect-image vm runtime_capture.vm.json` で確認すると、`format_version` は `64` です。
 
-[整数変換の例](../../examples/runtime_conversion.ceru)では `convert<u8>(value)` が `0` と `255` を受け取り、`-1` と `256` で範囲外を返します。`attempt` 内で[配列の要素を読む処理](../../examples/runtime_index.ceru)や[浮動小数点数から整数への変換](../design/owned-routes.ja.md#浮動小数点数から整数へ変換する)も保存できます。[範囲を借りる例](../../examples/runtime_slice.ceru)、[添字への代入](../../examples/runtime_assignment.ceru)、[`f32` への変換を含む例](../../examples/runtime_float.ceru)は `cerune run` でソースから実行してください。
+[整数変換の例](../../examples/runtime_conversion.ceru)では `convert<u8>(value)` が `0` と `255` を受け取り、`-1` と `256` で範囲外を返します。`attempt` 内で[配列の要素を読む処理](../../examples/runtime_index.ceru)や[浮動小数点数から整数への変換](../design/owned-routes.ja.md#浮動小数点数から整数へ変換する)も保存できます。v0.14.0 開発版では、[`f32` への変換を含む例](../design/owned-routes.ja.md#精度を保てる数だけを変換する)を最後まで保存して実行できます。[範囲を借りる例](../../examples/runtime_slice.ceru)と[添字への代入](../../examples/runtime_assignment.ceru)は `cerune run` でソースから実行してください。
 
 `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json` で送信長の例を保存します。`cerune inspect-image vm packet.vm.json` を実行すると、`format_version` の行に `58` と表示されます。
 

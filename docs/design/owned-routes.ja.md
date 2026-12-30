@@ -1271,7 +1271,19 @@ cerune run-image vm conditions.vm.json --trace conditions.jsonl
 
 コンパイラは `attempt` 内で `f32` や `f64` から整数へ変換する処理を保存できます。[変換の試験](../../src/ir/image/tests/runtime_attempt/float.rs)では、`convert<u8>(42.5)` は `conversion-inexact`、`round<u8>(255.5)` は `conversion-out-of-range`、`saturating_round<u8>(255.5)` は `255` を返します。読込み時に、入力の型に合う上下限と丸め方も照合します。
 
-保存できる例はコマンドの `ir` と `vm` を入れ替えて試せます。読込みには IR 71・VM 64 に対応する v0.13.0 を使ってください。従来の IR 70・VM 63 で保存した [`invoke` を使うシンボル表](../../examples/symbol_order.ceru)も読み込めます。
+#### 精度を保てる数だけを変換する
+
+v0.14.0 開発版では[浮動小数点数の例](../../examples/runtime_float.ceru)を最後まで保存して実行できます。次の三つの結果を受け取った後、呼出し側は `continued` を表示します。
+
+| `attempt` に渡す式 | 結果 | 理由 |
+| --- | --- | --- |
+| `f32(0.5)` | `0.5` | 2 分の 1 は 2 進数で正確に書けます。 |
+| `f32(0.0 / 0.0)` | `conversion-nan` | 幅を変える前に NaN を検出します。 |
+| `f32(16777217)` | `conversion-inexact` | この付近で `f32` が表せる整数は 16777216、16777218 と 2 ずつ増えます。 |
+
+読込み時には、変換の対象と検査した値、型ごとの定数、検査を通る順序、停止理由と式の位置を照合します。この例の後半には開発版の読込み処理が必要です。
+
+保存できる例はコマンドの `ir` と `vm` を入れ替えて試せます。IR 71・VM 64 を使います。v0.13.0 で保存した上記の 6 例も開発版で読み込めます。従来の IR 70・VM 63 で保存した [`invoke` を使うシンボル表](../../examples/symbol_order.ceru)も読み込めます。
 
 #### 保存に向けて残る検査
 
@@ -1281,7 +1293,6 @@ cerune run-image vm conditions.vm.json --trace conditions.jsonl
 | --- | --- | --- |
 | 1 | [範囲を借りて読む](../../examples/runtime_slice.ceru) | `values[1 .. 3]` の先頭は `20`。借用範囲内の添字 `2` は `array-index-out-of-bounds`、元の配列を超える範囲 `1 .. 5` は `array-range-out-of-bounds` になる。各検査は元の式を指し、最後に元の配列から `40` を読める。 |
 | 2 | [添字を指定して代入する](../../examples/runtime_assignment.ceru) | 行を調べてから列を求め、両方が有効なら右辺を評価する。行が範囲外ならすぐに停止理由が表示される。列が範囲外ならその前に `column`、ゼロ除算なら `column` と `value` が表示される。検査した位置に書き込み、成功時は `8` を得る。 |
-| 並行して確認 | [浮動小数点数の変換](../../examples/runtime_float.ceru) | 後半は `f32` に変換する。入力の型と精度に応じた検査を照合し、`0.5`、`conversion-nan`、`conversion-inexact`、`continued` の順に表示する。 |
 
 各例で通常実行と保存後の出力、停止位置、分岐、呼出し順を比べます。配列の例では[通常実行の試験](../../tests/dynamic_arrays.rs)と同じ入力を使い、検査する添字や順序を書き換えたデータを読込み時に拒否できるかも確かめます。
 
