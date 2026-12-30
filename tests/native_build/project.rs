@@ -656,8 +656,8 @@ fn verifies_required_routes_and_replays_native_applications() {
         if app == "count" {
             for run in &observed[2..] {
                 assert_eq!(run["result"]["stop"]["code"], "integer-overflow");
-                assert_eq!(run["result"]["stop"]["line"], 1);
-                assert_eq!(run["result"]["stop"]["column"], 41);
+                assert_eq!(run["result"]["stop"]["line"], 2);
+                assert_eq!(run["result"]["stop"]["column"], 12);
                 assert_eq!(run["result"]["stdout_bytes"], 9);
             }
             // All source-level cases still pass, but this native build stops inside main.

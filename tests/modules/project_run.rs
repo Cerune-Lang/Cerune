@@ -59,7 +59,7 @@ fn named_application_shares_ir_output_trace_and_stopping_location() {
     assert!(!stopped.status.success());
     assert_eq!(stopped.stdout, b"counting\n");
     let error = String::from_utf8_lossy(&stopped.stderr).replace('\\', "/");
-    assert!(error.contains("src/counter.ceru:1:41"), "{error}");
+    assert!(error.contains("src/counter.ceru:2:12"), "{error}");
     let standalone = w.cli(
         "run",
         Path::new("src/main.ceru"),

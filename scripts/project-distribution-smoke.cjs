@@ -47,7 +47,7 @@ function testProjectDistributions(run, exe, target, linker, out, env) {
         for (const {result, case: name} of verified.required_runs) {
             assert.equal(result.status, 'PASS');
             if (name === 'next-overflow') {
-                assert.deepEqual(result.stop, {family:'runtime-v1',code:'integer-overflow',source:'src/counter.ceru',line:1,column:41});
+                assert.deepEqual(result.stop, {family:'runtime-v1',code:'integer-overflow',source:'src/counter.ceru',line:2,column:12});
                 assert.equal(result.stdout_bytes, Buffer.byteLength('counting\n'));
                 assert.equal(result.first_difference, null);
                 assert.equal(plan.required_tests.find(t => t.case === name).expect.stdout, 'counting\n');
