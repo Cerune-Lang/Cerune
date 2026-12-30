@@ -35,7 +35,8 @@ jobs:
       - name: Documentation links and translation pairs
         run: |
           node scripts/check-docs.cjs
-          node --test scripts/test-cargo-cache.cjs
+          node scripts/observation-snapshots.cjs check
+          node --test scripts/test-cargo-cache.cjs scripts/observation-snapshots.test.cjs
           node scripts/check-ci-windows-coverage.cjs
           node scripts/check-ci-linux-coverage.cjs
           node scripts/check-ci-macos-coverage.cjs
@@ -203,6 +204,11 @@ jobs:
           ulimit -c 0
           set -o pipefail
           timeout --kill-after=10s 20m cargo test ${{ matrix.tests }} 2>&1 | tee "target/linux-${{ matrix.suite }}.log"
+          if [[ "${{ matrix.suite }}" == "cross-runtime" && "$GITHUB_EVENT_NAME" =~ ^(schedule|workflow_dispatch)$ ]]; then
+            CERUNE_TEST_ARRAY_SEED="$GITHUB_RUN_NUMBER" timeout --kill-after=10s 120s \
+              cargo test --locked --test dynamic_arrays properties::seeded_copy_updates -- --ignored --exact --nocapture \
+              2>&1 | tee -a "target/linux-${{ matrix.suite }}.log"
+          fi
         env:
           CERUNE_TEST_COUNTER_RECEIPT: target/counter-distribution.json
           CERUNE_TEST_TRACE: "1"
