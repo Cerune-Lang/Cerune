@@ -1,16 +1,41 @@
-# Optional let and formatting
+# Changing block and declaration styles
 
 [日本語](README.md)
 
-[bindings.ceru](bindings.ceru) uses `let` for ordinary declarations, for initializers and array iteration. Types, `mut`, evaluation order, short circuiting and array-copy semantics are unchanged. The colon remains required.
+Use the v0.14.0 `cerune` command from the repository root. For examples that save formatted files, create the `target` directory if needed and choose a new filename for `-o`.
 
-Run from the repository root.
+## Convert indentation to braces
+
+[blocks.ceru](blocks.ceru) checks buses with 0, 2 and 5 seats available and returns the index of the first bus that fits the entire group. It uses indentation for the bodies of the `bus` function, `for`, `while`, `if` and `else`.
 
 ```sh
-cargo run --quiet -- run examples/formatting/bindings.ceru
-cargo run --quiet -- fmt examples/formatting/bindings.ceru --let hide -o target/bindings.ceru
-cargo run --quiet -- run target/bindings.ceru
-cargo run --quiet -- fmt target/bindings.ceru --let hide --check
+cerune run examples/formatting/blocks.ceru
+cerune fmt examples/formatting/blocks.ceru --blocks braces -o target/buses.ceru
+cerune run target/buses.ceru
+cerune fmt target/buses.ceru --blocks braces --check
+cerune fmt target/buses.ceru --blocks indent
+```
+
+One person can take the bus at index 1. Groups of three and five can take the bus at index 2. A group of seven has to wait. Both files print the following lines.
+
+```text
+1
+2
+2
+wait
+```
+
+The `--check` command exits with code 0. The last command previews conversion back to indentation. In `for (index:, free: in borrow seats):`, the two colons inside the parentheses belong to declarations. The final colon starts the body. See [which bodies can use braces or indentation](../../docs/design/syntax-profile.en.md#choosing-braces-or-indentation).
+
+## Omit let in declarations
+
+[bindings.ceru](bindings.ceru) uses `let` in variable declarations, `for` initializers and array iteration. Omitting the leading `let` keeps the colon and the `mut` keyword that allows updates.
+
+```sh
+cerune run examples/formatting/bindings.ceru
+cerune fmt examples/formatting/bindings.ceru --let hide -o target/bindings.ceru
+cerune run target/bindings.ceru
+cerune fmt target/bindings.ceru --let hide --check
 ```
 
 Both executions produce the same output.
@@ -26,31 +51,34 @@ false
 
 | Selection | Behavior |
 | --- | --- |
-| `--let preserve` (default) | Keep original prefix choices |
-| `--let show` / `hide` | Add/remove declaration prefixes; keep identifiers named let |
-| `--infer preserve` / `show` / `hide` | In development builds, keep, insert or omit the inference keyword while retaining type and variable names |
+| `--let preserve` (default) | Keep the original choice for each declaration |
+| `--let show` / `hide` | Add or omit a leading `let` while keeping identifiers named `let` |
+| `--infer preserve` / `show` / `hide` | Keep, insert or omit the inference keyword |
+| `--blocks preserve` / `braces` / `indent` | Keep each block’s spelling, use braces throughout or use indentation throughout where supported |
 | No destination | Print formatted text to stdout |
-| `--check` | Exit 1 when changes are needed; do not modify files |
-| `--write` / `-o <file>` | Replace input/save to another file; mutually exclusive |
+| `--check` | Exit 0 for a formatted file or 1 when changes are needed. The file stays intact |
+| `--write` / `-o <file>` | Update the input or save under a specified name |
 
-Comments and literals are retained. Formatting does not load imports or execute code. Compiling the result gives locations corresponding to the formatted source. See the [contract and limits](../../docs/design/formatting.en.md).
+The formatter reads the input file’s syntax and preserves comment and string contents. Compiling the formatted file gives diagnostics at positions in that file. See [comment placement and saving](../../docs/design/formatting.en.md).
 
-## Omitting infer
+## Preserve comments
 
 [comments.ceru](comments.ceru) shares cards among players. Formatting preserves both the nested explanation and the inline note before the divisor. The program prints `4` and the literal string `/* text */`.
 
 ```sh
-cargo run --quiet -- fmt examples/formatting/comments.ceru
-cargo run --quiet -- run examples/formatting/comments.ceru
+cerune fmt examples/formatting/comments.ceru
+cerune run examples/formatting/comments.ceru
 ```
 
-[infer.ceru](infer.ceru) uses `value: = expression;` in ordinary declarations and `for` initializers. With the development compiler, `for (let i:, let mut value: in saved)` gives `i` type `i64` and `value` type `u8` in this example. Adding one to each copy leaves the original `4` for the next loop over `borrow saved[1..2]`. The example also exercises `u64`, floats, strings and short-circuit evaluation.
+## Omitting infer
+
+[infer.ceru](infer.ceru) uses `value: = expression;` in ordinary declarations and `for` initializers. `for (let i:, let mut value: in saved)` gives `i` type `i64` and `value` type `u8` in this example. Adding one to each copy leaves the original `4` for the next loop over `borrow saved[1..2]`. The example also exercises `u64`, floats, strings and short-circuit evaluation.
 
 ```sh
-cargo run --quiet -- run examples/formatting/infer.ceru
-cargo run --quiet -- fmt examples/formatting/infer.ceru --let show --infer show -o target/infer.ceru
-cargo run --quiet -- run target/infer.ceru
-cargo run --quiet -- emit-ir target/infer.ceru
+cerune run examples/formatting/infer.ceru
+cerune fmt examples/formatting/infer.ceru --let show --infer show -o target/infer.ceru
+cerune run target/infer.ceru
+cerune emit-ir target/infer.ceru
 ```
 
 Both executions produce the following output. IR displays the same resolved types as explicit inference.

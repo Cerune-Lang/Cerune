@@ -35,6 +35,18 @@ fn add(left: i64, right: i64) -> i64 {
 
 明示的な`main`は`fn main() -> void`だけを認めます。トップレベル実行文があるプログラムではcompilerがentry pointを生成するため、両方は同時に使えません。
 
+## 最初の引数をドットの前に置く
+
+[点を動かす例](../../examples/point_path.ceru)では、`start.move_right(5).climb(2)` と `climb(move_right(start, 5), 2)` で同じ点 `(15, 22)` を得ます。どちらの書き方でも、通常の関数と同じ規則で `move_right` と `climb` を名前から探します。
+
+| 書き方 | 評価する順序 |
+| --- | --- |
+| `report(1).delta(report(4))` | `report(1)` を一度呼び、次に `report(4)` を呼び、両方の戻り値を `delta` に渡す |
+| `items[3].add(later())` | 先に添字を検査する。範囲外なら `items[3]` の位置で停止し、そこまでの出力が残る |
+| `defer item.count.show();` | 現在の `item.count` を記録し、スコープを抜けるときに `show` に渡す |
+
+借用を渡すときは `head(borrow values)`、フィールドに入れた関数を呼ぶときは `invoke(item.action, n)` と書きます。Rust から `parser::parse_module_with_syntax` を使うと、`SourceSyntax.receiver_calls` の `call`、`receiver`、`name` で呼出し全体、最初の引数、関数名の位置を追えます。[評価順と停止位置のテスト](../../tests/modules/receiver_calls.rs)でも確認できます。
+
 ## 関数をまたぐ値
 
 scalar、名前付きproduct type、固定長配列は、すべて値として関数をまたぎます。
@@ -68,7 +80,7 @@ print(moved.x);    // 7
 
 VMエラーは、関数番号とその関数内の命令番号を保持します。命令の出自からソースのSpanへ戻れるため、関数内の実行時エラーもentry pointの命令と混同しません。
 
-## Backendの境界
+## 各実行経路での値の受け渡し
 
 以下では、複数の値をまとめたproduct typeと固定長配列を「集約値」と呼びます。
 
@@ -103,7 +115,7 @@ registerとstackの基本規則は[Microsoft x64 calling convention](https://lea
 
 通常の関数は、自分自身を呼ぶ直接再帰も、複数の関数が互いを呼び合う相互再帰も使えます。v0.13.0 の `const fn` では、定数や関数を経由して元の宣言へ戻ると、コンパイラが循環を報告します。実行時には呼び出しごとに作業領域と値を確保し、各実行経路で関数の呼び出しの深さを検査します。CLI の上限は既定で 128 段、設定範囲は 1〜128 段です。各関数が使うスタックやメモリの量によっては、上限に達する前に空き容量を使い切ることがあります。[再帰と呼び出しの深さ](recursion.ja.md)も参照してください。
 
-## セキュリティ境界
+## 呼出しの記録から読み取れる情報と外部関数の権限
 
 `FunctionId`、`BindingId`、命令番号は、一回のcompile結果の関係を読むための識別子です。関数を差し替えるhandle、実行中のframeを変更する参照、compiler内部へ書き戻す権限ではありません。
 

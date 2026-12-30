@@ -27,11 +27,11 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 Choose a new directory under an existing parent. The CLI writes `src`, `tests`, and the manifests `Cerune.toml`, `Cerune.test.toml` and `Cerune.release.toml` from its bundled counter example. The directory can have any valid name. The template names the project `counter` and the application `count`. An existing file or directory produces an error before any write. The example prints `-1`, and all three test cases pass.
 
-Version 0.13.0 creates formatted sources. Running `cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --check` on the newly created file returns exit code 0. The addition checked by `next-overflow` is at line 2, column 12 of `src/counter.ceru`. The [template from v0.11.0 and v0.12.0](../../tests/fixtures/project-v0.11.0/src/counter.ceru) places it at line 1, column 41. Keep the source files and `Cerune.test.toml` together in existing projects.
+Since v0.13.0, the template has included formatted sources. Running `cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --check` on the newly created file returns exit code 0. The addition checked by `next-overflow` is at line 2, column 12 of `src/counter.ceru`. The [template from v0.11.0 and v0.12.0](../../tests/fixtures/project-v0.11.0/src/counter.ceru) places it at line 1, column 41. Keep the source files and `Cerune.test.toml` together in existing projects.
 
 ## Choose a let spelling for a project
 
-With Cerune v0.13.0 you can choose whether declarations start with `let` and whether to write `infer` for inferred types. Append this [Syntax Profile](syntax-profile.en.md) to the `Cerune.toml` created above to require both words.
+Since Cerune v0.13.0, projects can choose whether declarations start with `let` and whether to write `infer` for inferred types. Append this [Syntax Profile](syntax-profile.en.md) to the `Cerune.toml` created above to require both words.
 
 ```toml
 [syntax]
@@ -55,7 +55,7 @@ cerune project list --manifest Cerune.toml --json
 cerune project check --manifest Cerune.toml --allow-read .
 ```
 
-The first command should show `"required"` for both `syntax.let` and `syntax.infer`. The check points to `n` on line 2, column 5 and suggests adding `let`. If you change the line to `let n: = value + 1;` and repeat the check, it points to the colon on line 2, column 10 and suggests adding `infer`.
+The first command should show `"required"` for both `syntax.let` and `syntax.infer`. In v0.14.0, it also shows the default `"either"` for `syntax.blocks`. The check points to `n` on line 2, column 5 and suggests adding `let`. If you change the line to `let n: = value + 1;` and repeat the check, it points to the colon on line 2, column 10 and suggests adding `infer`.
 
 Preview the formatted source, look for `let n: infer = value + 1;` and save with `--write`. After `--check` succeeds, the last command prints `5`.
 
@@ -66,7 +66,7 @@ cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --chec
 cerune project run count --manifest Cerune.toml --allow-read .
 ```
 
-For each setting, choose `"required"` to include the word, `"forbidden"` to omit it or `"optional"` to accept both spellings and preserve the original during formatting. Omitted settings default to `"optional"`. Omitting the entire `[syntax]` table applies both defaults and omits `syntax` from the JSON returned by `project list`.
+For `let` and `infer`, choose `"required"` to include the word, `"forbidden"` to omit it or `"optional"` to accept both spellings and preserve the original during formatting. These two settings default to `"optional"`. Omitting the entire `[syntax]` table applies all three defaults and omits `syntax` from the JSON returned by `project list`.
 
 Changing these settings moves the addition `value + 1` that can overflow. The column numbers below assume four spaces of indentation.
 
@@ -79,7 +79,45 @@ Changing these settings moves the addition `value + 1` that can overflow. The co
 
 Run `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` to compare the actual position with line 2, column 12 expected by `next-overflow`. For this exercise, change the position in `stop` in `Cerune.test.toml` to `line = 2, column = 20` and run the tests again. HIR, MIR, SSA and the VM all print `counting` and report `integer-overflow` at the same addition.
 
-[Editor formatting and diagnostics](formatting.en.md#checking-project-spelling) also use this project's settings. To check spelling in a dependency, open the package with its own `Cerune.toml`.
+## Use indentation in the counter
+
+Cerune v0.14.0 also lets you [choose braces or indentation](syntax-profile.en.md#choosing-braces-or-indentation) for function and loop bodies. Add the `blocks` line to the existing `[syntax]` table in `Cerune.toml`.
+
+```toml
+[syntax]
+let = "required"
+infer = "required"
+blocks = "indent"
+```
+
+```sh
+cerune project check --manifest Cerune.toml --allow-read .
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read .
+```
+
+`project check` points to the `{` on line 6, column 19 of `src/main.ceru` and suggests indentation. The next command previews just the file you name. In the preview of `src/counter.ceru`, the return type is followed by a colon and the two lines in the function body are indented four spaces.
+
+```cerune
+pub fn next(value: i64) -> i64:
+    let n: infer = value + 1;
+    return n;
+```
+
+The application and both tests import `counter.ceru`. Save all four files by running `project fmt` with `--write` once for each one.
+
+```sh
+cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --write
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --write
+cerune project fmt tests/count.ceru --manifest Cerune.toml --allow-read . --write
+cerune project fmt tests/overflow.ceru --manifest Cerune.toml --allow-read . --write
+cerune project check --manifest Cerune.toml --allow-read .
+cerune project run count --manifest Cerune.toml --allow-read .
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
+```
+
+`project check` reports `OK` for all three targets and `project run` prints `5`. In `src/main.ceru`, the `fn` and `if` bodies use indentation while the `match` and its arms keep their braces. The addition `value + 1` still starts on line 2, column 20, so the updated `next-overflow` test passes.
+
+To return to braces, set `blocks = "braces"` and format the same four files. Choose `"either"` to preserve the spelling of each block. [Editor formatting and diagnostics](formatting.en.md#checking-project-spelling) also use the project setting. To check a dependency’s spelling, open it with its own `Cerune.toml`.
 
 ## Register an existing application
 

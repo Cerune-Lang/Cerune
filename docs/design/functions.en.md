@@ -35,6 +35,18 @@ fn add(left: i64, right: i64) -> i64 {
 
 An explicit main function must be `fn main() -> void`. A program with top-level executable statements receives a compiler-generated entrypoint, so the two forms cannot be combined.
 
+## Writing the first argument before a dot
+
+In [the point example](../../examples/point_path.ceru), `start.move_right(5).climb(2)` and `climb(move_right(start, 5), 2)` both produce `(15, 22)`. Both spellings look up the functions by name. The type of `start` does not select an implementation.
+
+| Source | Evaluation order |
+| --- | --- |
+| `report(1).delta(report(4))` | Call `report(1)` once, then `report(4)`, then pass both results to `delta`. |
+| `items[3].add(later())` | Check the index first. An out-of-range index stops at `items[3]` before `later()` runs, keeping all prior output. |
+| `defer item.count.show();` | Save the current value of `item.count` and pass it to `show` when the scope exits. |
+
+Use `head(borrow values)` for a borrowed argument and `invoke(item.action, n)` for a function held in a field. In Rust, `parser::parse_module_with_syntax` records the ranges of the whole call, the first argument and the function name in the `call`, `receiver` and `name` fields of each entry in `SourceSyntax.receiver_calls`. See the [evaluation order and failure tests](../../tests/modules/receiver_calls.rs).
+
 ## Values across function boundaries
 
 Scalars, named product types, and fixed arrays all cross function boundaries as values.
@@ -68,7 +80,7 @@ For programs with dynamic strings, the caller prepares each owned argument and t
 
 A VM error retains both the function number and its instruction number. Instruction provenance maps the failure back to a source span without confusing it with an entrypoint instruction.
 
-## Backend boundary
+## How each route passes values
 
 In this section, "aggregate value" means either a product value or a fixed array.
 
@@ -103,7 +115,7 @@ Finite stack/memory and external tool constraints still apply. This does not int
 
 Ordinary functions support direct and mutual recursion. For `const fn` declarations, the v0.13.0 compiler reports cycles through functions or constants. At runtime, each call has its own frame and owned values. Each execution route checks the depth of source function calls. The CLI defaults to 128 levels and accepts limits from 1 through 128. Depending on the storage each function needs, the program may run out of stack space or memory before it reaches that limit. See [recursion and call depth](recursion.en.md).
 
-## Security boundary
+## Call records and permissions for external functions
 
 `FunctionId`, `BindingId`, and instruction numbers identify relationships within one compilation result. They are not handles for replacing functions, references for modifying live frames, or authority to write back into compiler state.
 

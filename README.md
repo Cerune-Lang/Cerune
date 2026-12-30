@@ -132,7 +132,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 
 ## 実行と出力
 
-フロントエンドは `value: i64 = 42;` と `let value: i64 = 42;` を同じ変数宣言として読み取ります。宣言には `:` が必要で、`let` の表示は `fmt` で選べます。[ソース整形](docs/design/formatting.ja.md)
+フロントエンドは `value: i64 = 42;` と `let value: i64 = 42;` を同じ変数宣言として読み取ります。宣言には `:` を書きます。[ソース整形](docs/design/formatting.ja.md)では `let` と `infer` の表記を選べます。
 
 どちらの書き方でも `emit-ir` で宣言の型と初期値を確認できます。`run` はそのIRを直接実行し、各バックエンドは共通のIRからバイトコードやC、LLVM IRなどを生成します。
 
@@ -142,7 +142,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | `run-image ir` / `run-image vm` | 保存した命令の実行 | [元のソースと出力を比較](experiments/README.md) |
 | `build native` | 実行ファイル・生成過程・リンク記録 | Windows/Linux targetとClangパスを明示 |
 | `release native` | 配布ディレクトリ・依存条件・SHA-256 | 成功済みbuildを再生成せず梱包 |
-| `fmt` | ソース整形 | コメント保持、letの保持・表示・非表示、`--check`・明示保存 |
+| `fmt` | ソース整形 | コメントと表記の保持、`--check` で差を検査、`--write` で保存 |
 | `check` | 構文・型検査 | Ceruneソース（`.ceru`）を検証 |
 | `run` / `run-ir` | IR直接実行 | Ceruneソース（`.ceru`）を共通IRから実行 |
 | `run-mir` | MIR実行 | 制御フローへ変換して比較。`--ssa`でSSAを直接実行 |
@@ -213,6 +213,7 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | v0.13.0 | [タプルの分解](examples/tuple_bindings.ceru)と [`if` 式](examples/value_selection.ceru) | 商と末尾の数字を一度に受け取る。容量が 0 のときは割り算を省く |
 | v0.13.0 | [予約と後片付け](examples/scope_exit.ceru) | 2 件目の予約に失敗して `?` で戻るときも、`defer` で 1 件目を解放する |
 | v0.13.0 | [名前を探す](examples/lookup_binding.ceru) | 関数に検索条件を渡し、借りた範囲の中で最後に一致した位置と値を返す |
+| v0.14.0 開発版 | [字下げで書く](examples/formatting/blocks.ceru)・[点を動かす](examples/point_path.ceru)・[荷物を量る](examples/parcel_totals.ceru) | 波括弧と字下げ、関数呼出しとドット記法、ループと `map`・`fold` を比べる |
 
 ## サンプルと開発
 

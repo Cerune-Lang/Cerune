@@ -109,7 +109,7 @@ cerune doctor
 cerune lsp
 cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
-cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--check | --write | -o <file>]
+cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -356,14 +356,19 @@ cerune run-vm --source-stdin --diagnostic-format runtime-v1 < example.ceru
 | --- | --- |
 | `--let preserve` / `show` / `hide` | 宣言の接頭辞をそのまま残す／付ける／省く |
 | `--infer preserve` / `show` / `hide` | 型推論のキーワードをそのまま残す／付ける／省く。明記した型や変数名の `infer` はそのまま |
+| `--blocks preserve` / `braces` / `indent` | ブロックごとの書き方を保つ／波括弧にそろえる／空でない名前付き関数・条件分岐・ループの本体を `:` と字下げで書く。クロージャの本体には波括弧を使う |
 | `--check` | 整形済みなら終了0、差分があれば終了1。差分は空白と改行も含む |
 | `--write` / `-o <file>` | 入力を置換／指定先へ保存。出力方法は `--check` を含めて一つ選ぶ |
 
-既定は両方とも `preserve` です。例えば `cerune fmt file.ceru --let hide --infer show` は `let n: = 1;` を `n: infer = 1;` に整えます。読込み上限は 8 MiB です。構文・UTF-8・保存エラーも終了1です。
+3項目の既定はすべて `preserve` です。例えば `cerune fmt file.ceru --let hide --infer show` は `let n: = 1;` を `n: infer = 1;` に整えます。読込み上限は 8 MiB です。構文・UTF-8・保存エラーも終了1です。
+
+```sh
+cerune fmt examples/formatting/blocks.ceru --blocks braces
+```
 
 ### プロジェクトの設定で整える
 
-[構文プロファイル](../design/syntax-profile.ja.md)では、[`Cerune.toml` の `[syntax]`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) で `let` と `infer` を個別に選べます。`project list --manifest Cerune.toml --json` で設定した表の両方の値を確認できます。
+[構文プロファイル](../design/syntax-profile.ja.md)の設定は [`Cerune.toml` の `[syntax]`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) に書きます。`project list --manifest Cerune.toml --json` で確認できます。`blocks` の既定値 `"either"` は各ブロックの書き方を保ちます。`"braces"` と `"indent"` は、上の `--blocks` と同じ書き方にそろえます。`let` と `infer` は次の表からそれぞれ選びます。
 
 | 値 | `project check` | `project fmt` とエディタの整形 |
 | --- | --- | --- |

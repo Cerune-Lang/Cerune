@@ -27,11 +27,11 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 既存の親ディレクトリの下に、新しい名前を指定します。CLI に同梱したカウンタ例から `src`、`tests`、`Cerune.toml`、`Cerune.test.toml`、`Cerune.release.toml` を作成します。ディレクトリ名は自由で、ひな形のプロジェクト名は `counter`、アプリ名は `count` です。既存のファイルやディレクトリを指定すると、書込み前にエラーで終了します。上の例は `-1` を表示し、続くテストでは 3 ケースが通ります。
 
-v0.13.0 のひな形には整形済みのソースが入ります。`cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --check` を実行すると、作成直後のファイルは整形済みなので終了コードは 0 です。`next-overflow` が確認する加算は `src/counter.ceru` の 2 行 12 列にあります。v0.11.0 と v0.12.0 で作った[従来のひな形](../../tests/fixtures/project-v0.11.0/src/counter.ceru)は 1 行 41 列です。既存のプロジェクトでは、そのソースと `Cerune.test.toml` を一緒に使います。
+v0.13.0 以降のひな形には整形済みのソースが入ります。`cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --check` を実行すると、作成直後のファイルは整形済みなので終了コードは 0 です。`next-overflow` が確認する加算は `src/counter.ceru` の 2 行 12 列にあります。v0.11.0 と v0.12.0 で作った[従来のひな形](../../tests/fixtures/project-v0.11.0/src/counter.ceru)は 1 行 41 列です。既存のプロジェクトでは、そのソースと `Cerune.test.toml` を一緒に使います。
 
 ## プロジェクトで使う let の表記を選ぶ
 
-v0.13.0 では、宣言の先頭に `let` を付けるか、型を推論するときに `infer` と書くかを選べます。上で作った `Cerune.toml` の末尾に次の [構文プロファイル](syntax-profile.ja.md) を追加して、両方の語を必須にします。
+v0.13.0 から、宣言の先頭に `let` を付けるか、型を推論するときに `infer` と書くかを選べます。上で作った `Cerune.toml` の末尾に次の [構文プロファイル](syntax-profile.ja.md) を追加して、両方の語を必須にします。
 
 ```toml
 [syntax]
@@ -55,7 +55,7 @@ cerune project list --manifest Cerune.toml --json
 cerune project check --manifest Cerune.toml --allow-read .
 ```
 
-最初のコマンドで `syntax.let` と `syntax.infer` がどちらも `"required"` になっていることを確認します。次の検査では、2 行 5 列の `n` に `let` を付けるよう案内が出ます。`let n: = value + 1;` に直してもう一度検査すると、今度は 2 行 10 列の `:` の後に `infer` を付けるよう案内が出ます。
+最初のコマンドで `syntax.let` と `syntax.infer` がどちらも `"required"` になっていることを確認します。v0.14.0 では、指定を省いた `syntax.blocks` も `"either"` と表示されます。次の検査では、2 行 5 列の `n` に `let` を付けるよう案内が出ます。`let n: = value + 1;` に直してもう一度検査すると、今度は 2 行 10 列の `:` の後に `infer` を付けるよう案内が出ます。
 
 最初に整形案を表示し、`let n: infer = value + 1;` を確認してから `--write` で保存します。`--check` が成功したら、最後のコマンドで `5` が表示されます。
 
@@ -66,7 +66,7 @@ cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --chec
 cerune project run count --manifest Cerune.toml --allow-read .
 ```
 
-各項目には `"required"`（付ける）、`"forbidden"`（省く）、`"optional"`（どちらも受け付け、整形では元の表記を保つ）を指定できます。省いた項目は `"optional"` です。`[syntax]` 全体を省くと、両方に既定値が適用され、`project list` の JSON では `syntax` が省略されます。
+`let` と `infer` には `"required"`（付ける）、`"forbidden"`（省く）、`"optional"`（どちらも受け付け、整形では元の表記を保つ）を指定できます。既定値はどちらも `"optional"` です。`[syntax]` 全体を省くと、三つの設定すべてに既定値が適用され、`project list --json` の出力では `syntax` が省略されます。
 
 設定を変えると、桁あふれを起こす式 `value + 1` の位置も変わります。次の列番号は行頭に空白を四つ置いた場合です。
 
@@ -79,7 +79,45 @@ cerune project run count --manifest Cerune.toml --allow-read .
 
 `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` で、`next-overflow` が期待する 2 行 12 列と実際の位置の違いを確認します。今回の設定では `Cerune.test.toml` の `stop` の位置を `line = 2, column = 20` に直し、再度テストします。HIR・MIR・SSA・VM のどの経路でも `counting` を表示してから、同じ加算で `integer-overflow` が起きます。
 
-[エディタでの整形と診断](formatting.ja.md#プロジェクトでの表記の検査)も、このプロジェクトの設定を使います。依存先の表記を検査するときは、そのパッケージの `Cerune.toml` を指定して開きます。
+## カウンタの関数を字下げで書く
+
+v0.14.0 では、関数や繰り返しの本体に[波括弧と字下げのどちらを使うか](syntax-profile.ja.md#波括弧と字下げを選ぶ)も選べます。先ほどの `Cerune.toml` の `[syntax]` に `blocks` の行を足します。
+
+```toml
+[syntax]
+let = "required"
+infer = "required"
+blocks = "indent"
+```
+
+```sh
+cerune project check --manifest Cerune.toml --allow-read .
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read .
+```
+
+`project check` は `src/main.ceru` の 6 行 19 列にある `{` を指し、字下げにするよう案内します。次の `project fmt` は指定したファイルだけを整形して表示します。`src/counter.ceru` のプレビューでは、戻り値の型の後に `:` が付き、関数の中の 2 行が 4 文字ずつ下がります。
+
+```cerune
+pub fn next(value: i64) -> i64:
+    let n: infer = value + 1;
+    return n;
+```
+
+このプロジェクトはアプリと二つのテストから `counter.ceru` を読み込みます。4 ファイルのそれぞれに `--write` を指定して保存します。
+
+```sh
+cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --write
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --write
+cerune project fmt tests/count.ceru --manifest Cerune.toml --allow-read . --write
+cerune project fmt tests/overflow.ceru --manifest Cerune.toml --allow-read . --write
+cerune project check --manifest Cerune.toml --allow-read .
+cerune project run count --manifest Cerune.toml --allow-read .
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
+```
+
+`project check` では三つのターゲットがすべて `OK` になり、`project run` は `5` を表示します。`src/main.ceru` の `fn` と `if` の本体は字下げになり、`match` とその各分岐には波括弧が残ります。今回は `value + 1` の先頭が 2 行 20 列に残るので、先ほど直した `next-overflow` も通ります。
+
+`blocks = "braces"` に変えて同じ 4 ファイルを整形すると波括弧に戻せます。`"either"` では各ブロックの書き方を保ちます。[エディタでの整形と診断](formatting.ja.md#プロジェクトでの表記の検査)にもこの設定を使います。依存先にあるコードの表記は、そのパッケージの `Cerune.toml` を指定して検査します。
 
 ## 既存のアプリを登録する
 

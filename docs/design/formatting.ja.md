@@ -1,10 +1,10 @@
-# 宣言の `let` と `infer` を整える
+# 宣言とブロックの書き方を整える
 
 [English](formatting.en.md)
 
 ## ファイル一つで試す
 
-v0.13.0 の `cerune fmt` では、宣言の先頭に付ける `let` と、[型を推論する位置の `infer`](infer-omission.ja.md) をそれぞれ指定できます。`--let` と `--infer` は一度ずつ使えます。どちらも `preserve`（元の表記を保つ）が既定で、`show` で付け、`hide` で省きます。
+`cerune fmt` は v0.13.0 から宣言の先頭に付ける `let` と[型を推論する位置の `infer`](infer-omission.ja.md) を、v0.14.0 からブロックを囲む波括弧と字下げも整えられます。`--let`、`--infer`、`--blocks` はそれぞれ 1 回ずつ指定できます。既定値はどれも `preserve` で、元の書き方を保ちます。`let` と `infer` は `show` で付け、`hide` で省きます。
 
 最初の二つのコマンドで整形結果を標準出力に表示します。三つ目で変更が必要かを調べ、最後のコマンドで保存します。
 
@@ -31,21 +31,69 @@ cerune fmt src/main.ceru --let show --infer hide --write
 
 [`binding-else`](error-handling.ja.md) では `--let show` で `E::A { x: n } = v else { return; };` の先頭に `let` が付きます。`--let hide` はこの接頭辞だけを取り除きます。`x: n` はフィールドと変数名の対応を示すので、どの `--infer` 設定でもこのままです。どちらの書き方もパーサーは `StmtKind::BindingElse` として読み取ります。
 
+## 波括弧と字下げを変換する
+
+次の例を `show.ceru` に保存します。`show(1)` の呼び出しは、正の数を受け取ると `value` を表示し、最後に `0` を表示します。
+
+```cerune
+fn show(n: i64) -> void {
+    if n > 0 { // positive
+        value: = if n == 1 { 10 } else { 20 };
+        print(value); // result
+    } // end of test
+    print(0);
+}
+
+fn main() -> void {
+    show(1);
+}
+```
+
+```sh
+cerune fmt show.ceru --blocks indent
+cerune fmt show.ceru --blocks indent -o indented.ceru
+cerune fmt indented.ceru --blocks indent --check
+cerune fmt indented.ceru --blocks braces
+```
+
+最初のコマンドは次の内容を表示し、二つ目は `indented.ceru` に保存します。三つ目の終了コードは 0 です。最後のコマンドは波括弧に戻したときのプレビューです。
+
+```cerune
+fn show(n: i64) -> void:
+    if n > 0: // positive
+        value: = if n == 1 { 10 } else { 20 };
+        print(value); // result
+    // end of test
+    print(0);
+
+fn main() -> void:
+    show(1);
+```
+
+`fn` と `if` 文の本体が字下げになり、値を選ぶ `if` 式には波括弧が残ります。どちらのファイルも `cerune run` で実行すると `10`、`0` の順に表示します。
+
+`// positive` は見出しの末尾、`// result` は呼出しの末尾に残ります。閉じ波括弧の後にあった `// end of test` は、`if` 文の外にある 1 行のコメントになります。この結果を波括弧に戻しても、コメントは独立した行に残ります。
+
+`--blocks preserve` は、字下げと波括弧を同じファイルで使っているときも各ブロックの書き方を保ちます。[変換できる本体と入れ子の例](syntax-profile.ja.md#波括弧と字下げを選ぶ)では、`else` がどちらの `if` に対応するかを確かめられます。
+
 ## プロジェクトでの表記の検査
 
-[カウンタの手順](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) で使う `Cerune.toml` の `[syntax]` には、`let` と `infer` を指定できます。`cerune project fmt` と `cerune project lsp` の整形に使う値を、単独の `cerune fmt` で試す場合の指定と並べました。
+[カウンタを字下げにする手順](project-core.ja.md#カウンタの関数を字下げで書く)では、`Cerune.toml` の `[syntax]` に `let`、`infer`、`blocks` を指定します。`cerune project fmt` と `cerune project lsp` はこの設定を使います。ファイル一つだけで試すときは、右の列の指定を組み合わせます。
 
-| プロジェクトの設定 | `--let` または `--infer` の値 | 例 |
+| `Cerune.toml` の項目 | 値 | 単独の `cerune fmt` で使う指定 |
 | --- | --- | --- |
-| `"optional"` または省略 | `preserve` | 有無が混在していても各宣言の表記を保つ |
-| `"required"` | `show` | `infer` なら `n: = 1;` を `n: infer = 1;` にする |
-| `"forbidden"` | `hide` | `let` なら `let mut n: = 1;` を `mut n: = 1;` にする |
+| `let` または `infer` | `"optional"` または省略 | `--let preserve` または `--infer preserve` |
+| `let` または `infer` | `"required"` | `--let show` または `--infer show` |
+| `let` または `infer` | `"forbidden"` | `--let hide` または `--infer hide` |
+| `blocks` | `"either"` または省略 | `--blocks preserve` |
+| `blocks` | `"braces"` | `--blocks braces` |
+| `blocks` | `"indent"` | `--blocks indent` |
 
 プロジェクトを検査するときは、入口とそこから読み込むプロジェクト内のファイルについて、構文解析後に最初の表記違反を報告します。例えば `mut let: = 1;` の変数名は `let` です。両方の語が必須なら、まず `mut` の位置に `let` を追加するよう案内します。次に `:` の後に `infer` を補うと、`let mut let: infer = 1;` になります。この検査を通ってから型検査、実行、コード生成、ライブラリの梱包へ進みます。
 
 `cerune project lsp` は選んだターゲットが読むソースを、編集中の未保存の内容も含めて診断します。整形を依頼すると、プロジェクトのソースディレクトリにある未参照のファイルにも設定に沿った編集案を返します。適用と保存はエディタで行います。設定を変更したらサーバーを再起動します。
 
-依存パッケージとそこから相対パスで読むファイル、同梱の標準モジュールは、利用側の設定にかかわらず元の表記で読み込めます。依存先の文書や仮想文書を開くと、単独の `cerune lsp` と同様、文書ごとに診断し、整形時には両方の語の有無を保ちます。依存パッケージ自身の設定を使うには、そのパッケージをプロジェクトとして開きます。
+依存パッケージとそこから相対パスで読むファイル、同梱の標準モジュールは、利用側の設定にかかわらず元の表記で読み込めます。依存先の文書や仮想文書を開くと、単独の `cerune lsp` と同様、文書ごとに診断し、整形時には`let` と `infer` の有無と各ブロックの書き方を保ちます。依存パッケージ自身の設定を使うには、そのパッケージをプロジェクトとして開きます。
 
 ## 出力と保存
 
@@ -68,8 +116,8 @@ cerune fmt src/main.ceru --let show --infer hide --write
 
 [ブロックコメント](../../examples/formatting/comments.ceru) は、開始の `/*` から対応する `*/` までを改行や字下げも含めてそのまま写します。字句解析と整形は同じ処理で入れ子の深さを数えます。深さが 1 増えるごとに入力を 2 バイト消費するので、ファイルの読み込み上限が深さの上限にもなります。コメント内の `//` も本文の一部です。
 
-## 意味と出自の検証
+## 整形前後で意味とエラーの位置を確かめる
 
-[整形器](../../src/format.rs) は `parse_module_with_syntax` が返す `BindingSyntax` を参照して、宣言の接頭辞と型を推論する位置を特定します。トークンの間のコメントを引き継いで整形した後、もう一度字句解析と構文解析を行います。宣言の接頭辞 `let` と推論を表す `infer` だけを比較から除き、残りのトークン列が元のソースと一致することを確かめます。
+[整形器](../../src/format.rs)は、パーサーが `BindingSyntax` に記録した宣言の位置と `BlockSyntax` に記録したブロックの開始・終了位置を使います。指定に応じて対応する記号を置き換え、コメントを引き継いで出力します。出力をもう一度解析し、宣言の接頭辞 `let` と型推論の `infer` を除いたトークン列が、指定どおりに記号を置き換えた列と一致するかを確かめます。[変換のテスト](../../src/format/blocks.rs)では、同じ指定で 2 回整形しても結果が変わらないことを確認します。
 
 [割り算の例](syntax-profile.ja.md#同じ意味をどう確かめるか) では、同じ行の宣言に `let` を加えるとエラーの列が 4 つ、`infer` を加えると 6 つ移ります。整形前後のソースをそれぞれコンパイルすると、各ファイルの `SourceId` と `Span` から原因の式をたどれます。`emit-sources` は読み込んだソースをそのまま表示します。

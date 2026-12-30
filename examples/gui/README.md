@@ -6,7 +6,7 @@
 
 | サンプル | 操作 |
 | --- | --- |
-| [Ink](ink.ceru) | ドラッグして線を描く。Radial で同じ線を30度ずつ回転して12本に増やす。128点まで記録。Clear で確認画面を開き、Keep drawing で戻るか Clear all で消す |
+| [Ink](ink.ceru) | ドラッグして線を描く。Radial で同じ線を 30 度ずつ回転して 12 本に増やす。Clear で確認画面を開き、Keep drawing で戻るか Clear all で消す。消すと `array_empty::<Sample>()` で空に戻し、128 点分の枠を予約する |
 | [Prism](cube.ceru) | 立方体を選んで方向キーで回す。Glass で面を表示し、スライダーで焦点距離を変える |
 | [Orbit](orbit.ceru) | 再生を止めて1コマずつ確認し、再生間隔を保存する |
 | [Counter](counter.ceru) | ボタンを押した回数と図を押した位置を確認する |
