@@ -149,16 +149,18 @@ fn bundled_imports_run_without_grants_and_report_required_executors() {
             x86_64::Target::X86_64PcWindowsMsvc,
         ] {
             let llvm_target = llvm::Target::parse(target.triple()).unwrap();
-            let qbe_target = qbe::Target::parse(target.triple()).unwrap();
             check("C", c::emit_c_with_target(&ir, target, None).map(drop));
             check(
                 "LLVM",
                 llvm::emit_llvm_with_target(&ir, Some(llvm_target)).map(drop),
             );
-            check(
-                "QBE",
-                qbe::emit_qbe_with_target(&ir, Some(qbe_target)).map(drop),
-            );
+            if qbe::ENABLED {
+                let qbe_target = qbe::Target::parse(target.triple()).unwrap();
+                check(
+                    "QBE",
+                    qbe::emit_qbe_with_target(&ir, Some(qbe_target)).map(drop),
+                );
+            }
             check("Native", x86_64::emit_object(&ir, target, false).map(drop));
         }
     }

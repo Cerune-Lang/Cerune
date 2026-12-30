@@ -1,3 +1,4 @@
+mod api;
 mod arguments;
 mod array;
 mod call;
@@ -21,31 +22,13 @@ mod trace;
 mod unsigned;
 mod utf8;
 
+pub use api::*;
 pub use emit::emit;
 use lower::lower;
 
 use crate::{diagnostic::Diagnostic, ir as cerune_ir};
 
-/// QBEの文字列・動的配列・診断で検証する実行環境です。ホストOSからは選びません。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Target {
-    X86_64UnknownLinuxGnu,
-    X86_64PcWindowsMsvc,
-}
-
 impl Target {
-    pub const fn triple(self) -> &'static str {
-        match self {
-            Self::X86_64UnknownLinuxGnu => "x86_64-unknown-linux-gnu",
-            Self::X86_64PcWindowsMsvc => "x86_64-pc-windows-msvc",
-        }
-    }
-    pub const fn qbe_name(self) -> &'static str {
-        match self {
-            Self::X86_64UnknownLinuxGnu => "amd64_sysv",
-            Self::X86_64PcWindowsMsvc => "amd64_win",
-        }
-    }
     const fn read_only_section(self) -> &'static str {
         match self {
             Self::X86_64UnknownLinuxGnu => ".rodata",
@@ -60,73 +43,8 @@ impl Target {
             Self::X86_64PcWindowsMsvc => r#"section ".rdata""#,
         }
     }
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "x86_64-unknown-linux-gnu" => Some(Self::X86_64UnknownLinuxGnu),
-            "x86_64-pc-windows-msvc" => Some(Self::X86_64PcWindowsMsvc),
-            _ => None,
-        }
-    }
 }
 
-pub fn emit_qbe(program: &cerune_ir::Program) -> Result<String, Diagnostic> {
-    emit_qbe_with_target(program, None)
-}
-
-pub fn emit_qbe_with_target(
-    program: &cerune_ir::Program,
-    target: Option<Target>,
-) -> Result<String, Diagnostic> {
-    emit_qbe_with_argument_limits(program, target, Default::default())
-}
-
-/// Explicit startup limits; existing emission APIs retain their defaults.
-pub fn emit_qbe_with_argument_limits(
-    program: &cerune_ir::Program,
-    target: Option<Target>,
-    limits: crate::runtime::arguments::Limits,
-) -> Result<String, Diagnostic> {
-    emit_configured(program, target, limits, None, false)
-}
-/// ターゲットとソース関数の深さ上限を明示します。物理stackの安全範囲は保証しません。
-pub fn emit_qbe_with_call_limit(
-    program: &cerune_ir::Program,
-    target: Target,
-    limit: std::num::NonZeroU32,
-) -> Result<String, Diagnostic> {
-    emit_configured(
-        program,
-        Some(target),
-        Default::default(),
-        Some(limit),
-        false,
-    )
-}
-/// 引数と呼出し深さの制約を同時に指定します。既存APIの既定動作は維持します。
-pub fn emit_qbe_with_runtime_limits(
-    program: &cerune_ir::Program,
-    target: Option<Target>,
-    arguments: crate::runtime::arguments::Limits,
-    calls: std::num::NonZeroU32,
-) -> Result<String, Diagnostic> {
-    emit_qbe_for_execution(program, target, arguments, calls, false)
-}
-
-/// traceを有効にしたILは同じターゲット用のtrace-v1保存処理とリンクします。
-pub fn emit_qbe_for_execution(
-    program: &cerune_ir::Program,
-    target: Option<Target>,
-    arguments: crate::runtime::arguments::Limits,
-    calls: std::num::NonZeroU32,
-    with_trace: bool,
-) -> Result<String, Diagnostic> {
-    if target.is_none() {
-        return Err(Diagnostic::without_span(
-            "QBE call depth checks require an explicit --target",
-        ));
-    }
-    emit_configured(program, target, arguments, Some(calls), with_trace)
-}
 fn emit_configured(
     program: &cerune_ir::Program,
     target: Option<Target>,
@@ -134,6 +52,11 @@ fn emit_configured(
     call_limit: Option<std::num::NonZeroU32>,
     with_trace: bool,
 ) -> Result<String, Diagnostic> {
+    if call_limit.is_some() && target.is_none() {
+        return Err(Diagnostic::without_span(
+            "QBE call depth checks require an explicit --target",
+        ));
+    }
     crate::codegen::support::reject_tasks_and_ffi(program, "QBE")?;
     if target.is_none()
         && let Some(span) = program.first_clock_span()
