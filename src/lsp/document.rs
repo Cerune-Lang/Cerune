@@ -1,11 +1,19 @@
 //! All spans refer to one immutable revision. An editor URI is only an identifier.
 use cerune_lang::{
+    ast::Item,
     diagnostic::Diagnostic,
     format::{self, Style},
     modules, semantic,
     source::{SourceId, SourceKind, SourceMap, Span},
 };
 use serde_json::{Value, json};
+
+// LSP 3.17 SymbolKind. The original client set ends at Array (18).
+const CLASS: u64 = 5;
+const ENUM: u64 = 10;
+const INTERFACE: u64 = 11;
+const FUNCTION: u64 = 12;
+pub(super) const STRUCT: u64 = 23;
 
 pub(super) struct Document {
     pub version: i32,
@@ -100,32 +108,45 @@ impl Document {
         json!([{"range":Position::default().range(&self.text, span),"newText":output}])
     }
 
-    pub fn symbols(&self, uri: &str) -> Value {
+    pub fn symbols(&self, uri: &str, supports_struct: bool) -> Value {
         let Ok(unit) =
             cerune_lang::lexer::lex(&self.text).and_then(cerune_lang::parser::parse_module)
         else {
             return Value::Null;
         };
+        let record_kind = if supports_struct { STRUCT } else { CLASS };
         let mut names: Vec<_> = unit
             .program
             .items
             .iter()
             .filter_map(|item| {
-                let cerune_lang::ast::Item::FunctionDefinition(f) = item else {
-                    return None;
+                let (name, span, kind) = match item {
+                    Item::FunctionDefinition(f) => (&f.name, f.name_span, FUNCTION),
+                    Item::TypeDefinition(t) => {
+                        let kind = if t.variants.is_some() {
+                            ENUM
+                        } else {
+                            record_kind
+                        };
+                        (&t.name, t.name_span, kind)
+                    }
+                    // Use Interface for named aliases because LSP 3.17 has no alias kind.
+                    Item::TypeAlias(a) => (&a.name, a.name_span, INTERFACE),
+                    Item::ConstantDefinition(_) | Item::Statement(_) => return None,
                 };
-                (self.text.get(f.name_span.start()..f.name_span.end()) == Some(f.name.as_str()))
-                    .then_some(f)
+                // For a lifted closure, the recorded span contains only the fn keyword.
+                (self.text.get(span.start()..span.end()) == Some(name.as_str()))
+                    .then_some((name, span, kind))
             })
             .collect();
-        names.sort_unstable_by_key(|f| f.name_span.start());
+        names.sort_unstable_by_key(|(_, span, _)| span.start());
         let mut pos = Position::default();
         Value::Array(
             names
                 .into_iter()
-                .map(|f| {
-                    let range = pos.range(&self.text, f.name_span);
-                    json!({"name":f.name,"kind":12,"location":{"uri":uri,"range":range}})
+                .map(|(name, span, kind)| {
+                    let range = pos.range(&self.text, span);
+                    json!({"name":name,"kind":kind,"location":{"uri":uri,"range":range}})
                 })
                 .collect(),
         )
