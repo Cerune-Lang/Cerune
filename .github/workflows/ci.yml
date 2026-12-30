@@ -51,6 +51,11 @@ jobs:
         run: cargo fmt --check
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
+      - name: Check a build without QBE and compare the other generators
+        run: |
+          cargo check --locked --no-default-features --all-targets
+          cargo test --locked --no-default-features --lib codegen::qbe::
+          cargo test --locked --no-default-features --test observation_cli --test observation_bundle
 
   # #152: Linux follows the same route grouping as Windows. All integration
   # targets except Lean (verified separately) must have exactly one owner.

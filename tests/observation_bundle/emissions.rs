@@ -30,20 +30,31 @@ fn additional_emissions_match_individual_commands_before_and_after_native_passes
     for &target in TARGETS {
         let mut options = vec!["--target", target, "--call-depth-limit", "17"];
         options.extend(BUDGETS);
-        for name in ["qbe", "asm", "wat", "bytecode", "llvm", "c"] {
+        #[cfg(feature = "backend-qbe")]
+        options.extend(["--emit", "qbe"]);
+        for name in ["asm", "wat", "bytecode", "llvm", "c"] {
             options.extend(["--emit", name]);
         }
         let plain = scratch.0.join(target);
         let base = save(&input, &plain, &options);
-        assert_eq!(
-            base["emissions"],
+        let expected = if cfg!(feature = "backend-qbe") {
             json!(["bytecode", "c", "llvm", "qbe", "wat", "asm"])
-        );
+        } else {
+            json!(["bytecode", "c", "llvm", "wat", "asm"])
+        };
+        assert_eq!(base["emissions"], expected);
         let changed = scratch.0.join(format!("{target}-optimized"));
         let passes = ["--ssa", "--pass", "ssa-const-fold-v1", "--reuse-registers"];
         options.extend(passes);
         options.push("--object");
         let optimized = save(&input, &changed, &options);
+        assert_eq!(optimized["emissions"], expected);
+        #[cfg(not(feature = "backend-qbe"))]
+        for (dir, manifest) in [(&plain, &base), (&changed, &optimized)] {
+            assert!(manifest["artifacts"].get("qbe").is_none());
+            assert!(manifest["artifact_inputs"].get("qbe").is_none());
+            assert!(!dir.join("program.qbe.ssa").exists());
+        }
         assert_eq!(optimized["object_assembly"], "reused_assembly");
         assert_eq!(optimized["artifacts"]["ssa"], "program.ssa.txt");
         assert!(changed.join("program.o").is_file());
@@ -53,6 +64,7 @@ fn additional_emissions_match_individual_commands_before_and_after_native_passes
             ("c", "program.c", "emit-c"),
             ("llvm", "program.ll", "emit-llvm"),
             ("llvm_origins", "program.origins.ll", "emit-llvm"),
+            #[cfg(feature = "backend-qbe")]
             ("qbe", "program.qbe.ssa", "emit-qbe"),
             ("wat", "program.wat", "emit-wat"),
         ] {

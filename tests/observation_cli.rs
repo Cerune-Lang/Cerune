@@ -143,6 +143,7 @@ fn string_observations_match_ir_bytecode_and_vm_output() {
         ("emit-ir", "ir.ceir"),
         ("emit-c", "c.c"),
         ("emit-llvm", "llvm.ll"),
+        #[cfg(feature = "backend-qbe")]
         ("emit-qbe", "qbe.ssa"),
         ("emit-wat", "wat.wat"),
         ("emit-asm", "asm.s"),
@@ -175,7 +176,11 @@ fn missing_string_targets_fail_without_overwriting_an_artifact() {
     use std::io::Write;
     file.write_all(b"existing artifact").unwrap();
     drop(file);
-    for command in ["emit-llvm", "emit-qbe"] {
+    for command in [
+        "emit-llvm",
+        #[cfg(feature = "backend-qbe")]
+        "emit-qbe",
+    ] {
         let output = Command::new(env!("CARGO_BIN_EXE_cerune"))
             .arg(command)
             .arg(source_path("string-values"))
@@ -229,6 +234,7 @@ fn emit_llvm_matches_expected_output() {
     assert_observation_cases("emit-llvm", "llvm.ll");
 }
 
+#[cfg(feature = "backend-qbe")]
 #[test]
 fn emit_qbe_matches_expected_output() {
     assert_observation_cases("emit-qbe", "qbe.ssa");
