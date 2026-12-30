@@ -1,5 +1,5 @@
 //! A project session is scoped by the CLI. Client URIs only identify revisions.
-use super::{Document, publish};
+use super::{Document, navigation::Aliases, publish};
 use cerune_lang::{
     format::Style,
     project::{self, TargetList},
@@ -18,6 +18,7 @@ pub(super) struct Project {
     target: String,
     list: TargetList,
     last_error: Option<String>,
+    pub(super) aliases: Aliases,
 }
 
 pub(super) fn start(args: &[String]) -> Result<(), String> {
@@ -43,6 +44,7 @@ pub(super) fn start(args: &[String]) -> Result<(), String> {
             target: name.clone(),
             list,
             last_error: None,
+            aliases: Aliases::default(),
         }),
         ..Default::default()
     })
@@ -103,20 +105,28 @@ impl Project {
     }
 
     fn diagnose<'a>(
-        &self,
+        &mut self,
         documents: &BTreeMap<&Path, (&'a str, &Document)>,
     ) -> Option<(&'a str, Value)> {
+        // A close, a failed analysis or a change of imports invalidates every site.
+        self.aliases = Aliases::default();
         let entry = Path::new(&self.list.targets[&self.target].entry);
         let &(fallback, doc) = documents.get(entry).or_else(|| documents.values().next())?;
         let revisions = documents
             .iter()
             .map(|(p, (_, d))| (p.to_path_buf(), d.text.as_str()))
             .collect();
-        let (sources, diagnostic) = match self.list.diagnose_target(
+        let (sources, diagnostic) = match self.list.diagnose_target_with(
             &self.manifest,
             &self.directory,
             &self.target,
             &revisions,
+            |unit| {
+                self.aliases = Aliases::new(unit, |file| {
+                    let &(uri, current) = documents.get(Path::new(file.name()))?;
+                    (file.text() == current.text).then_some(uri)
+                });
+            },
         ) {
             Ok(report) => report,
             Err(message) => return Some((fallback, doc.at(Span::empty(0), &message))),

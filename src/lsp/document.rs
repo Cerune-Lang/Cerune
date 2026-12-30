@@ -1,4 +1,5 @@
 //! All spans refer to one immutable revision. An editor URI is only an identifier.
+use super::navigation::{Aliases, Point};
 use cerune_lang::{
     ast::Item,
     diagnostic::Diagnostic,
@@ -18,6 +19,7 @@ pub(super) const STRUCT: u64 = 23;
 pub(super) struct Document {
     pub version: i32,
     pub text: String,
+    pub(super) aliases: Aliases,
     #[cfg(any(unix, windows))]
     pub path: Option<std::path::PathBuf>,
 }
@@ -25,14 +27,14 @@ pub(super) struct Document {
 // The frontend uses UTF-8 byte offsets. Walk forward through the text so a
 // long line with many declarations only has to be decoded once.
 #[derive(Default)]
-struct Position {
+pub(super) struct Position {
     offset: usize,
     line: usize,
     character: usize,
 }
 
 impl Position {
-    fn at(&mut self, text: &str, offset: usize) -> Value {
+    pub(super) fn at(&mut self, text: &str, offset: usize) -> Point {
         let prefix = &text[self.offset..offset];
         for (i, c) in prefix.char_indices() {
             match c {
@@ -45,7 +47,10 @@ impl Position {
             }
         }
         self.offset = offset;
-        json!({"line": self.line, "character": self.character})
+        Point {
+            line: self.line,
+            character: self.character,
+        }
     }
 
     fn range(&mut self, text: &str, span: Span) -> Value {
@@ -56,9 +61,15 @@ impl Position {
 }
 
 impl Document {
-    pub fn diagnostics(&self) -> Vec<Value> {
+    pub fn diagnostics(&mut self, uri: &str) -> Vec<Value> {
         let (diag, sources) = match modules::from_source(&self.text) {
-            Ok(unit) => (semantic::check(&unit.program).err(), unit.sources),
+            Ok(unit) => {
+                let diagnostic = semantic::check(&unit.program).err();
+                if diagnostic.is_none() {
+                    self.aliases = Aliases::new(&unit, |_| Some(uri));
+                }
+                (diagnostic, unit.sources)
+            }
             Err(e) => (Some(e.diagnostic), e.sources),
         };
         diag.map(|d| self.diagnostic(d, &sources))

@@ -356,7 +356,7 @@ impl Resolver<'_> {
         }
         let symbol = self.symbol(name, span, Kind::Type, false)?;
         let target = if let Some(id) = symbol.alias {
-            let result = self.aliases.apply(self, id, span, arguments, 0)?;
+            let result = self.aliases.apply(self, id, name, span, arguments, 0)?;
             arguments.clear();
             match result {
                 TypeRefKind::Named(name) if Type::from_name(&name).is_none() => name,
@@ -436,7 +436,7 @@ impl Resolver<'_> {
         }
         let symbol = self.symbol(name, ty.span, Kind::Type, public)?;
         if let Some(id) = symbol.alias {
-            ty.kind = self.aliases.apply(self, id, ty.span, args, depth)?;
+            ty.kind = self.aliases.apply(self, id, name, ty.span, args, depth)?;
         } else {
             if self.aliases.resolving() && args.len() != symbol.type_arity {
                 return Err(Diagnostic::new(
