@@ -1,0 +1,26 @@
+import "std:collections::ordered" as ordered;
+import "std:string::order" as order;
+
+type Line = i64;
+type Symbol {
+    name: string,
+    line: Line,
+}
+
+fn at(name: string, line: Line) -> Symbol {
+    return Symbol { name: name, line: line };
+}
+
+fn by_name(symbol: Symbol, key: string) -> i64 {
+    return order::compare(symbol.name, key);
+}
+
+// The entries from symbol_order.ceru in name order.
+symbols: = [at("add", 7), at("add", 12), at("append", 11), at("size", 3), at("size", 10)];
+
+(first, end): = ordered::equal_range_by(borrow symbols, "size", fn by_name);
+print((first, end));
+for (symbol: Symbol in borrow symbols[first .. end]) {
+    print(symbol.line);
+}
+print(ordered::equal_range_by(borrow symbols, "remove", fn by_name));

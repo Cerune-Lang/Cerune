@@ -1,3 +1,4 @@
+use super::route_checks::{check_saved, check_stop};
 use cerune_lang::{
     bytecode, compile_to_ir, ir, ir_executor, mir, mir_executor, modules, runtime::trace::Event,
     ssa_executor, types::IntegerType, vm,
@@ -52,6 +53,12 @@ fn delivery_totals_and_relative_positions_survive_both_image_formats() {
 }
 
 #[test]
+fn symbol_lookup_by_name_survives_both_image_formats() {
+    let module = modules::from_source(include_str!("../../examples/symbol_lookup.ceru")).unwrap();
+    check_saved(&module, "(3, 5)\n3\n10\n(3, 3)\n", 3);
+}
+
+#[test]
 fn every_integer_width_infers_the_key_type_and_includes_both_extremes() {
     for ty in IntegerType::ALL {
         let name = ty.name();
@@ -73,11 +80,17 @@ fn every_integer_width_infers_the_key_type_and_includes_both_extremes() {
 #[test]
 fn dynamic_subslices_match_partition_points_using_only_the_input_allocation() {
     let source = r#"import "std:collections::ordered" as ordered;
+        fn compare(item: i64, key: i32) -> i64 {
+            if item < i64(key) { return -9223372036854775808; }
+            if item > i64(key) { return 9223372036854775807; }
+            return 0;
+        }
         a: [i64] = array_copy([-5, -1, -1, -1, 1, 3]);
         for (mut start: i64 = 0; start <= array_len(a); start = start + 1) {
             for (mut end: i64 = start; end <= array_len(a); end = end + 1) {
                 for (mut key: i64 = -6; key <= 4; key = key + 1) {
                     print(ordered::equal_range(borrow a[start .. end], key));
+                    print(ordered::equal_range_by::<i64, i32>(borrow a[start .. end], i32(key), fn compare));
                 }
             }
         }"#;
@@ -89,7 +102,7 @@ fn dynamic_subslices_match_partition_points_using_only_the_input_allocation() {
                 let slice = &a[start..end];
                 let first = slice.partition_point(|&v| v < key);
                 let limit = slice.partition_point(|&v| v <= key);
-                writeln!(expected, "({first}, {limit})").unwrap();
+                writeln!(expected, "({first}, {limit})\n({first}, {limit})").unwrap();
             }
         }
     }
@@ -138,33 +151,109 @@ fn comparisons_visit_the_lower_bound_before_the_remaining_suffix() {
 }
 
 #[test]
-fn invalid_bounds_stop_before_the_key_with_the_original_slice_position() {
-    let source = r#"import "std:collections::ordered" as ordered;
-        fn mark(x: i64) -> i64 { print(x); return x; }
-        a: [i64; 3] = [1, 2, 3];
-        print(ordered::equal_range(borrow a[mark(1) .. mark(4)], mark(7)));"#;
-    let module = modules::from_source(source).unwrap();
-    let program = module.to_ir().unwrap();
-    let stop = ir_executor::run(&program).unwrap_err();
-    let reason = stop.runtime_failure().unwrap();
-    assert_eq!(reason.code.name(), "array-range-out-of-bounds");
-    assert_eq!(
-        module.sources.slice(reason.span),
-        Some("borrow a[mark(1) .. mark(4)]")
-    );
-    assert_eq!(stop.output(), "1\n4\n");
-    let m = mir::lower(&program).unwrap();
-    let ssa = mir::ssa::construct(&m).unwrap();
-    let mir_stop = mir_executor::run(&m).unwrap_err();
-    let ssa_stop = ssa_executor::run(&ssa).unwrap_err();
-    let vm_stop = cerune_lang::run_bytecode(&bytecode::lower(&program).unwrap()).unwrap_err();
-    for (failure, prior) in [
-        (mir_stop.runtime_failure(), mir_stop.output()),
-        (ssa_stop.runtime_failure(), ssa_stop.output()),
-        (vm_stop.runtime_failure(), vm_stop.vm_error().output()),
+fn lower_and_upper_bounds_preserve_comparison_order_and_failure_sites() {
+    let source = |stop| {
+        format!(
+            r#"import "std:collections::ordered" as ordered;
+            fn lookup() -> i64 {{ print(100); return 10; }}
+            rows: = [(9, 0), (10, 1), (10, 2), (10, 3), (12, 4), (14, 5)];
+            stop: i64 = {stop};
+            compare: = fn [stop: i64](row: (i64, i64), key: i64) -> i64 {{
+                print(row._1);
+                if row._1 == stop {{ return 1 / (row._1 - stop); }}
+                return row._0 - key;
+            }};
+            print(ordered::equal_range_by(borrow rows[2 .. 2], 10, compare));
+            print(ordered::equal_range_by(borrow rows, lookup(), compare));"#
+        )
+    };
+    let mut program = compile_to_ir(&source(6)).unwrap();
+    program.array_heap_limit = 0;
+    super::check_output(&program, "(0, 0)\n100\n3\n1\n0\n3\n5\n4\n(1, 4)\n");
+
+    for (stop, prior) in [
+        (1, "(0, 0)\n100\n3\n1\n"),
+        (5, "(0, 0)\n100\n3\n1\n0\n3\n5\n"),
     ] {
-        assert_eq!(failure, Some(reason));
-        assert_eq!(prior, stop.output());
+        let module = modules::from_source(&source(stop)).unwrap();
+        check_stop(
+            &module,
+            &module.to_ir().unwrap(),
+            "division-by-zero",
+            "1 / (row._1 - stop)",
+            prior,
+        );
+    }
+}
+
+#[test]
+fn comparator_argument_copies_are_released_between_visits() {
+    let module = modules::from_source(
+        r#"import "std:collections::ordered" as ordered;
+        type Row { values: [i64] }
+        type Key { wanted: [i64] }
+        fn by_value(row: Row, query: Key) -> i64 {
+            print((row.values[0], query.wanted[0]));
+            return row.values[0] - query.wanted[0];
+        }
+        rows: = [Row { values: array_copy([7, 8]) }];
+        needle: = Key { wanted: array_copy([7]) };
+        print(ordered::equal_range_by(borrow rows, needle, fn by_value));
+        print(rows[0].values);
+        print(needle.wanted);"#,
+    )
+    .unwrap();
+    let mut program = module.to_ir().unwrap();
+    // Input row and key, key passed to the search, then both comparator arguments.
+    program.array_heap_limit = 16 + 8 + 8 + 16 + 8;
+    super::check_output(&program, "(7, 7)\n(7, 7)\n(0, 1)\n[7, 8]\n[7]\n");
+    for (limit, site) in [(31, "needle"), (47, "items[mid]"), (55, "key")] {
+        program.array_heap_limit = limit;
+        check_stop(&module, &program, "allocation-limit-exceeded", site, "");
+    }
+}
+
+#[test]
+fn invalid_bounds_stop_before_the_key_with_the_original_slice_position() {
+    for lookup in [
+        "equal_range(borrow a[mark(1) .. mark(4)], mark(7))",
+        "equal_range_by(borrow a[mark(1) .. mark(4)], mark(7), fn compare)",
+    ] {
+        let source = format!(
+            r#"import "std:collections::ordered" as ordered;
+            fn mark(x: i64) -> i64 {{ print(x); return x; }}
+            fn compare(a: i64, b: i64) -> i64 {{ return a - b; }}
+            a: [i64; 3] = [1, 2, 3];
+            print(ordered::{lookup});"#
+        );
+        let module = modules::from_source(&source).unwrap();
+        check_stop(
+            &module,
+            &module.to_ir().unwrap(),
+            "array-range-out-of-bounds",
+            "borrow a[mark(1) .. mark(4)]",
+            "1\n4\n",
+        );
+    }
+}
+
+#[test]
+fn equal_range_by_checks_the_borrow_and_comparator_signature() {
+    for args in [
+        "a, 2, fn compare",
+        "borrow a, 2i32, fn compare",
+        "borrow a, 2, fn less",
+        "borrow a, 2i64, fn single",
+    ] {
+        let source = format!(
+            r#"import "std:collections::ordered" as ordered;
+            fn compare(a: i64, b: i64) -> i64 {{ return a - b; }}
+            fn less(a: i64, b: i64) -> bool {{ return a < b; }}
+            fn single(a: i64) -> i64 {{ return a; }}
+            a: [i64; 3] = [1, 2, 3];
+            print(ordered::equal_range_by({args}));"#
+        );
+        assert!(compile_to_ir(&source).is_err(), "{args}");
     }
 }
 
