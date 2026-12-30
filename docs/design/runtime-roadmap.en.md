@@ -6,7 +6,7 @@
 
 [Repolarium](https://github.com/Cerune-Lang/Repolarium) reads NUL-delimited Git records. [Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/8) checks the ELF prefix and finds the end of a symbol inside the string table. Both need offsets relative to a borrowed slice. The compiler now bundles [the same two Cerune functions](../../src/standard/bytes.ceru) as `std:bytes`. [Run the examples](../../examples/repolarium/search.ceru) with `--array-heap-limit 0`.
 
-## Standard modules available in development
+## Standard modules in v0.13.0
 
 In the [project comparison](ecosystem.en.md), Symnexa uses `bytes::encode_u32_le` to write four bytes of a relative address. Sashimi uses `bytes::read_le` to read lengths and positions. Paletta and Luve use [`str::slice`](../../src/standard/string.ceru), which returns `None` when an offset falls inside a UTF-8 scalar.
 
@@ -39,7 +39,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 
 ## [Follow four bytes through a call and cleanup](c-ffi-bytes.en.md)
 
-[WAT and JS/TS bindings](wat-js-bindings.en.md) let a host call Cerune functions with `i32` and `f64`. The development build also supports `f32`. The [C ABI tests](c-ffi.en.md) call in the other direction. A static declaration and a dynamic request share one registry.
+[WAT and JS/TS bindings](wat-js-bindings.en.md) let a host call Cerune functions with `i32` and `f64`. Cerune v0.13.0 also supports `f32`. The [C ABI tests](c-ffi.en.md) call in the other direction. A static declaration and a dynamic request share one registry.
 
 ```text
 Name allowed by operator → check types and calling convention → C test function

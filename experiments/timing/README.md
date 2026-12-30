@@ -46,7 +46,7 @@ clang -std=c11 -O2 target/elapsed.ll target/clock-runtime.c -o target/elapsed
 
 ## 実測例
 
-Windows x64、Ryzen 9 5950X、開発版を `cargo build --release --locked --features sqlite,gpu` でビルド。各経路で 1 セットずつ実行しました。関数呼出し、ループ制御、代入と時計を読む費用が含まれます。Whitebase のホストから 1 回ずつ関数を呼ぶ場合は、引数や結果の受渡しも計測対象になります。
+Windows x64、Ryzen 9 5950X、測定時の開発版を `cargo build --release --locked --features sqlite,gpu` でビルド。各経路で 1 セットずつ実行しました。関数呼出し、ループ制御、代入と時計を読む費用が含まれます。Whitebase のホストから 1 回ずつ関数を呼ぶ場合は、引数や結果の受渡しも計測対象になります。
 
 | 経路 | 最小 ns | 平均 ns | 最大 ns |
 | --- | ---: | ---: | ---: |
@@ -75,7 +75,7 @@ cerune run-mir experiments/timing/copy_swaps.ceru --ssa --pass ssa-copy-elim-v1
 
 [パケット長の計測](packet_sizes.ceru)では、本文の長さに 2 バイトのヘッダーを足し、4 バイトの倍数に切り上げます。本文が 0、1、2、3 バイトなら送信長は順に 4、4、4、8 バイトです。コンパイル時にこの表を作る関数を、実行時にも使います。
 
-開発版でリポジトリ直下から実行します。`check` はそれぞれの方法で 4 件を 64 周し、合計バイト数 `[1280, 1280]` を表示します。
+Cerune v0.13.0 でリポジトリのルートから実行します。`check` はそれぞれの方法で 4 件を 64 周し、合計バイト数 `[1280, 1280]` を表示します。
 
 ```sh
 cerune project run packet-sizes --manifest experiments/timing/Cerune.toml --allow-read experiments/timing --route vm -- check
@@ -89,7 +89,7 @@ cerune emit-ir experiments/timing/packet_sizes.ceru
 
 ## 整数を文字列にする
 
-[計測例](integer_format.ceru)では、19 桁の ID を 16 件、`9223372036854775792` から `9223372036854775807` まで順に変換します。左の列は `slice` で数字を 1 桁ずつ取り出し、`concat` で先頭に加えた時間です。右の列は [`decimal_i64`](../../docs/design/standard-library.ja.md#整数を文字列にする開発版) が固定長配列に数字を書いてから、一度に文字列を作った時間です。
+[計測例](integer_format.ceru)では、19 桁の ID を 16 件、`9223372036854775792` から `9223372036854775807` まで順に変換します。左の列は `slice` で数字を 1 桁ずつ取り出し、`concat` で先頭に加えた時間です。右の列は [`decimal_i64`](../../docs/design/standard-library.ja.md#整数を文字列にする) が固定長配列に数字を書いてから、一度に文字列を作った時間です。
 
 ```sh
 cerune project run integer-format --manifest experiments/timing/Cerune.toml --allow-read experiments/timing --route vm -- check
@@ -245,7 +245,7 @@ clang -O2 target/string-join.c -o target/string-join.exe
 
 ## 1,000 か所を比較する
 
-[文字列の範囲比較](string_range.ceru)は、入力の準備を終えてから、同じ 32 バイトの候補を取り出して比較する方法と、直接比較する方法を交互に実行します。各行の単位はナノ秒で、左が `slice` 後の比較、右が `range_equals` です。[測定結果](../../docs/design/strings.ja.md)には一時配列と文字列の使用量も載せています。開発版の Cerune を使って実行します。
+[文字列の範囲比較](string_range.ceru)は、入力の準備を終えてから、同じ 32 バイトの候補を取り出して比較する方法と、直接比較する方法を交互に実行します。各行の単位はナノ秒で、左が `slice` 後の比較、右が `range_equals` です。[測定結果](../../docs/design/strings.ja.md)には一時配列と文字列の使用量も載せています。
 
 ```sh
 cerune run-vm experiments/timing/string_range.ceru
@@ -311,7 +311,7 @@ Native は Cerune が生成した x64 COFF を Clang 22.1.8 でリンクし、�
 東京,12,-4,7,,9x,9223372036854775808,-3,0015
 ```
 
-5 件の合計は 27 です。空欄と `9x` は書式エラー、19 桁の数は `i64` の上限超過です。どの欄でエラーが出ても後ろの欄まで読みます。`experiments/timing` で開発版を使います。
+5 件の合計は 27 です。空欄と `9x` は書式エラー、19 桁の数は `i64` の上限超過です。どの欄でエラーが出ても後ろの欄まで読みます。次のコマンドは `experiments/timing` で実行します。
 
 ```sh
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --case integer-fields
@@ -344,10 +344,10 @@ SASHIMI がオブジェクトファイルを作るときは、元のシンボル
 | 降順を 2 周 | 131, 130, …, 100, 131, 130, …, 100 | `[31, 63]` |
 | 整列済み | 100, 100, 101, 101, …, 131, 131 | `[0, 1]` |
 
-Windows x64 で、リポジトリの先頭から開発版を実行します。Native の出力先には新しいディレクトリ名を指定します。
+Windows x64 では、リポジトリのルートからインストール済みの Cerune v0.13.0 を実行します。Native の出力先には新しいディレクトリ名を指定します。 表の VM 欄はデバッグビルドで測った値です。同じ条件で試すときは、1 行目を `$cerune = '.\target\debug\cerune.exe'` に置き換えます。
 
 ```powershell
-$cerune = '.\target\debug\cerune.exe'
+$cerune = (Get-Command cerune.exe -CommandType Application).Source
 & $cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --case symbol-order
 & $cerune run-vm experiments/timing/symbol_order.ceru -- check
 & $cerune run-vm experiments/timing/symbol_order.ceru
@@ -397,7 +397,7 @@ fn compare_symbols(a: Symbol, b: Symbol) -> bool {
 }
 ```
 
-開発版の `cerune` を `PATH` に置き、両方のルートで `bash scripts/check-object-pair.sh --images` を実行します。スクリプトは HIR、MIR、SSA、VM と保存した IR、VM の再実行を照合します。両版の HIR 出力も `cmp` で比べます。`first.o`、`second.o`、`first.obj`、`second.obj` は変更前後の全経路でバイト単位で一致しました。変更後は HIR と保存した IR 70、VM 63 の再実行で、174,795 バイトの実行記録も一致しました。
+`cerune --version` が `cerune 0.13.0` と表示することを確認し、両方のルートで `bash scripts/check-object-pair.sh --images` を実行します。スクリプトは HIR、MIR、SSA、VM と保存した IR、VM の再実行を照合します。両版の HIR 出力も `cmp` で比べます。`first.o`、`second.o`、`first.obj`、`second.obj` は変更前後の全経路でバイト単位で一致しました。変更後は HIR と保存した IR 70、VM 63 の再実行で、174,795 バイトの実行記録も一致しました。
 
 次の値は 4 回の並べ替えの合計です。比較回数は実行記録で `before` または `compare_symbols` の呼び出しを数えます。
 
@@ -416,7 +416,7 @@ fn compare_symbols(a: Symbol, b: Symbol) -> bool {
 
 `shift` は 1 件取り出すたびに後ろの番号を左に詰めます。`std:collections::fifo` では、`plan_push` が書き込む枠を、`plan_pop` が読み出す枠を示します。どちらも配列の読み書きを終えてから `next` でカーソルを更新します。
 
-リポジトリの先頭で開発版を実行します。`check` は両方式で全番号の順序と再試行の回数を照合し、`[処理件数, 満杯で再試行した回数]` として、32 枠で `[256, 224]`、128 枠で `[256, 128]` を表示します。
+リポジトリのルートで実行します。`check` は両方式で全番号の順序と再試行の回数を照合し、`[処理件数, 満杯で再試行した回数]` として、32 枠で `[256, 224]`、128 枠で `[256, 128]` を表示します。
 
 ```sh
 cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --case fifo-notifications
@@ -425,7 +425,7 @@ cerune run-vm experiments/timing/fifo_notifications.ceru
 
 引数を省くと両方式を 3 回ずつ試し、先に測る方式を交互に替えて 10 組測ります。表示は `[左に詰める時間, fifo で枠を再利用する時間]` の順で、単位は 256 件あたりのナノ秒です。各回の時間には配列の用意と処理順の記録を含みます。入力の作成と結果の照合は計測の外です。
 
-Windows x64 上で、開発版のデバッグビルドで動かした VM と、次のコマンドで作成した Native の実行時間を測りました。出力先は新しいディレクトリを指定します。
+Windows x64 上で、測定当時の開発版のデバッグビルドで動かした VM と、次のコマンドで作成した Native の実行時間を測りました。出力先は新しいディレクトリを指定します。
 
 ```powershell
 $clang = (Get-Command clang.exe).Source

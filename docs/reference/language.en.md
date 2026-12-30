@@ -2,13 +2,13 @@
 
 [日本語](language.ja.md)
 
-This document defines the syntax and semantics of Cerune.
+This guide describes the syntax and behavior of expressions and statements in Cerune v0.13.0.
 
 ## Grammar
 
-`let` is optional on ordinary bindings, for initializers, array-iteration bindings and `binding-else`. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. A variable name requires a following colon. Constants, parameters, fields and for updates have their own syntax. At a binding position, `let` acts as a prefix when followed by an identifier or `mut`. Existing identifiers such as `let: i64 = 1;` remain valid. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
+`let` is optional on ordinary bindings, tuple destructuring, `for` initializers, array-iteration bindings and `binding-else`. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. A variable name requires a following colon. Constants, parameters, fields and `for` updates have their own syntax. You can also use `let` as a variable name, as in `let: i64 = 1;`. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
 
-In development builds a [Syntax Profile](../design/syntax-profile.en.md) selects the spellings a project accepts. Standalone files and projects with the setting omitted can mix valid spellings. All values of `[syntax].let` use the same rules for type inference, name resolution, scope, mutability, evaluation order and stop conditions.
+A [Syntax Profile](../design/syntax-profile.en.md) lets a project choose the spellings of `let` and `infer` independently in `[syntax]`. Standalone files and projects that omit these settings can mix valid spellings. Every spelling follows the same rules for type inference, name resolution, scope, mutability, evaluation order and stop conditions.
 
 ```text
 program     := import_declaration* item* EOF
@@ -190,7 +190,7 @@ doubled: = count * 2;
 
 `infer` explicitly requests type inference. It is not itself a runtime type.
 
-`value: = expression;` takes its type from the initializer. Development builds also accept `for (value: in values)` for array iteration. The colon marks a declaration. `let` and `mut` follow the same rules as with explicit `infer`. Write the type on constants, function parameters, return values and fields. See [inference and source positions](../design/infer-omission.en.md).
+`value: = expression;` takes its type from the initializer. For array iteration, you can also write `for (value: in values)`. The colon marks a declaration. `let` and `mut` follow the same rules as with explicit `infer`. Write the type on constants, function parameters, return values and fields. See [inference and source positions](../design/infer-omission.en.md).
 
 ## Comments
 
@@ -247,7 +247,7 @@ C emission pairs a data pointer with a byte count. Static content lasts until pr
 
 ### Compare strings in UTF-8 byte order
 
-In development builds, `std:string::order` compares UTF-8 bytes as unsigned values (`u8`, 0 through 255). At the first difference, the string with the smaller byte comes first. If one string is a prefix of the other, the shorter one comes first. The empty string precedes every nonempty string.
+`std:string::order` compares UTF-8 bytes as unsigned values (`u8`, 0 through 255). At the first difference, the string with the smaller byte comes first. If one string is a prefix of the other, the shorter one comes first. The empty string precedes every nonempty string.
 
 | Function | Result |
 | --- | --- |
@@ -332,7 +332,7 @@ NUL and line endings count as data. No Unicode normalization occurs. This does n
 
 `byte_len(f())` evaluates `f()` exactly once. Short-circuited operands remain unevaluated. If evaluating the argument fails, for example through an out-of-bounds access, execution stops before reading the length.
 
-## Tuples and destructuring declarations (development compiler)
+## Tuples and destructuring declarations
 
 A function can return several values in a tuple. The [decimal digit example](../../examples/tuple_bindings.ceru) returns the remaining integer and the ASCII code of the last digit.
 
@@ -561,7 +561,7 @@ for (index: i64, mut value: infer in values) {
 print(values[1]); // 7
 ```
 
-Iteration visits a fixed or dynamic array from the beginning. `in` is reserved. Development builds allow either or both bindings to omit `infer`, as in `for (i:, value: in values)` and `for (i: i64, value: in values)`. With v0.12.0, write a type or `infer` after each colon as shown above.
+Iteration visits a fixed or dynamic array from the beginning. `in` is reserved. Version 0.13.0 allows either or both bindings to omit `infer`, as in `for (i:, value: in values)` and `for (i: i64, value: in values)`. With v0.12.0, write a type or `infer` after each colon as shown above.
 
 The index is an immutable `i64`. The array determines the element type. For example, `for (v: u8 in [1])` fails because the array contains `i64` values. Write `[1u8]` for a `u8` element.
 
@@ -575,7 +575,7 @@ For ordinary iteration, Cerune IR exposes the snapshot, length, and cursor as in
 
 ### Using an array as a queue
 
-In development builds, [`std:collections::fifo`](../../src/standard/collections_fifo.ceru) lets you store values in a fixed or dynamic array and retrieve them in arrival order. This example uses the two elements in `slots[1..3]`.
+[`std:collections::fifo`](../../src/standard/collections_fifo.ceru) lets you store values in a fixed or dynamic array and retrieve them in arrival order. This example uses the two elements in `slots[1..3]`.
 
 ```cerune
 import "std:collections::fifo" as fifo;
@@ -649,11 +649,11 @@ label: string = match value {
 
 `const LIMIT: u64 = 64 * 2;` evaluates a typed expression during compilation. Declarations belong at file scope and can be used in functions and field defaults. Forward references are allowed; cycles and dependency depths beyond 128 are diagnosed.
 
-Constants can hold numbers, booleans, strings, fixed arrays, tuples, structs and enum values. A `match` expression or, in development builds, an `if` expression evaluates only the selected result. `&&` and `||` short-circuit. References to runtime variables and calls to ordinary functions are errors even in skipped expressions. The compiler checks and evaluates every constant, including unused ones, and reports the location of a failing expression.
+Constants can hold numbers, booleans, strings, fixed arrays, tuples, structs and enum values. Both `match` and `if` expressions evaluate only the selected result. `&&` and `||` short-circuit. References to runtime variables and calls to ordinary functions are errors even in skipped expressions. The compiler checks and evaluates every constant, including unused ones, and reports the location of a failing expression.
 
 Declare constants at file scope. Each declaration fixes the value, and local bindings must use other names. Use `pub const` to export a constant and `alias::LIMIT` to read it in another file. Integer constants can also specify array lengths. See [how the compiler evaluates constants](../design/constants.en.md) and the [example](../../examples/constants.ceru).
 
-### Calling a function in a constant initializer (development builds)
+### Calling a function in a constant initializer
 
 ```cerune
 const fn blocks(n: i64) -> i64 {
@@ -722,7 +722,7 @@ Single files and projects use the same `pub const` declarations. The compiler ev
 
 Time conversions use `i64` to support signed differences. For a `u64` difference between two `monotonic_ns()` readings, use `elapsed / u64(units::NANOSECONDS_PER_MILLISECOND)` to get milliseconds. The application chooses its calendar and time zone rules.
 
-Saving an [IR or VM image](../design/owned-routes.en.md) checks every imported constant declaration. Development builds can save both integer and floating-point constants. The [second hand example](../../examples/standard_constants.ceru) uses the bit width from `std:num::float::limits` and π from `std:math::constants`. Replaying the image prints `30`, `half turn` and `480` in that order.
+Saving an [IR or VM image](../design/owned-routes.en.md) checks every imported constant declaration. You can save both integer and floating-point constants. The [second hand example](../../examples/standard_constants.ceru) uses the bit width from `std:num::float::limits` and π from `std:math::constants`. Replaying the image prints `30`, `half turn` and `480` in that order.
 
 ## Modules and visibility
 
@@ -748,7 +748,7 @@ Currently available through HIR/MIR/SSA/VM Rust input connection APIs. [CLI and 
 
 Import `std:num::float` and call `parse_f32(text)` or `parse_f64(text)`. An optional sign, decimal point and exponent are accepted. Rounding uses the nearest value of the requested type, with ties going to the even significand. The result is `Value`, `InvalidFormat` or `OutOfRange`. [Syntax and examples](../design/float-parsing.en.md)
 
-Development builds also provide `parse_f32_in(text, start, end)` and `parse_f64_in(text, start, end)`. Both offsets are `i64` byte positions from the start of the string. The same syntax and rounding rules apply to the range `[start, end)`. Empty, reversed or out-of-bounds ranges and offsets inside a UTF-8 character produce `InvalidFormat`.
+`parse_f32_in(text, start, end)` and `parse_f64_in(text, start, end)` convert part of a string to a floating-point number. Both offsets are `i64` byte positions from the start of the string. The same syntax and rounding rules apply to the range `[start, end)`. Empty, reversed or out-of-bounds ranges and offsets inside a UTF-8 character produce `InvalidFormat`.
 
 ### Explicit integer parsing
 
@@ -758,13 +758,13 @@ Use `parse_i8`, `parse_u8`, `parse_i16`, `parse_u16`, `parse_i32` and `parse_u32
 
 Import `"std:num" as num` and call `num::parse_i64(text: string) -> num::ParseI64`. Results are `Value { value: i64 }`, `InvalidFormat {}` and `OutOfRange {}`. Validate the complete ASCII grammar `-?[0-9]+` before checking the i64 range. Leading zeros are allowed and `-0` is zero. `+`, whitespace, line endings, NUL and non-ASCII digits are rejected without mutation or normalization.
 
-With the development compiler, `import "std:num::range" as field;` provides `field::parse_i64(text, start, end)` and `field::parse_u64(text, start, end)`. Both read UTF-8 bytes from `start` up to but excluding `end`. Empty fields and invalid ranges return `InvalidFormat`.
+`import "std:num::range" as field;` provides `field::parse_i64(text, start, end)` and `field::parse_u64(text, start, end)`. Both read UTF-8 bytes from `start` up to but excluding `end`. Empty fields and invalid ranges return `InvalidFormat`.
 
 All existing routes support it. Bundled Cerune source implements the checks and keeps their generation observable. See the [contract](../design/integer-parsing.en.md) and [basic example](../../examples/integer_parsing/README.en.md).
 
 ### Format an integer as a string
 
-In development builds, use `std:num::format` to get a `string` representation of an integer. Choose a function by the integer type and the base you want to display.
+Use `std:num::format` to get a `string` representation of an integer. Choose a function by the integer type and the base you want to display.
 
 | Function | Notation | Argument | Return value |
 | --- | --- | --- | --- |
@@ -869,14 +869,14 @@ In [count_matching.ceru](../../examples/count_matching.ceru), `choose` returns t
 ```
 
 - `invoke(f, a, b)` evaluates `f`, `a`, then `b` once each and calls only the selected function. An existing function named `invoke` in the module takes precedence.
-- Parameters and results can be numbers, `bool` or `string`. The development compiler also accepts tuples, records and enums by value. Zero parameters and `void` results are valid. You can copy a function value, store it in an array or assign another function with the same signature to a `mut` variable.
+- Parameters and results can be numbers, `bool` or `string`. You can also pass tuples, records and enums by value. Zero parameters and `void` results are valid. You can copy a function value, store it in an array or assign another function with the same signature to a `mut` variable.
 - Use named functions or closures with concrete value parameters. For generic functions, borrowed arguments or external calls, put the call in an ordinary function and pass that function. The entry point `main` is reserved.
-- In the development compiler, `invoke(f, (7, true))` passes `7` as a `u8` when `f` has type `fn((u8, bool)) -> bool`. Records and enums must match the declared type and its type arguments. Values containing arrays follow the copy rules of ordinary function calls.
+- `invoke(f, (7, true))` passes `7` as a `u8` when `f` has type `fn((u8, bool)) -> bool`. Records and enums must match the declared type and its type arguments. Values containing arrays follow the copy rules of ordinary function calls.
 - Use the public path to refer to another module's function, as in `fn filters::even`.
 
 #### Sort indices while keeping the input in place
 
-In development builds, `stable_indices_by<T>(borrow items: [T], less: fn(T, T) -> bool) -> [i64]` in `std:collections::sort` returns the indices in the order in which to read the elements. Pass a function that returns `true` only when its first argument comes before its second. If both argument orders give `false`, the elements retain their input order. This is a stable sort. Use a consistent ordering. For example, comparing identical names always gives `false`, and if `a` precedes `b` and `b` precedes `c`, then `a` precedes `c`.
+`stable_indices_by<T>(borrow items: [T], less: fn(T, T) -> bool) -> [i64]` in `std:collections::sort` returns the indices in the order in which to read the elements. Pass a function that returns `true` only when its first argument comes before its second. If both argument orders give `false`, the elements retain their input order. This is a stable sort. Use a consistent ordering. For example, comparing identical names always gives `false`, and if `a` precedes `b` and `b` precedes `c`, then `a` precedes `c`.
 
 ```cerune
 import "std:collections::sort" as sort;
@@ -952,7 +952,7 @@ A declaration takes up to 64 fixed parameters. Use signed or unsigned 8-, 16-, 3
 
 Each call checks the [registered signature](../design/c-ffi.en.md). Use `call` in `std:ffi` to choose a name at runtime or [`call_bytes`](../design/c-ffi-bytes.en.md) to transfer bytes.
 
-#### Group C declarations by registration prefix (development compiler)
+#### Group C declarations by registration prefix
 
 ```ceru
 extern "C" from "kernel32" {
@@ -1018,7 +1018,7 @@ if value < 0 {
 }
 ```
 
-**To choose a value**, use an `if` expression in development builds. Write one expression inside each pair of braces and include a final `else`. Place the semicolon at the end of the declaration.
+**To choose a value**, use an `if` expression. Write one expression inside each pair of braces and include a final `else`. Place the semicolon at the end of the declaration.
 
 ```cerune
 amount: = 17;
@@ -1098,7 +1098,7 @@ print(value);           // the i64 value
 
 Cerune IR assigns deterministic IDs to bindings so references remain unambiguous when names are reused. Structured `if`, `while`, `for`, `break`, and `continue` statements remain visible in Cerune IR. A `for` keeps its initializer, condition, body, and update as distinct parts. During lowering into Bytecode and backend IRs, structured loops become condition, body, update when applicable, and exit paths. `break` and `continue` become jumps to the correct path of their target loop.
 
-### Calling a function on block exit (development compiler)
+### Calling a function on block exit
 
 When execution reaches `defer show(n);`, Cerune evaluates each argument once, from left to right, and saves its value. On block exit, Cerune runs each registered call once, most recent first.
 
@@ -1484,7 +1484,7 @@ Functions and types cannot be defined with the built-in type names `bool`, `i8`,
 
 ## Using standard modules
 
-In development builds, write `import "std:num::format" as fmt;` to call `fmt::decimal_u64(6896u64)` and get `"6896"`. See [Format an integer as a string](#format-an-integer-as-a-string) to display the same value in decimal and hexadecimal.
+Write `import "std:num::format" as fmt;` to call `fmt::decimal_u64(6896u64)` and get `"6896"`. See [Format an integer as a string](#format-an-integer-as-a-string) to display the same value in decimal and hexadecimal.
 
 The [elapsed time example](../../examples/time/elapsed.ceru) calls `monotonic_ns()` from `std:time` before and after a calculation.
 

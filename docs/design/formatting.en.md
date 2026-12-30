@@ -4,7 +4,7 @@
 
 ## Try one file
 
-In development builds, `cerune fmt` lets you choose how to write the leading `let` and [`infer` at an inferred type](infer-omission.en.md). You can specify `--let` and `--infer` once each. Both default to `preserve`, which keeps each original spelling. Use `show` to include the word and `hide` to omit it.
+In Cerune v0.13.0, `cerune fmt` lets you choose how to write the leading `let` and [`infer` at an inferred type](infer-omission.en.md). You can specify `--let` and `--infer` once each. Both default to `preserve`, which keeps each original spelling. Use `show` to include the word and `hide` to omit it.
 
 The first two commands preview the formatted source on stdout. The third checks whether the file needs changes. The last saves them.
 

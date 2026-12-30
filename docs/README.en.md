@@ -6,6 +6,7 @@ Choose a guide for the task at hand.
 
 | Task | Start here |
 | --- | --- |
+| Install or update Cerune | [Get started, run a first program and remove Cerune](getting-started.en.md) |
 | Write a program | [Language reference](reference/language.en.md) · [Examples by type and task](../examples/README.en.md) |
 | Choose a command | [CLI](reference/cli.en.md) |
 | Create and test an application | [Counter example, read permissions and tests](design/project-core.en.md) |
@@ -27,6 +28,7 @@ Select a version to read its release notes.
 
 | Version | Highlights and verification |
 | --- | --- |
+| [v0.13.0](distribution/v0.13.0-notes.en.md) | User installation, project syntax, tuples, constant functions and saved programs |
 | [v0.12.0](distribution/v0.12.0-notes.en.md) | [Byte fields and UTF-8](../examples/packet_fields.ceru), [save and run IR and VM instructions](design/owned-routes.en.md) |
 | [v0.11.0](distribution/v0.11.0-notes.en.md) | [Parallel CPU and GPU computation](design/compute.en.md) and [SSA constant folding](design/ssa-constant-folding.en.md) |
 | [v0.10.0](distribution/v0.10.0-notes.en.md) | [CPU and GPU pixel comparison](design/gpu-rendering.en.md), [asynchronous child processes and TCP](design/async-io.en.md) |

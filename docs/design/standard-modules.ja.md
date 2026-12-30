@@ -10,8 +10,8 @@
 | --- | --- |
 | 行入力・起動引数 | `std:io`・`std:env` |
 | [数値の範囲・数学定数・固定単位・ASCII](../reference/language.ja.md#標準モジュールの定数) | `std:num::limits`・`std:num::float::limits`・`std:math::constants`・`std:time::units`・`std:bytes::units`・`std:ascii` |
-| 数値・文字列・バイト列 | `std:num`・`std:num::range`・`std:num::float`・[`std:num::format`](standard-library.ja.md#整数を文字列にする開発版)・`std:string`・`std:string::order`・`std:string::split`・`std:string::edit`・`std:bytes` |
-| 配列・数値計算・疑似乱数 | `std:collections`・[`std:collections::fifo`](standard-library.ja.md#配列の空いた位置を順に使う開発版)・`std:collections::ordered`・`std:collections::search`・`std:collections::select`・`std:collections::sort`・`std:math`・`std:random` |
+| 数値・文字列・バイト列 | `std:num`・`std:num::range`・`std:num::float`・[`std:num::format`](standard-library.ja.md#整数を文字列にする)・`std:string`・`std:string::order`・`std:string::split`・`std:string::edit`・`std:bytes` |
+| 配列・数値計算・疑似乱数 | `std:collections`・[`std:collections::fifo`](standard-library.ja.md#配列の空いた位置を順に使う)・`std:collections::ordered`・`std:collections::search`・`std:collections::select`・`std:collections::sort`・`std:math`・`std:random` |
 | パスの文字列操作 | `std:path` |
 | 値と失敗の扱い | `std:option`・`std:result`・`std:runtime` |
 | ファイル | `std:fs`・`std:fs::bytes` |
@@ -100,7 +100,7 @@ print(b::encode_u16_le(4660));                // [52, 18]
 - [`string::find_in` と `range_equals`](../../examples/string_range.ceru) は、元の文字列にある区切りの位置を使って項目を探します。`valid_range` で両端の位置を確認できます。
 - [名前順にシンボルを読む例](../../examples/symbol_order.ceru)では、`std:string::order` で名前を比べ、`std:collections::sort` で添字を並べます。同名のシンボルはソースに現れた順に読めます。
 - [`std:string::split`](../../examples/split_fields.ceru) の `once` で最初の区切りの前後を取り出し、`range` で次の区切りの先頭と直後のバイト位置を調べます。
-- 開発版の [`std:num::float`](float-parsing.ja.md) では `parse_f32_in` と `parse_f64_in` で、区切りの間にある数値を元の文字列から直接読めます。
+- v0.13.0 の [`std:num::float`](float-parsing.ja.md) では `parse_f32_in` と `parse_f64_in` で、区切りの間にある数値を元の文字列から直接読めます。
 - [`string::join(borrow parts, separator)`](../../examples/string_join.ceru) は、借りた範囲の文字列を順につなぎます。区切り文字を `""` にすると、各要素の UTF-8 のバイトがそのまま続きます。
 - [`path::file_name`・`path::extension`](../../src/standard/path.ceru) は文字列と `Separators::Slash {}`（`/`）または `Separators::SlashOrBackslash {}`（`/` と `\`）を受け取ります。末尾の名前が空なら `None`、最後の点が名前の先頭か末尾なら拡張子は `None` です。点のない名前も同様です。入力は文字列として扱い、実際のファイルを開くときの許可とパスの確認は `std:fs` が担います。
 
@@ -114,6 +114,8 @@ print(b::encode_u16_le(4660));                // [52, 18]
 子プロセスの実行モジュール名は `std:process::run` です。旧表記 `std:process/run` を使うソースは、import文字列を新表記へ置き換えてください。import文字列全体を予約名として照合し、型は `std:process`、実行関数は `std:process::run` から読み込みます。
 
 ## 以前の版から使っている関数や型を確かめる
+
+v0.13.0 の [`std:string`](../../src/standard/string.ceru) には、文字列をつなぐ `join` や、元の文字列の一部を探す `find_in` が加わりました。既存の関数だけを呼ぶアプリでも、読み込むモジュールの本文が変わると `source_sha256` が変わります。更新前後に `cerune project check --manifest Cerune.toml --allow-read . --sources --json` を実行して、対象ごとの `files` で差が出たモジュールを調べてください。内容を確認したら、新しい値を [`--source-sha256`](project-core.ja.md) に指定します。
 
 たとえば `std:net::tcp` の `receive(name: string, max: u64) -> Outcome` で、`max` を `u32` に変えると、従来の `u64` を渡すコードがコンパイルできなくなります。
 

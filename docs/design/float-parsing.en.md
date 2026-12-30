@@ -15,7 +15,7 @@ Import `"std:num::float" as num` and call `num::parse_f32(text)` or `num::parse_
 
 ## Read a number between separators
 
-In development builds, `parse_f32_in(text, start, end)` and `parse_f64_in(text, start, end)` read the original string from byte `start` up to, but excluding, byte `end`. Both offsets are zero-based `i64` values. In `"星|1.5|-0.5|0.25"`, the first number starts at offset 4 because `星` takes three UTF-8 bytes and `|` takes one.
+In Cerune v0.13.0, `parse_f32_in(text, start, end)` and `parse_f64_in(text, start, end)` read the original string from byte `start` up to, but excluding, byte `end`. Both offsets are zero-based `i64` values. In `"星|1.5|-0.5|0.25"`, the first number starts at offset 4 because `星` takes three UTF-8 bytes and `|` takes one.
 
 ```cerune
 import "std:num::float" as num;

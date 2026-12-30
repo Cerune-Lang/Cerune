@@ -433,7 +433,7 @@ aggregateを実装することと、`Secret`の最終的な構文や解除方法
 
 全体の`==`・`!=`と`print`も実装しています。[比較順と表示形式](aggregate-values.ja.md)を参照してください。
 
-## 複数の値を返すタプル（開発版）
+## 複数の値を返すタプル
 
 [商と余りの例](../../examples/value_selection.ceru)では、`Division` に名前を付けることで呼出し側が各フィールドの役割を読めます。[桁を取り出す例](../../examples/tuple_bindings.ceru)では、呼出し側が必要な値に `(q, digit): = split_digit(123);` と名前を付けます。ここでは、同じ型の組合せを返す複数の関数で `(i64, u8)` を共有できます。
 
@@ -457,7 +457,7 @@ aggregateを実装することと、`Secret`の最終的な構文や解除方法
 
 両方とも十分な容量があれば `7` を表示します。上限がそれぞれ1バイト少ない場合、最初の書き方は対象をコピーするとき、二つ目は分解する右辺を保存するときに止まります。ここで比べたのは実行時に配列へ割り当てられる容量です。
 
-Rust から構文木を読む場合は、開発版の `PatternField.binding` を `TuplePatternItem::Name(name, span)` または `TuplePatternItem::Tuple(pattern)` で受け取ります。従来の `binding_span` に当たる位置は `field.binding.span()` で読めます。
+Rust から構文木を読む場合は、v0.13.0 の `PatternField.binding` を `TuplePatternItem::Name(name, span)` または `TuplePatternItem::Tuple(pattern)` で受け取ります。従来の `binding_span` に当たる位置は `field.binding.span()` で読めます。
 
 [文法と例](../reference/language.ja.md)と[型・評価順・停止位置の試験](../../tests/support/tuple_bindings.rs)を参照してください。
 

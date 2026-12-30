@@ -23,7 +23,7 @@ To [run this example](secure-clients.en.md), register the destination at startup
 2. **Select a target.** Generated programs retain unused functions. For example, `std:process` suffices for the result types. Importing `std:process::run` requires a matching runtime or host in the generated program.
 3. **Execute the operation.** The program opens a connection or starts a child when it reaches the call. A recorded event lets you inspect the result.
 
-The [import test](../../src/modules/compatibility.rs) imports each module by itself and executes `print(true);`. With no configured services, HIR, MIR, SSA and the VM each print one line containing `true`. With the default features, the test also checks emission of C, LLVM, QBE and native objects for Windows x64 MSVC and Linux x86-64 GNU, plus WAT. In a development build, `cerune backends` shows whether QBE is enabled. For imports marked **executors only** below, emission reports the unsupported operation even if the program only imports the module. Individual operation tests cover linking and actual I/O.
+The [import test](../../src/modules/compatibility.rs) imports each module by itself and executes `print(true);`. With no configured services, HIR, MIR, SSA and the VM each print one line containing `true`. With the default features, the test also checks emission of C, LLVM, QBE and native objects for Windows x64 MSVC and Linux x86-64 GNU, plus WAT. In Cerune v0.13.0, `cerune backends` shows whether QBE is enabled. For imports marked **executors only** below, emission reports the unsupported operation even if the program only imports the module. Individual operation tests cover linking and actual I/O.
 
 ```sh
 cargo test --locked --lib modules::compatibility
@@ -37,7 +37,7 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 | --- | --- |
 | `num::limits`, `num::float::limits`, `math::constants`, `time::units`, `bytes::units`, `ascii` | Check [constant types and values](../reference/language.en.md#standard-module-constants) and convert to the required units. |
 | `math`, `collections` | `sum` adds in order using the element type and stops on integer overflow. An out-of-range `get` returns `None`. Pass ascending integers to `lower_bound`. [Example](../../examples/sample_window.ceru) |
-| `collections::select`, `string::edit` | To [find timetable rows containing `港`](#selecting-matching-timetable-rows-development-compiler), test each row with `contains` and collect its index with `positions_if`. |
+| `collections::select`, `string::edit` | To [find timetable rows containing `港`](#selecting-matching-timetable-rows), test each row with `contains` and collect its index with `positions_if`. |
 | `bytes`, `string`, `string::split`, `path` | `bytes::find` returns a [byte offset from the start of the borrowed slice](error-handling.en.md). Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
 | `bytes::read_le`, `encode_u16_le`, `encode_u32_le`, `encode_u64_le` | Short reads return `None`. Encoders return fixed arrays. [Read ELF fields and write a file](../../examples/files/README.en.md) |
 | `num`, `num::float`, `option`, `result`, `runtime`, `test` | Inspect return values for invalid syntax, range errors, missing values and numerical error. [Propagate a failure](error-handling.en.md) to the caller. Updates completed before a failure in an expression supported by [attempt](runtime-diagnostics.en.md) remain visible. |
@@ -59,7 +59,7 @@ These examples use `std:collections` in Cerune 0.12.0. The measurements apply to
 | [A merge rule in Nerune](https://github.com/Cerune-Lang/Nerune/blob/ced9918ba12e1c62de559e85b57c3de874696ad0/src/tokenizer.ceru#L160-L182) | A prototype that repeatedly called `position` to find the left token ran more slowly on the VM for 32 consecutive copies of `A`. Checking rules directly in priority order and stopping at the first applicable rule reduced pair-to-rule comparisons for `A日A日` from 60 in a full scan to 26. |
 | [A JSON field in Paletta](https://github.com/Cerune-Lang/Paletta/blob/f0372824b8ecdc2be2c4a39b1e737abb58a0643d/docs/json.en.md) | `member` borrows the names for `position` and the values for `get` at the matching index. Avoiding both array copies lowered the minimum array heap limit for processing all four input lines from 256 B to 208 B on HIR, MIR, SSA and VM on Windows x64. |
 
-## Searching a borrowed slice (development compiler)
+## Searching a borrowed slice
 
 Use [`std:collections::ordered`](ordered-lookup.en.md) to find a run of equal keys in a sorted integer slice with `equal_range`. To read a key from a field in a string, pass its start and end byte offsets to [`std:num::range`](integer-parsing.en.md).
 
@@ -77,11 +77,11 @@ Both `position_if` and `rposition_if` call a `fn(T) -> bool` once per visited it
 
 The [execution tests](../../tests/modules/values.rs) run all three examples with a zero-byte array heap limit. Search borrows the slice and passes each visited item to the predicate by value. Searching a single record holding a dynamic array of two `i64` values uses 32 bytes in either direction, including the original array and the predicate argument.
 
-The development compiler can save all three examples as IR and VM images. The two that pass predicates use [IR 70 and VM 63](../reference/cli.en.md#run-a-saved-program). In the readings example, `over(18)` captures the threshold `18`. In the variable search, the anonymous function in `lookup` captures a name such as `"color"`. The [replay tests](../../src/ir/image/tests/captured_dispatch.rs) check that the searches return the same indices after loading.
+Cerune v0.13.0 can save all three examples as IR and VM images. The two that pass predicates use [IR 70 and VM 63](../reference/cli.en.md#run-a-saved-program). In the readings example, `over(18)` captures the threshold `18`. In the variable search, the anonymous function in `lookup` captures a name such as `"color"`. The [replay tests](../../src/ir/image/tests/captured_dispatch.rs) check that the searches return the same indices after loading.
 
-The loader compares the saved standard module source with the compiler's bundled text. The new functions live in [`std:collections::search`](../../src/standard/collections_search.ceru) so existing images that import `std:collections` retain their original module text. Rebuild images that imported `std:collections::search` before the addition of `rposition_if` from the original application sources with the current development compiler.
+The loader compares the saved standard module source with the compiler's bundled text. The new functions live in [`std:collections::search`](../../src/standard/collections_search.ceru) so existing images that import `std:collections` retain their original module text. Rebuild images that imported `std:collections::search` before the addition of `rposition_if` from the original application sources with Cerune v0.13.0.
 
-## Selecting matching timetable rows (development compiler)
+## Selecting matching timetable rows
 
 The [timetable example](../../examples/matching_rows.ceru) imports [`std:collections::select`](../../src/standard/collections_select.ceru) as `select` and [`std:string::edit`](../../src/standard/string_edit.ceru) as `edit`. The predicate captures the query `港` and tests each line with `edit::contains(line, query)`.
 
@@ -96,18 +96,18 @@ The [timetable example](../../examples/matching_rows.ceru) imports [`std:collect
 
 `replace_all` returns `Result<string, ReplaceError>`. It counts the output bytes first, writes them into a temporary array and converts the result to a string in one step. If UTF-8 validation fails, the `offset` in `InvalidUtf8` gives the byte position in the output. The [heap limit test](../../tests/std_string.rs) replaces each `x` in `"海x\0x\r\n"` with `🚀`, producing 14 bytes. Lowering the array limit from 112 to 111 bytes stops execution while allocating the temporary array.
 
-## Looking up symbols by their original numbers (development compiler)
+## Looking up symbols by their original numbers
 
 The [name and line number example](../../examples/symbol_order.ceru) numbers symbols in source order. To list them by name, pass a comparison function to [`stable_indices_by`](../reference/language.en.md#sort-indices-while-keeping-the-input-in-place). Following the returned indices `[1, 4, 3, 0, 2]` visits the two entries named `add` in their original order, 1 then 4.
 
 - [`less` and `compare`](../reference/language.en.md#compare-strings-in-utf-8-byte-order) in `std:string::order` stop at the first differing byte or the end of the shorter string. For a common prefix of *k* bytes they take O(*k* + 1) time and O(1) extra space.
 - `std:collections::sort` merges *n* indices with O(*n* log *n*) comparisons and index operations and O(*n*) extra space. The comparison function receives elements by value. Include the cost of copying any dynamic arrays they contain. If a comparison fails, execution stops at the failing expression and retains earlier output.
 - Returning five indices currently needs 80 bytes for the array and its copy. The merge buffer has already been released. With a 79-byte array limit, the [test](../../tests/modules/stable_order.rs) stops at the return.
-- The development compiler saves this example with `by_name` in IR 70 and VM 63. The [replay tests](../../tests/main_entry/images.rs) check the order of equal names and the call trace.
+- Cerune v0.13.0 saves this example with `by_name` in IR 70 and VM 63. The [replay tests](../../tests/main_entry/images.rs) check the order of equal names and the call trace.
 
 We tried replacing the custom comparison and merge in [SASHIMI’s object writer](https://github.com/Cerune-Lang/SASHIMI/blob/3da39eb3fc94be818f973e0bfa50d7482f1a1fa7/cerune/object.ceru) with the two development functions. In generated C, four sorts made ten comparisons in each version. Whole index array copies fell from ten to four. HIR, MIR, SSA and VM produced two ELF and two COFF files identical to the originals byte for byte. In a [64-item comparison](../../experiments/timing/README.en.md#reading-64-symbols-in-name-order), insertion sort needed fewer comparisons for already sorted input.
 
-## Reusing slots in a queue (development compiler)
+## Reusing slots in a queue
 
 [`std:collections::fifo`](../reference/language.en.md#using-an-array-as-a-queue) lets you retrieve items in the order they arrived. The [packet example](../../examples/packet_fifo.ceru) keeps packets 7, 8 and 9 at indices 0, 1 and 2 in `packets`. The queue holds two of those indices at a time in `slots`.
 
@@ -126,7 +126,7 @@ Keep using the same range of the same array. A `Cursor` records the front index,
 
 Reading or writing an item by value also costs time and space to copy any dynamic arrays it contains. A removed item stays in its slot until you overwrite it or release the array. In this example a read or write copies one `i64` index. The `deliver` function borrows the payload from `packets` to read its length.
 
-## Splitting text (development compiler)
+## Splitting text
 
 Use `import "std:string::split" as split;` to call [these functions](../../src/standard/string_split.ceru). The [example](../../examples/split_fields.ceru) splits `tags=海::🌙::::A::` at the first `=`, then reads fields separated by `::` on the right. Their lengths in bytes are 3, 4, 0, 1 and 0.
 
@@ -139,7 +139,7 @@ Both functions return `None` for a missing separator. `range` requires `0 ≤ st
 
 Matching uses exact UTF-8 bytes. NUL, CR and LF can all serve as separators. A split can fall between `e` and a combining accent. `range` works with both string and array heap limits set to zero. `once` uses `slice` from `std:string`. Each field other than the empty string or the entire input needs a temporary array and a new string. Exceeding a heap limit stops execution at the allocation.
 
-## Formatting integers (development compiler)
+## Formatting integers
 
 The [code layout example](../../examples/integer_format.ceru) writes offset 6896 as `0x1af0` and the change in size as `-64`. Import `"std:num::format"` as `fmt`. Use `fmt::decimal_i64` for signed decimal, `fmt::decimal_u64` for unsigned decimal and `fmt::hex_u64` for lowercase hexadecimal. The caller supplies any prefix such as `0x` and any units.
 
@@ -161,7 +161,7 @@ Rebuild [saved IR and VM images](owned-routes.en.md) containing the previous `st
 
 ## Where to implement a change
 
-Try the [stock example](../../examples/lookup_field.ceru) with the development compiler from the repository root.
+Try the [stock example](../../examples/lookup_field.ceru) with Cerune v0.13.0 from the repository root.
 
 ```sh
 cerune run examples/lookup_field.ceru --array-heap-limit 0 --string-heap-limit 0
@@ -178,7 +178,7 @@ cerune emit-ir examples/lookup_field.ceru
 
 ### Changing I/O, checks and builds
 
-Use these examples from the development compiler to find the code that handles each operation.
+Use these examples from the v0.13.0 compiler to find the code that handles each operation.
 
 | Goal | Implementation and check |
 | --- | --- |

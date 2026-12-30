@@ -37,7 +37,7 @@ C, LLVM, QBE, WAT and Native also record `operation: "call"` and `code: "depth-l
 
 The index in `trace.events()` gives the event order. Resolve function names using the same HIR's `FunctionId`. Implicit entry into main and fallthrough returns use the function declaration span with an absent NodeId. The trace omits calls to and returns from compiler-generated helpers, as well as internal checks such as the test for division by zero.
 
-In development builds, `Branch` records the condition of a source `if` expression even inside `attempt`. Try [calling the same function two ways](https://github.com/Cerune-Lang/Cerune/issues/341#issuecomment-8161572654).
+In Cerune v0.13.0, `Branch` records the condition of a source `if` expression even inside `attempt`. Try [calling the same function two ways](https://github.com/Cerune-Lang/Cerune/issues/341#issuecomment-8161572654).
 
 ```cerune
 import "std:runtime" as rt;

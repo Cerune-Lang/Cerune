@@ -14,6 +14,7 @@
 | [v0.10.0](../distribution/v0.10.0-notes.en.md) | GPU rendering, asynchronous work and networking | Render the same commands on CPU and GPU. Keep the UI responsive during a request and trace permissions, completion order, cancellation and timeouts. |
 | [v0.11.0](../distribution/v0.11.0-notes.en.md) | GPU code generation, parallel computing and optimization | Follow an expression to the generated GPU instructions. Compare results with CPU and unoptimized runs and report numerical error. |
 | [v0.12.0](../distribution/v0.12.0-notes.en.md) released | Developer tools, standard library and language features | The published kits passed [nine checks across seven projects](ecosystem.en.md) on Windows and Linux. [CI measurements](ci.en.md) cover the runs before and after adoption. |
+| [v0.13.0](../distribution/v0.13.0-notes.en.md) | Project spelling, standard APIs and package checks | Choose [`let` and `infer`](syntax-profile.en.md), try [searching a timetable](standard-library.en.md#selecting-matching-timetable-rows) and [verify an IR or VM package](owned-routes.en.md#distribute-a-saved-program) on the receiving side. |
 | Subsequent 0.x | Types, standard APIs, runtime and distribution | Follow the [development order](#development-order-and-completion-criteria) for tests and code generators. Use [saved application results](#results-for-saved-applications) to check [upgrades from earlier releases](v1-readiness.en.md). |
 | v1.0.0 target | Language specification, public APIs, compatibility and reliability | Record decisions for [all open issues](issue-triage.en.md) and hardware checks. Publish the compatibility commitments. The official tag and release require explicit approval from the project owner. |
 
@@ -39,7 +40,7 @@ Alongside these steps, [compare ways to express the same computation (#694)](htt
 | Lessons from closed issues | What to compare | Applications and follow-up work |
 | --- | --- | --- |
 | Returning and unpacking values (#673) | Compare the [tuple example](../../examples/tuple_bindings.ceru) with named products. Count evaluations and test whether extracted arrays are independent. | From [matched positions](../../examples/line_sizes.ceru) (#671) to [split fields](../../examples/split_fields.ceru) (#675). Compare a reader that only needs line offsets with one that needs both strings. |
-| Selecting a value (#105) | Follow the order of conditions and the chosen arm in an `if` statement and expression. | Use [`const fn` in the development compiler (#678, closed)](constants.en.md) to build a [table of packet sizes](../../examples/packet_sizes.ceru). Call the same function at runtime and check all four results against `[4, 4, 4, 8]`. |
+| Selecting a value (#105) | Follow the order of conditions and the chosen arm in an `if` statement and expression. | Use [`const fn` in Cerune v0.13.0 (#678, closed)](constants.en.md) to build a [table of packet sizes](../../examples/packet_sizes.ceru). Call the same function at runtime and check all four results against `[4, 4, 4, 8]`. |
 | Returning a failure (#341) | Rewrite `?` in the [port parser](../../examples/modules/port.ceru) as a `match` that returns the same error. Compare return values and output order. In cases that stop, check the failing expression too. | Check the byte count and resume position after a partial [file read or write](file-io.en.md) (#677). |
 | Releasing resources (#672) | In the [reservation example](scope-exit.en.md), fail the second acquisition. Check the first release and the capacity available on the next call. | [Cancel a receive](../../examples/network/scoped_receive.ceru) and trace collection and disconnection in order (#676). Track when OS handles are acquired and released (#669). |
 
@@ -49,7 +50,7 @@ Choose names and units that explain the values ([#699](https://github.com/Cerune
 
 A [Syntax Profile](syntax-profile.en.md) selects a spelling for `let`. A program can still combine a test written inside a loop with a predicate passed to a function. All targets follow the [language rules](../reference/language.en.md) for types, evaluation order and passing values.
 
-The [timetable example](../../examples/matching_rows.ceru) in the development compiler captures the query `港` in a `fn(string) -> bool` predicate and passes it to [`positions_if<T>`](../../src/standard/collections_select.ceru). The element type of the borrowed rows and the predicate parameter both give `T = string`. The predicate receives each line by value once, in order.
+The [timetable example](../../examples/matching_rows.ceru) in Cerune v0.13.0 captures the query `港` in a `fn(string) -> bool` predicate and passes it to [`positions_if<T>`](../../src/standard/collections_select.ceru). The element type of the borrowed rows and the predicate parameter both give `T = string`. The predicate receives each line by value once, in order.
 
 Consider the data layout. The text stays in the original array and the result stores only the indices `[1, 3, 4]` of the rows to display. Passing `borrow lines[2 .. 5]` yields `[1, 2]` relative to the start of the slice. Add 2 to each index to display the corresponding row from the original array.
 

@@ -30,7 +30,7 @@ The 8-, 16- and 32-bit parsers use the same decimal grammar. Each checks the val
 | `parse_i32` | `ParseI32` | −2147483648 … 2147483647 |
 | `parse_u32` | `ParseU32` | 0 … 4294967295 |
 
-## Reading an integer field in place (development compiler)
+## Reading an integer field in place
 
 Use `import "std:num::range" as field;` and pass the original string with a start byte offset and an exclusive end offset. Try the [sensor example](../../examples/integer_parsing/range.ceru).
 

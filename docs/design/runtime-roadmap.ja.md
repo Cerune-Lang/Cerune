@@ -6,7 +6,7 @@
 
 [Repolarium](https://github.com/Cerune-Lang/Repolarium) は NUL 区切りの Git レコードを読みます。[Symnexa](https://github.com/Cerune-Lang/Symnexa/pull/8) は ELF の先頭を確認し、文字列表の中でシンボル名の終端を探します。どちらも借りた範囲の先頭を0とするので、[同じ2関数](../../src/standard/bytes.ceru)を `std:bytes` として同梱しました。[検索例](../../examples/repolarium/search.ceru) は `--array-heap-limit 0` で動きます。
 
-## 開発版で使える標準モジュール
+## v0.13.0 で使える標準モジュール
 
 [周辺プロジェクトでの比較](ecosystem.ja.md)では、Symnexa が `bytes::encode_u32_le` で相対アドレスの下位4バイトを書き、Sashimi が `bytes::read_le` で長さや位置を読みます。Paletta と Luve が使う [`str::slice`](../../src/standard/string.ceru) は、UTF-8 の1文字を途中で切る指定に `None` を返します。
 
@@ -39,7 +39,7 @@
 
 ## [4バイトを渡して処理と解放を追う](c-ffi-bytes.ja.md)
 
-[WAT と JS/TS](wat-js-bindings.ja.md) にはホストから Cerune の `i32`・`f64` 関数を呼ぶ仕組みがあります。開発版では `f32` も使えます。[C ABI の試験](c-ffi.ja.md)では Cerune から C を呼ぶための登録先を用意します。静的な宣言と動的な要求に同じ登録表を使います。
+[WAT と JS/TS](wat-js-bindings.ja.md) にはホストから Cerune の `i32`・`f64` 関数を呼ぶ仕組みがあります。v0.13.0 では `f32` も使えます。[C ABI の試験](c-ffi.ja.md)では Cerune から C を呼ぶための登録先を用意します。静的な宣言と動的な要求に同じ登録表を使います。
 
 ```text
 実行者が許可した名前 → 型と呼出し方を照合 → テスト用 C 関数

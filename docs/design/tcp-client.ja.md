@@ -32,7 +32,7 @@
 
 `import "std:net::tcp" as tcp;` で接続、送信、受信、切断の関数を使えます。各関数が返す `tcp::Outcome` には、`status`、要求数 `requested`、転送数 `transferred`、相手の送信終了を表す `eof`、受信済みの配列 `bytes: [u8]` が入ります。たとえば `tcp::receive_exact("echo", 4u64)` は、2バイトで相手が送信を終えた場合、`status = Ok`、`transferred = 2`、`eof = true` とその2バイトを返します。時間切れなら `status = TimedOut` で、呼出し元が処理を続けられます。
 
-開発版の [echo.ceru](../../examples/network/echo.ceru) は、`connect` が `Ok` を返した直後に `defer close_echo();` を登録します。`main` の末尾に着いたときも、挨拶を受け取る前に相手の送信が終わって `return` したときも、`close_echo` が `tcp::disconnect("echo")` を1回呼び、切断結果を表示します。接続に失敗したときは接続結果だけを表示します。
+v0.13.0 の [echo.ceru](../../examples/network/echo.ceru) は、`connect` が `Ok` を返した直後に `defer close_echo();` を登録します。`main` の末尾に着いたときも、挨拶を受け取る前に相手の送信が終わって `return` したときも、`close_echo` が `tcp::disconnect("echo")` を1回呼び、切断結果を表示します。接続に失敗したときは接続結果だけを表示します。
 
 `cerune run examples/network/echo.ceru --tcp-config tcp.json` で上記の設定を渡します。設定を省略すると `connect` は `Unregistered` を返します。プロジェクトでは `Cerune.permissions.toml` のアプリ欄に `tcp-targets = ["echo"]` を書き、`project plan` で確認した `--permissions-sha256` と設定ファイルを `project run` に渡します。アプリの一覧と設定ファイルの両方に載る名前を使用できます。
 
@@ -40,7 +40,7 @@ HIR・MIR・SSA・VM で同じ例を実行できます。共通IRとバイトコ
 
 ## 接続を別の関数に引き渡す
 
-開発版では `std:net::tcp::lease` を使って、接続を閉じる担当を決められます。たとえば接続を作った関数が `defer` で後片付けを予約し、準備が整ったら呼出し元に接続を渡す場合に使います。
+v0.13.0 では `std:net::tcp::lease` を使って、接続を閉じる担当を決められます。たとえば接続を作った関数が `defer` で後片付けを予約し、準備が整ったら呼出し元に接続を渡す場合に使います。
 
 | 操作 | 成功したとき |
 | --- | --- |

@@ -433,7 +433,7 @@ The following scope is implemented:
 
 Whole-value `==` / `!=` and `print` are also implemented; see [comparison order and display formats](aggregate-values.en.md).
 
-## Returning several values in a tuple (development compiler)
+## Returning several values in a tuple
 
 In the [division example](../../examples/value_selection.ceru), `Division` gives each field a name that readers can follow across callers. In the [digit example](../../examples/tuple_bindings.ceru), the caller picks the names in `(q, digit): = split_digit(123);`. Functions that return the same ordered pair of types can share `(i64, u8)`.
 
@@ -457,7 +457,7 @@ The [array limit test](../../tests/dynamic_arrays.rs) stores a dynamic `[i64]` a
 
 Both print `7` given sufficient capacity. One byte below each limit, the first form stops while copying the match subject and the second while saving the right-hand side. These figures measure capacity charged to the runtime's array limit.
 
-In the development Rust API, match `PatternField.binding` against `TuplePatternItem::Name(name, span)` or `TuplePatternItem::Tuple(pattern)`. Use `field.binding.span()` in place of the previous `binding_span` field.
+In the v0.13.0 Rust API, match `PatternField.binding` against `TuplePatternItem::Name(name, span)` or `TuplePatternItem::Tuple(pattern)`. Use `field.binding.span()` in place of the previous `binding_span` field.
 
 See the [syntax and examples](../reference/language.en.md) and [tests of types, evaluation order and stop locations](../../tests/support/tuple_bindings.rs).
 

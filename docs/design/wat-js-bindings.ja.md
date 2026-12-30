@@ -2,7 +2,7 @@
 
 [English](wat-js-bindings.en.md)
 
-[WAT ライブラリ](wat-library.ja.md)の公開関数から、引数と結果を検査する JavaScript と TypeScript の型宣言を生成します。v0.12.0 の Rust API は `i32`・`f64` に対応します。開発版では `f32` も使え、`emit-wat-library` で公開名を指定できます。複合値や一般のホスト呼出し、IR・VM の JavaScript 公開は今後の検討項目です。
+[WAT ライブラリ](wat-library.ja.md)の公開関数から、引数と結果を検査する JavaScript と TypeScript の型宣言を生成します。v0.12.0 の Rust API は `i32`・`f64` に対応します。v0.13.0 では `f32` も使え、`emit-wat-library` で公開名を指定できます。複合値や一般のホスト呼出し、IR・VM の JavaScript 公開は今後の検討項目です。
 
 ## 生成と利用
 

@@ -21,7 +21,7 @@ print(values[1]); // 7: changing an element binding does not write back
 | Order | Ascending indices from zero to length minus one |
 | Element | Fresh value copy per iteration; immutable by default, optionally `mut` |
 | Index | Optional first binding. The index is an immutable `i64` |
-| Types | Keep the colon for each binding. Write a type, `infer`, or in development builds [omit `infer`](infer-omission.en.md). The array determines the element type and each explicit type must match |
+| Types | Keep the colon for each binding. Write a type, `infer`, or in Cerune v0.13.0 [omit `infer`](infer-omission.en.md). The array determines the element type and each explicit type must match |
 | Scope | Index and element exist only in the body; duplicate declarations in the same body are diagnosed |
 | Control | `continue` advances to the next element; `break` exits the innermost loop; `return` exits the function |
 

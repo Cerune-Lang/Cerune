@@ -106,7 +106,7 @@ Cerune VMだけでなく、C、LLVM IR、QBE IR、WebAssembly Text、Windows x86
 
 ### 数値の表から値を読むとき
 
-[パケット長の例](../../experiments/timing/packet_sizes.ceru)では、起動引数を読む処理が文字列を使います。一方、`from_table` が読むのは整数 4 個だけです。開発版の[コンパイラ](../../src/ir/ownership.rs)は、関数の引数、戻り値、途中で作る値と操作を調べます。数値や真偽値と、それらを並べた読取り専用のローカル固定長配列だけで計算できる場合、参照を保持・解放するための補助関数を省けます。
+[パケット長の例](../../experiments/timing/packet_sizes.ceru)では、起動引数を読む処理が文字列を使います。一方、`from_table` が読むのは整数 4 個だけです。v0.13.0 の[コンパイラ](../../src/ir/ownership.rs)は、関数の引数、戻り値、途中で作る値と操作を調べます。数値や真偽値と、それらを並べた読取り専用のローカル固定長配列だけで計算できる場合、参照を保持・解放するための補助関数を省けます。
 
 `cerune emit-ir experiments/timing/packet_sizes.ceru` で `from_table` を探すと、合計を求める `add.i64` の中に `index` が見えます。[回帰試験](../../src/ir/image/tests/fixed.rs)は、添字を計算する関数が一度だけ実行され、範囲外ならその位置で止まり、直前までの出力を読めることを確かめます。文字列を連結して格納する配列では、次の呼出しで同じメモリ容量を使えることも確かめます。
 

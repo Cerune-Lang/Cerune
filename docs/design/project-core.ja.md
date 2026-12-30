@@ -25,11 +25,13 @@ cerune project run count --manifest Cerune.toml --allow-read . -- -2
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .
 ```
 
-既存の親ディレクトリの下に、新しい名前を指定します。CLIに同梱したカウンタ例から `src`、`tests`、`Cerune.toml`、`Cerune.test.toml`、`Cerune.release.toml`を作成します。ディレクトリ名は自由で、ひな形のプロジェクト名は `counter`、アプリ名は `count` です。既存のファイルやディレクトリを指定すると、書込み前にエラーで終了します。上の例は `-1` を表示し、続くテストでは3ケースが通ります。
+既存の親ディレクトリの下に、新しい名前を指定します。CLI に同梱したカウンタ例から `src`、`tests`、`Cerune.toml`、`Cerune.test.toml`、`Cerune.release.toml` を作成します。ディレクトリ名は自由で、ひな形のプロジェクト名は `counter`、アプリ名は `count` です。既存のファイルやディレクトリを指定すると、書込み前にエラーで終了します。上の例は `-1` を表示し、続くテストでは 3 ケースが通ります。
+
+v0.13.0 のひな形には整形済みのソースが入ります。`cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --check` を実行すると、作成直後のファイルは整形済みなので終了コードは 0 です。`next-overflow` が確認する加算は `src/counter.ceru` の 2 行 12 列にあります。v0.11.0 と v0.12.0 で作った[従来のひな形](../../tests/fixtures/project-v0.11.0/src/counter.ceru)は 1 行 41 列です。既存のプロジェクトでは、そのソースと `Cerune.test.toml` を一緒に使います。
 
 ## プロジェクトで使う let の表記を選ぶ
 
-開発版では、宣言の先頭に `let` を付けるか、型を推論するときに `infer` と書くかを選べます。上で作った `Cerune.toml` の末尾に次の [構文プロファイル](syntax-profile.ja.md) を追加して、両方の語を必須にします。
+v0.13.0 では、宣言の先頭に `let` を付けるか、型を推論するときに `infer` と書くかを選べます。上で作った `Cerune.toml` の末尾に次の [構文プロファイル](syntax-profile.ja.md) を追加して、両方の語を必須にします。
 
 ```toml
 [syntax]
@@ -75,7 +77,7 @@ cerune project run count --manifest Cerune.toml --allow-read .
 | `"required"` | `"forbidden"` | `let n: = value + 1;` | 14 |
 | `"required"` | `"required"` | `let n: infer = value + 1;` | 20 |
 
-`cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` で、`next-overflow` が期待する 1 行 41 列と実際の位置の違いを確認します。今回の設定では `Cerune.test.toml` の `stop` の位置を `line = 2, column = 20` に直し、再度テストします。HIR・MIR・SSA・VM のどの経路でも `counting` を表示してから、同じ加算で `integer-overflow` が起きます。
+`cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` で、`next-overflow` が期待する 2 行 12 列と実際の位置の違いを確認します。今回の設定では `Cerune.test.toml` の `stop` の位置を `line = 2, column = 20` に直し、再度テストします。HIR・MIR・SSA・VM のどの経路でも `counting` を表示してから、同じ加算で `integer-overflow` が起きます。
 
 [エディタでの整形と診断](formatting.ja.md#プロジェクトでの表記の検査)も、このプロジェクトの設定を使います。依存先の表記を検査するときは、そのパッケージの `Cerune.toml` を指定して開きます。
 
@@ -228,7 +230,7 @@ cerune project build ir weather --manifest Cerune.toml --allow-read . --include-
 cerune run-image ir weather.ir.json
 ```
 
-開発版の後半2行は、アプリの IR と両ファイルの本文を保存し、保存した IR を実行します。出力は同じ `68` です。[VM で試す例と保存できる範囲](owned-routes.ja.md#保存したアプリの停止位置をたどる)も確認できます。
+後半の 2 行では、アプリの IR と両ファイルの本文を保存し、保存した IR を実行します。出力は同じ `68` です。[VM で試す例と保存できる範囲](owned-routes.ja.md#保存したアプリの停止位置をたどる)も確認できます。
 
 ### 別プロジェクトの公開関数を使う
 
@@ -261,7 +263,7 @@ cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read
 
 ライブラリをディレクトリごと渡すときは、`Cerune.toml`、`[sources].roots` の各ディレクトリ、`[targets.*].entry` の各ファイルとその依存先を入れてください。アプリから呼ぶのが公開関数一つでも、Cerune は読込み時にテストを含めて登録先を確認します。利用するライブラリのソースだけを配るには [`project pack`](#ライブラリを1ファイルで渡す) を使えます。
 
-開発版では、開けなかった場所をプロジェクト名と設定上の相対パスで示します。たとえば `project temperature, source root "tests"` なら、`temperature` の `tests` ディレクトリを確認します。`project temperature, target check, entry "tests/demo.ceru"` なら、`[targets.check]` の `entry` と実際のファイル名を照合してください。
+v0.13.0 では、開けなかった場所をプロジェクト名と設定上の相対パスで示します。たとえば `project temperature, source root "tests"` なら、`temperature` の `tests` ディレクトリを確認します。`project temperature, target check, entry "tests/demo.ceru"` なら、`[targets.check]` の `entry` と実際のファイル名を照合してください。
 
 ### 依存の版と本文を固定する
 
@@ -488,7 +490,7 @@ cerune project release package --receipt inspect.json --build built --archive co
 
 ## 登録したテストの計画を読む
 
-[テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらも指定した 2 個の設定ファイルを各 65,536 バイトまで読みます。開発版で `stdout_file` を指定したケースでは、期待する出力のファイルも読みます。SQLite または TCP のテストデータを使う登録アプリのケースでは、同じディレクトリの `Cerune.permissions.toml` も読みます。ソースが未作成でも計画を確認できます。
+[テスト設定](../../examples/project/Cerune.test.toml)はケースごとにターゲット名と期待値を指定します。`list` はケース名・ターゲット名・入口を名前順に表示し、`plan` は各ケースの経路・引数・標準入力・期待する終了と出力を表示します。どちらも指定した 2 個の設定ファイルを各 65,536 バイトまで読みます。v0.13.0 で `stdout_file` を指定したケースでは、期待する出力のファイルも読みます。SQLite または TCP のテストデータを使う登録アプリのケースでは、同じディレクトリの `Cerune.permissions.toml` も読みます。ソースが未作成でも計画を確認できます。
 
 ```sh
 cerune project test list --manifest examples/project/Cerune.toml --tests examples/project/Cerune.test.toml
@@ -507,7 +509,7 @@ cerune project test plan --manifest examples/project/Cerune.toml --tests example
 
 ### 複数行の標準出力を指定する
 
-[時刻を指定して合計を求める例](../../examples/project_timing/Cerune.test.toml)の `elapsed` は、`sum`、合計 `5550`、経過時間 `77` を 1 行ずつ表示します。各行末に LF が 1 バイトずつ付くので、出力は合計 12 バイトです。従来の書き方では `stdout = "sum\n5550\n77\n"` です。開発版では同じ期待値を次のようにも書けます。
+[時刻を指定して合計を求める例](../../examples/project_timing/Cerune.test.toml)の `elapsed` は、`sum`、合計 `5550`、経過時間 `77` を 1 行ずつ表示します。各行末に LF が 1 バイトずつ付くので、出力は合計 12 バイトです。従来の書き方では `stdout = "sum\n5550\n77\n"` です。v0.13.0 では同じ期待値を次のようにも書けます。
 
 ```toml
 [tests.elapsed.expect]
@@ -520,10 +522,10 @@ stdout_lines = ["sum", "5550", "77"]
 | 確かめたい出力 | 書き方 | 照合する内容 |
 | --- | --- | --- |
 | 末尾の改行まで指定する | `stdout = "a\r\nb"` | `a` の後に CRLF、`b` の直後で終了 |
-| 行ごとに LF を付ける（開発版） | `stdout_lines = ["a", "b"]` | `"a\nb\n"`。最後の行にも LF が付く |
-| 空行を含める（開発版） | `stdout_lines = ["a", "", "b"]` | `"a\n\nb\n"`。空文字 1 個が空行 1 行になる |
-| 出力が 0 バイトであることを確かめる | `stdout = ""` または開発版の `stdout_lines = []` | 空文字列。`stdout_lines = [""]` なら LF が 1 バイト |
-| 長い出力をファイルで管理する（開発版） | `stdout_file = "expected/session.stdout"` | ファイルにある UTF-8 の全バイト |
+| 行ごとに LF を付ける | `stdout_lines = ["a", "b"]` | `"a\nb\n"`。最後の行にも LF が付く |
+| 空行を含める | `stdout_lines = ["a", "", "b"]` | `"a\n\nb\n"`。空文字 1 個が空行 1 行になる |
+| 出力が 0 バイトであることを確かめる | `stdout = ""` または v0.13.0 の `stdout_lines = []` | 空文字列。`stdout_lines = [""]` なら LF が 1 バイト |
+| 長い出力をファイルで管理する | `stdout_file = "expected/session.stdout"` | ファイルにある UTF-8 の全バイト |
 
 `stdout_lines` の各要素には 1 行の本文を書きます。TOML の文字列を復号した後に CR や LF を含む要素は設定エラーになります。改行の種類を指定する場合や、最後の行を改行なしで終える場合は `stdout` か `stdout_file` を使います。
 
@@ -539,7 +541,7 @@ sum
 
 TOML は開始の `"""` 直後の改行を取り除きます。`77` と閉じる `"""` の間の改行は出力に含まれます。末尾を改行なしにするには、最終行を `77"""` と書きます。
 
-開発版でこの複数行文字列を CRLF で保存して試すと、期待値は `"sum\r\n5550\r\n77\r\n"` の 15 バイトになりました。設定ファイルの改行が LF でも CRLF でも同じ 12 バイトを期待するには、`stdout` に `\n` と書くか `stdout_lines` を使います。
+この複数行文字列を CRLF で保存して試すと、期待値は `"sum\r\n5550\r\n77\r\n"` の 15 バイトになりました。設定ファイルの改行が LF でも CRLF でも同じ 12 バイトを期待するには、`stdout` に `\n` と書くか `stdout_lines` を使います。
 
 リポジトリのルートから次を実行すると、計画の `tests.elapsed.expect.stdout` と VM での照合結果を確認できます。計画の JSON には、どの書き方でも `stdout` に展開した全文が載ります。共有できるテスト用の値を使ってください。
 
@@ -549,9 +551,9 @@ cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml --json
 cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --case elapsed --route vm --json
 ```
 
-### 長い出力をファイルに置く（開発版）
+### 長い出力をファイルに置く
 
-[Ribuné のテスト設定](https://github.com/Cerune-Lang/Ribune/blob/6d7616120329570faf3fa41bf1448dc051563800/Cerune.test.toml)の `parser` は、96 行、586 バイトを 1 個の `stdout` に書いています。先頭の 48 行は `true` で、49 行目から `main-parameters`、`duplicate-function`、`mixed-main` と続きます。開発版でこの内容をファイルに移すときは、計画の JSON から `tests.parser.expect.stdout` を文字列として読み取り、末尾の LF を含む全 96 行を `expected/parser.stdout` に保存します。`[tests.parser.expect]` の出力の指定は `stdout_file = "expected/parser.stdout"` に置き換えます。
+[Ribuné のテスト設定](https://github.com/Cerune-Lang/Ribune/blob/6d7616120329570faf3fa41bf1448dc051563800/Cerune.test.toml)の `parser` は、96 行、586 バイトを 1 個の `stdout` に書いています。先頭の 48 行は `true` で、49 行目から `main-parameters`、`duplicate-function`、`mixed-main` と続きます。v0.13.0 でこの内容をファイルに移すときは、計画の JSON から `tests.parser.expect.stdout` を文字列として読み取り、末尾の LF を含む全 96 行を `expected/parser.stdout` に保存します。`[tests.parser.expect]` の出力の指定は `stdout_file = "expected/parser.stdout"` に置き換えます。
 
 | 確認すること | 書き方と上限 |
 | --- | --- |
@@ -624,7 +626,7 @@ routes = ["hir", "mir", "ssa", "vm"]
 [tests.next-overflow.expect]
 termination = "runtime-stop"
 stdout = "counting\n"
-stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter.ceru", line = 1, column = 41 }
+stop = { family = "runtime-v1", code = "integer-overflow", source = "src/counter.ceru", line = 2, column = 12 }
 ```
 
 `family` と `code` は診断の種類と停止理由です。実測値は `project test --json` の `result.stop` で読めます。数値演算には `runtime-v1`、呼出し深さには `call-v1`、引数・ファイル・標準入出力にはそれぞれ `arguments-v1`、`file-v1`、`io-v1` を使います。`source` には表示されたプロジェクト相対パス（区切りは `/`）か、`std:io` などの仮想ソース名を指定します。`line` と `column` は停止した式の先頭を指し、どちらも1始まりです。列はUnicodeスカラー値で数えます。停止した式は `result.stop_origin` の `node_id`、`source_id` と UTF-8 のバイト範囲 `[byte_start, byte_end)` で確認できます。
@@ -649,7 +651,7 @@ Ceruneはケースと経路の組ごとに子プロセスを起動します。�
 
 ### 標準出力で最初に違った位置を読む
 
-開発版の `project test` と `project matrix run` は、期待値と実際の出力を UTF-8 のバイト単位で比べます。たとえば `"桜!\nresult=2\n"` を期待して `"桜!\nresult=3\n"` が出ると、次のように表示されます。
+`project test` と `project matrix run` は、期待値と実際の出力を UTF-8 のバイト単位で比べます。たとえば `"桜!\nresult=2\n"` を期待して `"桜!\nresult=3\n"` が出ると、次のように表示されます。
 
 ```text
 stdout differs at byte 12 (line 2, byte 8)
@@ -700,9 +702,9 @@ cerune project test --manifest examples/project/Cerune.toml --tests examples/pro
 
 `--case` だけを指定すると、そのケースの全経路を実行します。`--route` だけなら、その経路を登録した全ケースを実行します。一致する組が0件ならエラーです。結果の形式は `cerune-project-test-selection-v1` です。上の例では `selected_runs` が1、`registered_runs` が6になり、`plan_sha256` で全件実行と同じ設定をたどれます。
 
-開発版では `--case=next-overflow` とも書けます。`-` で始まる名前には `=` を使います。たとえば `--case=--json --json` は、名前が `--json` のケースを実行し、結果を JSON で出力します。
+v0.13.0 では `--case=next-overflow` とも書けます。`-` で始まる名前には `=` を使います。たとえば `--case=--json --json` は、名前が `--json` のケースを実行し、結果を JSON で出力します。
 
-### 実行前に対象を確認する（開発版）
+### 実行前に対象を確認する
 
 確認した範囲を実行するには、実行時にも同じ絞り込み条件を指定します。`--target` は [プロジェクトに登録した名前](../../examples/project_line_size/Cerune.toml)で、アプリとテストのどちらも選べます。`--case` や `--route` を加えると、全条件に合う組だけが残ります。
 
@@ -730,7 +732,7 @@ cerune project matrix run --manifest Cerune.toml --tests Cerune.test.toml --matr
 
 `plan` は設定 3 ファイルと、`stdout_file` で指定したファイルを読み、入口・実行順・今回省いたケースと経路・計画の SHA-256 を表示します。`run` に `--plan-sha256 <表示された値>` を加えると、テスト入力・期待値や経路の順番が変わったときは実行前に止まります。
 
-1件ずつ新しいプロセスでテストします。登録上限は128件、制限時間は1件10秒、全体120秒です。各経路には同じケースの引数と標準入力を渡します。外部ファイルや子プロセスの実行先は接続しません。2回の桁あふれはいずれも `counting\n` を出力した後、`src/counter.ceru` の1行41列で `integer-overflow` になれば合格です。1件失敗しても残りの結果を記録し、コマンドは終了コード1を返します。
+1件ずつ新しいプロセスでテストします。登録上限は128件、制限時間は1件10秒、全体120秒です。各経路に同じケースの引数と標準入力を渡し、外部ファイルや子プロセスへのアクセスを無効にして実行します。2回の桁あふれはいずれも `counting\n` を出力した後、`src/counter.ceru` の 2 行 12 列で `integer-overflow` になれば合格です。1件失敗しても残りの結果を記録し、コマンドは終了コード1を返します。
 
 `--json` で、各ジョブの引数・標準入力・期待値、実行の判定、ソースの SHA-256、依存ロックを使った場合はその SHA-256 を取得できます。試験表で省いた経路は `omitted` に残ります。配布に必須の試験は `Cerune.release.toml` で指定します。
 
@@ -790,7 +792,7 @@ required-tests = ["count-unit", "next-negative", "next-overflow"]
 candidate-test = "next-negative"
 ```
 
-`examples/project` で次のコマンドを実行すると、カウンタの配布計画がJSONで表示されます。Windows x64を対象にする場合は `--target x86_64-pc-windows-msvc` を指定します。この例で計画の表示に使うのは指定した 3 ファイルです。開発版で `stdout_file` を指定したケースでは、期待する出力のファイルも読みます。
+`examples/project` で次のコマンドを実行すると、カウンタの配布計画がJSONで表示されます。Windows x64を対象にする場合は `--target x86_64-pc-windows-msvc` を指定します。この例で計画の表示に使うのは指定した 3 ファイルです。v0.13.0 で `stdout_file` を指定したケースでは、期待する出力のファイルも読みます。
 
 ```sh
 cerune project release plan --manifest Cerune.toml --tests Cerune.test.toml --release Cerune.release.toml --target x86_64-unknown-linux-gnu
@@ -836,7 +838,9 @@ cerune project release package --receipt candidate.json --build built --archive 
 
 ### カウンタの配布候補を試す
 
-WindowsまたはLinuxのx64環境で、リポジトリのルートから次を実行します。第1引数には使うCerune CLI、第2引数には `project init` で作ったプロジェクト、第3引数にはその `count` を同じOS向けにビルドしたディレクトリを指定します。
+Windows または Linux の x64 環境で、リポジトリのルートから次を実行します。第 1 引数には使う Cerune CLI、第 2 引数には `project init` で作ったプロジェクト、第 3 引数にはその `count` を同じ OS 向けにビルドしたディレクトリを指定します。
+
+このスクリプトは `examples/project/Cerune.test.toml` と検証対象のテスト計画を照合します。旧版で作ったカウンタを検証するときは、作成時の版のリポジトリで、その版のスクリプトとひな形を使います。
 
 ```sh
 node scripts/verify-project-counter.cjs <ceruneのパス> <プロジェクト> <ビルド先>

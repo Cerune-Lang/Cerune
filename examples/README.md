@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-このディレクトリ直下の`.ceru`が、単独で実行できる正常例です。
+このディレクトリ直下の `.ceru` は、単独で実行できる例です。[Cerune v0.13.0 をインストール](../docs/getting-started.ja.md)したら、リポジトリのルートで `cerune run examples/hello.ceru` を実行すると、`42` と表示されます。
 
 | 場所 | 内容 |
 | --- | --- |
@@ -32,7 +32,7 @@
 | [ir_stages](ir_stages/README.md) | 短絡・loop・関数呼出しを実行し、HIR→MIR→LIR→Nativeの変換とtarget別ABIを観測 |
 | [network](network/README.md) | TCP の送受信と EOF、TLS 接続、HTTPS GET の応答コードと本文サイズを確認 |
 | [process_execution](process_execution/README.md) | 明示登録した子を呼び、出力・終了・失敗を値として受け取って継続 |
-| [C 関数](ffi/README.md) | `hypot` で斜辺を求める。開発版では OS からプロセス ID を取得する |
+| [C 関数](ffi/README.md) | `hypot` で斜辺を求める。OS からプロセス ID を取得する |
 | [Repolarium](repolarium/README.md) | Git のブランチ名と変更件数を登録先ごとに表示 |
 | [process_results](process_results/README.md) | 子プロセスの結果型を構築し、非0終了・部分出力・後始末・コピーを処理。実際の起動はしない |
 | [modules](modules/README.md) | import、単一ファイル版との比較、意図した停止 |
@@ -86,7 +86,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 
 ## 意図が伝わるプログラムを書く
 
-開発版の[時刻表の検索](matching_rows.ceru)で、検索欄を消すと全行を選ぶように変えるには、どこを直すでしょうか。次に読む人がその場所を見つけられるように、名前やコメント、関数の役割を考えます。
+[時刻表の検索](matching_rows.ceru)で、検索欄を消すと全行を選ぶように変えるには、どこを直すでしょうか。次に読む人がその場所を見つけられるように、名前やコメント、関数の役割を考えます。
 
 | 読む人の疑問 | 書き方の例 |
 | --- | --- |
@@ -94,7 +94,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | 空欄のときの動作は誰が決めるか | `matching_rows` は冒頭で空の検索語に `[]` を返します。直前のコメントは「検索欄を消すと強調表示も消す」という理由を伝えます。`contains` は空の検索語に `true` を返すので、この分岐とコメントを外すと見出しを含む全行を選べます。 |
 | どこまで共通化できるか | 文字列の照合は `contains` に任せます。一致した行の添字をすべて集めるなら `std:collections::select` の `positions_if`、[最初の 1 件](first_alert.ceru)で探索を終えるなら `std:collections::search` の `position_if` を選びます。 |
 | 数字の意味をどう示すか | [`trim_ascii` の空白判定](../src/standard/string_edit.ceru)は、バイト値の 32 を [`ascii::SPACE`](../src/standard/ascii.ceru) と書きます。空白の種類は定数名から、単位は引数 `byte: u8` から読めます。 |
-| 失敗したらどうするか | [`replace_all`](../docs/design/standard-library.ja.md#時刻表から一致する行を集める開発版) に空の検索語を渡すと `Err` の中に `EmptyNeedle` が入ります。[入力の誤りを扱う例](lookup_field.ceru)のように、`match` で結果ごとに表示する内容や次の操作を決めます。 |
+| 失敗したらどうするか | [`replace_all`](../docs/design/standard-library.ja.md#時刻表から一致する行を集める) に空の検索語を渡すと `Err` の中に `EmptyNeedle` が入ります。[入力の誤りを扱う例](lookup_field.ceru)のように、`match` で結果ごとに表示する内容や次の操作を決めます。 |
 
 表記は[構文プロファイル](../docs/design/syntax-profile.ja.md)に合わせ、[整形](../docs/design/formatting.ja.md)後も「港」で `[1, 3, 4]`、空欄で `[]`（変更後は `[0, 1, 2, 3, 4]`）になるか確かめます。実装を変えるときは[判定の順と止まる式](../tests/modules/stable_order.rs)を確認し、[同じ 64 行](../experiments/timing/README.md#港を含む行の添字を集める)で時間と配列の使用量を比べます。
 
@@ -122,7 +122,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 
 通常の整数演算は範囲を超えると停止します。[wrapping.ceru](wrapping.ceru) では32ビット加算の繰上がりと、下位32ビットを使うハッシュを計算します。型を混ぜるときは`i64(value)`や`convert<i64>(value)`で明示変換します（[両表記の例](integer_conversions.ceru)）。型情報のない整数と配列の添字は`i64`です。ビット幅は数値範囲を表し、現在の生成先では小さい整数も64ビット領域に格納します。[u64の表現](../docs/design/u64.ja.md)も参照できます。
 
-開発版で `cargo run -- run examples/integer_format.ceru` を実行してみましょう。コードの開始位置 `6896` を [`hex_u64`](../docs/reference/language.ja.md#整数を文字列に変換する) に渡すと `"1af0"` が返り、`concat` で `"0x"` を付けて表示できます。コードの大きさは 1024 バイトから 960 バイトに減ったので、`decimal_i64` で表す増減は `"-64"` です。
+`cerune run examples/integer_format.ceru` を実行してみましょう。コードの開始位置 `6896` を [`hex_u64`](../docs/reference/language.ja.md#整数を文字列に変換する) に渡すと `"1af0"` が返り、`concat` で `"0x"` を付けて表示できます。コードの大きさは 1024 バイトから 960 バイトに減ったので、`decimal_i64` で表す増減は `"-64"` です。
 
 ### 浮動小数点：小数と精度
 
@@ -133,7 +133,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 
 [10進文字列の読取り](float_parsing/values.ceru)では、f32 のちょうど中間にある2つの値を丸め、負のゼロ・範囲超過・書式不正の結果も表示します。
 
-[区切りの間の数値](float_parsing/ranges.ceru)は、開発版の `parse_f64_in` と `parse_f32_in` で `星|1.5|-0.5|0.25` の各数値を元の行から直接読みます。
+[区切りの間の数値](float_parsing/ranges.ceru)は、`parse_f64_in` と `parse_f32_in` で `星|1.5|-0.5|0.25` の各数値を元の行から直接読みます。
 
 [measurement_statistics.ceru](measurement_statistics.ceru)と[normalized_histogram.ceru](normalized_histogram.ceru)では整数と浮動小数点を行き来します。`convert<T>`は値を保てる場合だけ成功します。`trunc<T>`は小数部分をゼロ方向へ切り捨てます。通常の浮動小数点演算で生じる丸めとは別の規則です。
 
@@ -159,9 +159,9 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 
 [string_join.ceru](string_join.ceru) は、駅名の配列から「品川・川崎」を作ります。空の項目があるときも区切り文字の数を確認できます。
 
-開発版で `cargo run -- run examples/matching_rows.ceru` を実行すると、`std:string::edit` の `contains` で「港」を含む行を調べ、`std:collections::select` の `positions_if` で添字を集めます。範囲を `lines[2 .. 5]` に絞ると、元の添字 3 と 4 は範囲内の 1 と 2 になります。[行の選択と、`trim_ascii` や `replace_all` を使った文字列の編集](../docs/design/standard-library.ja.md#時刻表から一致する行を集める開発版)も参照してください。
+`cerune run examples/matching_rows.ceru` を実行すると、`std:string::edit` の `contains` で「港」を含む行を調べ、`std:collections::select` の `positions_if` で添字を集めます。範囲を `lines[2 .. 5]` に絞ると、元の添字 3 と 4 は範囲内の 1 と 2 になります。[行の選択と、`trim_ascii` や `replace_all` を使った文字列の編集](../docs/design/standard-library.ja.md#時刻表から一致する行を集める)も参照してください。
 
-開発版で `cargo run -- run examples/symbol_order.ceru` を実行すると、[`std:string::order`](../docs/reference/language.ja.md#文字列の順序を調べる) で名前を比べ、[`std:collections::sort`](../docs/reference/language.ja.md#元の配列を保ったまま添字を並べる) で添字を名前順に並べる例を試せます。二つの `add` はソースに現れた順に 7 行目、12 行目と表示されます。
+`cerune run examples/symbol_order.ceru` を実行すると、[`std:string::order`](../docs/reference/language.ja.md#文字列の順序を調べる) で名前を比べ、[`std:collections::sort`](../docs/reference/language.ja.md#元の配列を保ったまま添字を並べる) で添字を名前順に並べる例を試せます。二つの `add` はソースに現れた順に 7 行目、12 行目と表示されます。
 
 [string_origins.ceru](string_origins.ceru)は文字列の処理をCerune IRと出自注釈付きLLVMで辿る例です。文字列の内容は不変ですが、mutな束縛への再代入はできます。
 
@@ -175,7 +175,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | DB のテーブル数 | [table_count.ceru](sqlite/app/table_count.ceru) | 登録アプリの計画で読取りの申告を確認し、起動時に選んだ DB のテーブル数を表示する。[名前で実行する手順](../docs/design/sqlite.ja.md#登録したアプリを名前で実行する) |
 | TCPで受け取った4バイトをSQLiteに保存 | [tcp_blob.ceru](sqlite/app/tcp_blob.ceru) | `peer` から届いたバイト列を `packets(payload BLOB)` に保存し、コミット後に同じ4バイトを返信する |
 | 保存前の形式検査 | [checked_packet.ceru](sqlite/app/checked_packet.ceru) | `Cerune.locked.toml` で `packet-store` を選び、末尾が CR・LF のときだけ保存する。[試し方](../docs/design/sqlite.ja.md#保存前に4バイトの末尾を検査する) |
-| タプル `(i64, u8)` | [tuple_bindings.ceru](tuple_bindings.ceru) | 開発版で `123` を10で割った商と末尾の数字の ASCII コードを受け取る。結果は `(12, 51)`。3桁を並べると `[49, 50, 51]` |
+| タプル `(i64, u8)` | [tuple_bindings.ceru](tuple_bindings.ceru) | `123` を 10 で割った商と末尾の数字の ASCII コードを受け取る。結果は `(12, 51)`。3桁を並べると `[49, 50, 51]` |
 | 固定長配列 `[T; N]` | [fixed_arrays.ceru](fixed_arrays.ceru)、[bubble_sort.ceru](bubble_sort.ceru) | 添字、要素の更新、コピー後の独立性 |
 | 構造体 `type Point { ... }` | [product-point.ceru](product-point.ceru)、[product_arrays.ceru](product_arrays.ceru) | フィールド・既定値と、構造体を要素にする配列 |
 | 入れ子の配列・構造体 | [function_values.ceru](function_values.ceru)、[u64_values.ceru](u64_values.ceru)、[string_lookup.ceru](string_lookup.ceru) | 数値や文字列を組み合わせ、関数へ値として渡す |
@@ -211,8 +211,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | --- | --- |
 | [constants.ceru](constants.ceru) | u64の上限、文字列、f32・構造体・配列の定数、コピーと短絡評価 |
 | [standard_constants.ceru](standard_constants.ceru) | 標準定数を使って秒針の角度と1分間の記録に必要なバイト数を計算する |
-| [packet_sizes.ceru](packet_sizes.ceru) | 開発版の `const fn` で送信長を4バイトの倍数に切り上げて表にし、実行時にも同じ関数で確かめる |
-| [packet_offsets.ceru](packet_offsets.ceru) | 4個の送信長を配列にまとめ、開発版の `const fn` に値として渡す。戻り値の配列には各パケットの開始位置と合計バイト数が入る。 |
+| [packet_sizes.ceru](packet_sizes.ceru) | `const fn` で送信長を4バイトの倍数に切り上げて表にし、実行時にも同じ関数で確かめる |
+| [packet_offsets.ceru](packet_offsets.ceru) | 4個の送信長を配列にまとめ、`const fn` に値として渡す。戻り値の配列には各パケットの開始位置と合計バイト数が入る。 |
 | [modules/constants.ceru](modules/constants.ceru) | 非公開の補正定数から計算した公開設定をimportして利用 |
 
 ### 構造体の更新式
@@ -246,28 +246,28 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [hello.ceru](hello.ceru) | 整数に名前を付け、足し算の結果を`print`で表示する最初の例 |
 | [greeting.ceru](greeting.ceru) | `string`の名前を関数へ渡し、`concat`で挨拶を作る |
 | [shopping_total.ceru](shopping_total.ceru) | `u64`の価格配列を`for … in`で足し、合計とお釣りを表示 |
-| [integer_format.ceru](integer_format.ceru) | 開発版の `std:num::format` でコードの開始位置、バイト数、前回からの増減を `code offset=0x1af0 bytes=960 delta=-64` と表示する |
+| [integer_format.ceru](integer_format.ceru) | `std:num::format` でコードの開始位置、バイト数、前回からの増減を `code offset=0x1af0 bytes=960 delta=-64` と表示する |
 | [countdown.ceru](countdown.ceru) | `mut i64`と`while`で3・2・1を表示して終了 |
 | [short_circuit.ceru](short_circuit.ceru) | `&&`・`\|\|`で条件を組み合わせ、不要な割り算・配列参照・関数呼び出しを省略する |
 | [conditional.ceru](conditional.ceru) | `if` / `else`とscope |
 | [else_if.ceru](else_if.ceru) | `else if`の連鎖、上から順の条件判定、最後の`else`省略 |
-| [value_selection.ceru](value_selection.ceru) | 開発版の `if` 式で商と余りを選ぶ。容量が正のときだけ `divide` を呼ぶ |
-| [scope_exit.ceru](scope_exit.ceru) | 開発版で2件の予約を試す。2件目で `?` が失敗を返すとき、`defer` で1件目を解放する順序を見る |
+| [value_selection.ceru](value_selection.ceru) | `if` 式で商と余りを選ぶ。容量が正のときだけ `divide` を呼ぶ |
+| [scope_exit.ceru](scope_exit.ceru) | 2 件の予約を試す。2件目で `?` が失敗を返すとき、`defer` で1件目を解放する順序を見る |
 | [loop_control.ceru](loop_control.ceru) | `while`、`break`、`continue` |
 | [for_sum.ceru](for_sum.ceru) | `for`と開始文の再代入 |
 | [generic_functions.ceru](generic_functions.ceru) | 型・長さを指定して集計・コピーを共用。文字列・u64・構造体・直和型 |
 | [generic_pairs.ceru](generic_pairs.ceru) | 文字列の組の入れ替え、配列の組をコピーした後の更新 |
 | [generic_inference.ceru](generic_inference.ceru) | 型と配列長を引数から求め、明示指定した呼出しと比べる |
 | [generic_constraints.ceru](generic_constraints.ceru) | 整数の下位ビット、小数の半分、値を指定範囲に収める関数 |
-| [split_fields.ceru](split_fields.ceru) | 開発版で `tags=海::🌙::::A::` から名前と各項目のバイト数を取り出す。途中と末尾の空欄も数える |
-| [line_sizes.ceru](line_sizes.ceru) | 開発版で CRLF を検索し、改行の前後のバイト数を組にして返す |
-| [first_alert.ceru](first_alert.ceru) | 開発版で基準値を超える最初の測定値を探し、借りた範囲の先頭から数えた位置を返す |
-| [matching_rows.ceru](matching_rows.ceru) | 時刻表から「港」を含む行の添字を集め、元の行を順に表示する（開発版） |
-| [ordered_lookup.ceru](ordered_lookup.ceru) | 同じ分に届いた荷物を二分探索でまとめて探し、重さを合計する（開発版） |
-| [symbol_order.ceru](symbol_order.ceru) | 名前順に添字をたどり、同じ名前の行番号を出現順に表示する（開発版） |
-| [packet_fifo.ceru](packet_fifo.ceru) | 送信待ちの 2 枠が埋まったら、先頭を届けてから同じパケットを再登録する（開発版） |
-| [lookup_field.ceru](lookup_field.ceru) | 読点で区切った倉庫番号を読み、二分探索と全件走査で入出庫の集計を比べる（開発版） |
-| [lookup_binding.ceru](lookup_binding.ceru) | 開発版で同じ名前の変数を末尾から探し、位置と格納先の番号を返す |
+| [split_fields.ceru](split_fields.ceru) | `tags=海::🌙::::A::` から名前と各項目のバイト数を取り出す。途中と末尾の空欄も数える |
+| [line_sizes.ceru](line_sizes.ceru) | CRLF を検索し、改行の前後のバイト数を組にして返す |
+| [first_alert.ceru](first_alert.ceru) | 基準値を超える最初の測定値を探し、借りた範囲の先頭から数えた位置を返す |
+| [matching_rows.ceru](matching_rows.ceru) | 時刻表から「港」を含む行の添字を集め、元の行を順に表示する |
+| [ordered_lookup.ceru](ordered_lookup.ceru) | 同じ分に届いた荷物を二分探索でまとめて探し、重さを合計する |
+| [symbol_order.ceru](symbol_order.ceru) | 名前順に添字をたどり、同じ名前の行番号を出現順に表示する |
+| [packet_fifo.ceru](packet_fifo.ceru) | 送信待ちの 2 枠が埋まったら、先頭を届けてから同じパケットを再登録する |
+| [lookup_field.ceru](lookup_field.ceru) | 読点で区切った倉庫番号を読み、二分探索と全件走査で入出庫の集計を比べる |
+| [lookup_binding.ceru](lookup_binding.ceru) | 同じ名前の変数を末尾から探し、位置と格納先の番号を返す |
 | [sample_window.ceru](sample_window.ceru) | 配列の一部を借りて合計・位置を調べ、初期値から数列を再現する |
 | [path_record.ceru](path_record.ceru) | NULを探し、UTF-8文字列を切り出してファイル名と拡張子を読む |
 | [generic_evaluation_order.ceru](generic_evaluation_order.ceru) | ジェネリック関数の転送、引数の評価順、短絡 |

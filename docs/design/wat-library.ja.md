@@ -55,7 +55,7 @@ println!("{}", library.export_manifest());
 
 ## 公開できる関数と型
 
-v0.12.0 の Rust API は `i32` と `f64` を公開できます。開発版では `emit-wat-library` と Rust API の両方で `f32` も選べます。
+v0.12.0 の Rust API は `i32` と `f64` を公開できます。v0.13.0 では `emit-wat-library` と Rust API の両方で `f32` も選べます。
 
 | 項目 | 契約 |
 | --- | --- |

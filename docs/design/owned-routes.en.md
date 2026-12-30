@@ -9,7 +9,7 @@ IR, VM, and Native are the three routes for which Cerune defines completed artif
 Neither operation selects an execution strategy or enables implicit optimization.
 
 Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`observe` for observation bundles](observation-bundle.en.md).
-[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Cerune v0.12.0 can save and reload small programs using numbers, booleans, strings, arrays of up to eight dimensions, records and enums as IR or VM instructions. Development builds also support [Packaging and inspecting a release](#distribute-a-saved-program-development). [Lean and K exports](lean-k-verification.en.md) are experimental.
+Use [Native build](native-build.en.md) to create an executable and [Native release](native-release.en.md) to distribute it. IR and VM images introduced in v0.12.0 support numbers, booleans, strings, arrays of up to eight dimensions, records and enums. [Cerune v0.13.0](../distribution/v0.13.0-notes.en.md) can save programs with standard modules and multiple files and [verify the contents when packaging and receiving them](#distribute-a-saved-program). [Lean and K exports](lean-k-verification.en.md) are experimental.
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
@@ -23,10 +23,10 @@ The [follow-up list for #81](https://github.com/Cerune-Lang/Cerune/issues/81#iss
 | `emit-*`/`observe` | Implemented; generate/save representations. observe itself does not execute |
 | `show` | Proposal [#730](https://github.com/Cerune-Lang/Cerune/issues/730) would display types, evaluation order and stop conditions in a readable notation. |
 | `run --via` | Proposal [#731](https://github.com/Cerune-Lang/Cerune/issues/731) would run generated output with an external tool and report the failing step or a language stop. |
-| `backends` (development) | [#732](https://github.com/Cerune-Lang/Cerune/issues/732) lists compiled generators, output formats, targets and the role of each external tool. |
+| `backends` | [#732](https://github.com/Cerune-Lang/Cerune/issues/732) lists compiled generators, output formats, targets and the role of each external tool. |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
-| IR/VM `build`, `inspect-image` (development), `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Development builds also support [tuples](#save-and-run-a-tuple), [calls through function values](#pass-and-call-a-function-value) and [recovery from division by zero with `attempt`](#recover-from-division-by-zero-and-continue). [Packaging and inspecting a release](#distribute-a-saved-program-development) |
+| IR/VM `build`, `inspect-image`, `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Cerune v0.13.0 also supports [tuples](#save-and-run-a-tuple), [calls through function values](#pass-and-call-a-function-value) and [recovery from division by zero with `attempt`](#recover-from-division-by-zero-and-continue). [Packaging and inspecting a release](#distribute-a-saved-program) |
 
 Ownership of a route depends on Cerune managing conditions, artifacts, compatibility, failures, and execution, not on the absence of external tools. **Owned, implemented, available in this environment, buildable for the target, and executable here are separate states.** Route and artifact kind are also distinct.
 
@@ -83,7 +83,7 @@ Assembly display and Object generation share the typed NativeProgram; neither As
 | `build ir` / `build vm` | Save format and semantics versions, entry point, instructions, limits, locations and source in a new JSON file |
 | `build native` | Explicit target/Clang produce an executable with generation/link records. [Contract](native-build.en.md) |
 | `release native` | Save a successful build, direct runtime requirements, SHA-256 and usage guides; require system libraries from the target environment |
-| `release ir` and `release vm` (development) | Package the image, inventory and checksums for verification with `inspect-release` |
+| `release ir` and `release vm` | Package the image, inventory and checksums for verification with `inspect-release` |
 
 Use the `.ceir` and `.cebc` text from `emit-ir` and `emit-bytecode` to inspect the instructions. Pass the JSON file above to `run-image`.
 
@@ -141,7 +141,7 @@ triangular.ceru → typed HIR ┬→ sum.ir.json → check bindings and expressi
 
 ### Inspect instructions and sources before running
 
-In the development build, try the files you just saved.
+In Cerune v0.13.0, try the files you just saved.
 
 ```sh
 cerune inspect-image ir sum.ir.json
@@ -164,9 +164,9 @@ Matching source digests establish which names and source texts the image contain
 
 ### Supported programs
 
-The [v0.12.0 table](https://github.com/Cerune-Lang/Cerune/blob/v0.12.0/docs/design/owned-routes.en.md#supported-programs) covers formats through IR 26 and VM 21. That release accepts integer literals as constant initializers and allows up to 64 elements per fixed dimension, 16 KiB of source in total and 128 KiB of JSON. Use the development compiler for examples that import standard modules.
+The [v0.12.0 table](https://github.com/Cerune-Lang/Cerune/blob/v0.12.0/docs/design/owned-routes.en.md#supported-programs) covers formats through IR 26 and VM 21. That release accepts integer literals as constant initializers and allows up to 64 elements per fixed dimension, 16 KiB of source in total and 128 KiB of JSON. Cerune v0.13.0 can also save the text of imported standard modules.
 
-| Item | What the development compiler can save and replay |
+| Item | What Cerune v0.13.0 can save and replay |
 | --- | --- |
 | Entry | One file with top-level statements or a parameterless `fn main() -> void`. Registered applications start at `main`. Rust callers can also load a file containing only functions. |
 | Numbers | Signed and unsigned 8-, 16-, 32- and 64-bit integers, `f32` and `f64`. Same-type operands support arithmetic and comparison. Signed integers and floats support unary `-`. |
@@ -185,8 +185,8 @@ The [v0.12.0 table](https://github.com/Cerune-Lang/Cerune/blob/v0.12.0/docs/desi
 | Nested arrays | Up to eight dimensions, mixing fixed and dynamic lengths. Each consecutive group of fixed lengths has a product of at most 4,096. Dynamic rows count against the runtime array heap limit, including [copies inside fixed arrays](#copy-dynamic-rows-inside-fixed-arrays). |
 | Records declared with `type` | Construction, field defaults, copy and update with `..base`, field reads, parameters and return values. Up to eight levels of nesting and 4,096 elements per expanded value |
 | [Tuples](#save-and-run-a-tuple) | Pairs such as `(1, true)`, singletons such as `(4,)`, nesting, function results and destructuring. Tuples and records together allow up to eight levels and 4,096 elements per expanded value. |
-| `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums. The development compiler can also copy an enum whose `[string; 2]` field holds a `concat` result. |
-| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. The development compiler allows up to 192 KiB of user sources for [multi-file apps](#save-a-multi-file-application) and up to 32 KiB per bundled module, 64 KiB combined. The [format](#which-format-stores-65-print-statements) sets a JSON limit of up to 8 MiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
+| `enum` and `match` | Up to 4,096 elements after expanding the tag and all variant payloads. Guards, `match` expressions, binding-else and printing records and enums. The compiler can also copy an enum whose `[string; 2]` field holds a `concat` result. |
+| Storage and execution limits | Up to 64 files including the entry, dependencies and bundled modules. The compiler allows up to 192 KiB of user sources for [multi-file apps](#save-a-multi-file-application) and up to 32 KiB per bundled module, 64 KiB combined. The [format](#which-format-stores-65-print-statements) sets a JSON limit of up to 8 MiB. Call depth ranges from 1 to 128. Each image records file names, source text and resource limits. |
 | Type and length arguments | Records, enums and functions specialized to supported types and operations. Includes explicit argument sites and expressions used for inference. |
 | Constants | Integer literals, references to integer constants, conversions between integers, negation, arithmetic, remainder, bitwise operations, shifts and wrapping arithmetic. The image retains each declaration and its uses in array types. It also saves booleans, strings, floats, fixed arrays, records and enum values. Initializers can use simple `match` expressions on enums, `f64(5)`, `byte_len("ab")` and `array_len` on a named array constant or a literal such as `array_len([1, 2])`. |
 | [Comparisons and branches in constants](#load-comparisons-and-branches-in-constants) | `==` and `!=` on fixed arrays, records and enum values, and `if` expressions. |
@@ -194,13 +194,13 @@ The [v0.12.0 table](https://github.com/Cerune-Lang/Cerune/blob/v0.12.0/docs/desi
 | [Constant functions that use strings](#reload-an-array-of-packet-labels) | Parameters and results can have types such as `string` and `[string; 2]`. Use `concat` to join strings and `byte_len` to count bytes in the function body. |
 | [Constant functions that use records](#reload-a-packet-of-temperature-readings) | A function can take a record declared with `type`, read its fields and return a new record. |
 | [Calling a function value](#pass-and-call-a-function-value) | Each function type used with `invoke` can have 1–16 named functions or closures. They may return a value or `void`. Closures can capture numbers, booleans or strings. Arguments and results can be numbers, booleans, strings, tuples, records or enums. |
-| [Read a result from `attempt`](#recover-from-division-by-zero-and-continue) | The development compiler supports integer arithmetic, boolean expressions, array reads and floating-point to integer conversions. If a calculation fails in a condition or loop within a function, the caller can read the reason and the location of the expression. |
+| [Read a result from `attempt`](#recover-from-division-by-zero-and-continue) | The compiler supports integer arithmetic, boolean expressions, array reads and floating-point to integer conversions. If a calculation fails in a condition or loop within a function, the caller can read the reason and the location of the expression. |
 | Current limits | The writer rejects a `concat` result inside a two-dimensional enum field such as `[[string; 1]; 1]`. [#733](https://github.com/Cerune-Lang/Cerune/issues/733) covers network, database and C calls. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
 ### Compare aggregate values in a saved program
 
-The development build can run [section.ceru](../../experiments/images/section.ceru), which compares `Option<Section>` values. A section records an offset and a size. From the repository root, run the commands below. Each route prints `true`, `false`, then `true`. The example compares identical sections, changes the offset, then checks that `Some` differs from `None`.
+Cerune v0.13.0 can run [section.ceru](../../experiments/images/section.ceru), which compares `Option<Section>` values. A section records an offset and a size. From the repository root, run the commands below. Each route prints `true`, `false`, then `true`. The example compares identical sections, changes the offset, then checks that `Some` differs from `None`.
 
 ```sh
 cerune build ir experiments/images/section.ceru --include-sources -o section.ir.json
@@ -215,11 +215,11 @@ Search for `aggregate-equality` in `emit-ir` to follow each `==` or `!=` from it
 
 The [nested enum tests](../../src/ir/image/tests/enum_arrays.rs) copy the rows only when the plan loads successfully. The inactive array must have length zero. For a field such as `empty().rows`, the loader also checks that the program retains the array before releasing its parent.
 
-The development compiler can save the [nested arrays example](../../examples/dynamic_arrays/nested.ceru), which reads an array's length before replacing the array in a loop. Both loaders reject a read through an expired borrow on the next iteration or after the loop.
+The compiler can save the [nested arrays example](../../examples/dynamic_arrays/nested.ceru), which reads an array's length before replacing the array in a loop. Both loaders reject a read through an expired borrow on the next iteration or after the loop.
 
 The [inference example](../../examples/formatting/infer.ceru) borrows part of a fixed array and then prints a string literal. The literal remains valid throughout execution. The [loader tests](../../src/ir/image/tests/owned.rs) also add a string allocated by `concat` and check that removing its release causes loading to fail.
 
-[Paletta's list of exported functions](https://github.com/Cerune-Lang/Paletta/blob/6f7c8c565c9620c456c897316b583e01acd69889/lib/exports.ceru) stores each function's parameter types in a `[string]` field. When loading this program, the development compiler checks both IR and VM images.
+[Paletta's list of exported functions](https://github.com/Cerune-Lang/Paletta/blob/6f7c8c565c9620c456c897316b583e01acd69889/lib/exports.ceru) stores each function's parameter types in a `[string]` field. When loading this program, the compiler checks both IR and VM images.
 
 - On a read error the unused list has length zero. The temporary row used to build the empty list must also contain zero parameters.
 - When `array_try_push` finds room, the copy retains the name and copies the entire parameter list. The loader checks which field each value came from and where it goes, catching substitutions even between fields of the same type.
@@ -259,7 +259,7 @@ The builder reads sources under `--allow-read`. At run time you need the image, 
 
 ### Run a child process from a saved application
 
-The development compiler saves programs that import `std:process::run` starting with IR 44 and VM 38. For example, [Paletta](https://github.com/Cerune-Lang/Paletta) calls a compiler registered as `compiler` to compare test results. On Windows or Linux, follow Paletta’s instructions to prepare `target/process.json` and the inputs in `examples`. Review the operations in `project plan` and replace `<digest>` with the SHA-256 of the permissions file.
+The compiler saves programs that import `std:process::run` starting with IR 44 and VM 38. For example, [Paletta](https://github.com/Cerune-Lang/Paletta) calls a compiler registered as `compiler` to compare test results. On Windows or Linux, follow Paletta’s instructions to prepare `target/process.json` and the inputs in `examples`. Review the operations in `project plan` and replace `<digest>` with the SHA-256 of the permissions file.
 
 ```text
 cerune project build ir paletta --manifest Cerune.toml --allow-read . --include-sources -o paletta.ir.json
@@ -281,7 +281,7 @@ Each connected run can launch the child again. The [six-route tests](../../src/r
 
 ### Keep the screen responsive while Git runs
 
-Support for saving programs that import `std:process::task` starts with IR 48 and VM 42 in the development compiler. On the [Repolarium board](https://github.com/Cerune-Lang/Repolarium/blob/492f04ca2c40ce487e68d4460533c3ff7a2c1126/src/board.ceru#L257), you can select another repository while Git reads the first one. On a timer tick the board checks the ticket and updates the row that requested the result.
+Support for saving programs that import `std:process::task` starts with IR 48 and VM 42 in Cerune v0.13.0. On the [Repolarium board](https://github.com/Cerune-Lang/Repolarium/blob/492f04ca2c40ce487e68d4460533c3ff7a2c1126/src/board.ceru#L257), you can select another repository while Git reads the first one. On a timer tick the board checks the ticket and updates the row that requested the result.
 
 | Operation | What happens at run time |
 | --- | --- |
@@ -305,7 +305,7 @@ cerune run-image ir task.json
 
 ### Check child startup in a saved application
 
-Importing `std:process::session` requires at least IR 59 and VM 52 in development builds. [This example](../../tests/process_cli/saved_session.ceru) reads the first line of the child’s stdout, closes its stdin and collects the final result.
+Importing `std:process::session` requires at least IR 59 and VM 52 in Cerune v0.13.0. [This example](../../tests/process_cli/saved_session.ceru) reads the first line of the child’s stdout, closes its stdin and collects the final result.
 
 ```sh
 cerune build ir tests/process_cli/saved_session.ceru --include-sources -o session.ir.json
@@ -321,7 +321,7 @@ To launch a child, supply the [process permissions and configuration](#run-a-chi
 
 ### Pass arguments to a saved program
 
-Build the [number sequence](../../examples/arguments/seed.ceru) once with the development compiler. The two runs start with the same seed and request different numbers of values. Use `vm` in both commands and file names to try the VM.
+Build the [number sequence](../../examples/arguments/seed.ceru) once with Cerune v0.13.0. The two runs start with the same seed and request different numbers of values. Use `vm` in both commands and file names to try the VM.
 
 ```sh
 cerune build ir examples/arguments/seed.ceru --include-sources -o seed.ir.json
@@ -365,7 +365,7 @@ The builder keeps unused functions. Importing `std:io` requires at least IR 36 o
 
 ### Send a reply before waiting for input
 
-The development compiler saves programs containing `flush();` starting with IR 45 and VM 39. A flush sends pending output at that point, so a peer can read a reply before sending the next line.
+The compiler saves programs containing `flush();` starting with IR 45 and VM 39. A flush sends pending output at that point, so a peer can read a reply before sending the next line.
 
 ```sh
 cerune build vm examples/io_protocol/explicit_flush.ceru --include-sources -o prompt.vm.json
@@ -414,7 +414,7 @@ The loader recomputes the saved expression using the same integer operations as 
 
 In the [array length example](../../examples/array_length.ceru), `VALUES` holds `[2, 4, 6, 8]` and `COUNT` is `array_len(VALUES)`. Changing the first element of a copy to 100 gives a sum of 118. The original still sums to 20.
 
-The development compiler saves the initializer in `expression` and its computed integers in `array_value`. The loader recomputes each element from left to right and checks values, types, positions and length. Each IR `array_constant` records fresh node IDs for the array and its elements. Copied elements share the source range of that occurrence of `VALUES`. In the VM, the instructions that push the elements carry their origins.
+The compiler saves the initializer in `expression` and its computed integers in `array_value`. The loader recomputes each element from left to right and checks values, types, positions and length. Each IR `array_constant` records fresh node IDs for the array and its elements. Copied elements share the source range of that occurrence of `VALUES`. In the VM, the instructions that push the elements carry their origins.
 
 In [the enum match example](../../examples/match_values.ceru), the constructor stores `2` in `Count::Some`. The guard `n > 0` succeeds, so the first arm supplies the length `2`. Starting with IR 54 and VM 48, the loader follows the saved helper IDs, checks the call locations and reads the tag tests, comparisons and results as data. It checks every arm and compares the selected integer with the frozen value before running the program.
 
@@ -426,7 +426,7 @@ In this example, VM 48 pushes the computed integer and prints it for `print(COUN
 
 In the [calibration example](../../examples/constants.ceru), `TUNED` changes just the gain of `BASE`. After setting the first offset in a local copy to 99, both settings still contain 10. The two characters in `LABEL` take six UTF-8 bytes. NUL, CR and LF bring the total to nine.
 
-Development formats IR 56 and VM 49 record the initializer in `expression` and the computed result in `frozen`. Integers and one-dimensional integer arrays keep their existing `value` and `array_value` fields. For instance, `byte_len(LABEL)` reads text, so the compiler selects the new format and stores the integer 9 in `value`.
+Formats IR 56 and VM 49 record the initializer in `expression` and the computed result in `frozen`. Integers and one-dimensional integer arrays keep their existing `value` and `array_value` fields. For instance, `byte_len(LABEL)` reads text, so the compiler selects the new format and stores the integer 9 in `value`.
 
 The loader checks types and dependencies even in skipped operands. It evaluates only the selected operands, so it skips the division by zero in `SKIP`. When checking the computed result against the saved value, the loader checks record fields in declaration order and includes the tag and inactive fields of an enum.
 
@@ -547,7 +547,7 @@ Two `i64` readings take 16 bytes. The original array, the morning copy and the r
 | 47 bytes | 9, 14 | The limit is exceeded at `array_copy([17, 19])`. |
 | 48 bytes | 9, 14, 19, 14 | The morning reading survives the update. |
 
-A field with a fixed outer length such as `[[i64]; 2]` stores two row descriptors in the record. Each row gets its own storage at runtime. The [Lean model](../../experiments/lean/ImageFields.lean) verifies the descriptor count. The development compiler can save construction and reads of this field type.
+A field with a fixed outer length such as `[[i64]; 2]` stores two row descriptors in the record. Each row gets its own storage at runtime. The [Lean model](../../experiments/lean/ImageFields.lean) verifies the descriptor count. The compiler can save construction and reads of this field type.
 
 ### Trace a type to a bundled module
 
@@ -566,7 +566,7 @@ The loader checks the name, version and text against the [compiler's bundled sou
 
 To save the [relative import example](../../examples/modules/main.ceru), keep the first `import` at file scope and move everything from `mut readings` onwards into `fn main() -> void`. Register the entry as an application and pass the permitted directory to `project build` as in the [temperature example](#locate-an-error-in-a-saved-application). Saving the original script before registration is under discussion in [#737](https://github.com/Cerune-Lang/Cerune/issues/737).
 
-Try saving the [NUL search](../../experiments/images/byte_search.ceru) with the development compiler. The file includes the functions from `std:bytes`.
+Try saving the [NUL search](../../experiments/images/byte_search.ceru) with Cerune v0.13.0. The file includes the functions from `std:bytes`.
 
 ```sh
 cerune build ir experiments/images/byte_search.ceru --include-sources -o search.ir.json
@@ -577,7 +577,7 @@ Replace both occurrences of `ir` with `vm` to try the VM. The slice `[1..4]` con
 
 ### Replay clock readings in a saved application
 
-[The sum example](../../examples/project_timing/src/main.ceru) reads the clock before and after the calculation. With a development build, both saved programs print `sum`, `5550` and `77` on successive lines. Here 77 is the difference between the two supplied readings. Omit `--clock-samples-ns` to measure elapsed time on the host.
+[The sum example](../../examples/project_timing/src/main.ceru) reads the clock before and after the calculation. With Cerune v0.13.0, both saved programs print `sum`, `5550` and `77` on successive lines. Here 77 is the difference between the two supplied readings. Omit `--clock-samples-ns` to measure elapsed time on the host.
 
 ```sh
 cerune project build ir measure --manifest examples/project_timing/Cerune.toml --allow-read examples/project_timing --include-sources -o measure.ir.json
@@ -800,7 +800,7 @@ cerune run-image vm levels.vm.json
 
 The three output lines are `255`, `true` and `18446744073709551615`. The file stores the last value as an integer. Converting it to a double when inspecting the JSON loses the low bits.
 
-v0.12.0 writes formats through IR 26 and VM 21. Use the development compiler for examples requiring IR 27 or VM 22 and later.
+Cerune v0.12.0 writes formats through IR 26 and VM 21. Cerune v0.13.0 supports formats through IR 71 and VM 64 and chooses a format according to the features and space the program needs.
 
 | Features in the program | IR format | VM format |
 | --- | --- | --- |
@@ -839,37 +839,37 @@ v0.12.0 writes formats through IR 26 and VM 21. Use the development compiler for
 | Reading and creating files with `std:fs` or `std:fs::bytes` | 38 | 33 |
 | Runtime equality for arrays, records and enums | 39 | 34 |
 | IR 36–39 exceeds 2 MiB and fits when the file lists node field names once | 40 | 31–34 according to the instructions |
-| An enum variant directly holds a dynamic array (development compiler) | 41 | 35 |
-| User sources and bundled modules each total at most 32 KiB, but together exceed 32 KiB (development compiler) | 42 | 36 |
-| Compact declarations to fit in 2 MiB or larger IDs (development compiler) | 43 | 37 for larger function counts or node IDs |
-| Synchronous `std:process::run` (development compiler) | 44 | 38 |
-| Explicit `flush();` (development compiler) | 45 | 39 |
-| User sources over 32 KiB through 64 KiB in total, up to 32 KiB each (development compiler) | 46 | 40 |
-| At least two user files with one over 32 KiB or a total over 64 KiB (development compiler) | 47 | 41 |
-| Starting, checking, waiting for, cancelling or collecting a child task with `std:process::task` (development compiler) | 48 | 42 |
-| JSON over 2 MiB when encoded as IR 46 or VM 40 (development compiler) | 49 | 43 |
-| Multi-file sources fitting IR 46 or VM 40, with more functions or higher IDs than that format allows (development compiler) | 50 | 44 |
-| Bundled modules alone total over 32 KiB through 64 KiB, up to 32 KiB each (development compiler) | 51 | 45 |
-| A fixed dimension has 65 to 128 entries or the program declares a one-dimensional integer array constant (development compiler) | 52 | 46 |
-| Conversions involving floats (development compiler) | 53 | 47 |
-| Direct enum match selecting an integer constant (development compiler) | 54 | 48 |
-| JSON encoded as IR 35 exceeds 1 MiB and fits in 2 MiB (development compiler) | 55 | 30 (1 MiB limit) |
-| Constant expressions using booleans, strings, floats, records, enum values or fixed arrays of these types (development compiler) | 56 | 49 |
-| Elapsed time from `std:time` (development compiler) | 57 | 50 |
-| [JSON encoded as IR 43 or VM 37 exceeds 2 MiB and fits in 8 MiB](#when-ir-43-or-vm-37-exceeds-2-mib) (development compiler) | 58 | 51 |
-| [Check child startup with `std:process::session`](#check-child-startup-in-a-saved-application) (development compiler) | 59 | 52 |
-| [At least 4,097 functions, a NodeId of 131,072 or higher, or an IR BindingId of 32,768 or higher](#when-function-counts-or-ids-grow) (development compiler) | 60 | 53 (function count or NodeId) |
-| [IR 60 or VM 53 exceeds 8 MiB and the rows fit in 8 MiB](#when-ir-60-or-vm-53-exceeds-8-mib) (development compiler) | 61 | 54 |
-| [`if` expression evaluated at runtime](../../examples/value_selection.ceru) (development compiler) | 62 | 55 |
-| [A tuple in the type table](#save-and-run-a-tuple) (development compiler) | 63 | 56 |
-| [Constant initializer with an `if` expression or an aggregate comparison (`==`, `!=`)](#load-comparisons-and-branches-in-constants) (development compiler) | 64 | 57 |
-| [A program declaring `const fn`](#rechecking-a-table-computed-with-functions) (development compiler) | 65 | 58 |
-| [A constant initializer passes an integer selected by `match` to a `const fn`](#pass-the-selected-integer-to-a-constant-function) (development compiler) | 66 | 59 |
-| [A `const fn` uses a string or a fixed array of strings in a parameter, result or expression](#reload-an-array-of-packet-labels) (development compiler) | 67 | 60 |
-| [A `const fn` uses a record declared with `type` in a parameter, result or expression](#reload-a-packet-of-temperature-readings) (development compiler) | 68 | 61 |
-| [A `const fn` uses an enum, including one in an array or record](#count-the-missing-bytes-in-a-packet) (development compiler) | 69 | 62 |
-| [Call a function with `invoke`](#pass-and-call-a-function-value) (development compiler) | 70 | 63 |
-| [Use `attempt` to get a calculation result or an array element](#recover-from-division-by-zero-and-continue) (development compiler) | 71 | 64 |
+| An enum variant directly holds a dynamic array | 41 | 35 |
+| User sources and bundled modules each total at most 32 KiB, but together exceed 32 KiB | 42 | 36 |
+| Compact declarations to fit in 2 MiB or larger IDs | 43 | 37 for larger function counts or node IDs |
+| Synchronous `std:process::run` | 44 | 38 |
+| Explicit `flush();` | 45 | 39 |
+| User sources over 32 KiB through 64 KiB in total, up to 32 KiB each | 46 | 40 |
+| At least two user files with one over 32 KiB or a total over 64 KiB | 47 | 41 |
+| Starting, checking, waiting for, cancelling or collecting a child task with `std:process::task` | 48 | 42 |
+| JSON over 2 MiB when encoded as IR 46 or VM 40 | 49 | 43 |
+| Multi-file sources fitting IR 46 or VM 40, with more functions or higher IDs than that format allows | 50 | 44 |
+| Bundled modules alone total over 32 KiB through 64 KiB, up to 32 KiB each | 51 | 45 |
+| A fixed dimension has 65 to 128 entries or the program declares a one-dimensional integer array constant | 52 | 46 |
+| Conversions involving floats | 53 | 47 |
+| Direct enum match selecting an integer constant | 54 | 48 |
+| JSON encoded as IR 35 exceeds 1 MiB and fits in 2 MiB | 55 | 30 (1 MiB limit) |
+| Constant expressions using booleans, strings, floats, records, enum values or fixed arrays of these types | 56 | 49 |
+| Elapsed time from `std:time` | 57 | 50 |
+| [JSON encoded as IR 43 or VM 37 exceeds 2 MiB and fits in 8 MiB](#when-ir-43-or-vm-37-exceeds-2-mib) | 58 | 51 |
+| [Check child startup with `std:process::session`](#check-child-startup-in-a-saved-application) | 59 | 52 |
+| [At least 4,097 functions, a NodeId of 131,072 or higher, or an IR BindingId of 32,768 or higher](#when-function-counts-or-ids-grow) | 60 | 53 (function count or NodeId) |
+| [IR 60 or VM 53 exceeds 8 MiB and the rows fit in 8 MiB](#when-ir-60-or-vm-53-exceeds-8-mib) | 61 | 54 |
+| [`if` expression evaluated at runtime](../../examples/value_selection.ceru) | 62 | 55 |
+| [A tuple in the type table](#save-and-run-a-tuple) | 63 | 56 |
+| [Constant initializer with an `if` expression or an aggregate comparison (`==`, `!=`)](#load-comparisons-and-branches-in-constants) | 64 | 57 |
+| [A program declaring `const fn`](#rechecking-a-table-computed-with-functions) | 65 | 58 |
+| [A constant initializer passes an integer selected by `match` to a `const fn`](#pass-the-selected-integer-to-a-constant-function) | 66 | 59 |
+| [A `const fn` uses a string or a fixed array of strings in a parameter, result or expression](#reload-an-array-of-packet-labels) | 67 | 60 |
+| [A `const fn` uses a record declared with `type` in a parameter, result or expression](#reload-a-packet-of-temperature-readings) | 68 | 61 |
+| [A `const fn` uses an enum, including one in an array or record](#count-the-missing-bytes-in-a-packet) | 69 | 62 |
+| [Call a function with `invoke`](#pass-and-call-a-function-value) | 70 | 63 |
+| [Use `attempt` to get a calculation result or an array element](#recover-from-division-by-zero-and-continue) | 71 | 64 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -877,7 +877,7 @@ The writer uses the last matching row. For example, a `for` loop that updates `i
 
 ### Saving large IR programs
 
-When the JSON for IR 36–39 exceeds 2 MiB, the development compiler retries with IR 40. This format writes `"node_fields":"id,file,start,end,op"` once near the start of the file and stores five values in that order for each expression and statement. The limit stays at 2 MiB.
+When the JSON for IR 36–39 exceeds 2 MiB, the compiler retries with IR 40. This format writes `"node_fields":"id,file,start,end,op"` once near the start of the file and stores five values in that order for each expression and statement. The limit stays at 2 MiB.
 
 For example, if the source starts with `print(7);`, the literal `7` has the following representations.
 
@@ -892,7 +892,7 @@ For [Symnexa’s `apply`](https://github.com/Cerune-Lang/Symnexa/blob/671a23c7cc
 
 ### Copying an array inside an enum
 
-Try [packet.ceru](../../experiments/images/packet.ceru) with the development compiler. A `Packet::Data` carries bytes. A `Packet::Missing` means the data has yet to arrive. The example copies the packet into `saved`, then assigns `Missing` to `current`. The function `first` returns 0 for `current` and the original first byte, 6, for `saved`.
+Try [packet.ceru](../../experiments/images/packet.ceru) with Cerune v0.13.0. A `Packet::Data` carries bytes. A `Packet::Missing` means the data has yet to arrive. The example copies the packet into `saved`, then assigns `Missing` to `current`. The function `first` returns 0 for `current` and the original first byte, 6, for `saved`.
 
 ```sh
 cerune build ir experiments/images/packet.ceru --include-sources -o packet.ir.json
@@ -918,7 +918,7 @@ IR 41 follows the same node order as IR 40. VM 35 declares the instruction order
 
 ### Copy rows whose lengths can vary
 
-Try [rows.ceru](../../experiments/images/rows.ceru) with a development build. The type `[[i64]; 2]` fixes the number of rows at two. Each row can have its own length at run time. The binding `saved: = rows;` copies one row at a time. Writing 9 into the original leaves 2 in the first element of `saved`.
+Try [rows.ceru](../../experiments/images/rows.ceru) with Cerune v0.13.0. The type `[[i64]; 2]` fixes the number of rows at two. Each row can have its own length at run time. The binding `saved: = rows;` copies one row at a time. Writing 9 into the original leaves 2 in the first element of `saved`.
 
 ```sh
 cerune build ir experiments/images/rows.ceru --include-sources --array-heap-limit 32 -o rows.ir.json
@@ -938,7 +938,7 @@ In a record the array can come first or follow consecutive field reads from the 
 
 ### When bundled modules take the total over 32 KiB
 
-[Symnexa’s `pair`](https://github.com/Cerune-Lang/Symnexa/blob/671a23c7cce8fbde841a1343f18150cc5bb68fa4/examples/pc32/pair.ceru) uses 20,413 bytes for the application and its libraries and 12,435 bytes for bundled modules. The total exceeds the previous limit by 80 bytes. The development compiler selects IR 42 and VM 36 for this example.
+[Symnexa’s `pair`](https://github.com/Cerune-Lang/Symnexa/blob/671a23c7cce8fbde841a1343f18150cc5bb68fa4/examples/pc32/pair.ceru) uses 20,413 bytes for the application and its libraries and 12,435 bytes for bundled modules. The total exceeds the previous limit by 80 bytes. The compiler selects IR 42 and VM 36 for this example.
 
 | Files counted | UTF-8 limit | What the reader checks |
 | --- | ---: | --- |
@@ -951,19 +951,19 @@ With LF line endings, `pair` took 1,991,459 bytes in IR and 1,513,072 bytes in V
 
 ### When bundled modules alone exceed 32 KiB
 
-The standard modules used by the [Repolarium board](https://github.com/Cerune-Lang/Repolarium) took 33,196 bytes with the updated `std:string`. The bundled modules alone exceeded 32 KiB (32,768 bytes) by 428 bytes, so the development compiler selects IR 51 and VM 45. At exactly 32 KiB, the compiler still chooses an earlier format based on the features used and the size of the user sources.
+The standard modules used by the [Repolarium board](https://github.com/Cerune-Lang/Repolarium) took 33,196 bytes with the updated `std:string`. The bundled modules alone exceeded 32 KiB (32,768 bytes) by 428 bytes, so the compiler selects IR 51 and VM 45. At exactly 32 KiB, the compiler still chooses an earlier format based on the features used and the size of the user sources.
 
 IR 51 (`IR_WIDE_BUNDLE`) and VM 45 (`VM_WIDE_BUNDLE`) apply only when the bundled text exceeds 32 KiB and fits in 64 KiB. A single user file can contain up to 32 KiB. Two or more user files can contain up to 64 KiB each and 192 KiB combined. The limits on functions, [IDs](#which-format-stores-65-print-statements), instructions and JSON match IR 47 and VM 41. File access and child processes still require permissions at launch.
 
 ### Selecting a format by array length
 
-For example, `[[i64;128];32]` holds 32 rows of 128 integers. Each row contains more than 64 entries, so the development compiler selects IR 52 and VM 46. An integer array constant selects the same formats even for a single element. These formats also handle bundled modules totaling over 32 KiB and programs using `std:process::task`.
+For example, `[[i64;128];32]` holds 32 rows of 128 integers. Each row contains more than 64 entries, so the compiler selects IR 52 and VM 46. An integer array constant selects the same formats even for a single element. These formats also handle bundled modules totaling over 32 KiB and programs using `std:process::task`.
 
 ### Read a decimal and inspect the conversion
 
 The [decimal example](../../examples/float_parsing/values.ceru) parses the text `"16777217"` as the nearest `f32`, 16777216. Starting with the integer instead, `convert<f32>(16777217)` stops with `conversion-inexact` because that value cannot be preserved.
 
-When a conversion involves a float, the development compiler requires at least IR 53 and VM 47. Both formats record the input and output types and the `mode`, such as `exact` or `trunc`. IR also retains the original spelling. Rounding applies to float-to-integer conversions. [Loader and execution tests](../../src/ir/image/tests/conversions.rs) cover modified types and rounding modes, the expression that stopped and its preceding output.
+When a conversion involves a float, the compiler requires at least IR 53 and VM 47. Both formats record the input and output types and the `mode`, such as `exact` or `trunc`. IR also retains the original spelling. Rounding applies to float-to-integer conversions. [Loader and execution tests](../../src/ir/image/tests/conversions.rs) cover modified types and rounding modes, the expression that stopped and its preceding output.
 
 [Array tests](../../src/ir/image/tests/fixed.rs) check that the product of consecutive fixed lengths fits in 4,096 elements. Increasing the example to 33 rows gives 4,224 elements and stops the save. Arrays of records count the fields in each element as well. The loader checks even unused function parameters and fixed rows inside dynamic arrays when comparing the required format with the recorded version.
 
@@ -981,14 +981,14 @@ IR 43 appends `;bind=id,name,ty,borrowed,mutable,value` to the IR 42 `node_field
 | IR 43 with 7,127 ordered declarations | 2,077,370 |
 | VM 37 for the same application | 1,859,274 |
 
-The development build first selects a format from the operations and source size. It then counts all functions, including bundled modules and generated helpers, and checks the IDs of expressions and statements (NodeId) and variables (BindingId).
+Cerune v0.13.0 first selects a format from the operations and source size. It then counts all functions, including bundled modules and generated helpers, and checks the IDs of expressions and statements (NodeId) and variables (BindingId).
 
 | Initial formats | When to use IR 43 or VM 37 | When only IR needs format 43 |
 | --- | --- | --- |
 | [IR 35 and VM 30](../../src/ir/image/tests/utf8.rs) | At least 513 functions or a NodeId of 16,384 or higher | BindingId of 4,096 or higher |
 | [IR 36–42 and VM 31–36](../../src/ir/image/tests/bindings.rs) | At least 1,025 functions or a NodeId of 32,768 or higher | BindingId of 8,192 or higher |
 
-The [UTF-8 test](../../src/ir/image/tests/utf8.rs) prints an enum with a string field. With 512 functions including helpers it uses IR 35 and VM 30. The 513th function moves it to IR 43 and VM 37. Both print `A{x: "sky"}`. Loading the latter requires a development build that supports this test.
+The [UTF-8 test](../../src/ir/image/tests/utf8.rs) prints an enum with a string field. With 512 functions including helpers it uses IR 35 and VM 30. The 513th function moves it to IR 43 and VM 37. Both print `A{x: "sky"}`. Cerune v0.13.0 reads both formats.
 
 Each route checks the IDs it stores. The VM checks NodeIds in constants and instruction origins. It uses slots local to each function, so a high IR BindingId alone keeps the earlier VM format. VM 37 keeps the VM 35 instruction order.
 
@@ -996,7 +996,7 @@ When the JSON for IR 36–39 exceeds 2 MiB, the builder tries ordered nodes firs
 
 ### When IR 43 or VM 37 exceeds 2 MiB
 
-The development compiler switches from IR 43 to IR 58 only when the IR 43 JSON exceeds 2 MiB. The same rule applies to VM 37 and VM 51. A file of exactly 2 MiB keeps its original format.
+The compiler switches from IR 43 to IR 58 only when the IR 43 JSON exceeds 2 MiB. The same rule applies to VM 37 and VM 51. A file of exactly 2 MiB keeps its original format.
 
 `build vm` saves and reloads the IR first. Once the IR passes validation, the compiler chooses the VM format by measuring the VM JSON. In these examples with LF line endings, both files exceeded 2 MiB for Paletta. Only the IR crossed that threshold for Symnexa.
 
@@ -1009,7 +1009,7 @@ When loading IR 58 or VM 51, the reader measures the file and then counts the by
 
 ### Save a multi-file application
 
-In development builds, `project build` counts the UTF-8 bytes of the entry and its dependencies. A single user file can contain up to 32 KiB. The table applies when bundled modules total at most 32 KiB and the [features used](#which-format-stores-65-print-statements) fit the formats shown. For example, keep each fixed dimension at 64 entries or fewer, use only scalar integer constants and convert only between integer types.
+In Cerune v0.13.0, `project build` counts the UTF-8 bytes of the entry and its dependencies. A single user file can contain up to 32 KiB. The table applies when bundled modules total at most 32 KiB and the [features used](#which-format-stores-65-print-statements) fit the formats shown. For example, keep each fixed dimension at 64 entries or fewer, use only scalar integer constants and convert only between integer types.
 
 Importing `std:process::task` requires at least IR 48 and VM 42. [Bundled modules totaling over 32 KiB](#when-bundled-modules-alone-exceed-32-kib) require at least IR 51 and VM 45. Importing `std:process::session` requires at least IR 59 and VM 52. For any row below, [larger function counts or IDs](#when-function-counts-or-ids-grow) can require IR 60 or VM 53.
 
@@ -1049,7 +1049,7 @@ In the [version with scoped guide search](https://github.com/Cerune-Lang/Luve/bl
 
 ### When function counts or IDs grow
 
-[Ribuné’s machine code checker](https://github.com/Cerune-Lang/Ribune/blob/c8c2e358bba7dd1663cd5d3d88dd10c34a413ba8/Cerune.bytes.toml) has 4,575 functions, including 4,374 generated helpers. Its IR reaches a NodeId of 147,390 and a BindingId of 37,159. The function count alone exceeds the previous limit of 4,096, so the development compiler uses IR 60 and VM 53. Building from the same sources on Windows and in Docker on Ubuntu and Debian produced identical bytes per format across all three environments. The IR took 8,270,803 bytes and the VM image took 8,319,512 bytes.
+[Ribuné’s machine code checker](https://github.com/Cerune-Lang/Ribune/blob/c8c2e358bba7dd1663cd5d3d88dd10c34a413ba8/Cerune.bytes.toml) has 4,575 functions, including 4,374 generated helpers. Its IR reaches a NodeId of 147,390 and a BindingId of 37,159. The function count alone exceeds the previous limit of 4,096, so the compiler uses IR 60 and VM 53. Building from the same sources on Windows and in Docker on Ubuntu and Debian produced identical bytes per format across all three environments. The IR took 8,270,803 bytes and the VM image took 8,319,512 bytes.
 
 The writer checks the function count and IDs stored in each image. The VM checks NodeIds on instructions, constant initializers and the expressions that read those constants. For example, if only the BindingId reaches 32,768, the compiler selects IR 60 and keeps the previous VM format.
 
@@ -1067,7 +1067,7 @@ IR 60 and VM 53 each hold up to 8,192 functions. The writer reports `too many fu
 
 ### Save and run an if expression
 
-The [division example](../../examples/value_selection.ceru) calls `divide` only when capacity is positive. Try these commands with the development compiler.
+The [division example](../../examples/value_selection.ceru) calls `divide` only when capacity is positive. Try these commands with Cerune v0.13.0.
 
 ```sh
 cerune build ir examples/value_selection.ceru --include-sources -o division.ir.json
@@ -1082,7 +1082,7 @@ IR 62 and VM 55 record the `if` expression in an `$if_value` helper so a trace c
 
 ### Save and run a tuple
 
-Put `print((1, true));` in `pair.ceru` and run these commands with the development compiler. Both images print `(1, true)`.
+Put `print((1, true));` in `pair.ceru` and run these commands with Cerune v0.13.0. Both images print `(1, true)`.
 
 ```sh
 cerune build ir pair.ceru --include-sources -o pair.ir.json
@@ -1097,7 +1097,7 @@ The [round-trip tests](../../src/ir/image/tests/tuples.rs) check that `(a, b): =
 
 ### Load comparisons and branches in constants
 
-The development compiler uses IR 64 and VM 57 when a constant initializer contains an `if` expression or an aggregate comparison. The declarations below store the comparison for `T` and the branch for `V`.
+The compiler uses IR 64 and VM 57 when a constant initializer contains an `if` expression or an aggregate comparison. The declarations below store the comparison for `T` and the branch for `V`.
 
 ```cerune
 const T: bool = [1, 2] == [1, 2];
@@ -1111,7 +1111,7 @@ The `==` and `!=` operators compare array elements or record fields. For enums t
 
 ### Rechecking a table computed with functions
 
-The development compiler uses IR 65 and VM 58 for the table computed with `const fn` in [packet_sizes.ceru](../../examples/packet_sizes.ceru). The image records the four calls, their source positions, the computed table and the instruction count for the whole initializer. The function declarations carry `is_const`. VM 58 also records which instructions copy an integer constant or an array of integers.
+The compiler uses IR 65 and VM 58 for the table computed with `const fn` in [packet_sizes.ceru](../../examples/packet_sizes.ceru). The image records the four calls, their source positions, the computed table and the instruction count for the whole initializer. The function declarations carry `is_const`. VM 58 also records which instructions copy an integer constant or an array of integers.
 
 The [packet offset example](../../examples/packet_offsets.ceru) passes an array of sizes to `packet_offsets` and saves the five returned offsets and the initializer's instruction count. At runtime the program calls the function twice, first with the original sizes and then with a changed second size.
 
@@ -1136,13 +1136,13 @@ print(COUNT);
 
 [Write the enum value directly in the match](#trace-a-length-back-to-its-constant). Each arm returns a bound field or a nonnegative `i64` literal. Put the function call around the `match` expression, as in `blocks(match …)`.
 
-The development compiler saves this initializer in `match_expression` in IR 66 and VM 59. Each loader checks both arms, selects `9` and computes `blocks(9)` again. It checks that the saved value is `3` and that the instruction count for the whole initializer agrees with `evaluation_steps`.
+The compiler saves this initializer in `match_expression` in IR 66 and VM 59. Each loader checks both arms, selects `9` and computes `blocks(9)` again. It checks that the saved value is `3` and that the instruction count for the whole initializer agrees with `evaluation_steps`.
 
 A standalone `match` that selects an integer constant still uses IR 54 and VM 48. Selecting a constant `PICK` with `match` and calling `blocks(PICK)` in the next declaration still uses IR 65 and VM 58.
 
 ### Reload an array of packet labels
 
-The development compiler selects IR 67 and VM 60 when a `const fn` takes or returns a `string` or a fixed array such as `[string; 2]`. A string used only in the body also selects these formats. For example, `const fn size() -> i64 { return byte_len("東京"); }` uses a string in the body and returns an integer.
+The compiler selects IR 67 and VM 60 when a `const fn` takes or returns a `string` or a fixed array such as `[string; 2]`. A string used only in the body also selects these formats. For example, `const fn size() -> i64 { return byte_len("東京"); }` uses a string in the body and returns an integer.
 
 Save the [packet label example](../../experiments/images/packet_labels.ceru) in both formats and run each file.
 
@@ -1170,7 +1170,7 @@ cerune run-image vm packet_status.vm.json
 
 ### Reload a packet of temperature readings
 
-In the [temperature example](../../experiments/images/packet_record.ceru), `next_packet` takes a `Packet` and returns a new `Packet`. The function passes both the label and the array of readings in one record, so the development compiler selects IR 68 and VM 61. Use the following commands to save and run both files.
+In the [temperature example](../../experiments/images/packet_record.ceru), `next_packet` takes a `Packet` and returns a new `Packet`. The function passes both the label and the array of readings in one record, so the compiler selects IR 68 and VM 61. Use the following commands to save and run both files.
 
 ```text
 cerune build ir experiments/images/packet_record.ceru --include-sources -o packet_record.ir.json
@@ -1191,7 +1191,7 @@ fn entry(line: i64, name: string) -> (i64, string) { return (line, name); }
 print(invoke(fn entry, invoke(fn first_line), "add"));
 ```
 
-In the [symbol table example](../../examples/symbol_order.ceru), `sort::stable_indices_by(borrow symbols, fn by_name)` returns the indices in name order. `by_name` takes two `Symbol` values and returns `true` when the first name comes before the second in UTF-8 byte order. Run these commands from the repository root with the development compiler.
+In the [symbol table example](../../examples/symbol_order.ceru), `sort::stable_indices_by(borrow symbols, fn by_name)` returns the indices in name order. `by_name` takes two `Symbol` values and returns `true` when the first name comes before the second in UTF-8 byte order. Run these commands from the repository root with Cerune v0.13.0.
 
 ```sh
 cerune build ir examples/symbol_order.ceru --include-sources -o symbols.ir.json
@@ -1202,7 +1202,7 @@ cerune run-image vm symbols.vm.json
 
 Both runs start with `(1, "add", 7)` and `(4, "add", 12)`. The two entries for `add` keep their original order at indices 1 and 4. The last line prints `symbols[0]`, showing that `size` from line 3 is still the first entry.
 
-The development compiler can save 1–16 targets per function type. In this example the only function passed as a `fn(Symbol, Symbol) -> bool` is `by_name`. IR 70 and VM 63 store the candidate name and the helper `$invoke_0` that forwards the arguments. Entering `by_name` adds one level of call depth.
+The compiler can save 1–16 targets per function type. In this example the only function passed as a `fn(Symbol, Symbol) -> bool` is `by_name`. IR 70 and VM 63 store the candidate name and the helper `$invoke_0` that forwards the arguments. Entering `by_name` adds one level of call depth.
 
 Both arguments have type `Symbol`. Swapping them would still pass a type check, but would reverse the name order. Each reader checks that the helper calls the named function and passes all arguments in the order it received them. The [loader and execution tests](../../src/ir/image/tests/named_dispatch.rs) check that changing the target or reversing the arguments stops loading before execution.
 
@@ -1227,7 +1227,7 @@ The [test comparing a loop with a predicate](../../tests/support/generic_callbac
 
 The [counting example](../../examples/count_matching.ceru) visits the same array twice. First `even` finds four even numbers. Then `positive` finds two positive numbers. The saved program runs `choose` and applies only the selected predicate to each element.
 
-The development compiler sorts the targets for each function type by name and numbers them from zero. Capturing different values in the same closure body still counts as one target. Both readers check the [mapping from numbers to targets](../../src/ir/image/tests/multiple_dispatch.rs) and verify that control returns to the caller after the selected function finishes. A branch that continues into the next candidate would run two functions for one call.
+The compiler sorts the targets for each function type by name and numbers them from zero. Capturing different values in the same closure body still counts as one target. Both readers check the [mapping from numbers to targets](../../src/ir/image/tests/multiple_dispatch.rs) and verify that control returns to the caller after the selected function finishes. A branch that continues into the next candidate would run two functions for one call.
 
 The [line printing example](../../examples/visit_lines.ceru) passes a `fn(i64, string) -> void` to `visit`. The first pass prints each line as written. The second adds a file name and line number, including line 2 for the empty string. The [output and failure tests](../../src/ir/image/tests/void_dispatch.rs) cover argument evaluation order, output before a stop and the order of string releases after a call.
 
@@ -1237,7 +1237,7 @@ The VM image allows up to 256 slots per function or entry body for arguments, lo
 
 In the [division example](../../examples/runtime_capture.ceru), `rt::attempt::<i64>(divide(8, 0))` returns an `Err` with the reason and the location of `n / d` inside `divide`. A `match` prints the reason and the program continues. Calling `divide(8, 0)` directly stops the program at `n / d`.
 
-The development compiler uses IR 71 and VM 64 to save examples with `attempt`. Start with the division and loop examples. Run these commands from the repository root with new output names.
+The compiler uses IR 71 and VM 64 to save examples with `attempt`. Start with the division and loop examples. Run these commands from the repository root with new output names.
 
 ```sh
 cerune build ir examples/runtime_capture.ceru --include-sources --call-depth-limit 1 -o capture.ir.json
@@ -1269,9 +1269,9 @@ Here `attempt` borrows the existing array and evaluates the index once. The [loa
 
 #### Convert floating-point values to integers
 
-The development compiler can save `attempt` expressions that convert `f32` or `f64` values to integers. In the [conversion tests](../../src/ir/image/tests/runtime_attempt/float.rs), `convert<u8>(42.5)` produces `conversion-inexact`, `round<u8>(255.5)` produces `conversion-out-of-range` and `saturating_round<u8>(255.5)` yields `255`. Both readers check the bounds for the input type and the rounding mode.
+The compiler can save `attempt` expressions that convert `f32` or `f64` values to integers. In the [conversion tests](../../src/ir/image/tests/runtime_attempt/float.rs), `convert<u8>(42.5)` produces `conversion-inexact`, `round<u8>(255.5)` produces `conversion-out-of-range` and `saturating_round<u8>(255.5)` yields `255`. Both readers check the bounds for the input type and the rounding mode.
 
-Swap `ir` and `vm` in the commands to try each supported example on both routes. Use a development build that reads IR 71 and VM 64. It also reads the [symbol table example with `invoke`](../../examples/symbol_order.ceru) saved in IR 70 and VM 63.
+Swap `ir` and `vm` in the commands to try each supported example on both routes. Use Cerune v0.13.0 to read IR 71 and VM 64. It also reads the [symbol table example with `invoke`](../../examples/symbol_order.ceru) saved in IR 70 and VM 63.
 
 #### Checks still needed for saved programs
 
@@ -1305,7 +1305,7 @@ At `b: = a;`, the original row and its copy each need eight bytes. [CLI tests](.
 | `15` | Prints `[[[2]]]` and stops with `allocation-limit-exceeded` while copying into `b`. |
 | `16` | Prints `[[[2]]]`, `[[[2]]]`, then `[[[9]]]`. Updating `a` leaves `b` unchanged. |
 
-The development compiler can copy a string alongside a row, or several rows of the same type. For example, in `type P { t: [[i64]; 1], s: [[i64]; 1] }`, the original rows need 16 bytes and the copies need another 16. With a 31-byte limit, execution stops while copying the second row. The loader checks which field each row came from and whether the loop copies every element.
+The compiler can copy a string alongside a row, or several rows of the same type. For example, in `type P { t: [[i64]; 1], s: [[i64]; 1] }`, the original rows need 16 bytes and the copies need another 16. With a 31-byte limit, execution stops while copying the second row. The loader checks which field each row came from and whether the loop copies every element.
 
 An enum with a `[string; 2]` field containing two literals still uses IR 22 and VM 17 in the literal-only example. [Building the first string with `concat`](../../src/ir/image/tests/enum_arrays.rs) uses IR 35 and VM 30 to record the retain and release operations for the active variant.
 
@@ -1376,7 +1376,7 @@ The [UTF-8 example](../../experiments/images/utf8_slice.ceru) puts `255` at both
 
 The reader checks the decoder's location in the bundled `std:string` and verifies that both endpoints describe one array or one borrowed range. `Ok` holds a string to release. `Invalid` holds only an integer. The [loader tests](../../src/ir/image/tests/utf8.rs) check that swapping the endpoints or changing which tag releases a string fails before execution.
 
-In the [packet reader](../../examples/packet_fields.ceru) and [path parser](../../examples/path_record.ceru), including the standard module functions pushes only the IR image over 1 MiB. The development compiler selects IR 55 and VM 30. IR 55 keeps the instructions, source limits, function and ID limits, and origin checks of IR 35.
+In the [packet reader](../../examples/packet_fields.ceru) and [path parser](../../examples/path_record.ceru), including the standard module functions pushes only the IR image over 1 MiB. The compiler selects IR 55 and VM 30. IR 55 keeps the instructions, source limits, function and ID limits, and origin checks of IR 35.
 
 The IR 55 loader checks both the input JSON and the JSON it writes from the decoded values using the same encoding as the compiler. Each must exceed 1 MiB and fit in 2 MiB. The loader rejects an IR 55 file if only whitespace or escape sequences push it over 1 MiB.
 
@@ -1436,7 +1436,7 @@ For example, one arm prints `1` and returns `n + 1`, and the other prints `2` an
 
 Use `cargo test --lib ir::image::` for migration, round trips and malformed files. Run `cargo test --test main_entry images::` for CLI results and traces.
 
-## Distribute a saved program (development)
+## Distribute a saved program
 
 Try [the division example](../../examples/runtime_capture.ceru). The recipient needs a Cerune build that can read the image. Check the names and operations with `inspect-image` first. The image includes full source text. Review the files, including literals and comments, before confirming publication with `--include-sources`.
 

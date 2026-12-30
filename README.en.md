@@ -30,25 +30,14 @@ These are release targets and task-specific recommendations, not guarantees abou
 
 ## Installation
 
-Install the [latest published release](https://github.com/Cerune-Lang/Cerune/releases/latest) for Windows, Linux or macOS. [Changes in v0.12.0](docs/distribution/v0.12.0-notes.en.md)
+Follow the [v0.13.0 getting started guide](docs/getting-started.en.md) to verify the download and run your first app. [Changes and migration](docs/distribution/v0.13.0-notes.en.md)
 
-### Install with the GUI
+| Platform | Install the compiler, GUI and examples |
+| --- | --- |
+| Windows x64 | Download [Setup](https://github.com/Cerune-Lang/Cerune/releases/download/v0.13.0/Cerune-0.13.0-Setup-x64.exe) and its [SHA-256](https://github.com/Cerune-Lang/Cerune/releases/download/v0.13.0/Cerune-0.13.0-Setup-x64.exe.sha256). Verify the file, run it and select the PATH option. |
+| Linux x64 or ARM64 / macOS Apple Silicon | Extract the [matching kit](docs/getting-started.en.md#linux-and-macos) and run `./cerune-kit/cerune install --user --path` in Bash or Zsh. |
 
-The `cerune-kit` includes the compiler, GUI and gallery. See [installation by OS, `cerune doctor` and building from source](docs/distribution/compiler/README.en.md).
-
-### Install just the compiler
-
-**Windows (PowerShell)**
-
-```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/Cerune-Lang/Cerune/releases/latest/download/cerune-lang-installer.ps1 | iex"
-```
-
-**Linux / macOS (Shell)**
-
-```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Cerune-Lang/Cerune/releases/latest/download/cerune-lang-installer.sh | sh
-```
+Open a new terminal and run `cerune --version` and `cerune doctor`. You can also [choose an installation directory or get only the compiler](docs/distribution/compiler/README.en.md).
 
 ### Build from source (latest master)
 
@@ -208,22 +197,22 @@ Text goes to stdout; use `-o` to save it. LLVM / QBE require `--target`. WAT use
 | Output and diagnostics | `print(expr);` including aggregates, error reasons, source locations, output produced before failure |
 | [Parallel computation](docs/design/compute.en.md) | Compute [color averages and heat transfer](examples/compute/cells.ceru) on CPU and GPU. Trace expressions to WGSL and compare results and failure positions. |
 | [Graphics and GUI](examples/gui/README.en.md) | 2D and 3D graphics and input. The native GUI [compares CPU and GPU pixels](docs/design/gpu-rendering.en.md) and [renders RGB frames offline](docs/distribution/v0.9.2-notes.en.md). |
-| [Asynchronous work](docs/design/async-io.en.md) | Start, cancel and collect child processes and TCP transfers on HIR, MIR, SSA and VM. Development builds can [save apps that read a child’s first line](docs/design/owned-routes.en.md#check-child-startup-in-a-saved-application). |
+| [Asynchronous work](docs/design/async-io.en.md) | Start, cancel and collect child processes and TCP transfers on HIR, MIR, SSA and VM. The compiler can [save apps that read a child’s first line](docs/design/owned-routes.en.md#check-child-startup-in-a-saved-application). |
 
 **Arithmetic rules:** No implicit numeric conversions. Integer overflow, invalid integer division, out-of-bounds access, failed exact conversions, and out-of-range rounded results stop execution. Explicit saturation clamps to the type's endpoints. Floating-point arithmetic rounds.
 
 **Handling failures** Import `std:runtime` as `rt`. The `rt::attempt` operation takes a numeric or [boolean expression](examples/runtime_boolean.ceru) and reports the reason and location of failures in [integer arithmetic and shifts](examples/runtime_arithmetic.ceru), [division](examples/runtime_capture.ceru), [integer](examples/runtime_conversion.ceru) and [floating-point conversions](examples/runtime_float.ceru), and array [reads](examples/runtime_index.ceru), [writes](examples/runtime_assignment.ceru) and [slices](examples/runtime_slice.ceru).
 
-### Examples by compiler version
+### Examples by release
 
 From the repository root, use `cerune run FILE` for the release or `cargo run --quiet -- run FILE` for the development compiler.
 
 | Version | Example | What to watch for |
 | --- | --- | --- |
 | [v0.12.0](docs/distribution/v0.12.0-notes.en.md) | [Read a name from a packet](examples/packet_fields.ceru) | `binding-else` reports distinct reasons for a truncated name and a short header |
-| Development | [Tuple bindings](examples/tuple_bindings.ceru) and [`if` expressions](examples/value_selection.ceru) | Return a quotient and a final digit together. Skip division when capacity is zero |
-| Development | [Reserve and release](examples/scope_exit.ceru) | When the second reservation fails, `?` returns early and `defer` releases the first one |
-| Development | [Look up a name](examples/lookup_binding.ceru) | Pass a predicate to find the last matching position and value within a borrowed slice |
+| v0.13.0 | [Tuple bindings](examples/tuple_bindings.ceru) and [`if` expressions](examples/value_selection.ceru) | Return a quotient and a final digit together. Skip division when capacity is zero |
+| v0.13.0 | [Reserve and release](examples/scope_exit.ceru) | When the second reservation fails, `?` returns early and `defer` releases the first one |
+| v0.13.0 | [Look up a name](examples/lookup_binding.ceru) | Pass a predicate to find the last matching position and value within a borrowed slice |
 
 ## Examples and Development
 

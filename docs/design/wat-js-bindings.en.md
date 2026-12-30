@@ -2,7 +2,7 @@
 
 [日本語](wat-js-bindings.ja.md)
 
-Generate JavaScript that checks arguments and results, plus TypeScript declarations, from selected [WAT library](wat-library.en.md) exports. The v0.12.0 Rust API supports `i32` and `f64`. The development build adds `f32` and lets you select exports with `emit-wat-library`. General host calls, aggregates and JavaScript access to IR and VM remain open.
+Generate JavaScript that checks arguments and results, plus TypeScript declarations, from selected [WAT library](wat-library.en.md) exports. The v0.12.0 Rust API supports `i32` and `f64`. Cerune v0.13.0 adds `f32` and lets you select exports with `emit-wat-library`. General host calls, aggregates and JavaScript access to IR and VM remain open.
 
 ## Generation and use
 
