@@ -58,13 +58,21 @@ print(transform::fold(borrow weights, crate_weight, fn add));
 
 要素数を n とすると、関数呼出しはそれぞれ n 回です。1 回の計算と値のコピーにかかる時間が一定なら、どちらも O(n) 時間です。`map` の配列には O(n) 個の枠が必要です。`fold` で数値の合計だけを持つ場合、追加の作業領域は O(1) です。要素や途中の結果が動的配列を含むレコードなら、値を渡すときに中の配列もコピーされます。見積もりにはその長さも含めます。
 
-[実行順と失敗の試験](../../tests/modules/stable_order.rs)では IR、MIR、SSA、各最適化後の SSA、VM を照合し、荷物の例を保存した IR と VM でも実行します。[生成コードの試験](../../tests/dynamic_arrays.rs)では、利用できる処理系で C、LLVM、QBE、WAT、x86-64 アセンブリとオブジェクトを実行し、上限 48 バイトと 47 バイトの結果を比べます。
+[実行順と失敗の試験](../../tests/modules/collection_transform.rs)では IR、MIR、SSA、各最適化後の SSA、VM を照合し、荷物の例を保存した IR と VM でも実行します。[生成コードの試験](../../tests/dynamic_arrays.rs)では、利用できる処理系で C、LLVM、QBE、WAT、x86-64 アセンブリとオブジェクトを実行し、上限 48 バイトと 47 バイトの結果を比べます。
 
 [32 件ずつ測る例](../../experiments/timing/README.md#荷物-32-件の重さを合計する)では、ループの合計と `map` と `fold` の合計がともに 52,800 g になることを確かめてから、処理時間を測ります。表の時間には `map` の予約と戻り値のコピーも含みます。
 
+## 空の配列を作るための初期値を省く
+
+[Git の状態を読む例](../../examples/repolarium/status.ceru)は、子プロセスに渡す空の標準入力を `array_empty::<u8>()` で作ります。以前の `array_repeat::<u8>(0u8, 0)` と同じく、長さも容量も 0 です。[空の配列を検索する例](../../examples/repolarium/search.ceru)でも、検索先と検索語のどちらにも使えます。
+
+たとえば変更の一覧を返す `fn empty_files() -> [Change]` では、`return array_empty::<Change>();` と書けます。パスや変更の種類を仮に埋める手間が省けます。移行の前に、CI と配布先のコンパイラがこの書き方に対応しているか確かめてください。
+
+`array_repeat::<T>(read(), 0)` は `read()` を一度呼びます。読取りや出力が必要な場合は、その処理を残します。[初期値の評価を確かめる試験](../../tests/dynamic_arrays.rs)に、要素数が 0 のときの例があります。
+
 ## v0.13.0 で `array_empty` という名前を使っていた場合
 
-v0.14.0 から `array_empty` は空配列を作る組込み関数の名前です。自分で付けた関数名、定数名、型パラメータ名が `array_empty` なら、宣言とその名前を使う箇所を一緒に直します。
+v0.14.0 開発版の `array_empty` は空配列を作る組込み関数の名前です。自分で付けた関数名、定数名、型パラメータ名が `array_empty` なら、宣言とその名前を使う箇所を一緒に直します。
 
 たとえば、v0.13.0 の `library.ceru` に `pub fn array_empty<T>(x:T) -> T { return x; }` があるとします。この関数は受け取った値をそのまま返すので、`identity` に改名できます。
 
@@ -73,4 +81,4 @@ v0.14.0 から `array_empty` は空配列を作る組込み関数の名前です
 | `library.ceru` | `pub fn array_empty<T>(x:T) -> T` | `pub fn identity<T>(x:T) -> T` |
 | `app.ceru` | `lib::array_empty::<i64>(8)` | `lib::identity::<i64>(8)` |
 
-`import "./library.ceru" as lib;` の行はそのまま使えます。改名後も戻り値は `8` です。読み込んだファイルの名前は、そこで定義した関数を呼ぶ前に検査します。そのため、`app.ceru` が `42` を表示するだけの場合も、改名前の関数を指す診断に `library.ceru:1:8` と出ます。[読み込み先のテスト](../../tests/modules/stable_order.rs)と[同じファイル内のテスト](../../tests/dynamic_arrays.rs)で確認できます。
+`import "./library.ceru" as lib;` の行はそのまま使えます。改名後も戻り値は `8` です。読み込んだファイルの名前は、そこで定義した関数を呼ぶ前に検査します。そのため、`app.ceru` が `42` を表示するだけの場合も、改名前の関数を指す診断に `library.ceru:1:8` と出ます。[読み込み先のテスト](../../tests/modules/collection_transform.rs)と[同じファイル内のテスト](../../tests/dynamic_arrays.rs)で確認できます。

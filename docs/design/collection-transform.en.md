@@ -58,13 +58,21 @@ Both stops report `allocation-limit-exceeded`. Run `cerune emit-ir examples/parc
 
 For n elements, each function calls its callback n times. With constant-time callbacks and copies, both take O(n) time. `map` uses O(n) slots. `fold` with a numeric total needs O(1) extra space. When an element or intermediate result is a record containing a dynamic array, passing it by value also copies that array. Include its length in the estimate.
 
-The [order and failure tests](../../tests/modules/stable_order.rs) compare IR, MIR, SSA, each SSA optimization and the VM. They also run the parcel example from saved IR and VM images. The [code generation tests](../../tests/dynamic_arrays.rs) compare the 48-byte and 47-byte cases using the available tools for C, LLVM, QBE, WAT, x86-64 assembly and object files.
+The [order and failure tests](../../tests/modules/collection_transform.rs) compare IR, MIR, SSA, each SSA optimization and the VM. They also run the parcel example from saved IR and VM images. The [code generation tests](../../tests/dynamic_arrays.rs) compare the 48-byte and 47-byte cases using the available tools for C, LLVM, QBE, WAT, x86-64 assembly and object files.
 
 The [timing example](../../experiments/timing/README.en.md#summing-the-weights-of-32-shipments) checks that both paths give 52,800 g for 32 shipments before measuring elapsed time. The results include reserving storage and copying the return value of `map`.
 
+## Omitting the initial value of an empty array
+
+[The Git status example](../../examples/repolarium/status.ceru) uses `array_empty::<u8>()` for the child process's empty standard input. This gives the same zero length and zero capacity as `array_repeat::<u8>(0u8, 0)`. [The byte search example](../../examples/repolarium/search.ceru) uses the empty array both as input and as a search pattern.
+
+A function declared as `fn empty_files() -> [Change]` can use `return array_empty::<Change>();`. This saves the work of filling in a dummy path and change type. Before migrating, check that the compilers used by CI and your users understand the new spelling.
+
+`array_repeat::<T>(read(), 0)` calls `read()` once. Keep any reads or output that the program relies on. See the [initializer evaluation tests](../../tests/dynamic_arrays.rs) for an example with a zero count.
+
 ## Migrating declarations named `array_empty` from v0.13.0
 
-Starting with v0.14.0, `array_empty` names the built-in function that creates an empty array. If you used that name for a function, constant or type parameter, rename the declaration and its uses together.
+In the v0.14.0 development compiler, `array_empty` names the built-in function that creates an empty array. If you used that name for a function, constant or type parameter, rename the declaration and its uses together.
 
 Suppose your v0.13.0 `library.ceru` contains `pub fn array_empty<T>(x:T) -> T { return x; }`. It returns its argument unchanged, so `identity` describes what it does.
 
@@ -73,4 +81,4 @@ Suppose your v0.13.0 `library.ceru` contains `pub fn array_empty<T>(x:T) -> T { 
 | `library.ceru` | `pub fn array_empty<T>(x:T) -> T` | `pub fn identity<T>(x:T) -> T` |
 | `app.ceru` | `lib::array_empty::<i64>(8)` | `lib::identity::<i64>(8)` |
 
-Keep `import "./library.ceru" as lib;`. The call still returns `8`. The compiler checks the names in an imported file when it loads the file. Even if `app.ceru` only prints `42`, the diagnostic for the old name points to `library.ceru:1:8`. See the tests for [imported declarations](../../tests/modules/stable_order.rs) and [local declarations](../../tests/dynamic_arrays.rs).
+Keep `import "./library.ceru" as lib;`. The call still returns `8`. The compiler checks the names in an imported file when it loads the file. Even if `app.ceru` only prints `42`, the diagnostic for the old name points to `library.ceru:1:8`. See the tests for [imported declarations](../../tests/modules/collection_transform.rs) and [local declarations](../../tests/dynamic_arrays.rs).
