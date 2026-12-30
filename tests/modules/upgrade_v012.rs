@@ -106,6 +106,81 @@ fn old_images_keep_copy_semantics_output_and_failure_origin() {
     check_hours(Path::new(NEW), false);
 }
 
+// The v0.12.0 kit can run an image packaged by a later Cerune when the
+// original format is preserved. Only the development build reads the inventory.
+fn check_packaged_next(old: &Path, new: &Path) {
+    for (route, version, bytes) in [
+        (
+            "ir",
+            6,
+            include_bytes!("../fixtures/images/next.ir6.json").as_slice(),
+        ),
+        (
+            "vm",
+            1,
+            include_bytes!("../fixtures/images/next.vm1.json").as_slice(),
+        ),
+    ] {
+        let sender = Workspace::new();
+        let raw: Value = serde_json::from_slice(bytes).unwrap();
+        sender.put("next.ceru", raw["source_text"].as_str().unwrap());
+        success(
+            &sender,
+            old,
+            &[
+                "build",
+                route,
+                "next.ceru",
+                "--call-depth-limit",
+                "3",
+                "--include-sources",
+                "-o",
+                "next.json",
+            ],
+        );
+        success(
+            &sender,
+            new,
+            &[
+                "release",
+                route,
+                "next.json",
+                "--include-sources",
+                "-o",
+                "kit",
+            ],
+        );
+        let receiver = Workspace::new();
+        fs::rename(sender.0.join("kit"), receiver.0.join("kit")).unwrap();
+        drop(sender);
+
+        let image = format!("kit/program.{route}.json");
+        assert_eq!(fs::read(receiver.0.join(&image)).unwrap(), bytes);
+        let inspection = success(&receiver, new, &["inspect-release", route, "kit", "--json"]);
+        let report: Value = serde_json::from_slice(&inspection).unwrap();
+        assert_eq!(report["release"]["image"]["format_version"], version);
+        for bin in [old, new] {
+            let out = run(
+                &receiver,
+                bin,
+                &[
+                    "run-image",
+                    route,
+                    &image,
+                    "--diagnostic-format",
+                    "runtime-v1",
+                ],
+            );
+            assert_eq!(out.status.code(), Some(1), "{route} {bin:?}: {out:?}");
+            assert_eq!(out.stdout, b"7\n", "{route} {bin:?}");
+            assert_eq!(
+                out.stderr, b"cerune: runtime-v1 code=integer-overflow node=1 bytes=55..60\n",
+                "{route} {bin:?}"
+            );
+        }
+    }
+}
+
 fn examples() -> Vec<(&'static str, String)> {
     let mut digest = Sha256::new();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -170,6 +245,7 @@ fn released_images_and_rebuilds_match_the_source() {
         b"cerune 0.12.0\n"
     );
     check_hours(&old, true);
+    check_packaged_next(&old, new);
     for (expected, source) in examples() {
         let w = Workspace::new();
         let file = w.put("sample.ceru", &source);
