@@ -3,6 +3,8 @@ use super::*;
 use crate::ir::{BranchOrigin, LoweringKind, ReturnType, TypeDefinition};
 use crate::source::SourceKind;
 
+mod precision;
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Origin {
@@ -198,6 +200,19 @@ fn forward(test: &Statement, id: BindingId, span: Span) -> Check {
     Err("expected the failed call's Stop")
 }
 
+fn same_expression(actual: &Expr, expected: &mut Expr) -> Check {
+    // Only the generated IDs can differ. Operands, constants, order, widths,
+    // short-circuiting and the source span come from the arithmetic operation.
+    let mut got = actual.clone();
+    for predicate in [&mut got, &mut *expected] {
+        aggregates::visit_expr(predicate, &mut |e| e.id = NodeId(0));
+    }
+    if got != *expected {
+        return Err("unexpected arithmetic guard");
+    }
+    Ok(())
+}
+
 fn guard(
     stmt: &Statement,
     mode: Option<BindingId>,
@@ -228,15 +243,7 @@ fn guard(
             _ => return Err("unexpected attempt mode"),
         },
     };
-    // Only the generated IDs can differ. Operands, constants, order, widths,
-    // short-circuiting and the source span come from the arithmetic operation.
-    let mut got = condition.clone();
-    for predicate in [&mut got, &mut *expected] {
-        aggregates::visit_expr(predicate, &mut |e| e.id = NodeId(0));
-    }
-    if got != *expected {
-        return Err("unexpected arithmetic guard");
-    }
+    same_expression(condition, expected)?;
     let [
         Statement {
             kind: S::Return { value: Some(value) },
@@ -247,7 +254,7 @@ fn guard(
     else {
         return Err("missing failure return");
     };
-    let [tag, _, err] = generated(value, 3)? else {
+    let [tag, ok, err] = generated(value, 3)? else {
         return Err("invalid failure result");
     };
     let fields = generated(&err.value, 5)?;
@@ -256,6 +263,8 @@ fn guard(
     };
     if *span != site.span
         || value.span != site.span
+        || tag.value.span != site.span
+        || ok.value.span != site.span
         || err.value.span != site.span
         || fields.iter().any(|f| f.value.span != site.span)
         || !matches!(tag.value.kind, E::Integer(1))
@@ -309,6 +318,57 @@ fn success(f: &FunctionDefinition) -> Result<NodeId, &'static str> {
         return Err("invalid attempt success");
     }
     Ok(value.id)
+}
+
+// An if expression reserves the result slot after preparing its condition.
+// Keep the pending checks for the condition until the next statement.
+fn choice_initializer(statement: &Statement, next: Option<&Statement>) -> Check {
+    let S::Binding {
+        id,
+        value,
+        mutable: true,
+        borrowed: false,
+        ..
+    } = &statement.kind
+    else {
+        return Err("invalid attempt choice slot");
+    };
+    let zero = match &value.kind {
+        E::Integer(0) | E::Boolean(false) => true,
+        E::Float { text } => text == "0.0",
+        _ => false,
+    };
+    let Some(Statement {
+        kind:
+            S::If {
+                condition,
+                then_body,
+                else_body,
+                ..
+            },
+        span,
+        ..
+    }) = next
+    else {
+        return Err("missing attempt choice branch");
+    };
+    let assigns = |arm: &[Statement]| {
+        matches!(arm.last(), Some(Statement {
+            kind: S::Assignment { target, value }, span, ..
+        }) if target.id == *id && target.projections.is_empty() && *span == value.span)
+    };
+    if !zero
+        || statement.span != *span
+        || value.span != *span
+        || condition.span.source_id() != span.source_id()
+        || condition.span.start() < span.start()
+        || condition.span.end() > span.end()
+        || !assigns(then_body)
+        || !assigns(else_body)
+    {
+        return Err("invalid attempt choice initializer or assignment");
+    }
+    Ok(())
 }
 
 struct Context<'a> {
@@ -483,55 +543,20 @@ impl Context<'_> {
                 }
             }
             E::ConvertNumeric {
-                from: crate::types::NumericType::F32 | crate::types::NumericType::F64,
-                to: crate::types::NumericType::Integer(to),
+                from,
+                to,
                 mode,
                 value: child,
                 ..
-            } if !mode.saturates() => {
+            } if conversion_needs_check((*from).into(), (*to).into(), *mode) => {
                 let operand = parameter(child)?;
                 if operand.span != value.span {
                     return Err("invalid float conversion operand origin");
                 }
-                let checks = aggregates::float_integer_checks(&operand, *to, *mode, value.span);
-                // A function shared by ordinary calls and attempt wraps the whole
-                // conversion in one conditional. Direct attempts check unconditionally.
-                if let Some(id) = self.mode {
-                    let Some(Statement {
-                        kind:
-                            S::If {
-                                branch: BranchOrigin::Check,
-                                condition,
-                                then_body,
-                                else_body,
-                            },
-                        span,
-                        ..
-                    }) = guards.pop_front()
-                    else {
-                        return Err("missing float conversion mode");
-                    };
-                    if read(condition) != Some(id)
-                        || condition.span != value.span
-                        || *span != value.span
-                        || !else_body.is_empty()
-                        || then_body.len() != checks.len()
-                    {
-                        return Err("invalid float conversion mode");
-                    }
-                    for (statement, (mut check, code)) in then_body.iter().zip(checks) {
-                        guard(statement, None, &mut check, code, value)?;
-                    }
-                } else {
-                    for (check, code) in checks {
-                        verify(check, code)?;
-                    }
-                }
+                precision::check(value, &operand, *to, *mode, self.mode, guards)?;
             }
-            E::ConvertNumeric { from, to, mode, .. }
-                if conversion_needs_check((*from).into(), (*to).into(), *mode) =>
-            {
-                return Err("unsupported protected numeric conversion");
+            E::Variable { name, .. } if matches!(name.as_str(), "$bias" | "$significand") => {
+                return Err("conversion temporary used outside its checks");
             }
             E::Index { base, index } => {
                 let array = parameter(base)?;
@@ -579,13 +604,25 @@ impl Context<'_> {
                                 guards.push_back(statement);
                                 continue;
                             }
-                            if matches!(
-                                then_body.as_slice(),
-                                [Statement {
-                                    kind: S::Return { .. },
-                                    ..
-                                }]
-                            ) {
+                            // Narrowing tests the range and precision only for finite inputs.
+                            let finite = then_body.is_empty()
+                                && else_body.len() == 4
+                                && matches!(
+                                    condition.kind,
+                                    E::Binary {
+                                        op: BinaryOp::NotEqual,
+                                        ..
+                                    }
+                                );
+                            if finite
+                                || matches!(
+                                    then_body.as_slice(),
+                                    [Statement {
+                                        kind: S::Return { .. },
+                                        ..
+                                    }]
+                                )
+                            {
                                 guards.push_back(statement);
                                 continue;
                             }
@@ -612,6 +649,22 @@ impl Context<'_> {
                     mutable,
                     ..
                 } => {
+                    if self.protected && name == "$choice" {
+                        choice_initializer(statement, steps.as_slice().first())?;
+                        continue;
+                    }
+                    // The conversion checks the whole loop, including the remainder test and update.
+                    if self.protected && name == "$significand" {
+                        let test = steps.next().ok_or("missing significand loop")?;
+                        if !matches!(test.kind, S::While { .. }) {
+                            return Err("invalid significand loop");
+                        }
+                        guards.extend([statement, test]);
+                        continue;
+                    }
+                    if self.protected && name == "$bias" {
+                        return Err("unexpected conversion bias");
+                    }
                     if self.protected && name == "$operand" && *mutable {
                         return Err("mutable attempt operand");
                     }
@@ -664,6 +717,12 @@ impl Context<'_> {
                 }
                 S::ArrayIndexCheck { .. } | S::ArrayRangeCheck { .. } if self.protected => {
                     return Err("unsupported protected array check");
+                }
+                S::Assignment { target, .. }
+                    if self.protected
+                        && matches!(target.name.as_str(), "$bias" | "$significand") =>
+                {
+                    return Err("unexpected conversion temporary update");
                 }
                 S::Print { value }
                 | S::Return { value: Some(value) }

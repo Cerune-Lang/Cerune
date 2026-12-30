@@ -2374,10 +2374,21 @@ impl<'a> Decoder<'a> {
             Operation::FreeArray(arg) => StatementKind::ArrayFree {
                 value: self.dynamic(arg)?,
             },
-            Operation::While { condition, body } => StatementKind::While {
-                condition: self.typed_value(condition, Scalar::Bool)?,
-                body: self.loop_body(body, result)?,
-            },
+            Operation::While { condition, body } => {
+                // Both comparisons of a signed significand use the conversion span.
+                // attempt::check matches the initializer, loop and conversion together.
+                self.checking_failure = self.protected_return
+                    && matches!(body.as_slice(), [
+                        Node { op: Operation::If { origin: Some(attempt::Origin::Check), .. }, .. },
+                        Node { op: Operation::Assign { target, .. }, .. }
+                    ] if target.name == "$significand");
+                let condition = self.typed_value(condition, Scalar::Bool)?;
+                self.checking_failure = false;
+                StatementKind::While {
+                    condition,
+                    body: self.loop_body(body, result)?,
+                }
+            }
             Operation::For {
                 initializer,
                 condition,
@@ -2468,13 +2479,14 @@ impl<'a> Decoder<'a> {
                 let branch = attempt::Origin::decode(origin, self.format_version)?;
                 self.checking_failure = branch == crate::ir::BranchOrigin::Check
                     && else_body.is_empty()
-                    && matches!(
-                        then_body.as_slice(),
-                        [Node {
-                            op: Operation::Return(_),
-                            ..
-                        }]
-                    );
+                    && then_body.len() == 1
+                    && match &then_body[0].op {
+                        Operation::Return(_) => true,
+                        Operation::Assign { target, .. } => {
+                            self.protected_return && target.name == "$bias"
+                        }
+                        _ => false,
+                    };
                 let condition = self.typed_value(condition, Scalar::Bool)?;
                 self.checking_failure = false;
                 StatementKind::If {

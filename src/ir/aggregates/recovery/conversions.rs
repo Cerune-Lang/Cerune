@@ -3,6 +3,9 @@
 use super::*;
 use crate::types::{ConversionMode, ConversionOverflow, NumericType, RoundingMode};
 
+mod precision;
+pub(in crate::ir) use precision::{PrecisionChecks, precision_checks};
+
 pub(in crate::ir) fn integer_conversion_checks(
     operand: &Parameter,
     to: IntegerType,
@@ -83,14 +86,9 @@ impl Lowerer {
         };
         match (from, to) {
             (N::Integer(ty), _) => {
-                let bits = if to == N::F32 {
-                    f32::MANTISSA_DIGITS
-                } else {
-                    f64::MANTISSA_DIGITS
-                };
-                if u32::from(ty.bit_width()) <= bits {
+                let Some(bits) = precision::checked_precision(ty, to) else {
                     return Ok(());
-                }
+                };
                 self.guard_significand(input, bits, site, &active, &mut checks)?;
             }
             (_, N::Integer(ty)) => {
@@ -99,9 +97,7 @@ impl Lowerer {
                 })?;
             }
             _ => {
-                let a = self.var(input, span);
-                let b = self.var(input, span);
-                let nan = self.binary(Type::Bool, BinaryOp::NotEqual, a, b, span);
+                let nan = self.is_nan(input, span);
                 self.return_if_failure(
                     nan,
                     FailureCode::ConversionNaN,
@@ -113,10 +109,7 @@ impl Lowerer {
                     // Both infinities preserve their sign when changing width.
                     let infinite = self.nonfinite(input, span);
                     let mut finite = Vec::new();
-                    let max = f64::from(f32::MAX);
-                    let low = self.compare_float(input, BinaryOp::Less, -max, span);
-                    let high = self.compare_float(input, BinaryOp::Greater, max, span);
-                    let outside = self.combine_checks(LogicalOp::Or, low, high, span);
+                    let outside = self.outside_f32(input, span);
                     self.return_if_failure(
                         outside,
                         FailureCode::ConversionOutOfRange,
@@ -158,54 +151,6 @@ impl Lowerer {
         } else {
             body.extend(checks);
         }
-        Ok(())
-    }
-
-    fn guard_significand(
-        &mut self,
-        input: &Parameter,
-        bits: u32,
-        site: (NodeId, Span),
-        capture: &Capture<'_>,
-        checks: &mut Vec<Statement>,
-    ) -> Result<(), Diagnostic> {
-        let span = site.1;
-        // Removing a trailing zero preserves the significant bits. An odd
-        // value that still exceeds the precision cannot be represented.
-        let original = self.var(input, span);
-        let n = self.mutable_slot("$significand", original, checks);
-        let limit = 1i128 << bits;
-        let large = self.compare_integer(&n, BinaryOp::Greater, limit, span);
-        let condition = if matches!(input.ty, Type::Integer(ty) if ty.is_signed()) {
-            let small = self.compare_integer(&n, BinaryOp::Less, -limit, span);
-            self.combine_checks(LogicalOp::Or, small, large, span)
-        } else {
-            large
-        };
-        let mut steps = Vec::new();
-        let x = self.var(&n, span);
-        let two = self.expr(n.ty.clone(), ExprKind::Integer(2), span);
-        let remainder = self.binary(n.ty.clone(), BinaryOp::Remainder, x, two, span);
-        let zero = self.expr(n.ty.clone(), ExprKind::Integer(0), span);
-        let odd = self.binary(Type::Bool, BinaryOp::NotEqual, remainder, zero, span);
-        self.return_if_failure(
-            odd,
-            FailureCode::ConversionInexact,
-            site,
-            capture,
-            &mut steps,
-        )?;
-        let x = self.var(&n, span);
-        let two = self.expr(n.ty.clone(), ExprKind::Integer(2), span);
-        let half = self.binary(n.ty.clone(), BinaryOp::Divide, x, two, span);
-        steps.push(self.set_slot(&n, half));
-        checks.push(self.stmt(
-            StatementKind::While {
-                condition,
-                body: steps,
-            },
-            span,
-        ));
         Ok(())
     }
 
@@ -270,44 +215,6 @@ impl Lowerer {
             emit(self, fractional, FailureCode::ConversionInexact)?;
         }
         Ok(())
-    }
-
-    fn loses_f32_precision(
-        &mut self,
-        input: &Parameter,
-        span: Span,
-        body: &mut Vec<Statement>,
-    ) -> Expr {
-        // Scaling by 2^(53-24) makes one f64 spacing at the bias equal to
-        // one f32 spacing at x. Adding then subtracting that bias preserves
-        // exactly the values on the f32 grid. Below the smallest normal f32,
-        // use a fixed spacing of 2^-149 for both signs.
-        let x = self.var(input, span);
-        let scale = self.float_literal(&Type::F64, 2f64.powi(29), span);
-        let scaled = self.binary(Type::F64, BinaryOp::Multiply, x, scale, span);
-        let bias = self.mutable_slot("$bias", scaled, body);
-        let min = f64::from(f32::MIN_POSITIVE);
-        let above = self.compare_float(input, BinaryOp::Greater, -min, span);
-        let below = self.compare_float(input, BinaryOp::Less, min, span);
-        let condition = self.combine_checks(LogicalOp::And, above, below, span);
-        let fixed = self.float_literal(&Type::F64, 1.5 * 2f64.powi(-97), span);
-        let set = self.set_slot(&bias, fixed);
-        body.push(self.stmt(
-            StatementKind::If {
-                branch: BranchOrigin::Check,
-                condition,
-                then_body: vec![set],
-                else_body: vec![],
-            },
-            span,
-        ));
-        let x = self.var(input, span);
-        let b = self.var(&bias, span);
-        let sum = self.binary(Type::F64, BinaryOp::Add, x, b, span);
-        let b = self.var(&bias, span);
-        let back = self.binary(Type::F64, BinaryOp::Subtract, sum, b, span);
-        let x = self.var(input, span);
-        self.binary(Type::Bool, BinaryOp::NotEqual, back, x, span)
     }
 
     fn nonfinite(&mut self, input: &Parameter, span: Span) -> Expr {
