@@ -322,3 +322,33 @@ The table totals all four sorts. Count calls to `before` or `compare_symbols` in
 For the remaining columns, save the output of `cerune emit-c cerune/object_pair.ceru --target x86_64-pc-windows-msvc` as `pair.c` on Windows x64. Add counters for calls to `cerune_string_byte_at` and for the number and size of additions to `cerune_array_live_bytes` during each sort. Count full copies when the allocation's `origin` points to `next` or `order`. Build with `clang -std=c11 -O0 pair.c -o pair.exe -lshell32 -ladvapi32`, create an empty `out` directory and run `./pair.exe --cerune-runtime-v1 --file-root out --`.
 
 The original copies the whole array at each merge pass with `order = next`. The standard function buffers only the left run and copies the whole array once per return, four times in total. Peak live array storage for the whole program was 21,776 B in both runs.
+
+## Processing notifications in arrival order
+
+The [benchmark](fifo_notifications.ceru) receives 256 notification IDs starting with 1, 74, 147, … and processes them first with 32 slots, then with 128. When the array fills up, it processes the oldest ID and retries the same arrival. After the last insertion, it drains the queue.
+
+`shift` moves the remaining IDs one place to the left after each removal. With `std:collections::fifo`, the program writes to the slot selected by `plan_push` or reads from the slot selected by `plan_pop` before assigning `next` to the cursor.
+
+Run the development compiler from the repository root. The `check` case verifies the complete delivery order and retry count for both methods. It prints `[IDs processed, retries on a full queue]`, giving `[256, 224]` for 32 slots and `[256, 128]` for 128.
+
+```sh
+cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --case fifo-notifications
+cerune run-vm experiments/timing/fifo_notifications.ceru
+```
+
+With no arguments, the program warms up each method three times and measures ten pairs, alternating which method goes first. Each row reports `[shift, fifo]` in nanoseconds per 256 IDs. The times include allocating the slots and recording the processed IDs. Preparing the input and verifying the results take place outside the timed intervals.
+
+On Windows x64 we used a debug build of the development compiler for the VM and the following commands for Native. Choose a new output directory.
+
+```powershell
+$clang = (Get-Command clang.exe).Source
+cerune build native experiments/timing/fifo_notifications.ceru --target x86_64-pc-windows-msvc --linker $clang -o target/fifo-notifications
+.\target\fifo-notifications\program.exe
+```
+
+| Slots | IDs shifted | VM shift (ms) | VM FIFO (ms) | Native shift (µs) | Native FIFO (µs) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 7,440 | 163.12 | 97.57 | 239.25 | 296.20 |
+| 128 | 24,384 | 495.66 | 93.50 | 626.50 | 270.65 |
+
+Times are medians of ten runs. Native ran faster with shifting at 32 slots and with FIFO at 128. The VM ran faster with FIFO at both sizes. The move count sums the number of IDs left after each removal. FIFO advances the read position while the remaining IDs stay in their slots.

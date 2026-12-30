@@ -1,0 +1,128 @@
+import "std:collections::fifo" as fifo;
+import "std:env" as env;
+import "std:time" as time;
+
+enum Delivery {
+    Done { numbers: [i64], retries: i64 },
+    Invalid,
+}
+
+// Keep the oldest number at index zero by moving all remaining numbers.
+fn shift(borrow incoming: [i64], capacity: i64) -> Delivery {
+    mut slots: [i64] = array_repeat::<i64>(0, capacity);
+    mut numbers: = array_repeat::<i64>(0, array_len(incoming));
+    mut received: i64 = 0;
+    mut processed: i64 = 0;
+    mut retries: i64 = 0;
+    mut pending: i64 = 0;
+    while true {
+        if received < array_len(incoming) {
+            if pending < array_len(slots) {
+                slots[pending] = incoming[received];
+                pending = pending + 1;
+                received = received + 1;
+                continue;
+            }
+            retries = retries + 1;
+        }
+        if pending == 0 { break; }
+        numbers[processed] = slots[0];
+        processed = processed + 1;
+        pending = pending - 1;
+        for (mut i: i64 = 0; i < pending; i = i + 1) {
+            slots[i] = slots[i + 1];
+        }
+    }
+    return Delivery::Done { numbers: numbers, retries: retries };
+}
+
+fn reuse(borrow incoming: [i64], capacity: i64) -> Delivery {
+    mut slots: [i64] = array_repeat::<i64>(0, capacity);
+    mut numbers: = array_repeat::<i64>(0, array_len(incoming));
+    mut received: i64 = 0;
+    mut processed: i64 = 0;
+    mut retries: i64 = 0;
+    mut queue: = fifo::start(borrow slots);
+    while true {
+        if received < array_len(incoming) {
+            match fifo::plan_push(borrow slots, queue) {
+                fifo::Push::Ready { index: i, next: after } => {
+                    slots[i] = incoming[received];
+                    queue = after;
+                    received = received + 1;
+                    continue;
+                },
+                // Process one number below, then retry the same arrival.
+                fifo::Push::Full {} => { retries = retries + 1; },
+                fifo::Push::Invalid {} => { return Delivery::Invalid {}; },
+            }
+        }
+        match fifo::plan_pop(borrow slots, queue) {
+            fifo::Pop::Ready { index: i, next: after } => {
+                numbers[processed] = slots[i];
+                queue = after;
+                processed = processed + 1;
+            },
+            fifo::Pop::Empty {} => { break; },
+            fifo::Pop::Invalid {} => { return Delivery::Invalid {}; },
+        }
+    }
+    return Delivery::Done { numbers: numbers, retries: retries };
+}
+
+fn batch(borrow incoming: [i64], capacity: i64, use_fifo: bool) -> Delivery {
+    if use_fifo { return reuse(borrow incoming, capacity); }
+    return shift(borrow incoming, capacity);
+}
+
+fn main() -> void {
+    mut check_only: bool = false;
+    match env::arg(0) {
+        env::Argument::Value { text: mode } => {
+            if mode != "check" || env::arg_count() != 1 {
+                print("usage: fifo-notifications [check]");
+                return;
+            }
+            check_only = true;
+        },
+        env::Argument::Missing {} => {},
+    }
+
+    trial(32, check_only);
+    trial(128, check_only);
+}
+
+fn trial(capacity: i64, check_only: bool) -> void {
+    // Use each ID from 1 to 256 once. The first three arrivals are 1, 74 and 147.
+    mut incoming: = array_repeat::<i64>(0, 256);
+    for (mut i: i64 = 0; i < array_len(incoming); i = i + 1) {
+        incoming[i] = 1 + (73 * i) % 256;
+    }
+    expected: = Delivery::Done { numbers: incoming, retries: array_len(incoming) - capacity };
+    for (mut i: i64 = 0; i < 3; i = i + 1) {
+        shifted: = batch(borrow incoming, capacity, false);
+        reused: = batch(borrow incoming, capacity, true);
+        if shifted != expected || reused != expected { print("result mismatch"); return; }
+        if check_only {
+            Delivery::Done { numbers: ids, retries: count } = reused else { return; };
+            print([array_len(ids), count]);
+            return;
+        }
+    }
+
+    print(("slots", capacity));
+    print("ns per batch [shift, fifo]");
+    for (mut i: i64 = 0; i < 10; i = i + 1) {
+        fifo_first: = i % 2 == 1;
+        fifo_second: = !fifo_first;
+        start: = time::monotonic_ns();
+        first: = batch(borrow incoming, capacity, fifo_first);
+        middle: = time::monotonic_ns();
+        second: = batch(borrow incoming, capacity, fifo_second);
+        end: = time::monotonic_ns();
+        if first != expected || second != expected { print("result mismatch"); return; }
+        if start == middle || middle == end { print("too fast to measure"); return; }
+        if fifo_first { print([end - middle, middle - start]); }
+        else { print([middle - start, end - middle]); }
+    }
+}

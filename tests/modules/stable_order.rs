@@ -1,27 +1,9 @@
+use super::check_output;
 use cerune_lang::{
     bytecode, compile_to_ir, ir, ir_executor, mir, mir_executor, modules, run_bytecode,
     ssa_executor,
 };
 use std::{cmp::Reverse, fmt::Write};
-
-fn check_output(ir: &ir::Program, expected: &str) {
-    let code = bytecode::lower(ir).unwrap();
-    let mir = mir::lower(ir).unwrap();
-    let ssa = mir::ssa::construct(&mir).unwrap();
-    assert_eq!(ir_executor::run(ir).unwrap(), expected, "IR");
-    assert_eq!(run_bytecode(&code).unwrap(), expected, "VM");
-    assert_eq!(mir_executor::run(&mir).unwrap(), expected, "MIR");
-    assert_eq!(ssa_executor::run(&ssa).unwrap(), expected, "SSA");
-    for pass in mir::ssa::Pass::ALL {
-        let optimized = pass.apply(&ssa).unwrap();
-        assert_eq!(
-            ssa_executor::run(optimized.program()).unwrap(),
-            expected,
-            "{}",
-            pass.name()
-        );
-    }
-}
 
 #[test]
 fn saved_comparators_switch_between_stable_name_and_line_order() {

@@ -1,0 +1,42 @@
+import "std:collections::fifo" as fifo;
+
+type Packet { number: i64, payload: [u8] }
+
+fn deliver(number: i64, borrow bytes: [u8]) -> void {
+    print((number, array_len(bytes)));
+}
+
+fn main() -> void {
+    packets: = [
+        Packet { number: 7, payload: array_copy([65u8, 66u8]) },
+        Packet { number: 8, payload: array_copy([67u8]) },
+        Packet { number: 9, payload: array_copy([68u8, 69u8, 70u8]) },
+    ];
+    // 本文は元の配列に置き、待ち行列には添字だけを入れます。
+    mut slots: [i64; 2] = [0, 0];
+    mut queue: = fifo::start(borrow slots);
+    mut incoming: i64 = 0;
+    while incoming < array_len(packets) || queue.len > 0 {
+        if incoming < array_len(packets) {
+            match fifo::plan_push(borrow slots, queue) {
+                fifo::Push::Ready { index: i, next: after } => {
+                    slots[i] = incoming;
+                    queue = after;
+                    incoming = incoming + 1;
+                    continue;
+                },
+                // 満杯なら先頭を1件届けてから、同じ番号でやり直します。
+                fifo::Push::Full {} => { print(("full", packets[incoming].number)); },
+                fifo::Push::Invalid {} => { print("invalid queue"); return; },
+            }
+        }
+
+        fifo::Pop::Ready { index: first, next: rest } = fifo::plan_pop(borrow slots, queue) else {
+            print("missing packet");
+            return;
+        };
+        row: = slots[first];
+        deliver(packets[row].number, borrow packets[row].payload);
+        queue = rest;
+    }
+}

@@ -311,6 +311,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ),
     ("std:collections", include_str!("standard/collections.ceru")),
     (
+        "std:collections::fifo",
+        include_str!("standard/collections_fifo.ceru"),
+    ),
+    (
         "std:collections::ordered",
         include_str!("standard/collections_ordered.ceru"),
     ),

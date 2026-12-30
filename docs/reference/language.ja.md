@@ -573,6 +573,41 @@ print(values[1]); // 7
 
 通常の反復では、Cerune IRは対象のコピー・長さ・カーソルを`$for_in_*`の内部束縛と既存の`for`で表します。対象と本文のソース位置を保ち、生成した制御式はヘッダーへ結び付けます。[設計](../design/array-iteration.ja.md)と[集計・検索の例](../../examples/array_iteration.ceru)を参照してください。
 
+### 配列を待ち行列に使う
+
+開発版の [`std:collections::fifo`](../../src/standard/collections_fifo.ceru) を使うと、固定長配列や動的配列の一部に値を入れ、入れた順に取り出せます。次の例は `slots[1..3]` の 2 要素を使います。
+
+```cerune
+import "std:collections::fifo" as fifo;
+
+fn main() -> void {
+    mut slots: [i64; 4] = [99, 0, 0, 99];
+    mut q: = fifo::start(borrow slots[1..3]);
+
+    fifo::Push::Ready { index: put, next: added } =
+        fifo::plan_push(borrow slots[1..3], q) else { return; };
+    slots[1 + put] = 7;
+    q = added;
+
+    fifo::Pop::Ready { index: take, next: removed } =
+        fifo::plan_pop(borrow slots[1..3], q) else { return; };
+    value: = slots[1 + take];
+    q = removed;
+    print(value); // 7
+    print(q.len); // 0
+}
+```
+
+`Ready` の `index` は渡した範囲の先頭を 0 と数えます。ここでは `put` も `take` も 0 なので、元の配列では `slots[1]` を読み書きします。呼び出すたびに同じ範囲と最新の `q` を渡し、読み書きが成功してから `q` を `next` の値で更新します。
+
+| 関数 | 戻り値 |
+| --- | --- |
+| `start<T>(borrow slots: [T]) -> Cursor` | `head`（先頭の位置）と `len`（件数）は 0、`capacity`（容量）は渡した範囲の長さ。3 項目とも `i64` |
+| `plan_push<T>(borrow slots: [T], c: Cursor) -> Push` | `Push::Ready` は書く位置 `index` と追加後の状態 `next` を返す。満杯なら `Push::Full` |
+| `plan_pop<T>(borrow slots: [T], c: Cursor) -> Pop` | `Pop::Ready` は最も古い値の位置 `index` と取り出した後の状態 `next` を返す。空なら `Pop::Empty` |
+
+両方の操作で、まず `capacity` が今回の範囲の長さと一致し、`0 ≤ len ≤ capacity` であることを確かめます。容量が正なら `0 ≤ head < capacity`、容量が 0 なら `head = 0` が有効です。条件を満たさない場合は `Push::Invalid` または `Pop::Invalid` が返ります。長さ 0 の範囲で `start` を呼ぶと 3 項目とも 0 になり、追加には `Push::Full`、取り出しには `Pop::Empty` が返ります。
+
 ## 直和型とmatch
 
 `n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と実行例](../design/error-handling.ja.md)

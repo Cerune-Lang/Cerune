@@ -1,0 +1,49 @@
+// The caller owns the slots. Keep one cursor for the same range of slots.
+pub type Cursor {
+    head: i64,
+    len: i64,
+    capacity: i64,
+}
+
+pub enum Push {
+    Ready { index: i64, next: Cursor },
+    Full,
+    Invalid,
+}
+
+pub enum Pop {
+    Ready { index: i64, next: Cursor },
+    Empty,
+    Invalid,
+}
+
+pub fn start<T>(borrow slots: [T]) -> Cursor {
+    return Cursor { head: 0, len: 0, capacity: array_len(slots) };
+}
+
+fn valid(c: Cursor, size: i64) -> bool {
+    if c.capacity != size || c.len < 0 || c.len > size { return false; }
+    if size == 0 { return c.head == 0; }
+    return c.head >= 0 && c.head < size;
+}
+
+// Write the free slot before assigning next. Wrap without overflowing head + len.
+pub fn plan_push<T>(borrow slots: [T], c: Cursor) -> Push {
+    size: = array_len(slots);
+    if !valid(c, size) { return Push::Invalid {}; }
+    if c.len == size { return Push::Full {}; }
+    remaining: = size - c.head;
+    index: = if c.len < remaining { c.head + c.len } else { c.len - remaining };
+    next: = Cursor { head: c.head, len: c.len + 1, capacity: size };
+    return Push::Ready { index: index, next: next };
+}
+
+// Read the oldest slot before assigning next. Its contents remain until replaced.
+pub fn plan_pop<T>(borrow slots: [T], c: Cursor) -> Pop {
+    size: = array_len(slots);
+    if !valid(c, size) { return Pop::Invalid {}; }
+    if c.len == 0 { return Pop::Empty {}; }
+    head: = if c.head == size - 1 { 0 } else { c.head + 1 };
+    next: = Cursor { head: head, len: c.len - 1, capacity: size };
+    return Pop::Ready { index: c.head, next: next };
+}

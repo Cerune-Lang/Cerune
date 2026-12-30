@@ -91,6 +91,25 @@ The [name and line number example](../../examples/symbol_order.ceru) numbers sym
 
 We tried replacing the custom comparison and merge in [SASHIMI’s object writer](https://github.com/Cerune-Lang/SASHIMI/blob/3da39eb3fc94be818f973e0bfa50d7482f1a1fa7/cerune/object.ceru) with the two development functions. In generated C, four sorts made ten comparisons in each version. Whole index array copies fell from ten to four. HIR, MIR, SSA and VM produced two ELF and two COFF files identical to the originals byte for byte. In a [64-item comparison](../../experiments/timing/README.en.md#reading-64-symbols-in-name-order), insertion sort needed fewer comparisons for already sorted input.
 
+## Reusing slots in a queue (development compiler)
+
+[`std:collections::fifo`](../reference/language.en.md#using-an-array-as-a-queue) lets you retrieve items in the order they arrived. The [packet example](../../examples/packet_fifo.ceru) keeps packets 7, 8 and 9 at indices 0, 1 and 2 in `packets`. The queue holds two of those indices at a time in `slots`.
+
+| Operation | Contents of `slots` | `head` | `len` | Queued packet numbers in delivery order |
+| --- | --- | ---: | ---: | --- |
+| Queue 7 and 8 | `[0, 1]` | 0 | 2 | 7 → 8 |
+| Try to add 9 and get `Full` | `[0, 1]` | 0 | 2 | 7 → 8 |
+| Deliver 7 | `[0, 1]` | 1 | 1 | 8 |
+| Write the index of packet 9 to `slots[0]` | `[2, 1]` | 1 | 2 | 8 → 9 |
+
+Run `cerune run examples/packet_fifo.ceru`. The first line is `("full", 9)`. The next three lines, `(7, 2)`, `(8, 1)` and `(9, 3)`, give each packet number and payload size in bytes in delivery order.
+
+When space is available, `plan_push` compares `len` with the number of slots from `head` to the end of the slice. Once those slots are occupied, the write index wraps around to the beginning. `plan_pop` returns `head` as the index to read. Both operations compute the index in O(1) time and leave the remaining items in place.
+
+Keep using the same range of the same array. A `Cursor` records the front index, item count and capacity. A different slice of the same length also passes the capacity check. After a successful read or write, advance to `next` and plan the next operation from that cursor. If you abandon an operation and try again later, discard the old `Ready` and plan again from the current cursor.
+
+Reading or writing an item by value also costs time and space to copy any dynamic arrays it contains. A removed item stays in its slot until you overwrite it or release the array. In this example a read or write copies one `i64` index. The `deliver` function borrows the payload from `packets` to read its length.
+
 ## Splitting text (development compiler)
 
 Use `import "std:string::split" as split;` to call [these functions](../../src/standard/string_split.ceru). The [example](../../examples/split_fields.ceru) splits `tags=海::🌙::::A::` at the first `=`, then reads fields separated by `::` on the right. Their lengths in bytes are 3, 4, 0, 1 and 0.

@@ -58,3 +58,11 @@ routes = ["hir", "mir", "ssa", "vm"]
 [tests.symbol-order.expect]
 termination = "normal"
 stdout = "[31, 63]\n[0, 1]\n"
+
+[tests.fifo-notifications]
+target = "fifo-notifications"
+args = ["check"]
+routes = ["hir", "mir", "ssa", "vm"]
+[tests.fifo-notifications.expect]
+termination = "normal"
+stdout = "[256, 224]\n[256, 128]\n"
