@@ -102,6 +102,20 @@ On Windows, MSVC stores line information in [`.pdb` files](https://doc.rust-lang
 
 The argument tests in `cargo test --test standard_input` remove their `target/cerune-arguments-*` directories on exit, but if the OS kills the test process, directories containing `program.exe` or `program.wasm` may remain.
 
+### Reuse build output across worktrees
+
+Use these commands for trusted worktrees of the same clone. As with Cargo, build scripts run from the selected checkout.
+
+```sh
+node scripts/cargo-cache.cjs status
+node scripts/cargo-cache.cjs check --locked --lib
+node scripts/cargo-cache.cjs test --locked --test observation_cli
+```
+
+[The script](../scripts/cargo-cache.cjs) stores output under `.cerune-cargo-cache/` in the main checkout, keyed by the Rust and Cargo versions, host, target and profile. On switching worktrees it uses `cargo clean --frozen -p …` for the local packages so even older source files are rechecked. Cargo can reuse downloaded dependencies. Use `cargo fetch --locked` to fetch them in advance. Use regular Cargo for custom output paths or compiler overrides.
+
+`status` lists entries and marks cleanup candidates as `would-prune`. Starting a build removes other entries last used at least 30 days ago if their ownership records check out and they contain no links or active locks. Keep measurements and release artifacts outside this directory. Concurrent use of the same entry stops the second invocation. If a crash leaves an empty `.lock` directory, verify that all processes using that entry have exited before removing just that empty directory.
+
 ## Verification and Technical Experiments
 
 In addition to language implementation changes, differential testing across execution routes, comparisons with semantic models, observation of generated code, and performance measurements are welcome. When adding a directory under `experiments/`, describe its purpose and link to the directory, instructions or source from both the [English](../experiments/README.en.md) and [Japanese](../experiments/README.md) indexes. Run `node scripts/check-docs.cjs` after `git add` to check coverage.

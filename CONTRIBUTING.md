@@ -102,6 +102,20 @@ Windows（MSVC）では行番号などを [`.pdb` ファイル](https://doc.rust
 
 `cargo test --test standard_input` の引数テストは終了時に `target/cerune-arguments-*` を回収しますが、OS がテストプロセスを強制終了すると、`program.exe` や `program.wasm` がフォルダごと残ることがあります。
 
+### 複数の作業ツリーでビルド結果を再利用する
+
+同じ clone にある信頼できる作業ツリーでは、次のコマンドで依存ライブラリを再利用できます。通常の Cargo と同じく、選んだ作業ツリーのビルドスクリプトが動きます。
+
+```sh
+node scripts/cargo-cache.cjs status
+node scripts/cargo-cache.cjs check --locked --lib
+node scripts/cargo-cache.cjs test --locked --test observation_cli
+```
+
+[このスクリプト](scripts/cargo-cache.cjs)はメインの作業ツリーの `.cerune-cargo-cache/` に、Rust と Cargo の版、ホスト、対象、プロファイルごとの保存先を作ります。切替時は日時が古いソースも検査できるように、手元のパッケージを `cargo clean --frozen -p …` で再ビルドの対象にします。依存関係は事前に `cargo fetch --locked` で取得できます。保存先やコンパイラを上書きする場合は通常の Cargo を使います。
+
+`status` は一覧と回収候補（`would-prune`）を表示します。ビルド開始時に、最終使用から30日以上経った他の保存先のうち、作成記録を確認できて使用中のロックやリンクがないものを回収します。計測記録や配布物はこのフォルダの外に保存してください。同じ保存先で二つの操作が重なると、後から起動した操作が止まります。異常終了で空の `.lock` ディレクトリが残った場合は、その保存先の処理がすべて終了したことを確認してから、該当する空のディレクトリだけを取り除きます。
+
 ## 検証・技術実験
 
 言語本体の機能追加に加え、実行経路間の差分検証、意味論モデルとの比較、生成コードの観測、性能測定などの実験も歓迎します。新しい実験を `experiments/` 直下に追加したら、[日本語](experiments/README.md)と[英語](experiments/README.en.md)の一覧に目的を書き、実験のフォルダや手順、ソースへリンクしてください。`git add` の後に `node scripts/check-docs.cjs` で掲載を確認できます。

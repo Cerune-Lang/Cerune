@@ -7,6 +7,8 @@ mod crash_dialogs;
 mod llvm_arrays;
 #[path = "support/native_arrays.rs"]
 mod native_arrays;
+#[path = "dynamic_arrays/properties.rs"]
+mod properties;
 #[path = "support/qbe_arrays.rs"]
 mod qbe_arrays;
 #[path = "support/wat_arrays.rs"]

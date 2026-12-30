@@ -1,4 +1,5 @@
 /target
+/.cerune-cargo-cache/
 *.c
 *.exe
 *.out
