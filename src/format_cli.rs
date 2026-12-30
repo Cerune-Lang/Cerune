@@ -1,5 +1,5 @@
 use cerune_lang::{
-    format::{self, LetStyle, Style},
+    format::{self, BlockStyle, LetStyle, Style},
     source::SourceMap,
 };
 use std::{
@@ -9,7 +9,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-const USAGE: &str = "cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--check | --write | -o <file>]";
+const USAGE: &str = "cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--check | --write | -o <file>]";
 enum Destination {
     Stdout,
     Check,
@@ -28,11 +28,20 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
     let input = PathBuf::from(args.next().ok_or_else(|| format!("usage: {USAGE}"))?);
     let mut let_prefix = None;
     let mut infer = None;
+    let mut blocks = None;
     let mut destination = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--let" if let_prefix.is_none() => let_prefix = Some(parse_style(&arg, args.next())?),
             "--infer" if infer.is_none() => infer = Some(parse_style(&arg, args.next())?),
+            "--blocks" if blocks.is_none() => {
+                blocks = Some(match args.next().as_deref() {
+                    Some("preserve") => BlockStyle::Preserve,
+                    Some("braces") => BlockStyle::Braces,
+                    Some("indent") => BlockStyle::Indent,
+                    _ => return Err("--blocks expects preserve, braces or indent".into()),
+                });
+            }
             "--check" if destination.is_none() => destination = Some(Destination::Check),
             "--write" if destination.is_none() => destination = Some(Destination::Write),
             "-o" | "--output" if destination.is_none() => {
@@ -50,6 +59,8 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
     let style = Style {
         let_prefix: let_prefix.unwrap_or_default(),
         infer: infer.unwrap_or_default(),
+
+        blocks: blocks.unwrap_or_default(),
     };
     let file = fs::File::open(&input).map_err(|e| format!("{}: {e}", input.display()))?;
     let (text, formatted) = format_input(&input, file, style)?;

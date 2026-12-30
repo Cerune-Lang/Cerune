@@ -40,6 +40,16 @@ pub struct Syntax {
     #[serde(rename = "let")]
     pub let_prefix: LetPolicy,
     pub infer: LetPolicy,
+    pub blocks: BlockPolicy,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum BlockPolicy {
+    #[default]
+    Either,
+    Braces,
+    Indent,
 }
 
 // Derived struct and enum visitors also accept positional arrays and tagged
@@ -58,10 +68,20 @@ impl TryFrom<BTreeMap<String, String>> for Syntax {
             policy("let").ok_or("syntax.let must be optional, required or forbidden")?;
         let infer =
             policy("infer").ok_or("syntax.infer must be optional, required or forbidden")?;
+        let blocks = match fields.remove("blocks").as_deref() {
+            None | Some("either") => BlockPolicy::Either,
+            Some("braces") => BlockPolicy::Braces,
+            Some("indent") => BlockPolicy::Indent,
+            _ => return Err("syntax.blocks must be either, braces or indent"),
+        };
         if !fields.is_empty() {
-            return Err("unknown syntax option, expected let or infer");
+            return Err("unknown syntax option, expected let, infer or blocks");
         }
-        Ok(Self { let_prefix, infer })
+        Ok(Self {
+            let_prefix,
+            infer,
+            blocks,
+        })
     }
 }
 
@@ -87,24 +107,52 @@ impl LetPolicy {
 }
 
 impl Syntax {
-    /// Apply both project choices to a requested formatting operation.
+    /// Convert manifest rules to formatter settings for a project source.
     pub fn format_style(self) -> crate::format::Style {
+        use crate::format::BlockStyle;
         crate::format::Style {
             let_prefix: self.let_prefix.format_style(),
             infer: self.infer.format_style(),
+            blocks: match self.blocks {
+                BlockPolicy::Either => BlockStyle::Preserve,
+                BlockPolicy::Braces => BlockStyle::Braces,
+                BlockPolicy::Indent => BlockStyle::Indent,
+            },
         }
     }
 
     pub(crate) fn check(
         self,
         id: crate::source::SourceId,
-        bindings: &[crate::parser::BindingSyntax],
+        syntax: &crate::parser::SourceSyntax,
     ) -> Result<(), crate::diagnostic::Diagnostic> {
+        let block = syntax.blocks.iter().filter_map(|b| match (self.blocks, b.indented) {
+            (BlockPolicy::Braces, true) => Some((b.open, "project requires braces for this block. Use cerune fmt <file> --blocks braces")),
+            (BlockPolicy::Indent, false) => Some((b.open, "project requires indentation for this block. Use cerune fmt <file> --blocks indent")),
+            _ => None,
+        });
+        // An inner block is closed before its parent. Diagnose the earliest
+        // offending spelling, including a binding in a for header.
+        if let Some((span, message)) = block
+            .chain(self.binding_mismatch(&syntax.bindings))
+            .min_by_key(|(span, _)| span.start())
+        {
+            return Err(crate::diagnostic::Diagnostic::new(
+                message,
+                span.with_source(id),
+            ));
+        }
+        Ok(())
+    }
+
+    fn binding_mismatch(
+        self,
+        bindings: &[crate::parser::BindingSyntax],
+    ) -> Option<(crate::source::Span, &'static str)> {
         use LetPolicy::{Forbidden, Optional, Required};
         if self.let_prefix == Optional && self.infer == Optional {
-            return Ok(());
+            return None;
         }
-        // Report the first mismatch in source order, including across both settings.
         for binding in bindings {
             let (span, message) = match (self.let_prefix, binding.let_span) {
                 (Required, None) => (
@@ -132,13 +180,9 @@ impl Syntax {
                     }
                 }
             };
-            // Non-modular entries retain anonymous spans in the generated program.
-            return Err(crate::diagnostic::Diagnostic::new(
-                message,
-                span.with_source(id),
-            ));
+            return Some((span, message));
         }
-        Ok(())
+        None
     }
 }
 

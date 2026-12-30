@@ -97,12 +97,8 @@ pub(super) struct Recorder<'a> {
 }
 
 impl ProjectInput for Recorder<'_> {
-    fn let_policy(&self, path: &Path) -> crate::project::LetPolicy {
-        self.files.let_policy(path)
-    }
-
-    fn infer_policy(&self, path: &Path) -> crate::project::LetPolicy {
-        self.files.infer_policy(path)
+    fn syntax_for(&self, path: &Path) -> crate::project::Syntax {
+        self.files.syntax_for(path)
     }
 
     fn resolve(&self, path: &Path) -> io::Result<PathBuf> {

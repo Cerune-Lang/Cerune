@@ -1,0 +1,16 @@
+// Stop at the first bus with enough seats.
+fn bus(borrow seats: [i64], group: i64) -> i64:
+    for (index:, free: in borrow seats):
+        if free >= group:
+            return index;
+    return -1;
+
+seats: = [0, 2, 5];
+mut group: = 1;
+while group <= 7:
+    choice: = bus(borrow seats, group);
+    if choice < 0:
+        print("wait");
+    else:
+        print(choice);
+    group = group + 2;

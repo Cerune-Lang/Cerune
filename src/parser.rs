@@ -67,8 +67,17 @@ pub struct InferenceSyntax {
     pub keyword: Option<Span>,
 }
 
+/// A nonempty function or control-flow body with a choice of delimiters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlockSyntax {
+    pub open: Span,
+    pub close: Span,
+    pub indented: bool,
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SourceSyntax {
+    pub blocks: Vec<BlockSyntax>,
     pub bindings: Vec<BindingSyntax>,
     /// Opening braces belonging to values, match patterns, or enum payloads.
     pub inline_braces: Vec<Span>,
@@ -113,6 +122,12 @@ fn parse_module_inner(tokens: Vec<Token>) -> Result<(Module, SourceSyntax), Diag
     };
     let module = parser.parse_program()?;
     Ok((module, parser.syntax))
+}
+
+#[derive(Clone, Copy)]
+enum Body {
+    Statements,
+    Braced,
 }
 
 struct Parser {
@@ -432,7 +447,7 @@ impl Parser {
         self.expect_simple(TokenKind::Equal)?;
         let value = self.parse_expression()?;
         let else_span = self.expect_simple(TokenKind::Else)?;
-        let (otherwise, _) = self.parse_block()?;
+        let (otherwise, _) = self.parse_block_with(Body::Braced, std::iter::empty())?;
         let end = self.expect_simple(TokenKind::Semicolon)?;
         Ok(Stmt {
             kind: StmtKind::BindingElse {
@@ -467,8 +482,10 @@ impl Parser {
                 let end = value.span.end();
                 (Vec::new(), Some(Box::new(value)), end)
             } else {
-                let (body, end) =
-                    self.parse_block_with(arm.bindings().into_iter().map(|(name, _)| name))?;
+                let (body, end) = self.parse_block_with(
+                    Body::Braced,
+                    arm.bindings().into_iter().map(|(name, _)| name),
+                )?;
                 (body, None, end)
             };
             arm.guard = guard;
@@ -597,7 +614,8 @@ impl Parser {
         parameters.extend(self.parse_parameters(TokenKind::RightParen)?);
         self.expect_simple(TokenKind::Arrow)?;
         let return_type = self.parse_result_type()?;
-        let (body, end) = self.parse_block_with(parameters.iter().map(|p| p.name.as_str()))?;
+        let (body, end) =
+            self.parse_block_with(Body::Braced, parameters.iter().map(|p| p.name.as_str()))?;
         let span = self.span(keyword.start(), end);
         // The dollar sign cannot occur in a source identifier. Number within the module
         // so that whitespace changes preserve the generated names.
@@ -701,7 +719,7 @@ impl Parser {
             }
             (vec![], self.expect_simple(TokenKind::Semicolon)?.end())
         } else {
-            self.parse_block_with(parameters.iter().map(|p| p.name.as_str()))?
+            self.parse_block_with(Body::Statements, parameters.iter().map(|p| p.name.as_str()))?
         };
 
         Ok(FunctionDefinition {
@@ -1535,6 +1553,7 @@ impl Parser {
         let close = self.expect_simple(TokenKind::RightParen)?;
         let header_span = self.span(start, close.end());
         let (body, end) = self.parse_block_with(
+            Body::Statements,
             index
                 .iter()
                 .chain(std::iter::once(&element))
@@ -1564,31 +1583,47 @@ impl Parser {
     }
 
     fn parse_block(&mut self) -> ParseResult<(Vec<Stmt>, usize)> {
-        self.parse_block_with(std::iter::empty())
+        self.parse_block_with(Body::Statements, std::iter::empty())
     }
 
     fn parse_block_with<'b>(
         &mut self,
+        body_kind: Body,
         bound: impl Iterator<Item = &'b str>,
     ) -> ParseResult<(Vec<Stmt>, usize)> {
         self.block_nesting += 1;
-        let result = self.parse_block_inner();
+        let result = self.parse_block_inner(body_kind);
         self.block_nesting -= 1;
         let (mut body, end) = result?;
         bindings::prepare(&mut body, bound)?;
         Ok((body, end))
     }
 
-    fn parse_block_inner(&mut self) -> ParseResult<(Vec<Stmt>, usize)> {
-        self.expect_simple(TokenKind::LeftBrace)?;
+    fn parse_block_inner(&mut self, body_kind: Body) -> ParseResult<(Vec<Stmt>, usize)> {
+        let flexible = matches!(body_kind, Body::Statements);
+        let indented = flexible && self.peek().kind == TokenKind::Indent;
+        let (open, close) = if indented {
+            (self.advance().span, TokenKind::Dedent)
+        } else {
+            (
+                self.expect_simple(TokenKind::LeftBrace)?,
+                TokenKind::RightBrace,
+            )
+        };
         let mut statements = Vec::new();
-
-        while !matches!(&self.peek().kind, TokenKind::RightBrace | TokenKind::Eof) {
+        while self.peek().kind != close && self.peek().kind != TokenKind::Eof {
             statements.push(self.parse_statement()?);
         }
 
-        let closing = self.expect_simple(TokenKind::RightBrace)?;
-        Ok((statements, closing.end()))
+        let close = self.expect_simple(close)?;
+        if flexible && !statements.is_empty() {
+            self.syntax.blocks.push(BlockSyntax {
+                open,
+                close,
+                indented,
+            });
+        }
+        Ok((statements, close.end()))
     }
 
     fn parse_bit_or(&mut self) -> ParseResult<Expr> {

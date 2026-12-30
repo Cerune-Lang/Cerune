@@ -12,7 +12,9 @@ fn check_and_preview_match_explicit_edits_on_the_selected_source_only() {
     let original = include_str!("../../examples/project/Cerune.toml");
     w.put(
         "Cerune.toml",
-        &format!("{original}\n[syntax]\nlet = \"forbidden\"\ninfer = \"required\"\n"),
+        &format!(
+            "{original}\n[syntax]\nlet = \"forbidden\"\ninfer = \"required\"\nblocks = \"indent\"\n"
+        ),
     );
     const BEFORE: &str = "let v:=2;\nprint(v);\n";
     const AFTER: &str = "v: infer = 2;\nprint(v);\n";
@@ -37,11 +39,15 @@ fn check_and_preview_match_explicit_edits_on_the_selected_source_only() {
     let registered = w.put("src/main.ceru", "fn main() -> void {let x: = 2;print(x);}");
     let edited = run(&w, "src/main.ceru", ".", &["--write"]);
     assert!(edited.status.success(), "{edited:?}");
-    assert!(
-        fs::read_to_string(registered)
-            .unwrap()
-            .contains("x: infer = 2;")
+    assert_eq!(
+        fs::read_to_string(&registered).unwrap(),
+        "fn main() -> void:\n    x: infer = 2;\n    print(x);\n"
     );
+    let invalid = "fn main() -> void:\nprint(1);";
+    fs::write(&registered, invalid).unwrap();
+    let out = run(&w, "src/main.ceru", ".", &["--write"]);
+    assert!(!out.status.success());
+    assert_eq!(fs::read_to_string(registered).unwrap(), invalid);
 }
 
 #[test]
