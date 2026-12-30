@@ -256,7 +256,7 @@ clang -O2 target/string-range.c -o target/string-range.exe
 
 ## Collect indices of rows containing 港
 
-The [measurement program](matching_rows.rs) searches a fictional timetable for the string `港`. The `bytes` method reserves one index slot per row, converts the query and each row with `to_bytes` and calls `find` from `std:bytes`. The `select` method follows the [row search example](../../examples/matching_rows.ceru), testing each row with `contains` from `std:string::edit` and collecting indices with `positions_if` from `std:collections::select`.
+The [measurement program](matching_rows.rs) searches a fictional timetable for the string `港`. The `bytes` method reserves one index slot per row, converts the query and each row with `to_bytes` and calls `find` from `std:bytes`. The `select` method follows the [row search example](../../examples/matching_rows.ceru), testing each row with `contains` from `std:string::edit` and collecting indices with `positions_if` from `std:collections::select`. The `direct` loop calls `contains` directly and grows its array under the same conditions as `select`.
 
 Run these commands from the repository root.
 
@@ -269,18 +269,39 @@ rustc --edition 2024 -O @lib experiments/timing/matching_rows.rs -o target/match
 
 The `empty` case has zero rows. The other cases each have 64 rows. In `none` there are no matches, `sparse` matches indices `[3, 19, 35, 51]`, and `dense` matches every index from 0 through 63. Every run checks the full output against the expected sequence of indices.
 
-After compilation, each of HIR, MIR, SSA and the VM runs three warmups per method and ten timed pairs, alternating which method runs first. `samples_ns` gives each duration in nanoseconds, including input array initialization and output string creation. `median_ns` gives the median. After timing, a binary search finds `min_array_bytes`, the smallest array limit in bytes that succeeds. This measures Cerune’s live dynamic array element storage, including unused reserved slots. For every positive minimum the program also checks that one byte less stops with `allocation-limit-exceeded`.
+After compilation, each of HIR, MIR, SSA and the VM runs three warmups per method and measures each method twelve times, running all six orders twice. `samples_ns` gives each duration in nanoseconds, including input array initialization and output string creation. `median_ns` gives the median. After timing, a binary search finds `min_array_bytes`, the smallest array limit in bytes that succeeds. This measures Cerune’s live dynamic array element storage, including unused reserved slots. For every positive minimum the program also checks that one byte less stops with `allocation-limit-exceeded`.
 
 This sample run used a Rust 1.98.0 release build on Windows x86-64 with 4 matches in 64 rows.
 
-| Executor | bytes median (ms) | select median (ms) |
-| --- | ---: | ---: |
-| HIR | 38.08 | 12.53 |
-| MIR | 21.85 | 8.16 |
-| SSA | 35.77 | 17.44 |
-| VM | 13.21 | 4.55 |
+| Executor | bytes (ms) | direct (ms) | select (ms) |
+| --- | ---: | ---: | ---: |
+| HIR | 37.88 | 11.22 | 11.90 |
+| MIR | 24.25 | 8.02 | 9.11 |
+| SSA | 40.64 | 18.68 | 20.42 |
+| VM | 16.40 | 4.15 | 5.36 |
 
-On all four routes the smallest array limit that allowed the search fell from 824 to 88 bytes. With no matches it fell from 824 to 0 bytes, and with 64 matches from 1,048 to 1,024 bytes. The second program searches the string directly and grows the index array as it finds matches. These results include both changes. To measure either change individually, keep the other one fixed.
+Across all four routes, the minimum array limit was 824 bytes for `bytes` and 88 for both `direct` and `select`. With no matches the limits were 824, 0 and 0 bytes respectively. With 64 matches they were 1,048, 1,024 and 1,024 bytes. Comparing `direct` to `select` holds the search and array growth rules constant while changing how the predicate is called.
+
+To try the generated programs, export the four-match case into a new directory.
+
+```powershell
+./target/matching-rows.exe --export target/rows
+```
+
+Try `target/rows/direct.ceru` and `target/rows/select.ceru` with the same target. `--array-heap-limit 88` yields `[3, 19, 35, 51]`. At 87 both stop with `allocation-limit-exceeded` before printing. Look for `positions` in the body of `direct` and in the standard module called by `select`.
+
+On Windows x64 we emitted and linked the programs before timing, warmed up each method three times and took ten measurements per method, alternating which one ran first. The medians below include process startup and exit. WAT includes Node.js and host initialization. Other tests ran concurrently, so small differences do not establish a ranking.
+
+| Toolchain | direct (ms) | select (ms) |
+| --- | ---: | ---: |
+| C · Clang 22.1.8 | 19.50 | 20.07 |
+| LLVM · Clang 22.1.8 | 20.55 | 21.44 |
+| QBE 1.3 · amd64_win | 19.69 | 19.97 |
+| WAT · WABT 1.0.39 · Node.js 26.8.1 | 77.65 | 77.96 |
+| Native · MIR | 19.88 | 20.45 |
+| Native · SSA | 20.95 | 19.56 |
+
+For Native, we linked Cerune's x64 COFF object with Clang 22.1.8 and timed the packaged executable. In both the default and `--ssa` builds, functions reachable from `main` contained 57 `Call` sites for `direct` and 72 for `select`. These are instruction sites in LIR. How often they execute depends on the input. The distributed executable, object and LIR matched the build outputs.
 
 ## Read eight inventory changes as integers
 

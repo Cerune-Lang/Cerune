@@ -53,9 +53,9 @@ The [timetable example](../../examples/matching_rows.ceru) in the development co
 
 Consider the data layout. The text stays in the original array and the result stores only the indices `[1, 3, 4]` of the rows to display. Passing `borrow lines[2 .. 5]` yields `[1, 2]` relative to the start of the slice. Add 2 to each index to display the corresponding row from the original array.
 
-- In the `sparse` case of the [64-row benchmark](../../experiments/timing/README.en.md#collect-indices-of-rows-containing-港), both versions find `[3, 19, 35, 51]`. The `bytes` version reserves space for every index up front and converts each line to bytes in a loop. The `select` version passes a predicate that calls `contains` and grows the index array as needed on a match. Copying the bytes and reserving space also affect elapsed time and array usage.
+- In the `sparse` case of the [64-row benchmark](../../experiments/timing/README.en.md#collect-indices-of-rows-containing-港), all three variants find `[3, 19, 35, 51]`. The `bytes` version reserves space for every index up front and converts each line to bytes in a loop. The `select` version passes a predicate that calls `contains` and grows the index array as needed on a match. Copying the bytes and reserving space also affect elapsed time and array usage.
 - The [failing predicate test](../../tests/modules/stable_order.rs) visits `[2, 7, 0, 1]` in order, printing each value before testing `6 / n > 1`. Even when the instructions differ, the test checks for the same output (`2`, `7`, `0` in order) and division by zero at `6 / n` in HIR, MIR, SSA, the VM and after each SSA optimization.
-- To measure the cost of passing the predicate, try both versions with `contains` and the same array growth policy. Follow the call sites in [`emit-lir` output with and without `--ssa`](lir-observation.en.md), then record execution time and array usage for each target.
+- The `direct` loop calls `contains` directly. Like `select`, which passes a predicate, it succeeds at an array limit of 88 bytes and stops while returning the result at 87. Follow calls in [LIR with and without SSA](lir-observation.en.md) to find the source that needs the extra capacity.
 
 ### Experiments for proposed language features
 

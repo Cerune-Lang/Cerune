@@ -6,7 +6,7 @@ use cerune_lang::{
     runtime::{FailureCode, RuntimeFailure},
     ssa_executor,
 };
-use std::time::Instant;
+use std::{env, fs, io, path::Path, time::Instant};
 
 const BYTES: &str = r#"
 import "std:bytes" as scan;
@@ -32,6 +32,27 @@ fn search(borrow lines: [string], query: string) -> [i64] {
 }
 "#;
 
+// Use the same loop and growth rule as positions_if, calling contains directly.
+const DIRECT: &str = r#"
+import "std:string::edit" as edit;
+
+fn search(borrow lines: [string], query: string) -> [i64] {
+    size: i64 = array_len(lines);
+    mut positions: [i64] = array_repeat::<i64>(0, 0);
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        if edit::contains(lines[index], query) {
+            while !array_try_push(positions, index) {
+                used: i64 = array_len(positions);
+                remaining: i64 = size - index;
+                extra: i64 = if used < remaining { used + 1 } else { remaining };
+                array_reserve(positions, used + extra);
+            }
+        }
+    }
+    return positions;
+}
+"#;
+
 const SELECT: &str = r#"
 import "std:collections::select" as select;
 import "std:string::edit" as edit;
@@ -42,6 +63,9 @@ fn search(borrow lines: [string], query: string) -> [i64] {
     });
 }
 "#;
+
+const METHODS: [(&str, &str); 3] = [("bytes", BYTES), ("direct", DIRECT), ("select", SELECT)];
+const SPARSE: [usize; 4] = [3, 19, 35, 51];
 
 fn input(count: usize, hits: &[usize]) -> String {
     if count == 0 {
@@ -55,6 +79,24 @@ fn input(count: usize, hits: &[usize]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!("lines: [string; {count}] = [{lines}];")
+}
+
+fn programs(count: usize, hits: &[usize]) -> [String; METHODS.len()] {
+    let lines = input(count, hits);
+    METHODS.map(|(_, source)| {
+        format!(
+            "{}\n{lines}\nprint(search(borrow lines, \"港\"));\n",
+            source.trim_start()
+        )
+    })
+}
+
+fn export(dir: &Path) -> io::Result<()> {
+    fs::create_dir(dir)?;
+    for ((name, _), source) in METHODS.into_iter().zip(programs(64, &SPARSE)) {
+        fs::write(dir.join(format!("{name}.ceru")), source)?;
+    }
+    Ok(())
 }
 
 type Run = Result<String, RuntimeFailure>;
@@ -90,23 +132,34 @@ fn minimum(expected: &str, mut run: impl FnMut(u64) -> Run) -> u64 {
 }
 
 fn compare(case: &str, route: &str, expected: &str, mut run: impl FnMut(usize, u64) -> Run) {
-    let mut samples = [[0; 10]; 2];
-    for round in 0..13 {
-        for method in [round % 2, 1 - round % 2] {
+    // Rotate the warm-up, then measure every permutation twice.
+    const ORDERS: [[usize; 3]; 6] = [
+        [0, 1, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+        [1, 0, 2],
+        [0, 2, 1],
+    ];
+    const WARMUP: usize = 3;
+    const SAMPLES: usize = 2 * ORDERS.len();
+    let mut samples = [[0; SAMPLES]; METHODS.len()];
+    for round in 0..WARMUP + SAMPLES {
+        for method in ORDERS[round % ORDERS.len()] {
             let start = Instant::now();
             let output = run(method, DEFAULT_ARRAY_HEAP_LIMIT);
             let ns = start.elapsed().as_nanos();
             assert_eq!(output.unwrap(), expected, "{case} {route} method {method}");
-            if round >= 3 {
-                samples[method][round - 3] = ns;
+            if round >= WARMUP {
+                samples[method][round - WARMUP] = ns;
             }
         }
     }
-    for (method, name) in ["bytes", "select"].into_iter().enumerate() {
+    for (method, (name, _)) in METHODS.into_iter().enumerate() {
         let bytes = minimum(expected, |limit| run(method, limit));
         let mut sorted = samples[method];
         sorted.sort_unstable();
-        let median = (sorted[4] + sorted[5]) / 2;
+        let median = (sorted[SAMPLES / 2 - 1] + sorted[SAMPLES / 2]) / 2;
         println!(
             "{case} {route} {name} median_ns={median} min_array_bytes={bytes} samples_ns={:?}",
             samples[method]
@@ -114,19 +167,25 @@ fn compare(case: &str, route: &str, expected: &str, mut run: impl FnMut(usize, u
     }
 }
 
-fn main() {
+fn main() -> io::Result<()> {
+    let args = env::args_os().skip(1).collect::<Vec<_>>();
+    match args.as_slice() {
+        [] => {}
+        [flag, dir] if flag == "--export" => return export(Path::new(dir)),
+        _ => {
+            return Err(io::Error::other(
+                "usage: matching-rows [--export <new-dir>]",
+            ));
+        }
+    }
     for (case, count, hits) in [
         ("empty", 0, vec![]),
         ("none", 64, vec![]),
-        ("sparse", 64, vec![3, 19, 35, 51]),
+        ("sparse", 64, SPARSE.to_vec()),
         ("dense", 64, (0..64).collect()),
     ] {
-        let lines = input(count, &hits);
         let expected = format!("{hits:?}\n");
-        let mut hir = [BYTES, SELECT].map(|source| {
-            let text = format!("{source}\n{lines}\nprint(search(borrow lines, \"港\"));");
-            compile_to_ir(&text).unwrap()
-        });
+        let mut hir = programs(count, &hits).map(|text| compile_to_ir(&text).unwrap());
         let mut mir = hir.each_ref().map(|p| mir::lower(p).unwrap());
         let mut ssa = mir.each_ref().map(|p| mir::ssa::construct(p).unwrap());
         let mut vm = hir.each_ref().map(|p| bytecode::lower(p).unwrap());
@@ -148,4 +207,5 @@ fn main() {
             run_bytecode(&vm[i]).map_err(|e| e.runtime_failure().unwrap())
         });
     }
+    Ok(())
 }

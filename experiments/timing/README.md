@@ -256,7 +256,7 @@ clang -O2 target/string-range.c -o target/string-range.exe
 
 ## 港を含む行の添字を集める
 
-[計測用プログラム](matching_rows.rs) は、架空の時刻表で文字列 `港` を含む行を探します。`bytes` は添字用に全行分の容量を先に確保し、検索語と各行を `to_bytes` でバイト列に変えて `std:bytes` の `find` で検索します。`select` は [行検索の例](../../examples/matching_rows.ceru) と同様に、`std:string::edit` の `contains` で判定し、`std:collections::select` の `positions_if` で添字を集めます。
+[計測用プログラム](matching_rows.rs) は、架空の時刻表で文字列 `港` を含む行を探します。`bytes` は添字用に全行分の容量を先に確保し、検索語と各行を `to_bytes` でバイト列に変えて `std:bytes` の `find` で検索します。`select` は [行検索の例](../../examples/matching_rows.ceru) と同様に、`std:string::edit` の `contains` で判定し、`std:collections::select` の `positions_if` で添字を集めます。`direct` は `select` と同じ条件で配列を広げ、ループの中から `contains` を直接呼びます。
 
 リポジトリのルートから次のコマンドを実行します。
 
@@ -269,18 +269,39 @@ rustc --edition 2024 -O @lib experiments/timing/matching_rows.rs -o target/match
 
 `empty` は空の入力です。残る 3 条件は各 64 行で、`none` は一致なし、`sparse` は添字 `[3, 19, 35, 51]`、`dense` は 0 から 63 まで全件が一致します。毎回、出力された添字の並び全体を期待値と照合します。
 
-コンパイルを終えてから、HIR・MIR・SSA・VM で各方式を 3 回ずつ慣らし、先に実行する方式を交互に替えて 10 組測ります。`samples_ns` は入力配列の初期化と出力文字列の作成を含む各回のナノ秒数、`median_ns` はその中央値です。計時後に配列上限を二分探索し、成功する最小バイト数を `min_array_bytes` に示します。これは Cerune が同時に保持する動的配列の要素領域を、予約した空きも含めて数えた値です。正の値なら 1 バイト減らすと `allocation-limit-exceeded` で停止することも確かめます。
+コンパイルを終えてから、HIR・MIR・SSA・VM で各方式を 3 回ずつ慣らし、3方式の実行順6通りを2周して各12回測ります。`samples_ns` は入力配列の初期化と出力文字列の作成を含む各回のナノ秒数、`median_ns` はその中央値です。計時後に配列上限を二分探索し、成功する最小バイト数を `min_array_bytes` に示します。これは Cerune が同時に保持する動的配列の要素領域を、予約した空きも含めて数えた値です。正の値なら 1 バイト減らすと `allocation-limit-exceeded` で停止することも確かめます。
 
 Windows x86-64、Rust 1.98.0 の release ビルドで、64 行中 4 行が一致したときの実測例です。
 
-| 実行器 | bytes の中央値 (ms) | select の中央値 (ms) |
-| --- | ---: | ---: |
-| HIR | 38.08 | 12.53 |
-| MIR | 21.85 | 8.16 |
-| SSA | 35.77 | 17.44 |
-| VM | 13.21 | 4.55 |
+| 実行器 | bytes (ms) | direct (ms) | select (ms) |
+| --- | ---: | ---: | ---: |
+| HIR | 37.88 | 11.22 | 11.90 |
+| MIR | 24.25 | 8.02 | 9.11 |
+| SSA | 40.64 | 18.68 | 20.42 |
+| VM | 16.40 | 4.15 | 5.36 |
 
-4 経路とも、成功する最小の配列上限は 824 バイトから 88 バイトになりました。一致が 0 行なら 824 から 0 バイト、64 行すべてなら 1,048 から 1,024 バイトです。この例では文字列から直接検索し、一致した行に合わせて添字の格納先を広げます。検索方法と配列の確保方法を同時に変えた結果なので、個々の変更の効果を調べるには片方だけを変えて測ります。
+4経路とも、この例が成功する最小の配列上限は `bytes` で824バイト、`direct` と `select` で88バイトです。一致が0件なら順に824、0、0バイト、64件なら1,048、1,024、1,024バイトです。`direct` と `select` を比べると、検索と配列の増やし方をそろえて関数を渡すコストを調べられます。
+
+生成したプログラムを試すには、次のコマンドで4件が一致する入力を新規ディレクトリへ書き出します。
+
+```powershell
+./target/matching-rows.exe --export target/rows
+```
+
+`target/rows/direct.ceru` と `target/rows/select.ceru` を同じ生成先で試します。`--array-heap-limit 88` では `[3, 19, 35, 51]` を表示し、87 では表示前に `allocation-limit-exceeded` で止まります。原因の `positions` は `direct` の関数本体と、`select` が呼ぶ標準モジュール内にあります。
+
+Windows x64 で生成・リンクを済ませ、各方式を3回動かしてから先に起動する方式を交互に替えて各10回測りました。下表の中央値にはプロセスの起動と終了までの時間が入ります。WAT には Node.js とホストの初期化も入ります。他の試験を並行していたため、わずかな差から優劣は判断できません。
+
+| 実行環境 | direct (ms) | select (ms) |
+| --- | ---: | ---: |
+| C · Clang 22.1.8 | 19.50 | 20.07 |
+| LLVM · Clang 22.1.8 | 20.55 | 21.44 |
+| QBE 1.3 · amd64_win | 19.69 | 19.97 |
+| WAT · WABT 1.0.39 · Node.js 26.8.1 | 77.65 | 77.96 |
+| Native · MIR | 19.88 | 20.45 |
+| Native · SSA | 20.95 | 19.56 |
+
+Native は Cerune が生成した x64 COFF を Clang 22.1.8 でリンクし、配布先の実行ファイルで測りました。通常版と `--ssa` の両方で、`main` からたどれる関数には `direct` で57か所、`select` で72か所の `Call` 命令があります。これは LIR に書かれた呼出し箇所の数です。実行回数は入力に応じて変わります。配布した実行ファイル、オブジェクト、LIR はビルド時の内容と一致しました。
 
 ## 入出庫の 8 欄を整数として読む
 
