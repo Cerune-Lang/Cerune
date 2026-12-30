@@ -112,7 +112,7 @@ cerune check <file>
 cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
-cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
+cerune run-mir <file> [--ssa [--pass <name>]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-vm <file> [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune --version
 cerune digest (--stdin | --compiler)
@@ -204,7 +204,7 @@ cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
 cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
 cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
 cerune observe <file> [--ssa [--pass <name>]] [--emit <name>]... [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
-cerune emit-mir <file> [--ssa] [-o <output.txt>]
+cerune emit-mir <file> [--ssa [--pass <name>]] [-o <output.txt>]
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
 
@@ -649,30 +649,33 @@ cerune emit-ir <file> [-o <output.ceir>]
 
 ## Independent MIR execution
 
+`run-mir` lowers the source through HIR to MIR, validates the result and executes the blocks and instructions directly. Put `--ssa` after the file name to execute SSA. To try one transformation, supply its name with `--pass`.
+
 ```sh
 cerune run-mir examples/ir_stages/owned_values.ceru
+cerune run-mir examples/ir_stages/ssa_values.ceru --ssa
+cerune run-mir examples/ir_stages/ssa_values.ceru --ssa --pass ssa-const-fold-v1
 cerune run-mir examples/dynamic_arrays/lowering_order.ceru --array-heap-limit 47 --diagnostic-format runtime-v1
 ```
 
-`run-mir` builds HIR→MIR from source, validates it, and directly executes MIR instructions/blocks. It supports current language features without internally executing HIR or VM. The default meaning of `run` / `run-ir` is unchanged.
-
-It accepts `--string-heap-limit`, `--array-heap-limit`, and `--diagnostic-format runtime-v1`. Success exits 0; failures exit 1, preserving original locations and prior output for language failures. Validation/internal errors remain distinct from language stops. `-o`, `--target`, and SSA/pass flags are rejected. This is not a MIR text loader or a new build artifact. See [API and validation limits](../design/mir-executor.en.md).
+Use `--string-heap-limit` and `--array-heap-limit` to set limits for strings and arrays. Success exits with code 0 and failure with code 1. If the program stops at runtime, `--diagnostic-format runtime-v1` reports the reason and source location. Earlier standard output remains available. Cerune distinguishes MIR validation and internal errors from runtime failures in the program. See the [MIR executor](../design/mir-executor.en.md) and [direct SSA execution](../design/mir-ssa.en.md).
 
 ## Observing MIR
 
+By default, `emit-mir` prints unoptimized MIR to standard output. Use `-o` to save the listing to a file. With `--ssa`, the output includes the original MIR in `original-mir` and the resulting SSA form in `ssa`.
+
 ```sh
-cerune emit-mir examples/ir_stages/control_flow.ceru -o target/control_flow.mir.txt
+cerune emit-mir examples/ir_stages/control_flow.ceru -o control_flow.mir.txt
+cerune emit-mir examples/ir_stages/ssa_values.ceru --ssa
 ```
 
-Lower completed IR into unoptimized, non-SSA MIR, validate it, then emit observation text. Without `-o`, output goes to stdout. No target is needed; `--target`, `--ssa`, and pass flags are rejected. Both heap budgets are recorded.
-
-`Cerune MIR v0.1` contains typed locals, explicit evaluation order, basic blocks/edges, ownership operations, and HIR NodeId/SourceId/Span. Full source contents and paths are not included automatically. String literals and identifiers are displayed as program contents. There is no dedicated extension or loader; this is not an executable distribution artifact. `run` still executes HIR directly. See [lowering and validation limits](../design/ir-stages.en.md).
+`Cerune MIR v0.1` includes typed locals, evaluation order, basic blocks and their edges, ownership operations, string and array limits, and the originating `NodeId`, `SourceId` and `Span`. When sharing output, remember that it includes identifiers and string literals from the program. See [IR stages and validation](../design/ir-stages.en.md).
 
 ## Output artifact emission
 
 ```text
-cerune emit-c <file> [--with-trace] [-o <output.c>]
-cerune emit-llvm <file> --target <triple> [--with-trace] [-o <output.ll>]
+cerune emit-c <file> [--with-trace] [--target <triple>] [-o <output.c>]
+cerune emit-llvm <file> --target <triple> [--with-trace] [--annotate-origins] [-o <output.ll>]
 cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
@@ -687,18 +690,18 @@ Each command emits the following artifact:
 
 | Command | Output route | Current target | Artifact |
 | --- | --- | --- | --- |
-| `emit-c` | C | not selected by Cerune | `.c` |
+| `emit-c` | C | `--target` required for subprocess execution, SQLite operations and TCP communication | `.c` |
 | `emit-llvm` | LLVM IR | explicit Windows x64 / Linux x86-64 | `.ll` |
-| `emit-qbe` | QBE IR | explicit Windows x64 / Linux x86-64 | `.ssa` |
+| `emit-qbe` | QBE IL | explicit Windows x64 / Linux x86-64 | `.ssa` |
 | `emit-wat` | WebAssembly Text | WebAssembly | `.wat` |
 | `emit-wat-library` | [WAT exports, JS, types and origins](../design/wat-library.en.md) | WebAssembly | New directory |
 | `emit-asm` | native assembly | x86-64, Windows / Linux, respective calling conventions | `.s` |
 | `emit-obj` | Native object encoded by Cerune | explicit Windows x64 / Linux x86-64 | `.obj` / `.o` |
-| `emit-bytecode` | Cerune bytecode | Cerune VM | `.cebc` |
+| `emit-bytecode` | Bytecode listing | Cerune VM | `.cebc` |
 
 Text-producing `emit-*` commands write their observations to standard output by default. With `-o`, the caller chooses the output path. Use `-o` for the object file with `emit-obj` and for a new output directory with `emit-wat-library`.
 
-`emit-asm --target x86_64-unknown-linux-gnu` selects Linux; `--target x86_64-pc-windows-msvc` selects Windows. Omission preserves the fixed Windows default without inferring the host OS. `--annotate-origins` adds source comments and labels. See [native code observation](../design/native-code.en.md).
+`cerune emit-asm <file> --target x86_64-unknown-linux-gnu` generates Linux assembly. Use `--target x86_64-pc-windows-msvc` for Windows. The default target is Windows x64 on every host. Use `--annotate-origins` for source comments and labels. See [native code observation](../design/native-code.en.md).
 
 ### LLVM target selection
 

@@ -10,11 +10,11 @@
 | --- | --- | --- |
 | `run` / `run-ir` | Completed Cerune IR (HIR) | Default direct execution |
 | `run-mir` | Non-SSA MIR | Independent route for comparing HIR→MIR semantics |
-| `run-mir --ssa` | Scalar SSA with residual slots | Direct execution after explicit SSA construction |
+| `run-mir <file> --ssa` | Scalar SSA with residual slots | Direct execution after explicit SSA construction |
 | `run-vm` | Bytecode | VM instruction execution |
 | `emit-mir` | None | Observe MIR operations, edges, and origins |
 
-MIR execution does not reconstruct HIR or bytecode for execution. It does not introduce another build/release artifact. [Native consumes the same MIR](native-mir.en.md). [SSA construction and direct execution](mir-ssa.en.md) are available through Rust APIs and explicit `--ssa` selection. Optimization and external MIR loading remain unimplemented.
+The MIR executor runs validated MIR instructions and blocks directly. [Native code generation](native-mir.en.md) uses the same MIR. Select [SSA construction and direct execution](mir-ssa.en.md) through the Rust API or with `--ssa`. To try an optimization, use `--ssa --pass <name>` to [select one transformation](../reference/cli.en.md). Use source as the input to `run-mir` and the text from `emit-mir` to inspect the result.
 
 Use `run_with_output` for incremental delivery; existing `run` retains captured output. The CLI uses incremental delivery without printing output again. See [standard I/O](standard-io.en.md) for connections, partial writes, I/O failures, and read-only records.
 

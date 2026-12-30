@@ -4,17 +4,38 @@
 
 日本語 | [English](README.en.md)
 
-Cerune は実験的な静的型付けの汎用プログラミング言語です。ソースの式がどの命令になったかをたどり、複数の実行器や生成コードで計算結果と停止位置を比べられます。
+Cerune は、静的型付けの汎用プログラミング言語です。ソースに書いた式がどの命令になり、どの順に実行されたかをたどれます。
 
 [![CI](https://github.com/Cerune-Lang/Cerune/actions/workflows/ci.yml/badge.svg)](https://github.com/Cerune-Lang/Cerune/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Cerune-Lang/Cerune?label=release)](https://github.com/Cerune-Lang/Cerune/releases/latest)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#ライセンス)
 [![Prebuilt: Windows, Linux, macOS](https://img.shields.io/badge/prebuilt-Windows%20%7C%20Linux%20%7C%20macOS-555)](https://github.com/Cerune-Lang/Cerune/releases/latest)
 
-[型・用途別サンプル](examples/README.md) · [言語仕様](docs/reference/language.ja.md) · [CLI](docs/reference/cli.ja.md)  
-[設計文書](docs/README.md) · [実験と計測](experiments/README.md) · [今後の計画](docs/design/language-roadmap.ja.md) · [Primerからの移行](docs/design/naming.ja.md)
+[公式サイト](https://cerune.hokutaka.dev/) · [はじめに](https://cerune.hokutaka.dev/guide/getting-started/) · [プログラミング言語の仕組み](https://cerune.hokutaka.dev/how/overview/) · [言語処理系の構成要素索引](https://cerune.hokutaka.dev/internals/components/)
+
+[サンプル](examples/README.md) · [言語仕様](docs/reference/language.ja.md) · [CLI](docs/reference/cli.ja.md) · [設計文書](docs/README.md) · [実験と計測](experiments/README.md) · [ロードマップ](docs/design/language-roadmap.ja.md)
 
 </div>
+
+## 設計思想と処理の流れ
+
+Cerune では、どの経路で実行しても、同じ入力から同じ結果を得られることを重視しています。コンパイラは名前の参照先や式の型、評価順序を決め、その意味を共通の中間表現 **Cerune IR（HIR）** に記録します。
+
+```text
+ソース（.ceru）
+  └─ 字句解析・構文解析 → AST → 名前解決・型検査
+      └─ Cerune IR（HIR）
+          ├─ 直接実行（run）
+          ├─ MIR ─┬─ 直接実行（run-mir）
+          │       ├─ SSA → 直接実行（run-mir … --ssa）
+          │       └─ x86-64 LIR → オブジェクト → リンク
+          ├─ バイトコード → VM（run-vm）
+          └─ C / LLVM IR / QBE IL / WAT → 外部ツール
+```
+
+数値変換や最適化は明示的に指定します。観測用の API は読み取り専用で、実行の記録から元の式をたどれます。経路を比べるときは、出力に加えて、途中で停止した理由と位置も確かめます。
+
+[コンパイラの設計](docs/design/architecture.ja.md) · [実行記録の読み方](docs/design/observability.ja.md) · [診断と停止条件](docs/design/runtime-diagnostics.ja.md)
 
 ## 対応・推奨環境
 
@@ -22,11 +43,11 @@ Cerune は実験的な静的型付けの汎用プログラミング言語です�
 | --- | --- |
 | 配布版 | Windows x64、Linux x64 / ARM64、macOS Apple Silicon（ARM64）。Intel Mac の最終配布版は [v0.11.0](https://github.com/Cerune-Lang/Cerune/releases/tag/v0.11.0) |
 | Linux 配布版 | x64・ARM64 は `GLIBC_2.34` を参照します。[インストール前の確認](docs/distribution/compiler/README.md#linux-の-glibc) |
-| 基本的な実行（`run` / `run-mir` / `run-vm`） | 対応する配布版のCerune本体。Clang・Node.js・WABTは不要 |
+| 基本的な実行（`run` / `run-mir` / `run-vm`） | 各 OS 向けに配布している Cerune 本体だけで実行可能 |
 | ソースからのビルド・開発 | Git、Rust / Cargo。リポジトリは `rust-toolchain.toml` で Rust 1.98.0 を指定 |
-| コード生成結果のコンパイル・実行 | 経路に応じたClang / GCC、QBE 1.3、WABT、OSのリンカ・SDKなど（[外部ツール](#外部ツール)参照） |
+| コード生成結果のコンパイル・実行 | 経路に応じて Clang / GCC、QBE 1.3、WABT、OS のリンカ・SDK など（[外部ツール](#外部ツール)参照） |
 
-※ これは配布対象と用途別の推奨構成です。最低OSバージョンやCPU・メモリ容量の動作保証ではありません。生成バックエンドの対応ターゲットは経路により異なります。
+対応する OS と用途ごとの推奨環境を示しています。OS のバージョンや CPU、メモリに関する最低要件は未確定です。生成できるコードの対象は経路ごとに決まります。
 
 ## インストール
 
@@ -41,15 +62,15 @@ Cerune は実験的な静的型付けの汎用プログラミング言語です�
 
 ### 開発版をソースからビルド
 
-Rust/Cargoがあれば、`master`ブランチの最新の実装をソースからビルドして試せます。
+Git と Rust / Cargo を使い、`master` ブランチの最新の実装を試せます。
 
 ```sh
 git clone https://github.com/Cerune-Lang/Cerune.git
 cd Cerune
-cargo run --quiet -- run examples/floating_point.ceru
+cargo run --locked --quiet -- run examples/floating_point.ceru
 ```
 
-ソースからインストールする場合：
+SQLite と GPU の機能を有効にして開発版をインストールするには、次のコマンドを使います。
 
 ```sh
 cargo install --locked --path . --features sqlite,gpu
@@ -57,114 +78,65 @@ cargo install --locked --path . --features sqlite,gpu
 
 ## クイックスタート
 
-インストールしたら、作業ディレクトリに `hello.ceru` というファイルを作成します。
+### ファイルの実行
+
+次の 2 行を `hello.ceru` に保存します。
 
 ```cerune
-print("Hello, Cerune!");
+message: = "Hello, Cerune!";
+print(message);
 ```
 
 ```sh
 cerune run hello.ceru
 ```
 
-`Hello, Cerune!` と表示されれば成功です。基本的なIR・MIR・VM実行には、Cコンパイラなどの外部ツールは必要ありません。
-
-### 実行経路を比較する
-
-以下はリポジトリ内のサンプルを使います。`examples/` があるディレクトリで実行してください（必要なら上記の手順でリポジトリをクローンします）。
-
-```cerune
-print("Hello, Cerune!");
-a: f32 = 0.1 + 0.2;
-b: f64 = 0.1 + 0.2;
-print(a);
-print(b);
-
-limit: u8 = 255;
-unused: u8 = limit + 1;
-print(99);
-```
-
-```sh
-cerune run examples/runtime_failures/hello_cerune.ceru
-cerune run-mir examples/runtime_failures/hello_cerune.ceru
-cerune run-mir examples/runtime_failures/hello_cerune.ceru --ssa
-cerune run-vm examples/runtime_failures/hello_cerune.ceru
-cerune emit-ir examples/runtime_failures/hello_cerune.ceru
-```
-
-最初に`Hello, Cerune!`と型ごとの計算結果を表示します。どの実行経路でも、使われない`unused`の加算で`integer-overflow`となり、`99`は表示されません。
-
-[標準出力・診断・記録を照合する](docs/design/runtime-diagnostics.ja.md)手順で、停止した式をたどれます。
-
-開発中は`cerune`を`cargo run --quiet --`に置き換えられます。
+`Hello, Cerune!` と表示されます。`cerune emit-ir hello.ceru` では、コンパイラが `message` の型を `string` と推論したことを確認できます。`cerune run-mir hello.ceru --ssa` と `cerune run-vm hello.ceru` でも同じ文字列が表示されます。
 
 ### プロジェクト管理
 
-1. `cerune project init my-counter` でカウンタを作成し、`cd my-counter` で移動します。
-2. `src/main.ceru` の `fn main() -> void` に処理を書きます。アプリ名と入口は `Cerune.toml` の `[targets.count]`、テストの入力と期待値は `Cerune.test.toml` にあります。
+プロジェクトでは、アプリの名前と入口を `Cerune.toml` に、テストの入力と期待値を `Cerune.test.toml` に登録します。カウンタのひな形を作り、作業ディレクトリに移動します。
 
-ひな形は次のコマンドで試せます。`--allow-read .` は、コンパイラがこのディレクトリの宣言済みソースを読むための許可です。
+```sh
+cerune project init my-counter
+cd my-counter
+```
 
-| コマンド | 用途 |
-| --- | --- |
-| `cerune project list --manifest Cerune.toml` | 登録名と入口を一覧表示する |
-| `cerune project check --manifest Cerune.toml --allow-read .` | 全ターゲットの入口・import・型を検査する。`--sources` で読み込んだファイルと SHA-256 を表示 |
-| `cerune project graph count --manifest Cerune.toml --allow-read .` | `count` の各 import が参照するファイルと標準モジュールを表示する |
-| `cerune project plan count --manifest Cerune.toml` | `count` の入口・読取り範囲・実行経路を表示する |
-| `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | `count` に `-2` を渡して起動する。出力は `-1` |
-| `cerune project build native count …` | 登録したアプリをビルドする。`--plan` で入口・対象・リンカ・出力先を確認できる。[実行例](docs/design/project-core.ja.md) |
-| `cerune project test list --manifest Cerune.toml --tests Cerune.test.toml` | テスト名と対象の入口を一覧表示する |
-| `cerune project test plan --manifest Cerune.toml --tests Cerune.test.toml` | 各テストの引数・入力・実行経路・期待値を表示する |
-| `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | テストを実行し、出力・終了結果・停止位置を期待値と照合する |
-| `cerune project release plan` → `verify` → `package` | 配布するアプリを選び、必須テストと実行ファイルを検証。展開後の出力も照合する |
-
-[温度変換ライブラリ](examples/project_dependencies/packages/temperature/Cerune.toml)のように、ライブラリを配布・利用する場合は次のコマンドも使えます。
+登録したアプリでは `fn main() -> void` に処理を書きます。ひな形の `count` の入口は `src/main.ceru` です。`--allow-read .` で、コンパイラがこのディレクトリ内のソースを読むことを許可します。
 
 | コマンド | 用途 |
 | --- | --- |
-| `cerune project pack --manifest Cerune.toml --allow-read . -o lib.cerupkg` | 公開ライブラリとそこから読むソースを1ファイルに梱包する |
-| `cerune project catalog --allow-read . -o index.json lib.cerupkg` | パッケージ名・版・SHA-256 を一覧にして、利用する版を選べるようにする |
-| `cerune project fetch --allow-registry <一覧のURL> …` | HTTPS 配布元から名前と版の条件で選び、照合したパッケージを保存する |
-| `cerune project lock --manifest Cerune.toml --allow-read . -o Cerune.lock` | 新しいロックファイルに依存の版・ソースの SHA-256 を記録する |
+| `cerune project list --manifest Cerune.toml` | 登録名と入口の一覧を表示する |
+| `cerune project check --manifest Cerune.toml --allow-read .` | 各アプリの入口、読み込むモジュール、型を検査する |
+| `cerune project run count --manifest Cerune.toml --allow-read . -- -2` | `count` に `-2` を渡して実行する。出力は `-1` |
+| `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` | 登録したテストを実行し、結果を期待値と照合する |
 
-[設定ファイルの書き方とテストの判定例](docs/design/project-core.ja.md)
+[プロジェクト管理の手引き](docs/design/project-core.ja.md)では、依存関係の確認、ライブラリの利用、アプリのビルドと配布を扱います。
 
 ## 実行と出力
 
-フロントエンドは `value: i64 = 42;` と `let value: i64 = 42;` を同じ変数宣言として読み取ります。宣言には `:` を書きます。[ソース整形](docs/design/formatting.ja.md)では `let` と `infer` の表記を選べます。
+`run` はプログラムを実行し、`emit-*` は指定した段階の表現を取り出します。`build` は後で実行するためのファイルを作り、`release` はそのファイルを配布用にまとめます。
 
-どちらの書き方でも `emit-ir` で宣言の型と初期値を確認できます。`run` はそのIRを直接実行し、各バックエンドは共通のIRからバイトコードやC、LLVM IRなどを生成します。
+| コマンド（`cerune` に続けて指定） | 得られるもの |
+| --- | --- |
+| `check` / `fmt` | 構文・型の検査結果 / 整形したソース |
+| `run`（`run-ir`） / `run-mir` / `run-mir <file> --ssa` / `run-vm` | HIR・MIR・SSA・VM のいずれかで実行した結果 |
+| `emit-ir` / `emit-mir` / `emit-bytecode` | HIR、制御フローを表す MIR、VM 命令を読むためのテキスト |
+| `observe` | 同じコンパイルで得たソース、HIR、MIR、注釈付きアセンブリと目録 |
+| `emit-c` / `emit-llvm` / `emit-qbe` / `emit-wat` | C ソース、LLVM IR、QBE IL、WebAssembly のテキスト形式 |
+| `compute` / `emit-wgsl` | 配列の各位置に同じ関数を適用した結果 / その計算用のシェーダー |
+| `emit-lir` / `emit-asm` / `emit-obj` | x86-64 向けの低水準の中間表現、アセンブリ、オブジェクトファイル |
+| `build ir` / `build vm` | `--include-sources` と `-o` で命令とソースを保存した JSON ファイル。`run-image ir` / `run-image vm` で実行 |
+| `build native` | 指定したターゲット用の実行ファイルと生成・リンクの記録 |
+| `release ir` / `release vm` / `release native` | 配布用ディレクトリと照合用の SHA-256 |
 
-| コマンド | 結果・成果物 | 用途・対象 |
-| --- | --- | --- |
-| `build ir` / `build vm` | ソースを含む保存ファイル | `--include-sources` と `-o` で保存。[対応するプログラム](docs/design/owned-routes.ja.md) |
-| `run-image ir` / `run-image vm` | 保存した命令の実行 | [元のソースと出力を比較](experiments/README.md) |
-| `build native` | 実行ファイル・生成過程・リンク記録 | Windows/Linux targetとClangパスを明示 |
-| `release native` | 配布ディレクトリ・依存条件・SHA-256 | 成功済みbuildを再生成せず梱包 |
-| `fmt` | ソース整形 | コメントと表記の保持、`--check` で差を検査、`--write` で保存 |
-| `check` | 構文・型検査 | Ceruneソース（`.ceru`）を検証 |
-| `run` / `run-ir` | IR直接実行 | Ceruneソース（`.ceru`）を共通IRから実行 |
-| `run-mir` | MIR実行 | 制御フローへ変換して比較。`--ssa`でSSAを直接実行 |
-| `run-vm` | VM実行 | Ceruneソース（`.ceru`）を実行 |
-| `emit-sources` | ソース一覧（JSON） | 読み込んだファイル名・本文を出力 |
-| `emit-ir` | Cerune IR（`.ceir`） | 型・演算を確認 |
-| `observe` | sources・HIR・MIR・注釈付きASMとmanifest | 同一コンパイルを保存（target必須）。`--ssa`でSSA経由、`--lir`でLIRも保存 |
-| `emit-mir` | MIRの観測テキスト | 一時値・分岐・所有操作・出自。`--ssa`で元MIRとSSAを表示 |
-| `emit-lir` | Native LIRの観測テキスト | target必須。命令・frame・ABI・出自。`--ssa`でSSA経由 |
-| `emit-bytecode` | bytecodeテキスト（`.cebc`） | 命令列を確認 |
-| `emit-c` | C（`.c`） | GCC / Clangなど |
-| `emit-llvm` | LLVM IR（`.ll`） | LLVM / Clang、Windows / Linux x86-64 |
-| `emit-qbe` | QBE IR（`.ssa`） | QBE 1.3、Windows x64 / Linux x86-64（明示ターゲット） |
-| `emit-wat` | WebAssembly Text（`.wat`） | WebAssembly用ツールとホスト |
-| `emit-asm` | アセンブリ（`.s`） | Windows / Linux x86-64。`--ssa`でSSA経由を選択 |
-| `emit-obj` | ELF / COFFオブジェクト（`.o` / `.obj`） | 外部リンカ。`--target`・`-o`必須、`--ssa`対応 |
-
-テキストは標準出力へ、`-o`でファイルへ保存します。LLVM・QBEは`--target`が必須です。WATは出力・診断用のホスト関数を使います。
+[実行経路と配布物](docs/design/owned-routes.ja.md)で保存と読込みの手順を、[生成先と対応環境](docs/design/targets.ja.md)で `--target` の指定と必要なツールを確認できます。
 
 ## 機能
 
 ### 型
+
+[型システム](https://cerune.hokutaka.dev/types/overview/)は、式が表す値と、その値に使える演算を定めます。例えば `i64` の数値を `f64` に正確に変換するときは、`convert<f64>(value)` と書きます。
 
 | 分類 | 型と使い方 |
 | --- | --- |
@@ -178,54 +150,55 @@ cerune emit-ir examples/runtime_failures/hello_cerune.ceru
 | [名前付き積型](examples/generic_pairs.ceru) | `type Pair<T> { first: T, second: T }` で 2 個の値に名前を付ける。`Pair<string>` なら両方とも文字列 |
 | [直和型](docs/design/sum-types.ja.md) | `enum` で選択肢を定義する。標準の `Option<T>` は値がある場合とない場合、`Result<T, E>` は成功と失敗を表す |
 | [関数型](examples/count_matching.ceru) | `fn(i64) -> bool` は整数を受け取って真偽値を返す関数の型。名前付き関数やクロージャを渡せる |
-| [型の別名](examples/parcel_types.ceru)（開発版） | `type Mass = i64;` で重さを `Mass` と書ける。`i64` と同じ型 |
+| [型別名](examples/parcel_types.ceru)（開発版） | `type Mass = i64;` で重さを `Mass` と書ける。`i64` と同じ型 |
 
 [型や配列長を引数にする](docs/design/generic-functions.ja.md)と、同じ関数を複数の型や長さで使えます。`borrow` は配列を借りて読む引数に、`void` は値を返さない関数に使います。
 
-[型の選び方](docs/design/type-choices.ja.md)では、倉庫番号と荷物番号の取り違えをコンパイル時に見つける例を試せます。
+[型の選び方](docs/design/type-choices.ja.md)では、倉庫番号と荷物番号をそれぞれ名前付きの型で表し、取り違えをコンパイル時に見つける例を紹介します。
+
+### 構文プロファイル（Syntax Profile）
+
+同じ宣言に複数の書き方があるとき、プロジェクトで受け付ける表記を `Cerune.toml` の `[syntax]` で選べます。どの表記でも、型の決め方や評価順序は共通です。
+
+`hello.ceru` の `message: = "Hello, Cerune!";` は `let message: infer = "Hello, Cerune!";` とも書けます。`let` は宣言の先頭に置く語、`infer` は型の推論を示す語です。どちらを省いても宣言には `:` が残ります。プロジェクトでは同じ宣言を `main` 関数の中に書きます。
+
+```toml
+[syntax]
+let = "required"
+infer = "forbidden"
+```
+
+この設定に合うのは `let message: = "Hello, Cerune!";` です。どちらの項目も既定は `optional` です。ファイル単体では `cerune fmt hello.ceru --let show --infer hide` で同じ表記を試せます。
+
+公開版でも条件式は `if ready` と `if (ready)` のように書けます。開発版では、条件を囲む丸括弧の有無や、ブロックに波括弧と字下げのどちらを使うかもプロジェクトで指定できます。[構文プロファイルの規則と整形例](https://cerune.hokutaka.dev/syntax/overview/)
+
+### マルチパラダイム
+
+プログラミングパラダイムは、処理の手順やデータの扱い方をどう組み立てるかという考え方です。Cerune では、例えばループの中で関数を呼び、判定の方法だけを引数で取り替えられます。
+
+| 考え方 | Cerune での表し方 | 作例 |
+| --- | --- | --- |
+| 命令型・手続き型 | `mut` の値をループで更新し、手順を関数にまとめる | [繰り返しによる加算](examples/for_sum.ceru) |
+| 関数型・式指向 | 関数やクロージャを引数に渡し、`if` 式や `match` 式で値を選ぶ | [判定関数](examples/count_matching.ceru)・[`if` 式](examples/value_selection.ceru) |
+| オブジェクト指向の考え方 | 名前付きの型でデータを表し、その値を受け取る関数で操作する。開発版では同じ関数をドット記法でも呼べる | [点の移動（開発版）](examples/point_path.ceru) |
+| データ指向 | 項目ごとに配列を持ち、必要な範囲を `borrow` で読む | [倉庫番号と増減の 2 列](examples/lookup_field.ceru) |
+| 宣言的な問い合わせ | `std:db` を通じて SQLite に SQL を渡し、必要な行と順序を指定する | [テーブルの件数](examples/sqlite/app/table_count.ceru) |
+| 並行処理・並列計算 | 通信の開始後に結果を受け取る。独立に計算できる要素には同じ関数を適用する | [受信の取消](examples/network/scoped_receive.ceru)・[色の並列計算](https://cerune.hokutaka.dev/guide/compute/) |
+
+[パラダイムの組み合わせ](https://cerune.hokutaka.dev/paradigms/overview/)では、同じ問題を異なる方法で解き、評価順やメモリ使用量を比べます。
 
 ### 構文・操作
 
-| 機能 | 対応内容 |
+| 項目 | 主な機能 |
 | --- | --- |
-| 変数 | 型を指定するか、`infer` または `: =` で推論。既定は再代入不可、`mut`で再代入可 |
-| 演算 | 算術・剰余・比較・ビット演算、論理否定、短絡評価。複合値の`==`・`!=` |
-| 数値変換 | `convert<T>(x)` / `T(x)`で値を保持。整数化は丸め方と飽和を明示して選択 |
-| 構造体 | 名前付きの型、フィールド参照・既定値、部分変更で新しい値を作る更新式、入れ子、値コピー |
-| 直和型 | 型引数を持つ `enum`、`std:option` と `std:result`、網羅的な`match`文・式、`if`ガード |
-| 配列 | 固定長配列（長さに定数も指定可）、`array_len`で要素数取得、入れ子、要素の参照・更新、値コピー |
-| 動的配列 | `[T]`、`array_copy`・`array_copy_range`・`array_repeat`・`array_append`、[容量の予約と追加](examples/dynamic_arrays/reserve_retry.ceru)、独立コピー、表示・比較、範囲の借用反復 |
-| 関数 | 型付き引数・戻り値、`void`、`return`、型・配列長のパラメーター、直接・相互再帰。複合値の受け渡し、`borrow a[start .. end]` による配列範囲の読み取り |
-| 実行開始 | トップレベル実行文、または`fn main() -> void`（併用不可） |
-| 制御構文 | `if` / `else`、`while`・`for`・配列の`for … in`、`break` / `continue` |
-| 定数 | 型付き`const`、コンパイル時評価、`pub const`で共有 |
-| モジュール | 明示的なimport、名前空間、`pub`による公開、`pub import`による再エクスポート |
-| 標準操作 | `std:io`の行入力、`std:env`の引数取得、`std:num` の全8整数型と `std:num::float` の `f32`・`f64` の10進読取り、`std:fs`の読取り・新規保存（Windows/Linux、明示した作業ディレクトリ） |
-| バイト列と C 関数（v0.8.0） | 配列のフィールドを借りて `std:bytes` で検索。`extern "C"` と `std:ffi` で登録した関数を呼び、処理数と解放結果を確認。[実行例](docs/distribution/v0.8.0-notes.ja.md) |
-| 外部接続（v0.7.0） | SQLiteではSQLに値をバインドしてトランザクションを実行。TCPは登録名で接続・待受け・送受信。接続先と許可は起動時に指定。[SQLite](docs/design/sqlite.ja.md)・[TCP](docs/design/tcp-client.ja.md) |
-| [TLS 接続と HTTPS GET](docs/design/secure-clients.ja.md) | 実行者が IP・証明書の名前・上限を設定。接続結果と転送量を呼出し位置から確認。`tls` を有効にしてソースからビルド。 |
-| 表示・診断 | `print(expr);`（複合値も可）、エラーの理由・ソース位置・停止前の出力 |
-| [並列計算](docs/design/compute.ja.md) | [色の合成・熱拡散](examples/compute/cells.ceru)を CPU と GPU で計算。元の式から WGSL をたどり、数値と失敗位置を照合 |
-| [描画と GUI](examples/gui/README.md) | 2D・3D 描画と入力。ネイティブ版で [CPU と GPU の画素を照合](docs/design/gpu-rendering.ja.md)し、[RGB を連続出力](docs/distribution/v0.9.2-notes.ja.md) |
-| [非同期処理](docs/design/async-io.ja.md) | 子プロセスと TCP 送受信の開始・取消・結果取得。HIR・MIR・SSA・VM で実行。v0.13.0 では[子プロセスの最初の1行を読むアプリ](docs/design/owned-routes.ja.md#保存したアプリで子プロセスの起動を確認する)も保存可能 |
+| 変数と制御 | 型注釈と型推論、`mut` による再代入、条件分岐、反復、パターン照合 |
+| 演算 | 算術・比較・ビット演算、短絡評価、値を保つ数値変換、丸め方と飽和の指定 |
+| 関数とモジュール | 再帰、ジェネリクス、`const fn`、`import` による読み込み、`pub` による公開 |
+| 値とエラー | `?` で失敗を呼び出し元に返す。`defer` で終了時の処理を予約する。`std:runtime` の `attempt` で対応する演算の失敗を値として受け取る |
+| [標準ライブラリ](docs/design/standard-library.ja.md) | 文字列や配列の操作、ファイル、子プロセス、ネットワーク、C 関数の呼び出し。開発版には[辞書と集合](examples/inventory_map.ceru)もある |
+| [描画と GUI](examples/gui/README.md) | 2D・3D 描画、入力イベントの処理、CPU と GPU の描画結果の比較 |
 
-**計算の規則：** 暗黙の数値変換はありません。整数の桁あふれ、不正な整数除算、範囲外参照、正確な変換で値を保てない場合や、丸め後に範囲を超える場合は停止します。飽和を明示すると型の端へ収めます。浮動小数点計算には丸めがあります。
-
-**失敗を値で受け取る**　`import "std:runtime" as rt;` で使える `rt::attempt` は[整数演算・シフト](examples/runtime_arithmetic.ceru)、[除算](examples/runtime_capture.ceru)、[整数変換](examples/runtime_conversion.ceru)・[浮動小数点変換](examples/runtime_float.ceru)、配列の[読み取り](examples/runtime_index.ceru)・[代入](examples/runtime_assignment.ceru)・[スライス](examples/runtime_slice.ceru)の失敗理由と位置を返します。数値や[真偽値](examples/runtime_boolean.ceru)を返す式で使えます。
-
-### 各版で加わった例
-
-リポジトリのルートで、配布版は `cerune run ファイル名`、開発版は `cargo run --quiet -- run ファイル名` で実行できます。
-
-| 追加した版 | 試すこと | 結果の見方 |
-| --- | --- | --- |
-| [v0.12.0](docs/distribution/v0.12.0-notes.ja.md) | [パケットから名前を読む](examples/packet_fields.ceru) | `binding-else` で、名前の途中とヘッダーの途中で切れた場合に異なる理由を返す |
-| v0.13.0 | [タプルの分解](examples/tuple_bindings.ceru)と [`if` 式](examples/value_selection.ceru) | 商と末尾の数字を一度に受け取る。容量が 0 のときは割り算を省く |
-| v0.13.0 | [予約と後片付け](examples/scope_exit.ceru) | 2 件目の予約に失敗して `?` で戻るときも、`defer` で 1 件目を解放する |
-| v0.13.0 | [名前を探す](examples/lookup_binding.ceru) | 関数に検索条件を渡し、借りた範囲の中で最後に一致した位置と値を返す |
-| v0.14.0 開発版 | [荷物を選ぶ](examples/parcel_limits.ceru)・[名前を探す](examples/symbol_lookup.ceru) | 判定関数を使い回し、検索する名前とレコードを比較する |
-| v0.14.0 開発版 | [字下げで書く](examples/formatting/blocks.ceru)・[点を動かす](examples/point_path.ceru)・[荷物を量る](examples/parcel_totals.ceru) | 波括弧と字下げ、関数呼出しとドット記法、ループと `map`・`fold` を比べる |
-| v0.14.0 開発版 | [在庫を調べる](examples/inventory_map.ceru) | [辞書と集合](docs/design/collection-map-set.ja.md)で記録がない倉庫と増減が 0 の倉庫を見分ける |
+[バージョン別の変更点](docs/README.md#バージョン別の変更点) · [開発版の機能と使用例](https://cerune.hokutaka.dev/reference/development/)
 
 ## サンプルと開発
 
@@ -251,7 +224,7 @@ WSL側にもRustが必要です。`.sh`のビルド先は既定で`target/unix`�
 
 ## 外部ツール
 
-生成したコードをコンパイル・リンク・実行する場合に使うツールです。Ceruneの通常のIR・MIR・VM実行には必要ありません。
+Cerune 本体をソースからビルドするときや、出力したコードをコンパイル・リンク・実行するときに使います。
 
 | 外部ツール | 使用する経路 |
 | --- | --- |
@@ -264,11 +237,11 @@ WSL側にもRustが必要です。`.sh`のビルド先は既定で`target/unix`�
 | Clang・対象OSのリンカと開発ライブラリ | `emit-asm` / `emit-obj` のリンク、`build native` |
 | Node.js | WasmのJavaScriptホストを使うテスト |
 
-Windows向けリンクにはMSVCツールチェーンとWindows SDK、Linux向けリンクにはCランタイムの開発ライブラリなどが必要です。`emit-obj`によるObject生成自体には外部アセンブラは不要です。
+Windows 向けのリンクには MSVC ツールチェーンと Windows SDK、Linux 向けのリンクには C ランタイムの開発ライブラリなどが必要です。`emit-obj` は Cerune に組み込んだアセンブラでオブジェクトファイルを生成します。
 
 ## このプロジェクトについて
 
-Ceruneは、プログラミング言語やコンパイラの仕組みを学び、試すために個人で開発している実験的なプロジェクトです。
+Cerune は個人で開発している実験的な言語です。
 
 ### 関連リポジトリ
 

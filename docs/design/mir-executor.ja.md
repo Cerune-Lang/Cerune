@@ -10,11 +10,11 @@
 | --- | --- | --- |
 | `run`／`run-ir` | 完成済みCerune IR（HIR） | 既定の直接実行 |
 | `run-mir` | 非SSAのMIR | HIR→MIRの意味保存を比較する独立経路 |
-| `run-mir --ssa` | scalar SSAと残存slot | 明示的なSSA変換後の直接実行 |
+| `run-mir <file> --ssa` | scalar SSAと残存slot | 明示的なSSA変換後の直接実行 |
 | `run-vm` | bytecode | VMの命令実行 |
 | `emit-mir` | 実行しない | MIRの操作・辺・出自を観測 |
 
-MIRからHIRやbytecodeを再構築して実行することはありません。MIR実行の追加は、新しいbuild／release成果物の追加でもありません。[Nativeも同じMIRを入力に使います](native-mir.ja.md)。[SSA変換と直接実行](mir-ssa.ja.md)はRust APIと明示的な`--ssa`で利用できます。最適化と外部MIRのloaderは未実装です。
+MIR 実行器は、検証済みの MIR の命令とブロックを直接実行します。[Native のコード生成](native-mir.ja.md)も同じ MIR を使います。[SSA への変換と直接実行](mir-ssa.ja.md)は Rust API と CLI の `--ssa` で選べます。最適化を試すには `--ssa --pass <名前>` で [変換を一つ選びます](../reference/cli.ja.md)。`run-mir` の入力にはソースを使い、`emit-mir` のテキストで変換結果を確認できます。
 
 逐次出力には`run_with_output`を使います。既存の`run`は出力収集を維持します。CLIは逐次出力APIを使い、出力済みの内容を再表示しません。接続・部分書込み・I/O失敗・読み取り専用記録は[標準入出力](standard-io.ja.md)を参照してください。
 
