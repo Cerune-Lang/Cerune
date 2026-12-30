@@ -15,8 +15,19 @@ fn run_pipe(command: &mut Command, input: &[u8]) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
-    child.wait_with_output().unwrap()
+    // The server can reply before it reads the next request. Move stdin into
+    // the writer so the child sees EOF as soon as the last request is sent.
+    let mut stdin = child.stdin.take().unwrap();
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.write_all(input));
+        let output = child.wait_with_output().unwrap();
+        let sent = writer.join().unwrap();
+        // Keep the child's diagnostic if it exited before reading all the input.
+        if output.status.success() {
+            sent.unwrap();
+        }
+        output
+    })
 }
 
 #[cfg(any(unix, windows))]
@@ -213,6 +224,136 @@ fn document_symbols_show_declared_types_and_functions_in_source_order() {
             ])
         );
     }
+}
+
+fn definition(uri: &str, id: u64, line: i32, character: u32) -> Value {
+    json!({"id":id,"method":"textDocument/definition","params":{
+        "textDocument":{"uri":uri},"position":{"line":line,"character":character}
+    }})
+}
+
+fn references(uri: &str, id: u64, line: i32, character: u32, include: bool) -> Value {
+    json!({"id":id,"method":"textDocument/references","params":{
+        "textDocument":{"uri":uri},"position":{"line":line,"character":character},
+        "context":{"includeDeclaration":include}
+    }})
+}
+
+fn location(uri: &str, line: u32, start: u32, end: u32) -> Value {
+    json!({"uri":uri,"range":{
+        "start":{"line":line,"character":start},
+        "end":{"line":line,"character":end}
+    }})
+}
+
+#[test]
+fn alias_navigation_tracks_type_uses_and_edits_in_utf16() {
+    let uri = "untitled:型";
+    let text = concat!(
+        "type /*🌙*/ Pair<T> = (T, T);\r\n",
+        "type Point = Pair<i64>;\r\n",
+        "Pair: i64 = 4; // Pair\r\n",
+        "print(\"🌙\"); row: Pair<i64> = (Pair, 0);\r\n",
+    );
+    let change = |version, text: &str| {
+        json!({"method":"textDocument/didChange","params":{
+            "textDocument":{"uri":uri,"version":version},"contentChanges":[{"text":text}]
+        }})
+    };
+    let out = session(vec![
+        json!({"id":0,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":text}}}),
+        definition(uri, 1, 3, 21), // last letter of Pair
+        references(uri, 2, 0, 12, true),
+        references(uri, 3, 1, 13, false),
+        definition(uri, 4, 3, 17),       // preceding space
+        definition(uri, 5, 3, 22),       // opening angle bracket
+        definition(uri, 6, 3, 31),       // value
+        references(uri, 7, 2, 18, true), // comment
+        change(2, &text.replace("(T, T)", "")),
+        definition(uri, 8, 1, 13),
+        change(4, &format!("// edit\r\n{text}")),
+        change(3, text),
+        definition(uri, 9, 3, 18), // former type use now points into the comment
+        definition(uri, 10, 2, 13),
+        references(uri, 11, 4, 18, false),
+        references(uri, 12, 2, 5, false), // Point has no uses
+        json!({"id":13,"method":"shutdown"}),
+        json!({"method":"exit"}),
+    ]);
+    let result = |id: u64| {
+        let reply = out.iter().find(|m| m["id"] == id).unwrap();
+        reply.get("result").unwrap_or_else(|| panic!("{reply}"))
+    };
+    let pair = |line, start| location(uri, line, start, start + 4);
+    let capabilities = &result(0)["capabilities"];
+    assert_eq!(capabilities["positionEncoding"], "utf-16");
+    assert_eq!(capabilities["definitionProvider"], true);
+    assert_eq!(capabilities["referencesProvider"], true);
+    assert_eq!(result(1), &pair(0, 12));
+    assert_eq!(result(2), &json!([pair(0, 12), pair(1, 13), pair(3, 18)]));
+    assert_eq!(result(3), &json!([pair(1, 13), pair(3, 18)]));
+    for id in 4..=9 {
+        assert_eq!(result(id), &Value::Null, "request {id}");
+    }
+    assert_eq!(result(10), &pair(1, 12));
+    assert_eq!(result(11), &json!([pair(2, 13), pair(4, 18)]));
+    assert_eq!(result(12), &json!([]));
+}
+
+#[test]
+fn nested_aliases_and_variant_constructors_select_only_the_alias_name() {
+    let uri = "untitled:nested";
+    let text = concat!(
+        "type Id<T> = T;\n",
+        "type Mass = i64;\n",
+        "n: Id<Id<Mass>> = 1;\n",
+        "enum State { Present }\n",
+        "type Present = State;\n",
+        "status: = Present::Present {};\n",
+    );
+    let mut bad_flag = references(uri, 7, 4, 5, true);
+    bad_flag["params"]["context"]["includeDeclaration"] = json!("true");
+    let out = session(vec![
+        json!({"id":0,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":text}}}),
+        references(uri, 1, 2, 6, true),
+        definition(uri, 2, 2, 10),
+        references(uri, 3, 4, 5, false),
+        definition(uri, 4, 5, 19),
+        definition(uri, 5, -1, 5),
+        definition(uri, 6, 1, 1 << 31),
+        bad_flag,
+        json!({"id":8,"method":"shutdown"}),
+        json!({"method":"exit"}),
+    ]);
+    let at = |line, start, end| location(uri, line, start, end);
+    assert_eq!(
+        out[2]["result"],
+        json!([at(0, 5, 7), at(2, 3, 5), at(2, 6, 8)])
+    );
+    assert_eq!(out[3]["result"], at(1, 5, 9));
+    assert_eq!(out[4]["result"], json!([at(5, 10, 17)]));
+    assert_eq!(out[5].get("result"), Some(&Value::Null));
+    for reply in &out[6..9] {
+        assert_eq!(reply["error"]["code"], -32602);
+    }
+}
+
+#[test]
+fn references_limit_counts_the_uri_for_every_location() {
+    // The URI alone would occur 8192 times and exceed the 16 MiB message limit.
+    let uri = format!("untitled:{}", "u".repeat(2048));
+    let text = format!("type T = i64;\ntype Many = ({}T);\n", "T, ".repeat(8191));
+    let out = session(vec![
+        json!({"id":0,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":text}}}),
+        references(&uri, 1, 0, 5, false),
+        json!({"id":2,"method":"shutdown"}),
+        json!({"method":"exit"}),
+    ]);
+    assert_eq!(out[2]["error"]["code"], -32803);
+    assert_eq!(out[3]["id"], 2);
 }
 
 #[test]
