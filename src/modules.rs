@@ -362,6 +362,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
         include_str!("standard/collections_fifo.ceru"),
     ),
     (
+        "std:collections::map",
+        include_str!("standard/collections_map.ceru"),
+    ),
+    (
         "std:collections::ordered",
         include_str!("standard/collections_ordered.ceru"),
     ),
@@ -372,6 +376,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     (
         "std:collections::select",
         include_str!("standard/collections_select.ceru"),
+    ),
+    (
+        "std:collections::set",
+        include_str!("standard/collections_set.ceru"),
     ),
     (
         "std:collections::sort",

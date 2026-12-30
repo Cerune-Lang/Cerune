@@ -341,6 +341,35 @@ fn nested_aliases_and_variant_constructors_select_only_the_alias_name() {
 }
 
 #[test]
+fn bundled_map_and_set_references_follow_the_qualified_type_names() {
+    let uri = "untitled:inventory";
+    let text = concat!(
+        "import \"std:collections::map\" as dict;\n",
+        "import \"std:collections::set\" as set;\n",
+        "type Stock = dict::Map<u64, (i64, i64)>;\n",
+        "type Warehouses = set::Set<u64>;\n",
+        "type Inventory = (Stock, Warehouses);\n",
+        "type Contents = dict::Map<u64, set::Set<u64>>;\n",
+    );
+    let out = session(vec![
+        json!({"id":0,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":text}}}),
+        references(uri, 1, 2, 19, false), // Map in Stock
+        references(uri, 2, 5, 36, false), // Set nested in Contents
+        definition(uri, 3, 4, 18),        // Stock in Inventory
+        definition(uri, 4, 4, 25),        // Warehouses in Inventory
+        json!({"id":5,"method":"shutdown"}),
+        json!({"method":"exit"}),
+    ]);
+    let at = |line, start, end| location(uri, line, start, end);
+    assert_eq!(out[1]["params"]["diagnostics"], json!([]));
+    assert_eq!(out[2]["result"], json!([at(2, 19, 22), at(5, 22, 25)]));
+    assert_eq!(out[3]["result"], json!([at(3, 23, 26), at(5, 36, 39)]));
+    assert_eq!(out[4]["result"], at(2, 5, 10));
+    assert_eq!(out[5]["result"], at(3, 5, 15));
+}
+
+#[test]
 fn references_limit_counts_the_uri_for_every_location() {
     // The URI alone would occur 8192 times and exceed the 16 MiB message limit.
     let uri = format!("untitled:{}", "u".repeat(2048));

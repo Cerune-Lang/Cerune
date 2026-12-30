@@ -1188,6 +1188,21 @@ fn symbol_lookup_matches_generated_programs() {
 }
 
 #[test]
+fn inventory_map_matches_generated_programs() {
+    let stock = include_str!("../examples/inventory_map.ceru");
+    success(
+        stock,
+        include_str!("fixtures/dynamic-arrays/inventory-map.stdout"),
+    );
+    success(&stock.replace("collect(3)", "collect(2)"), "Full{}\n");
+    failure(stock, 0, "allocation-limit-exceeded", "");
+    success(
+        include_str!("fixtures/dynamic-arrays/map-edits.ceru"),
+        include_str!("fixtures/dynamic-arrays/map-edits.stdout"),
+    );
+}
+
+#[test]
 fn parcel_limits_match_generated_programs() {
     let source = include_str!("../examples/parcel_limits.ceru");
     assert_eq!(
@@ -1339,6 +1354,60 @@ fn append_evaluates_operands_before_allocation_and_preserves_failure_origin() {
     let span = failure.origin().unwrap().span;
     assert_eq!(&item_failure[span.start()..span.end()], "2/0");
 }
+
+#[test]
+fn append_to_borrowed_ranges_allocates_only_the_result_and_its_nested_copies() {
+    let numbers = r#"
+        fn item() -> i64 { print("item"); return 40; }
+        fn extend(borrow values: [i64]) -> [i64] {
+            return array_append(values, item());
+        }
+        fn tail(borrow values: [i64]) -> [i64] {
+            return extend(borrow values[1 .. array_len(values)]);
+        }
+        mut data: = array_copy([90, 10, 20, 30, 99]);
+        print(extend(borrow data[5 .. 5]));
+        saved: = tail(borrow data[1 .. 4]);
+        data[2] = 7;
+        print(saved);
+        print(data);"#;
+    let nested = r#"
+        fn repeat_first<T>(borrow rows: [T]) -> [T] {
+            return array_append(rows, rows[0]);
+        }
+        mut rows: = [array_copy([1]), array_copy([2, 3]), array_copy([4])];
+        mut result: = repeat_first::<[i64]>(borrow rows[1 .. 2]);
+        rows[1][0] = 8;
+        result[1][1] = 9;
+        print(rows);
+        print(result);"#;
+    for (source, limit, expected, prior, site) in [
+        // Five source values survive while the three result values are allocated.
+        (
+            numbers,
+            (5 + 3) * 8,
+            "item\n[40]\nitem\n[20, 30, 40]\n[90, 10, 7, 30, 99]\n",
+            "item\n[40]\nitem\n",
+            "array_append(values, item())",
+        ),
+        // The four source values stay live. Each result row owns a slot and two values.
+        (
+            nested,
+            4 * 8 + 2 * (16 + 2 * 8),
+            "[[1], [8, 3], [4]]\n[[2, 3], [2, 9]]\n",
+            "",
+            "array_append(rows, rows[0])",
+        ),
+    ] {
+        assert_eq!(compare(source, limit).unwrap(), expected);
+        let stop = compare(source, limit - 1).unwrap_err();
+        let failure = stop.runtime_failure().unwrap();
+        assert_eq!(failure.code.name(), "allocation-limit-exceeded");
+        assert_eq!(stop.output(), prior);
+        assert_eq!(&source[failure.span.start()..failure.span.end()], site);
+    }
+}
+
 #[test]
 fn append_rejects_wrong_types_arity_and_unused_results() {
     for source in [
