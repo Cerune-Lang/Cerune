@@ -8,6 +8,19 @@
 
 `emit-lir`はNative生成のLIRを表示します。targetを明示し、`--ssa`でSSA経由も選べます。[LIRの観測・検証](../design/lir-observation.ja.md)を参照してください。`run-lir`は保留で、独立実行はHIR・MIR・SSA・Bytecodeです。
 
+## コード生成先を調べる
+
+開発版の `cerune backends` は、手元のコンパイラが生成できる C・LLVM・QBE・WAT の形式、拡張子、対象、外部ツールの例を表示します。例えば QBE IL をファイルに書くところまでなら、外部の QBE は不要です。
+
+```sh
+cerune backends --json
+cerune emit-qbe examples/hello.ceru --target x86_64-unknown-linux-gnu -o hello.ssa
+```
+
+JSON の `cerune-backends-v1` で、`implemented` はこのビルドへの組込み、`can_emit` は生成コマンドの利用可否を示します。実際の入力とターゲットは生成時に検査します。一覧はコンパイラ内の情報を読みます。`ci_version` は CI で使う版の例です。`link` と `run` の `unchecked` は実行環境での確認が必要な箇所、`not-applicable` はその形式で省ける工程を表します。
+
+[組み込む生成先の選び方](../design/architecture.ja.md#コード生成先の選択)と[QBE の取得手順](../../.github/vendor/qbe/README.md)も参照してください。
+
 ## 観測結果の一括保存
 
 `observe` は 1 回のコンパイルでソース全文、HIR、MIR、注釈付きアセンブリ、`manifest.json` を保存します。`--target` で生成先を、`-o` で新しいディレクトリを指定します。外部ツールの起動、リンク、プログラムの実行を伴わず、両方のヒープ上限を設定できます。
