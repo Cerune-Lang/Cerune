@@ -10,6 +10,8 @@ pub(super) use program::verify;
 #[serde(rename_all = "snake_case")]
 pub(super) enum Helper {
     Expression,
+    Dispatch,
+    StopCapture,
     MatchBinding,
     MatchSelect,
     IfValue,
@@ -26,6 +28,7 @@ impl Helper {
         matches!(
             self,
             Self::Equality
+                | Self::StopCapture
                 | Self::Display
                 | Self::Expression
                 | Self::MatchBinding
@@ -51,16 +54,16 @@ impl Helper {
             Some(LoweringKind::OwnershipRetain) => Some(Self::Retain),
             Some(LoweringKind::OwnershipRelease) => Some(Self::Release),
             Some(LoweringKind::SliceView) => Some(Self::SliceView),
-            Some(LoweringKind::FunctionDispatch) => {
-                return Err("images do not support function dispatch");
-            }
-            Some(LoweringKind::StopCapture) => return Err("images do not support stop capture"),
+            Some(LoweringKind::FunctionDispatch) => Some(Self::Dispatch),
+            Some(LoweringKind::StopCapture) => Some(Self::StopCapture),
             Some(LoweringKind::AggregateEquality) => Some(Self::Equality),
         })
     }
 
     pub fn kind(self) -> LoweringKind {
         match self {
+            Self::Dispatch => LoweringKind::FunctionDispatch,
+            Self::StopCapture => LoweringKind::StopCapture,
             Self::SliceView => LoweringKind::SliceView,
             Self::Equality => LoweringKind::AggregateEquality,
             Self::Display => LoweringKind::AggregateDisplay,
@@ -85,12 +88,25 @@ impl Helper {
         let Some(kind) = helper else {
             // Concrete source functions still count towards the call limit.
             // Both readers require a matching declaration in generic_origins.
-            return if name.starts_with('$') && !name.starts_with(generics::FUNCTION_PREFIX) {
+            return if name.starts_with('$')
+                && !name.starts_with(generics::FUNCTION_PREFIX)
+                && !records::closure_name(name)
+            {
                 Err("unmarked helper")
             } else {
                 Ok(())
             };
         };
+        if kind == Self::StopCapture {
+            if !matches!(result, Some(ValueType::Record { .. })) || name != format!("$attempt{id}")
+            {
+                return Err("invalid attempt signature");
+            }
+            return Ok(());
+        }
+        if kind == Self::Dispatch {
+            return dispatch_record(params).map(|_| ());
+        }
         let branch = match kind {
             Self::MatchBinding => Some("$match_bind"),
             Self::MatchSelect => Some("$match_select"),
@@ -155,6 +171,72 @@ impl Helper {
             _ => Err("invalid ownership signature"),
         }
     }
+}
+
+fn dispatch_record(params: &[ValueType]) -> Result<usize, &'static str> {
+    let [ValueType::Record { record }, ..] = params else {
+        return Err("expected a function value as the first dispatch parameter");
+    };
+    Ok(*record)
+}
+
+pub(super) struct Candidate<'a> {
+    pub(super) name: &'a str,
+    pub(super) first_field: usize,
+    pub(super) types: Vec<ValueType>,
+}
+
+// Check both readers against the same type name produced by the frontend.
+// The target receives the captured fields first, then the invoke arguments.
+pub(super) fn check_dispatch<'a>(
+    params: &[ValueType],
+    result: Option<ValueType>,
+    records: &'a [records::Record],
+) -> Result<Vec<Candidate<'a>>, &'static str> {
+    let id = dispatch_record(params)?;
+    let named = |i: usize| records.get(i).ok_or("missing dispatch type");
+    let tag = named(id)?;
+    if !tag.is_function_value() {
+        return Err("missing function value candidates");
+    }
+
+    // Repeated type IDs can refer to a long record name. Bound the expanded
+    // signature by the saved name before building it.
+    let mut remaining = tag.name().len();
+    let mut type_name = |ty: ValueType| {
+        let part: &str = match ty {
+            ValueType::Scalar(s) => s.into(),
+            ValueType::Record { record } => named(record)?.name(),
+            _ => return Err("unsupported type in function value"),
+        };
+        if part.starts_with("$fn_") {
+            return Err("unexpected nested function value");
+        }
+        remaining = remaining
+            .checked_sub(part.len())
+            .ok_or("invalid function value signature")?;
+        Ok(part)
+    };
+    let output = result.map(&mut type_name).transpose()?;
+    let inputs = params[1..]
+        .iter()
+        .copied()
+        .map(type_name)
+        .collect::<Result<Vec<_>, _>>()?;
+    if tag.name() != crate::generics::signature_name(inputs.into_iter(), output) {
+        return Err("invalid function value signature");
+    }
+    tag.candidate_fields()
+        .map(|(name, fields)| {
+            let first_field = fields.start;
+            let types = fields.map(|id| tag.field(id)).collect::<Result<_, _>>()?;
+            Ok(Candidate {
+                name,
+                first_field,
+                types,
+            })
+        })
+        .collect()
 }
 
 // A borrowed source parameter always travels with its half-open window.

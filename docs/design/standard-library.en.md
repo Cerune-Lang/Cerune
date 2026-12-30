@@ -76,7 +76,20 @@ Both `position_if` and `rposition_if` call a `fn(T) -> bool` once per visited it
 
 The [execution tests](../../tests/modules/values.rs) run all three examples with a zero-byte array heap limit. Search borrows the slice and passes each visited item to the predicate by value. Searching a single record holding a dynamic array of two `i64` values uses 32 bytes in either direction, including the original array and the predicate argument.
 
-The [CRLF example](../../examples/line_sizes.ceru) can be saved as either IR or VM. [#734](https://github.com/Cerune-Lang/Cerune/issues/734) tracks saving calls through predicates. The loader compares the saved standard module source with the compiler's bundled text. The new functions live in [`std:collections::search`](../../src/standard/collections_search.ceru) so existing images that import `std:collections` retain their original module text. Rebuild images that imported `std:collections::search` before the addition of `rposition_if` from the original application sources with the current development compiler.
+The development compiler can save all three examples as IR and VM images. The two that pass predicates use [IR 70 and VM 63](../reference/cli.en.md#run-a-saved-program). In the readings example, `over(18)` captures the threshold `18`. In the variable search, the anonymous function in `lookup` captures a name such as `"color"`. The [replay tests](../../src/ir/image/tests/captured_dispatch.rs) check that the searches return the same indices after loading.
+
+The loader compares the saved standard module source with the compiler's bundled text. The new functions live in [`std:collections::search`](../../src/standard/collections_search.ceru) so existing images that import `std:collections` retain their original module text. Rebuild images that imported `std:collections::search` before the addition of `rposition_if` from the original application sources with the current development compiler.
+
+## Looking up symbols by their original numbers (development compiler)
+
+The [name and line number example](../../examples/symbol_order.ceru) numbers symbols in source order. To list them by name, pass a comparison function to [`stable_indices_by`](../reference/language.en.md#sort-indices-while-keeping-the-input-in-place). Following the returned indices `[1, 4, 3, 0, 2]` visits the two entries named `add` in their original order, 1 then 4.
+
+- [`less` and `compare`](../reference/language.en.md#compare-strings-in-utf-8-byte-order) in `std:string::order` stop at the first differing byte or the end of the shorter string. For a common prefix of *k* bytes they take O(*k* + 1) time and O(1) extra space.
+- `std:collections::sort` merges *n* indices with O(*n* log *n*) comparisons and index operations and O(*n*) extra space. The comparison function receives elements by value. Include the cost of copying any dynamic arrays they contain. If a comparison fails, execution stops at the failing expression and retains earlier output.
+- Returning five indices currently needs 80 bytes for the array and its copy. The merge buffer has already been released. With a 79-byte array limit, the [test](../../tests/modules/stable_order.rs) stops at the return.
+- The development compiler saves this example with `by_name` in IR 70 and VM 63. The [replay tests](../../tests/main_entry/images.rs) check the order of equal names and the call trace.
+
+We tried replacing the custom comparison and merge in [SASHIMI’s object writer](https://github.com/Cerune-Lang/SASHIMI/blob/3da39eb3fc94be818f973e0bfa50d7482f1a1fa7/cerune/object.ceru) with the two development functions. In generated C, four sorts made ten comparisons in each version. Whole index array copies fell from ten to four. HIR, MIR, SSA and VM produced two ELF and two COFF files identical to the originals byte for byte. In a [64-item comparison](../../experiments/timing/README.en.md#reading-64-symbols-in-name-order), insertion sort needed fewer comparisons for already sorted input.
 
 ## Splitting text (development compiler)
 

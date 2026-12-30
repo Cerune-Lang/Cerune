@@ -44,6 +44,17 @@ fn component(name: &str) -> String {
     }
 }
 
+pub(crate) fn signature_name<'a>(
+    inputs: impl Iterator<Item = &'a str>,
+    output: Option<&str>,
+) -> String {
+    format!(
+        "$fn_{}_to_{}",
+        inputs.map(component).collect::<Vec<_>>().join("_"),
+        output.map(component).unwrap_or_else(|| "void".into())
+    )
+}
+
 fn check_capture(ty: &TypeRef) -> Result<(), Diagnostic> {
     if let TypeRefKind::Named(name) = &ty.kind
         && Type::from_name(name).is_some()
@@ -86,19 +97,9 @@ impl Callables {
         span: Span,
     ) -> Result<String, Diagnostic> {
         let signature = Signature::new(parameters, result, span)?;
-        let name = format!(
-            "$fn_{}_to_{}",
-            signature
-                .inputs
-                .iter()
-                .map(|name| component(name))
-                .collect::<Vec<_>>()
-                .join("_"),
-            signature
-                .output
-                .as_deref()
-                .map(component)
-                .unwrap_or_else(|| "void".into())
+        let name = signature_name(
+            signature.inputs.iter().map(String::as_str),
+            signature.output.as_deref(),
         );
         self.signatures.entry(name.clone()).or_insert(signature);
         Ok(name)
@@ -276,7 +277,7 @@ impl Callables {
     }
 }
 
-fn dispatch_name(id: usize) -> String {
+pub(crate) fn dispatch_name(id: usize) -> String {
     format!("$invoke_{id}")
 }
 

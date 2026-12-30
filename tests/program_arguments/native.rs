@@ -7,14 +7,8 @@ use cerune_lang::{
     ir, mir,
     runtime::arguments::{Arguments, Code, Limits},
 };
-use std::{
-    ffi::OsStr,
-    fs,
-    path::PathBuf,
-    process::Command,
-    sync::atomic::{AtomicUsize, Ordering},
-    time::Duration,
-};
+use std::{ffi::OsStr, fs, path::PathBuf, process::Command, time::Duration};
+use tempfile::TempDir;
 fn target() -> Target {
     if cfg!(windows) {
         Target::X86_64PcWindowsMsvc
@@ -22,7 +16,7 @@ fn target() -> Target {
         Target::X86_64UnknownLinuxGnu
     }
 }
-fn link(bytes: &[u8], extension: &str) -> Option<(PathBuf, PathBuf)> {
+fn link(bytes: &[u8], extension: &str) -> Option<(TempDir, PathBuf)> {
     if !cfg!(any(windows, target_os = "linux")) {
         return None;
     }
@@ -37,14 +31,15 @@ fn link(bytes: &[u8], extension: &str) -> Option<(PathBuf, PathBuf)> {
         eprintln!("Native arguments skipped: linker unavailable");
         return None;
     }
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = directory(&format!("native-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
-    let file = dir.join(format!("program.{extension}"));
-    let exe = dir.join(format!("program{}", std::env::consts::EXE_SUFFIX));
+    let dir = directory("arguments-native");
+    let file = dir.path().join(format!("program.{extension}"));
+    let exe = dir
+        .path()
+        .join(format!("program{}", std::env::consts::EXE_SUFFIX));
     fs::write(&file, bytes).unwrap();
     let out = process::bounded_output(
         Command::new(cc).arg(&file).arg("-o").arg(&exe),
-        &dir,
+        dir.path(),
         "native-arguments-link",
         Duration::from_secs(30),
     )
@@ -64,7 +59,7 @@ fn assembly(p: &ir::Program, limits: Limits) -> String {
     )
     .unwrap()
 }
-fn executables(p: &ir::Program, limits: Limits) -> Vec<(PathBuf, PathBuf)> {
+fn executables(p: &ir::Program, limits: Limits) -> Vec<(TempDir, PathBuf)> {
     let m = mir::lower(p).unwrap();
     let s = mir::ssa::lower(&mir::ssa::construct(&m).unwrap())
         .unwrap()
@@ -411,11 +406,11 @@ fn native_arguments_and_input_preserve_order_and_shared_utf8_rules() {
         r#"import "std:env" as env; import "std:io" as io; print(env::arg_count());print(io::read_line(8));print(env::arg(0));"#,
     );
     for (dir, exe) in executables(&p, Limits::default()) {
-        let file = dir.join("input.txt");
+        let file = dir.path().join("input.txt");
         fs::write(&file, b"line\n").unwrap();
         let out = process::bounded_output_with_stdin(
             Command::new(exe).arg("arg"),
-            &dir,
+            dir.path(),
             "native-arguments-input",
             Duration::from_secs(30),
             std::process::Stdio::from(fs::File::open(file).unwrap()),
@@ -431,11 +426,14 @@ fn native_arguments_and_input_preserve_order_and_shared_utf8_rules() {
 }
 #[test]
 fn native_cli_limits_are_visible_and_emission_does_not_capture_arguments() {
-    let dir = directory("native-cli");
-    let file = dir.join("source.ceru");
+    // Two runs can use the same label. Releasing the output must leave the source intact.
+    let source = directory("arguments-native-cli");
+    let dir = directory("arguments-native-cli");
+    assert_ne!(source.path(), dir.path());
+    let file = source.path().join("source.ceru");
     fs::write(&file, "import \"std:env\" as env;print(env::arg_count());").unwrap();
     for route in ["emit-lir", "emit-asm", "emit-obj"] {
-        let artifact = dir.join(format!("{route}.out"));
+        let artifact = dir.path().join(format!("{route}.out"));
         let output = Command::new(env!("CARGO_BIN_EXE_cerune"))
             .arg(route)
             .arg(&file)
@@ -484,6 +482,10 @@ fn native_cli_limits_are_visible_and_emission_does_not_capture_arguments() {
             assert!(!String::from_utf8_lossy(&output.stderr).contains("SECRET"));
         }
     }
+    let output_dir = dir.path().to_owned();
+    drop(dir);
+    assert!(!output_dir.try_exists().unwrap());
+    assert!(file.is_file());
 }
 
 #[test]

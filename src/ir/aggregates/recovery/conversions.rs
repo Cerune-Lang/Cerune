@@ -3,7 +3,49 @@
 use super::*;
 use crate::types::{ConversionMode, ConversionOverflow, NumericType, RoundingMode};
 
+pub(in crate::ir) fn integer_conversion_checks(
+    operand: &Parameter,
+    to: IntegerType,
+    span: Span,
+) -> Vec<(Expr, FailureCode)> {
+    let mut checks = Vec::new();
+    let Ok(()) =
+        Lowerer::default().emit_integer_conversion_checks(operand, to, span, |_, test, code| {
+            checks.push((test, code));
+            Ok::<_, std::convert::Infallible>(())
+        });
+    checks
+}
+
 impl Lowerer {
+    // Compare in the source type. Emit each reachable bound and its failure
+    // branch before assigning node IDs to the next comparison.
+    pub(super) fn emit_integer_conversion_checks<E>(
+        &mut self,
+        operand: &Parameter,
+        to: IntegerType,
+        span: Span,
+        mut emit: impl FnMut(&mut Self, Expr, FailureCode) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let Type::Integer(from) = operand.ty else {
+            return Ok(());
+        };
+        for (op, limit, required) in [
+            (BinaryOp::Less, to.minimum(), from.minimum() < to.minimum()),
+            (
+                BinaryOp::Greater,
+                to.maximum(),
+                from.maximum() > to.maximum(),
+            ),
+        ] {
+            if required {
+                let test = self.compare_integer(operand, op, limit, span);
+                emit(self, test, FailureCode::IntegerConversionOutOfRange)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn guard_conversion(
         &mut self,
         input: &Parameter,

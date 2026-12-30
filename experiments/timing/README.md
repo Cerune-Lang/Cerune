@@ -245,3 +245,80 @@ cerune run-vm integer_fields.ceru -- measure
 | VM | 138.12 | 79.57 |
 
 他の経路では最後のコマンドを `cerune run integer_fields.ceru -- measure`、`cerune run-mir integer_fields.ceru -- measure`、`cerune run-mir integer_fields.ceru --ssa -- measure` に替えます。`std:num::parse_i64` は書式の確認後に数値を組み立て、範囲を受け取る版は両方を同じループで行います。測定値にはこの違いと、文字列を切り出す費用の両方が含まれます。行の長さや不正な欄の割合を変えると、各方法が読むバイト数も変わります。
+
+## 64 件のシンボルを名前順に読む
+
+SASHIMI がオブジェクトファイルを作るときは、元のシンボル番号を使って参照先を探し、名前順に並べた番号を使って同名のシンボルを見つけます。[計測例](symbol_order.ceru)では、挿入ソートと [`stable_indices_by`](../../src/standard/collections_sort.ceru) がそれぞれ入力の添字を並べます。どちらも [`order::less`](../../src/standard/string_order.ceru) で名前の UTF-8 バイト列を比較します。
+
+名前は `cerune_origin_mir_main_bb` に 100〜131 を付けた 32 種類で、各 2 件です。`check` は両方式が返した 64 件の添字をすべて照合し、末尾が 100 の 2 件の入力位置を表示します。添字は 0 から始まり、同名の 2 件は入力での順番を保ちます。
+
+| 入力 | 名前の末尾の並び | `check` の出力 |
+| --- | --- | --- |
+| 降順を 2 周 | 131, 130, …, 100, 131, 130, …, 100 | `[31, 63]` |
+| 整列済み | 100, 100, 101, 101, …, 131, 131 | `[0, 1]` |
+
+Windows x64 で、リポジトリの先頭から開発版を実行します。Native の出力先には新しいディレクトリ名を指定します。
+
+```powershell
+$cerune = '.\target\debug\cerune.exe'
+& $cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --case symbol-order
+& $cerune run-vm experiments/timing/symbol_order.ceru -- check
+& $cerune run-vm experiments/timing/symbol_order.ceru
+$clang = (Get-Command clang.exe).Source
+& $cerune build native experiments/timing/symbol_order.ceru --target x86_64-pc-windows-msvc --linker $clang -o target/symbol-order
+.\target\symbol-order\program.exe
+```
+
+引数を省くと、各入力について両方式を 3 回ずつ試し、先に測る方式を交互に替えて 10 組測ります。表示は常に `[挿入ソート, stable_indices_by]` の順で、単位は 64 件あたりのナノ秒です。入力の準備と全添字の照合は計測の外です。下表の時間は 10 回の中央値です。比較回数は 64 件を 1 回並べる際に `less` を呼んだ回数です。
+
+| 入力 | 方式 | 比較回数 | デバッグ版 VM (ms) | Native (µs) |
+| --- | --- | ---: | ---: | ---: |
+| 降順を 2 周 | 挿入ソート | 1,520 | 1,302.14 | 1,505.85 |
+| 降順を 2 周 | `stable_indices_by` | 223 | 227.66 | 246.90 |
+| 整列済み | 挿入ソート | 63 | 68.10 | 69.40 |
+| 整列済み | `stable_indices_by` | 192 | 209.07 | 206.15 |
+
+挿入ソートは、新しい名前を挿入する位置を直前の名前から順にさかのぼって探します。整列済みなら、直前の名前と比べるだけで挿入位置が決まります。今回の `stable_indices_by` は 1 件ずつの列から始め、隣り合う列を 6 段階で併合しました。
+
+比較回数は `check` の[実行記録](../../docs/design/observability.ja.md)から数えます。新しいファイル名を指定してください。各 `batch` で `less` を呼んだ回数が表の上から順に表示され、末尾の `complete` で記録が最後まで揃ったことを確認できます。
+
+```powershell
+$tracePath = 'target/symbol-order.jsonl'
+& $cerune run-vm experiments/timing/symbol_order.ceru --trace $tracePath --trace-event-limit 200000 --trace-byte-limit 33554432 -- check
+$events = Select-String -LiteralPath $tracePath -Pattern '_batch"|_less"|"event":"end"' |
+    ForEach-Object { $_.Line | ConvertFrom-Json }
+foreach ($e in $events) {
+    if ($e.function -like '*_batch' -and $e.event -eq 'call') { $count = 0 }
+    if ($e.function -like '*_less' -and $e.event -eq 'call') { $count++ }
+    if ($e.function -like '*_batch' -and $e.event -eq 'return') { $count }
+    if ($e.event -eq 'end') { $e.status }
+}
+```
+
+### SASHIMI のオブジェクトファイルで確かめる
+
+[SASHIMI 3da39eb](https://github.com/Cerune-Lang/Sashimi/tree/3da39eb) の `object-pair` は、呼び出し側のシンボル 4 件と定義側の 2 件を ELF64 と COFF でそれぞれ並べます。元の `cerune/object.ceru` では `by_name` が添字の列を併合し、`before` が名前を比べます。
+
+同じ版を 2 部用意し、片方だけに次のインポートを加え、`before` と `by_name` を `compare_symbols` に置き換えます。`emit` の `by_name(borrow symbols)` を `sort::stable_indices_by(borrow symbols, fn compare_symbols)` に変更します。
+
+```cerune
+import "std:collections::sort" as sort;
+import "std:string::order" as name_order;
+
+fn compare_symbols(a: Symbol, b: Symbol) -> bool {
+    return name_order::less(a.name, b.name);
+}
+```
+
+開発版の `cerune` を `PATH` に置き、両方のルートで `bash scripts/check-object-pair.sh --images` を実行します。スクリプトは HIR、MIR、SSA、VM と保存した IR、VM の再実行を照合します。両版の HIR 出力も `cmp` で比べます。`first.o`、`second.o`、`first.obj`、`second.obj` は変更前後の全経路でバイト単位で一致しました。変更後は HIR と保存した IR 70、VM 63 の再実行で、174,795 バイトの実行記録も一致しました。
+
+次の値は 4 回の並べ替えの合計です。比較回数は実行記録で `before` または `compare_symbols` の呼び出しを数えます。
+
+| 方式 | 名前の比較 | 文字列のバイト読み出し | 添字配列全体のコピー | 配列の割り当て | 累計割り当て量 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `by_name` | 10 | 96 | 10 | 18 | 448 B |
+| `stable_indices_by` | 10 | 76 | 4 | 12 | 256 B |
+
+残りの列は Windows x64 で `cerune emit-c cerune/object_pair.ceru --target x86_64-pc-windows-msvc` の出力を `pair.c` に保存し、カウンターを加えて測りました。並べ替え中に `cerune_string_byte_at` を呼んだ回数と、`cerune_array_live_bytes` に加算した回数・バイト数を記録します。割り当て時の `origin` が `next` または `order` を指す場合が全体のコピーです。`clang -std=c11 -O0 pair.c -o pair.exe -lshell32 -ladvapi32` でビルドし、空の `out` ディレクトリを作って `./pair.exe --cerune-runtime-v1 --file-root out --` を実行します。
+
+元の版は併合の各段階で `order = next` により配列全体をコピーします。標準関数は左側の列だけを一時保存し、全体のコピーは結果を返す 4 回です。プログラム全体で同時に使った配列の最大容量は両版とも 21,776 B でした。

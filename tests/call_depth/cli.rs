@@ -1,11 +1,12 @@
-use super::{ROUTES, directory, process};
+use super::{ROUTES, process, test_dir};
 use std::{fs, process::Command, time::Duration};
 fn run(command: &mut Command, dir: &std::path::Path) -> std::process::Output {
     process::bounded_output(command, dir, "call-cli", Duration::from_secs(30)).unwrap()
 }
 #[test]
 fn call_depth_cli_preserves_input_arguments_evaluation_order_and_frames() {
-    let dir = directory("call-depth");
+    let temp = test_dir::directory("output-cli-call-depth");
+    let dir = temp.path();
     let path = dir.join("source.ceru");
     let source = "import \"std:io\" as io; import \"std:env\" as env; fn leaf(x:i64)->void{print(\"leaf\");} fn mark()->i64{print(\"argument\");return 1;} fn outer()->void{leaf(mark());print(\"after\");} print(env::arg_count()); print(io::read_line(16)); outer();";
     fs::write(&path, source).unwrap();
@@ -26,7 +27,7 @@ fn call_depth_cli_preserves_input_arguments_evaluation_order_and_frames() {
             }
             command.args(["--", "--call-depth-limit", "0"]);
             command.stdin(fs::File::open(&stdin_file).unwrap());
-            let out = run(&mut command, &dir);
+            let out = run(&mut command, dir);
             let stdout = String::from_utf8(out.stdout).unwrap();
             let stderr = String::from_utf8(out.stderr).unwrap().replace("\r\n", "\n");
             if limit == Some(1) {
@@ -57,7 +58,8 @@ fn call_depth_cli_preserves_input_arguments_evaluation_order_and_frames() {
 }
 #[test]
 fn call_depth_cli_checks_default_128_and_explicit_endpoints() {
-    let dir = directory("call-endpoints");
+    let temp = test_dir::directory("output-cli-call-endpoints");
+    let dir = temp.path();
     let path = dir.join("chain.ceru");
     for depth in [128, 129] {
         let mut source = String::new();
@@ -82,7 +84,7 @@ fn call_depth_cli_checks_default_128_and_explicit_endpoints() {
             if ssa {
                 command.arg("--ssa");
             }
-            let out = run(&mut command, &dir);
+            let out = run(&mut command, dir);
             let err = String::from_utf8_lossy(&out.stderr);
             if depth == 128 {
                 assert!(out.status.success(), "{route}: {err}");
@@ -98,7 +100,8 @@ fn call_depth_cli_checks_default_128_and_explicit_endpoints() {
 }
 #[test]
 fn call_depth_cli_rejects_invalid_limits_before_writing() {
-    let dir = directory("call-options");
+    let temp = test_dir::directory("output-cli-call-options");
+    let dir = temp.path();
     let path = dir.join("input.ceru");
     fs::write(&path, "print(42);").unwrap();
     let artifact = dir.join("keep.c");
@@ -110,7 +113,7 @@ fn call_depth_cli_rejects_invalid_limits_before_writing() {
                 .arg(&path)
                 .args(["--call-depth-limit", value, "-o"])
                 .arg(&artifact),
-            &dir,
+            dir,
         );
         assert_eq!(out.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&out.stderr).contains("from 1 to 128"));
@@ -125,7 +128,7 @@ fn call_depth_cli_rejects_invalid_limits_before_writing() {
                 .arg("run")
                 .arg(&path)
                 .args(options),
-            &dir,
+            dir,
         );
         assert_eq!(out.status.code(), Some(1));
     }
@@ -143,7 +146,7 @@ fn call_depth_cli_rejects_invalid_limits_before_writing() {
                 .arg(command)
                 .arg(&path)
                 .args(["--call-depth-limit", "1"]),
-            &dir,
+            dir,
         );
         assert_eq!(out.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&out.stderr).contains("not supported"));
@@ -153,7 +156,7 @@ fn call_depth_cli_rejects_invalid_limits_before_writing() {
             Command::new(env!("CARGO_BIN_EXE_cerune"))
                 .arg(command)
                 .arg(&path),
-            &dir,
+            dir,
         );
         assert_eq!(out.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&out.stderr).contains("explicit --target"));

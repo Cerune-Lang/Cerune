@@ -2,6 +2,8 @@
 mod process;
 #[path = "program_arguments/mod.rs"]
 mod program_arguments;
+#[path = "support/test_dir.rs"]
+mod test_dir;
 use cerune_lang::{
     ir, ir_executor, mir, mir_executor, modules,
     runtime::{

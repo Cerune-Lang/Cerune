@@ -7,10 +7,12 @@ use super::{
     VmImage, VmSaveError, validate_name,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
+mod capture;
 mod constant_matches;
 pub(super) use constant_matches::constant_match;
 mod copies;
 mod defaults;
+mod dispatch;
 mod display;
 mod dynamic;
 mod frozen;
@@ -70,7 +72,9 @@ pub(super) fn program(
     {
         return Err("too many functions".into());
     }
+    let mut ownership_lowered = false;
     for f in &image.functions {
+        ownership_lowered |= f.helper == Some(Helper::Expression);
         validate_name(&f.name)?;
         if let Some(result) = f.result {
             result.check_record(&image.records)?;
@@ -150,7 +154,8 @@ pub(super) fn program(
         Ok(())
     };
     let mut calls = vec![Vec::new(); image.functions.len()];
-    let mut nodes = HashSet::new();
+    let mut dispatch_origins = HashSet::new();
+    let mut site = 0;
     for (id, f) in image.functions.iter().enumerate() {
         if f.helper.is_some() {
             calls[id] = f
@@ -175,6 +180,10 @@ pub(super) fn program(
             return Err("unmarked equality helper".into());
         } else if f.helper.is_none() && f.name.starts_with("$if_value") {
             return Err("unmarked if expression helper".into());
+        } else if f.helper != Some(Helper::StopCapture) && f.name.starts_with("$attempt") {
+            return Err("unmarked VM stop capture helper".into());
+        } else if f.helper != Some(Helper::Dispatch) && f.name.starts_with("$invoke_") {
+            return Err("unmarked dispatch helper".into());
         } else if f.helper.is_none() && f.name.starts_with("$match_") {
             return Err("unmarked match helper".into());
         }
@@ -190,12 +199,41 @@ pub(super) fn program(
                     .iter()
                     .map(|s| (s.name.as_str(), s.ty, s.borrowed)),
             )?;
+            if f.helper == Some(Helper::Dispatch) {
+                if f.name != crate::generics::dispatch_name(site) {
+                    return Err("unexpected invoke site number".into());
+                }
+                site += 1;
+                let wrappers = dispatch::check(f, &types, image, ownership_lowered)?;
+                dispatch_origins.insert(id);
+                dispatch_origins.extend(wrappers);
+            }
         }
         if f.helper == Some(Helper::SliceView) {
             check_slice(f, image)?;
         }
         check_size(&f.body, Some(id))?;
-        body(&f.body, Some(id), image, storage, &sizes, &mut nodes, &rows)?;
+    }
+    // A nullary invocation can use a result helper declared earlier. Check its
+    // capture sites before enforcing the source file for each instruction.
+    let helpers = CheckedHelpers {
+        rows,
+        dispatch_origins,
+        stop: (image.vm_format_version == super::super::VM_STOP_CAPTURE)
+            .then(|| image.stop_type())
+            .transpose()?,
+    };
+    let mut nodes = HashSet::new();
+    for (id, f) in image.functions.iter().enumerate() {
+        body(
+            &f.body,
+            Some(id),
+            image,
+            storage,
+            &sizes,
+            &mut nodes,
+            &helpers,
+        )?;
     }
     super::super::functions::check_helper_calls(&calls)?;
     check_size(&image.entry, None)?;
@@ -206,7 +244,7 @@ pub(super) fn program(
         storage,
         &sizes,
         &mut nodes,
-        &rows,
+        &helpers,
     )?;
     if required >= 13 {
         dynamic::check_captures(image)?;
@@ -478,6 +516,12 @@ enum Storage {
     Managed,
 }
 
+struct CheckedHelpers {
+    rows: HashSet<usize>,
+    dispatch_origins: HashSet<usize>,
+    stop: Option<usize>,
+}
+
 fn body(
     b: &Body,
     function_id: Option<usize>,
@@ -485,10 +529,13 @@ fn body(
     storage: Storage,
     layouts: &[records::Layout],
     nodes: &mut HashSet<usize>,
-    rows: &HashSet<usize>,
+    helpers: &CheckedHelpers,
 ) -> Result<(), &'static str> {
+    let rows = &helpers.rows;
     let functions = &image.functions;
-    let procedure = function_id.map(|id| &functions[id]);
+    let procedure = function_id
+        .map(|id| functions.get(id).ok_or("unknown VM function"))
+        .transpose()?;
     let steps = &b.instructions;
     let limit = super::node_limit(image.vm_format_version);
     for s in &b.slots {
@@ -514,7 +561,8 @@ fn body(
         false
     };
     let mut output = super::super::display::Sequence::new(parameter.filter(|_| !record_display))?;
-    let logical = logical::inspect(steps, &image.records)?;
+    let mut logical = logical::inspect(steps, &image.records)?;
+    let captures = capture::inspect(b, procedure, image, helpers.stop, &mut logical)?;
     let equality = procedure.is_some_and(|f| f.helper == Some(Helper::Equality));
     let params = procedure.map_or(0, |f| f.parameter_count);
     if b.slots[params..].iter().any(|s| s.borrowed) {
@@ -575,7 +623,12 @@ fn body(
             _ => {}
         }
         match i.op {
-            Op::Jump(to) | Op::JumpIfFalse(to) | Op::For(to) | Op::Break(to) | Op::Continue(to)
+            Op::Jump(to)
+            | Op::JumpIfFalse(to)
+            | Op::CaptureCheck(to)
+            | Op::For(to)
+            | Op::Break(to)
+            | Op::Continue(to)
                 if !logical[pc].helper
                     && (logical.get(to).is_some_and(|s| s.parent.is_some())
                         || steps
@@ -586,6 +639,7 @@ fn body(
             }
             Op::Jump(to)
             | Op::JumpIfFalse(to)
+            | Op::CaptureCheck(to)
             | Op::For(to)
             | Op::Break(to)
             | Op::Continue(to)
@@ -625,11 +679,12 @@ fn body(
                         return Err("duplicate VM node");
                     }
                 }
-                if let Op::JumpIfFalse(to) | Op::For(to) = i.op {
+                if let Op::JumpIfFalse(to) | Op::CaptureCheck(to) | Op::For(to) = i.op {
                     if to <= pc {
                         return Err("VM condition must jump forward");
                     }
-                    branches.insert(*id, (pc, to, i.if_condition.is_some()));
+                    let forward = i.if_condition.is_some() || matches!(i.op, Op::CaptureCheck(_));
+                    branches.insert(*id, (pc, to, forward));
                 }
             }
             None => match i.op {
@@ -648,8 +703,11 @@ fn body(
                 return Err("invalid VM condition origin");
             };
             let result = logical[pc].result.unwrap_or(previous);
-            let origin = constant(result)
-                .and_then(|p| p.reference)
+            let origin = captures
+                .condition_origins
+                .get(&result)
+                .copied()
+                .or_else(|| constant(result).and_then(|p| p.reference))
                 .or_else(|| steps[result].origin.as_ref().map(|o| o.0));
             if !matches!(i.op, Op::JumpIfFalse(_)) || origin != Some(id) {
                 return Err("invalid VM condition origin");
@@ -731,6 +789,7 @@ fn body(
                 | Op::CheckElement(_)
                 | Op::Jump(_)
                 | Op::JumpIfFalse(_)
+                | Op::CaptureCheck(_)
                 | Op::Break(_)
                 | Op::Continue(_)
                 | Op::For(_)
@@ -815,7 +874,26 @@ fn body(
                         if constant(pc).is_some() {
                             Fact::Unknown
                         } else {
-                            def.check_fields(has_base, &inputs, layouts[record].contains_dynamic)?
+                            let capture = if captures.constructors.contains(&pc) {
+                                let (_, range) = steps[pc]
+                                    .origin
+                                    .as_ref()
+                                    .ok_or("missing VM capture origin")?;
+                                Some((
+                                    image.records.as_slice(),
+                                    record,
+                                    helpers.stop.ok_or("missing VM stop type")?,
+                                    range,
+                                ))
+                            } else {
+                                None
+                            };
+                            def.check_fields(
+                                has_base,
+                                &inputs,
+                                layouts[record].contains_dynamic,
+                                capture,
+                            )?
                         },
                     );
                     if let Some(owners) = &mut state.strings
@@ -829,7 +907,10 @@ fn body(
             Op::Field { record, field } => {
                 state.pop(ValueType::Record { record })?;
                 let ty = records::get(&image.records, record)?.field(field)?;
-                state.push(ty);
+                let fact = helpers.stop.map_or(Fact::Unknown, |stop| {
+                    Fact::projection(&image.records, record, field, stop)
+                });
+                state.push_fact(ty, fact);
                 if let Some(owners) = &mut state.strings
                     && !layouts[record].managed_fields.is_empty()
                 {
@@ -1044,7 +1125,7 @@ fn body(
                     }
                 }
             }
-            Op::String(ref s) => state.push_fact(Scalar::String, Fact::zero(s.is_empty())),
+            Op::String(ref s) => state.push_fact(Scalar::String, Fact::string(s)),
             Op::ByteLength => {
                 state.pop(Scalar::String)?;
                 state.push(Scalar::I64);
@@ -1225,7 +1306,11 @@ fn body(
                 state.finish_edge(to, &mut states, &mut queue)?;
                 continue;
             }
-            Op::JumpIfFalse(to) | Op::For(to) | Op::AndThen(to) | Op::OrElse(to) => {
+            Op::JumpIfFalse(to)
+            | Op::CaptureCheck(to)
+            | Op::For(to)
+            | Op::AndThen(to)
+            | Op::OrElse(to) => {
                 state.pop(Scalar::Bool)?;
                 if let Some(update) = loops[pc].update {
                     // Validate the update in the header scope even when all paths
@@ -1250,7 +1335,8 @@ fn body(
         return Err("unreachable VM instruction");
     }
     let file = procedure.map_or(image.source_id, |f| f.declaration.file_id());
-    defaults::check(b, &image.records, &states, &logical, file)
+    let checked_dispatch = function_id.is_some_and(|id| helpers.dispatch_origins.contains(&id));
+    defaults::check(b, &image.records, &states, &logical, file, checked_dispatch)
 }
 
 #[cfg(test)]

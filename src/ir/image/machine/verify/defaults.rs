@@ -1,6 +1,6 @@
-//! Every instruction belongs to the current function's source, except the
-//! operands that actually supply a declared field default. Verify those
-//! operands against the field's own source before resolving instruction spans.
+//! Field defaults use the field's source. A verified dispatch and its nullary
+//! result helper can read captures at sites in the closure's source file.
+//! All other instructions use the current function's source file.
 use super::super::{Body, FieldSlot};
 use super::{Op, State, logical, records};
 
@@ -10,6 +10,7 @@ pub(super) fn check(
     states: &[Option<State>],
     logical: &[logical::Position],
     file: usize,
+    checked_dispatch: bool,
 ) -> Result<(), &'static str> {
     // Constructors are emitted after their operands. Inner defaults have
     // therefore already been checked when an outer constructor consumes them.
@@ -83,7 +84,8 @@ pub(super) fn check(
         temporaries(body, states, &mut owner)?;
     }
     for (pc, step) in steps.iter().enumerate() {
-        if owner[pc].is_none()
+        if !checked_dispatch
+            && owner[pc].is_none()
             && step
                 .origin
                 .as_ref()

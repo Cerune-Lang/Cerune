@@ -23,6 +23,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Measure time | `time` | [Time a batch](../../experiments/timing/README.en.md) or replay a sequence of readings. |
 | Check a value | `test` | [Check a midpoint](../../examples/modules/checks.ceru) and report a missed tolerance. |
 | Call C functions | `ffi` | Select a [registration](c-ffi.en.md) by name and inspect status, progress and cleanup. |
+| Keep equal names in source order | `string::order`, `collections::sort` | [Sort indices by name](../../examples/symbol_order.ceru) and read line numbers from the original array. |
 | Split text | `string::split` | [Count bytes per field](../../examples/split_fields.ceru), including empty fields between adjacent separators and after a trailing separator. |
 | Format integers | `num::format` | Combine a hexadecimal offset and a decimal byte count in [one line of output](../../examples/integer_format.ceru). |
 | Read values | `string`, `num`, `num::range`, `num::float` | [Validate a borrowed UTF-8 range](strings.en.md) and locate the first error. Count bytes and Unicode scalars, parse integers and floating-point values. |

@@ -1,5 +1,5 @@
 use super::{execute, hir};
-use crate::process;
+use crate::{process, test_dir::directory};
 use cerune_lang::{
     codegen::{c, llvm, qbe},
     runtime::files::{Directory, Files},
@@ -10,16 +10,17 @@ use std::{
     process::{Command, Output},
     time::Duration,
 };
-pub(super) fn run(dir: &Path, exe: &Path, args: &[&std::ffi::OsStr]) -> Output {
+use tempfile::TempDir;
+pub(super) fn run(dir: &TempDir, exe: &Path, args: &[&std::ffi::OsStr]) -> Output {
     process::bounded_output(
         Command::new(exe).args(args).current_dir(dir),
-        dir,
+        dir.path(),
         "files-generated-run",
         Duration::from_secs(20),
     )
     .unwrap()
 }
-fn connected(dir: &Path, exe: &Path, root: &Path) -> Output {
+fn connected(dir: &TempDir, exe: &Path, root: &Path) -> Output {
     run(
         dir,
         exe,
@@ -61,7 +62,7 @@ fn roundtrip_preserves_bytes_and_existing_files(route: Route) {
         let Some((dir, exe)) = route.build(&c, opt, &[]) else {
             return;
         };
-        let root = dir.join("data 日本語");
+        let root = dir.path().join("data 日本語");
         fs::create_dir(&root).unwrap();
         let actual = connected(&dir, &exe, &root);
         assert!(
@@ -79,7 +80,7 @@ fn roundtrip_preserves_bytes_and_existing_files(route: Route) {
             fs::read(root.join("sample.txt")).unwrap(),
             "日本語\0\r\né\n".as_bytes()
         );
-        fs::remove_dir_all(dir).unwrap();
+        dir.close().unwrap();
     }
 }
 fn read_failures_limits_and_source_locations_match_executors(route: Route) {
@@ -98,11 +99,11 @@ fn read_failures_limits_and_source_locations_match_executors(route: Route) {
             let Some((dir, exe)) = route.build(&c, opt, &[]) else {
                 return;
             };
-            let root = dir.join("data");
+            let root = dir.path().join("data");
             fs::create_dir(&root).unwrap();
             fs::write(root.join("x"), bytes).unwrap();
             compare(&program, &connected(&dir, &exe, &root), &root);
-            fs::remove_dir_all(dir).unwrap();
+            dir.close().unwrap();
         }
     }
 }
@@ -179,7 +180,7 @@ fn runtime_marker_preserves_arguments_and_validates_settings(route: Route) {
                 "{actual:?}"
             );
         }
-        let root = dir.join("data");
+        let root = dir.path().join("data");
         fs::create_dir(&root).unwrap();
         let actual = run(
             &dir,
@@ -195,7 +196,7 @@ fn runtime_marker_preserves_arguments_and_validates_settings(route: Route) {
         assert!(actual.status.success());
         assert_eq!(actual.stdout, "1\n日本語\n".as_bytes());
         assert!(!root.join("unused").exists());
-        fs::remove_dir_all(dir).unwrap();
+        dir.close().unwrap();
     }
 }
 fn names_budget_and_unconfigured_precede_open(route: Route) {
@@ -215,7 +216,7 @@ fn names_budget_and_unconfigured_precede_open(route: Route) {
         let Some((dir, exe)) = route.build(&c, "-O2", &[]) else {
             return;
         };
-        let root = dir.join("data");
+        let root = dir.path().join("data");
         fs::create_dir(&root).unwrap();
         compare(&program, &connected(&dir, &exe, &root), &root);
         let actual = run(&dir, &exe, &[]);
@@ -226,7 +227,7 @@ fn names_budget_and_unconfigured_precede_open(route: Route) {
             String::from_utf8_lossy(&actual.stderr).replace("\r\n", "\n"),
             format!("cerune: {}\n", failure.record())
         );
-        fs::remove_dir_all(dir).unwrap();
+        dir.close().unwrap();
     }
 }
 
@@ -249,7 +250,7 @@ fn ownership_recursion_short_circuit_and_order_match_executors(route: Route) {
         let Some((dir, exe)) = route.build(&c, opt, &[]) else {
             return;
         };
-        let root = dir.join("data");
+        let root = dir.path().join("data");
         fs::create_dir(&root).unwrap();
         fs::write(root.join("x"), b"abc").unwrap();
         let actual = connected(&dir, &exe, &root);
@@ -271,7 +272,7 @@ fn ownership_recursion_short_circuit_and_order_match_executors(route: Route) {
                 memory.0.borrow().files["copy"]
             );
         }
-        fs::remove_dir_all(dir).unwrap();
+        dir.close().unwrap();
     }
 }
 fn rejects_links_special_files_and_invalid_roots(route: Route) {
@@ -282,7 +283,7 @@ fn rejects_links_special_files_and_invalid_roots(route: Route) {
     };
     let root = std::env::temp_dir().join(format!(
         "cerune-files-generated-{}",
-        dir.file_name().unwrap().to_string_lossy()
+        dir.path().file_name().unwrap().to_string_lossy()
     ));
     fs::create_dir(&root).unwrap();
     fs::create_dir(root.join("x")).unwrap();
@@ -298,14 +299,14 @@ fn rejects_links_special_files_and_invalid_roots(route: Route) {
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         compare(&program, &connected(&dir, &exe, &root), &root);
         fs::remove_file(root.join("x")).unwrap();
-        std::os::unix::fs::symlink(&root, dir.join("link")).unwrap();
+        std::os::unix::fs::symlink(&root, dir.path().join("link")).unwrap();
     }
     #[cfg(windows)]
     {
         let out = Command::new("cmd")
             .args(["/D", "/C", "mklink", "/J"])
             .arg(root.join("x"))
-            .arg(&dir)
+            .arg(dir.path())
             .output()
             .unwrap();
         assert!(out.status.success());
@@ -313,15 +314,15 @@ fn rejects_links_special_files_and_invalid_roots(route: Route) {
         fs::remove_dir(root.join("x")).unwrap();
         let out = Command::new("cmd")
             .args(["/D", "/C", "mklink", "/J"])
-            .arg(dir.join("link"))
+            .arg(dir.path().join("link"))
             .arg(&root)
             .output()
             .unwrap();
         assert!(out.status.success());
     }
     for (bad_root, code) in [
-        (dir.join("missing"), "not-found"),
-        (dir.join("link"), "unsupported-target"),
+        (dir.path().join("missing"), "not-found"),
+        (dir.path().join("link"), "unsupported-target"),
     ] {
         let actual = connected(&dir, &exe, &bad_root);
         assert_eq!(actual.status.code(), Some(1));
@@ -332,7 +333,7 @@ fn rejects_links_special_files_and_invalid_roots(route: Route) {
             "{err}"
         );
     }
-    fs::remove_dir_all(dir).unwrap();
+    dir.close().unwrap();
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -362,7 +363,7 @@ fn configuration_is_excluded_from_argument_snapshot_limits(route: Route) {
         &[
             "--cerune-runtime-v1".as_ref(),
             "--file-root".as_ref(),
-            dir.as_os_str(),
+            dir.path().as_os_str(),
             "--".as_ref(),
             "x".as_ref(),
         ],
@@ -375,7 +376,7 @@ fn configuration_is_excluded_from_argument_snapshot_limits(route: Route) {
         &[
             "--cerune-runtime-v1".as_ref(),
             "--file-root".as_ref(),
-            dir.as_os_str(),
+            dir.path().as_os_str(),
             "--".as_ref(),
             "xx".as_ref(),
         ],
@@ -386,7 +387,7 @@ fn configuration_is_excluded_from_argument_snapshot_limits(route: Route) {
         String::from_utf8_lossy(&actual.stderr)
             .contains("arguments-v1 phase=capture code=byte-limit-exceeded")
     );
-    fs::remove_dir_all(dir).unwrap();
+    dir.close().unwrap();
 }
 
 #[derive(Clone, Copy)]
@@ -454,7 +455,7 @@ impl Route {
         text: &[u8],
         opt: &str,
         flags: &[&str],
-    ) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    ) -> Option<(TempDir, std::path::PathBuf)> {
         if let Self::Native(object) = self {
             return native_build(text, object);
         }
@@ -480,8 +481,8 @@ fn count_report(route: Route) {
     let Some((dir, exe)) = route.build(&text, "-O2", &[]) else {
         return;
     };
-    super::count_report::on_disk(&dir, |root| connected(&dir, &exe, root));
-    fs::remove_dir_all(dir).unwrap();
+    super::count_report::on_disk(dir.path(), |root| connected(&dir, &exe, root));
+    dir.close().unwrap();
 }
 fn little_endian_fields(route: Route) {
     let p = hir(super::field_example::SOURCE);
@@ -489,10 +490,10 @@ fn little_endian_fields(route: Route) {
     let Some((dir, exe)) = route.build(&emitted, "-O2", &[]) else {
         return;
     };
-    let root = dir.join("root");
+    let root = dir.path().join("root");
     fs::create_dir(&root).unwrap();
     super::field_example::check(&root, || connected(&dir, &exe, &root));
-    fs::remove_dir_all(dir).unwrap();
+    dir.close().unwrap();
 }
 
 fn push_into_file_reservation(route: Route) {
@@ -512,12 +513,12 @@ fn push_into_file_reservation(route: Route) {
             "item\nfalse\nitem\nfalse\n2\n2\n[0, 1]\n[0, 1]\n",
         ),
     ] {
-        fs::write(dir.join("input.bin"), input).unwrap();
-        let out = connected(&dir, &exe, &dir);
-        compare(&p, &out, &dir);
+        fs::write(dir.path().join("input.bin"), input).unwrap();
+        let out = connected(&dir, &exe, dir.path());
+        compare(&p, &out, dir.path());
         assert_eq!(out.stdout, expected.as_bytes());
     }
-    fs::remove_dir_all(dir).unwrap();
+    dir.close().unwrap();
 }
 
 fn short_read_capacity(route: Route) {
@@ -534,12 +535,12 @@ fn short_read_capacity(route: Route) {
             "1\n4\n1\n[0]\n[255]\n1\n6\ntrue\n[0, 7]\n[255]\n",
         ),
     ] {
-        fs::write(dir.join("input.bin"), bytes).unwrap();
-        let out = connected(&dir, &exe, &dir);
-        compare(&p, &out, &dir);
+        fs::write(dir.path().join("input.bin"), bytes).unwrap();
+        let out = connected(&dir, &exe, dir.path());
+        compare(&p, &out, dir.path());
         assert_eq!(out.stdout, expected.as_bytes());
     }
-    fs::remove_dir_all(dir).unwrap();
+    dir.close().unwrap();
 }
 
 #[cfg(target_os = "linux")]
@@ -550,13 +551,13 @@ fn partial_write_and_restart(route: Route) {
         let Some((dir, exe)) = route.build(&text, "-O2", &[]) else {
             return;
         };
-        super::partial_write::on_disk(&program, data, &dir, |cmd, root| {
+        super::partial_write::on_disk(&program, data, dir.path(), |cmd, root| {
             cmd.arg(&exe)
                 .args(["--cerune-runtime-v1", "--file-root"])
                 .arg(root)
                 .arg("--");
         });
-        fs::remove_dir_all(dir).unwrap();
+        dir.close().unwrap();
     }
 }
 
@@ -633,17 +634,17 @@ fn binary_eof_probe_and_array_lifetime(route: Route) {
     let Some((dir, exe)) = route.build(&emitted, "-O2", &[]) else {
         return;
     };
-    fs::write(dir.join("x"), [0xff]).unwrap();
-    let out = connected(&dir, &exe, &dir);
-    compare(&program, &out, &dir);
+    fs::write(dir.path().join("x"), [0xff]).unwrap();
+    let out = connected(&dir, &exe, dir.path());
+    compare(&program, &out, dir.path());
     assert!(String::from_utf8_lossy(&out.stderr).contains("transferred=1"));
-    assert!(!dir.join("empty").exists());
-    fs::write(dir.join("x"), []).unwrap();
-    let out = connected(&dir, &exe, &dir);
+    assert!(!dir.path().join("empty").exists());
+    fs::write(dir.path().join("x"), []).unwrap();
+    let out = connected(&dir, &exe, dir.path());
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"created\n");
-    assert_eq!(fs::read(dir.join("empty")).unwrap(), b"");
-    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(fs::read(dir.path().join("empty")).unwrap(), b"");
+    dir.close().unwrap();
 
     let mut program = hir(r#"import "std:fs::bytes" as fs;
         mut i: i64 = 0;
@@ -656,11 +657,11 @@ fn binary_eof_probe_and_array_lifetime(route: Route) {
     program.array_heap_limit = 64;
     let emitted = route.emit(&program, Default::default());
     let (dir, exe) = route.build(&emitted, "-O2", &[]).unwrap();
-    fs::write(dir.join("x"), [0xff]).unwrap();
-    let out = connected(&dir, &exe, &dir);
-    compare(&program, &out, &dir);
+    fs::write(dir.path().join("x"), [0xff]).unwrap();
+    let out = connected(&dir, &exe, dir.path());
+    compare(&program, &out, dir.path());
     assert_eq!(out.stdout, b"255\n".repeat(8));
-    fs::remove_dir_all(dir).unwrap();
+    dir.close().unwrap();
 }
 
 mod c_tests {
@@ -710,14 +711,14 @@ fn root_handle_survives_move_and_composes_with_stdin_arguments(route: Route) {
     let Some((dir, exe)) = route.build(&text, "-O2", &[]) else {
         return;
     };
-    let root = dir.join("root");
-    let moved = dir.join("moved");
+    let root = dir.path().join("root");
+    let moved = dir.path().join("moved");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("x"), b"old").unwrap();
-    let stdout = dir.join("stdout");
-    let stderr = dir.join("stderr");
+    let stdout = dir.path().join("stdout");
+    let stderr = dir.path().join("stderr");
     let child = Command::new(exe)
-        .current_dir(&dir)
+        .current_dir(dir.path())
         .arg("--cerune-runtime-v1")
         .arg("--file-root")
         .arg(&root)
@@ -768,7 +769,7 @@ fn root_handle_survives_move_and_composes_with_stdin_arguments(route: Route) {
     assert_eq!(fs::read(moved.join("saved")).unwrap(), b"old");
     assert!(!root.join("saved").exists());
     drop(child);
-    fs::remove_dir_all(dir).unwrap();
+    dir.close().unwrap();
 }
 fn argument_errors_precede_root_connection(route: Route) {
     let program =
@@ -790,7 +791,7 @@ fn argument_errors_precede_root_connection(route: Route) {
     ) else {
         return;
     };
-    let root = dir.join("missing");
+    let root = dir.path().join("missing");
     let out = run(
         &dir,
         &exe,
@@ -841,7 +842,7 @@ fn argument_errors_precede_root_connection(route: Route) {
         );
     }
     assert!(!root.exists());
-    fs::remove_dir_all(dir).unwrap();
+    dir.close().unwrap();
 }
 fn unicode_names_and_empty_creation_use_exclusive_open(route: Route) {
     let program = hir(r#"import "std:fs" as fs;
@@ -854,18 +855,18 @@ fn unicode_names_and_empty_creation_use_exclusive_open(route: Route) {
         let Some((dir, exe)) = route.build(&text, opt, &[]) else {
             return;
         };
-        let root = dir.join("root");
+        let root = dir.path().join("root");
         fs::create_dir(&root).unwrap();
         let out = connected(&dir, &exe, &root);
         assert_eq!(out.status.code(), Some(1));
         assert_eq!(out.stdout, b"0\n");
         assert!(String::from_utf8_lossy(&out.stderr).contains("phase=open code=already-exists"));
         assert_eq!(fs::read(root.join("日本語-é.txt")).unwrap(), b"");
-        fs::remove_dir_all(dir).unwrap();
+        dir.close().unwrap();
     }
 }
 
-fn native_build(bytes: &[u8], object: bool) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+fn native_build(bytes: &[u8], object: bool) -> Option<(TempDir, std::path::PathBuf)> {
     if !cfg!(all(
         target_arch = "x86_64",
         any(windows, target_os = "linux")
@@ -883,16 +884,12 @@ fn native_build(bytes: &[u8], object: bool) -> Option<(std::path::PathBuf, std::
         eprintln!("Native file comparison skipped; set CERUNE_TEST_ASM_CLANG");
         return None;
     }
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "cerune-native-files-os-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(if object { "program.o" } else { "program.s" });
+    let dir = directory("native-files-os");
+    let path = dir
+        .path()
+        .join(if object { "program.o" } else { "program.s" });
     fs::write(&path, bytes).unwrap();
-    let exe = dir.join(if cfg!(windows) {
+    let exe = dir.path().join(if cfg!(windows) {
         "program.exe"
     } else {
         "program"
@@ -903,7 +900,7 @@ fn native_build(bytes: &[u8], object: bool) -> Option<(std::path::PathBuf, std::
             .arg(&path)
             .arg("-o")
             .arg(&exe),
-        &dir,
+        dir.path(),
         "native-files-link",
         Duration::from_secs(60),
     )
@@ -928,7 +925,7 @@ fn binary_elf_and_array_budget_match_the_executors(route: Route) {
     let Some((dir, exe)) = route.build(&emitted, "-O2", &[]) else {
         return;
     };
-    let root = dir.join("root");
+    let root = dir.path().join("root");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("input.o"), &object).unwrap();
     let out = connected(&dir, &exe, &root);
@@ -941,17 +938,17 @@ fn binary_elf_and_array_budget_match_the_executors(route: Route) {
     assert_eq!(fs::read(root.join("copy.o")).unwrap(), object);
     compare(&p, &connected(&dir, &exe, &root), &root);
     assert_eq!(fs::read(root.join("copy.o")).unwrap(), object);
-    fs::remove_dir_all(dir).unwrap();
+    dir.close().unwrap();
 
     let mut budget =
         hir(r#"import "std:fs::bytes" as fs; print(7); print(fs::read_bytes("missing",4));"#);
     budget.array_heap_limit = 31;
     let emitted = route.emit(&budget, Default::default());
     let (dir, exe) = route.build(&emitted, "-O2", &[]).unwrap();
-    let out = connected(&dir, &exe, &dir);
-    compare(&budget, &out, &dir);
+    let out = connected(&dir, &exe, dir.path());
+    compare(&budget, &out, dir.path());
     assert!(String::from_utf8_lossy(&out.stderr).contains("phase=reserve code=budget-exceeded"));
-    fs::remove_dir_all(dir).unwrap();
+    dir.close().unwrap();
 }
 mod native_asm_tests {
     cases!(super::Route::Native(false));

@@ -219,6 +219,7 @@ The development compiler uses the first matching row from the top. A `const fn` 
 
 | Feature | IR | VM |
 | --- | --- | --- |
+| Call a [named function](../../examples/symbol_order.ceru) or an [anonymous function](../../examples/thresholds.ceru) with `invoke` | 70 | 63 |
 | [A `const fn` uses an enum, including one in an array or record](../design/owned-routes.en.md#count-the-missing-bytes-in-a-packet) | 69 | 62 |
 | [A `const fn` uses a record declared with `type` in a parameter, result or expression](../design/owned-routes.en.md#reload-a-packet-of-temperature-readings) | 68 | 61 |
 | [A `const fn` uses a string or a fixed array of strings in a parameter, result or expression](../design/owned-routes.en.md#reload-an-array-of-packet-labels) | 67 | 60 |
@@ -236,6 +237,28 @@ The development compiler uses the first matching row from the top. A `const fn` 
 | Bundled modules totaling over 32 KiB | 51 | 45 |
 | Only the IR 35 JSON exceeds 1 MiB and fits in 2 MiB, as in the [packet reader](../design/owned-routes.en.md#decode-a-selected-range-of-bytes) | 55 | 30 (1 MiB limit) |
 
+In IR 70 and VM 63, the development compiler can save 1 to 16 targets for each function type used with `invoke`. Functions can return a value or `void`. The parameter types in order and the return type determine the function type. A function can take zero arguments or a mix of argument types.
+
+This example passes the named function `fn by_name` to `sort::stable_indices_by` to sort by name. Both `run-image` commands print the two `"add"` entries in their original order, line 7 followed by line 12.
+
+```sh
+cerune build ir examples/symbol_order.ceru --include-sources -o symbol_order.ir.json
+cerune run-image ir symbol_order.ir.json
+cerune build vm examples/symbol_order.ceru --include-sources -o symbol_order.vm.json
+cerune run-image vm symbol_order.vm.json
+```
+
+To capture numbers, booleans or strings in an anonymous function, list each variable by name and type in `[]`. Each function definition counts as one target even when it captures different values. Replace every occurrence of `symbol_order` in the commands above with `thresholds` or `visit_lines` to try these examples.
+
+- In the [readings example](../../examples/thresholds.ceru), `above(18)` and `above(22)` use the same anonymous function with different thresholds. The program prints the number of readings above each threshold, `4` followed by `2`.
+- In the [line printing example](../../examples/visit_lines.ceru), `fn(i64, string) -> void` has two targets. `plain` prints each line as text. `numbered` includes the captured file name and the line number, printing `("ops.txt", 2, "")` for the blank line.
+
+The development compiler saves programs that use `attempt` from `std:runtime` with binary integer operations, unary negation (`-n`) and boolean expressions in IR 71 and VM 64. The [four examples](../design/owned-routes.en.md#recover-from-division-by-zero-and-continue) also cover function calls, conditions and loops.
+
+Replace every `symbol_order` in the commands above with `runtime_capture` to try the [division example](../../examples/runtime_capture.ceru). Both formats print `4`, `division-by-zero` and `continued`, each on its own line. Run `cerune inspect-image vm runtime_capture.vm.json` to see `64` in the `format_version` row.
+
+In the [integer conversion example](../../examples/runtime_conversion.ceru), `convert<u8>(value)` accepts `0` and `255` and reports `-1` and `256` as out of range. For array operations and checked floating-point conversions inside `attempt`, use `cerune run` from source.
+
 Save the packet example with `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json`. Run `cerune inspect-image vm packet.vm.json` and look for `58` in the `format_version` row.
 
 Each `constant_evaluation` row gives the constant ID followed by the instruction count for its initializer, separated by tabs. For ID `2`, run `cerune emit-ir examples/packet_sizes.ceru` on the same source and compare the count with `evaluation steps=` under `const %TABLE@2`. With `--json`, look for `id` and `evaluation_steps` in the `constant_evaluations` array. Both IR and VM reports list only constants with recorded counts, in declaration order. When there are none, the report omits these rows and the JSON field.
@@ -246,7 +269,7 @@ When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds t
 
 Generated helpers can trigger IR 60 and VM 53 even for small sources. For example, a program using operations supported by IR 43 and VM 37 switches at 2,049 functions. See [function and ID limits](../design/owned-routes.en.md#when-function-counts-or-ids-grow).
 
-IR 47–54, 56–69 and VM 41–62 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a development compiler that reads the selected format for replay.
+IR 47–54, 56–71 and VM 41–64 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a development compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
@@ -254,7 +277,7 @@ To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved
 
 To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
 
-Development formats IR 48, 51–54, 56–57, 59–69 and VM 42, 45–50, 52–62 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
+Development formats IR 48, 51–54, 56–57, 59–71 and VM 42, 45–50, 52–64 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
 
 ## Run source from standard input
 

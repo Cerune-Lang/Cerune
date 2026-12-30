@@ -2,8 +2,9 @@ use super::*;
 
 fn execute(hir: &ir::Program, name: &str, cap_memory: bool) -> Option<std::process::Output> {
     let (node, wabt) = tools()?;
-    let dir = directory(name);
-    let wasm = build(hir, &dir, &node, &wabt);
+    let temp = test_dir::directory(&format!("wat-{name}"));
+    let dir = temp.path();
+    let wasm = build(hir, dir, &node, &wabt);
     if cap_memory {
         let path = dir.join("program.wat");
         let wat = fs::read_to_string(&path).unwrap();
@@ -11,7 +12,7 @@ fn execute(hir: &ir::Program, name: &str, cap_memory: bool) -> Option<std::proce
         fs::write(&path, wat.replace("(memory 1)", "(memory 1 1)")).unwrap();
         let result = run(
             Command::new(&node).arg(wabt).arg(path).arg("-o").arg(&wasm),
-            &dir,
+            dir,
             "capped-assemble",
         );
         assert!(
@@ -24,7 +25,7 @@ fn execute(hir: &ir::Program, name: &str, cap_memory: bool) -> Option<std::proce
         Command::new(node)
             .arg(root().join("tests/support/run_wasm.cjs"))
             .arg(wasm),
-        &dir,
+        dir,
         "execute",
     ))
 }

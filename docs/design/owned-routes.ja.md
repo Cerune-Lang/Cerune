@@ -26,7 +26,7 @@ Ceruneが完成成果物と実行契約を定義する経路はIR・VM・Native�
 | バックエンドの登録 | [#732](https://github.com/Cerune-Lang/Cerune/issues/732) の提案。追加した生成先、利用できる操作、必要なツールを一覧で確認 |
 | `build native` | 実装済み。明示target・Clangで実行ファイルと生成・リンク記録を構築 |
 | `release native` | 実装済み。成功済みbuildを直接runtime要求・SHA-256とともに配布ディレクトリへ保存 |
-| IR/VM の `build`、`inspect-image`（開発版）、`run-image` | 単一ファイルと登録アプリで、数値・真偽値・文字列・配列（最大8次元）・`type`・`enum` に対応。開発版は[タプル](#タプルを保存して実行する)も扱える。配布時に含めるソースと対応版は [#729](https://github.com/Cerune-Lang/Cerune/issues/729) で検討 |
+| IR/VM の `build`、`inspect-image`（開発版）、`run-image` | 単一ファイルと登録アプリで、数値・真偽値・文字列・配列（最大8次元）・`type`・`enum` に対応。開発版は[タプル](#タプルを保存して実行する)、[関数値の呼出し](#関数を値として渡して呼び出す)、[`attempt` によるゼロ除算からの回復](#ゼロ除算を受け取って処理を続ける)も扱える。配布時に含めるソースと対応版は [#729](https://github.com/Cerune-Lang/Cerune/issues/729) で検討 |
 
 ownedかどうかは外部ツールの有無ではなく、成立条件・成果物・互換性・失敗・実行をCeruneがどこまで管理するかで判断します。**owned・実装済み・この環境で利用可能・指定targetへbuild可能・ここで実行可能は別の状態です。** routeと成果物種別も分けます。
 
@@ -173,7 +173,9 @@ cerune inspect-image vm sum.vm.json --json
 | [定数関数の引数](#選んだ整数を定数関数に渡す) | 定数の初期式で、列挙値に対する `match` が選んだ `i64` を `const fn` に渡せる |
 | [文字列を扱う定数関数](#パケット名の配列を読み戻す) | `string` や `[string; 2]` を引数や戻り値に使える。関数内では `concat` で文字列をつなぎ、`byte_len` でバイト数を求められる |
 | [レコードを扱う定数関数](#気温を記録したパケットを読み戻す) | `type` で宣言したレコードを受け取り、フィールドを読んで、新しいレコードを返せる |
-| 未対応の例 | 列挙値の二次元配列 `[[string; 1]; 1]` に `concat` の結果を入れる例。[#733](https://github.com/Cerune-Lang/Cerune/issues/733) の通信・DB・外部 C 関数、[#734](https://github.com/Cerune-Lang/Cerune/issues/734) の関数値による呼出し先の選択と `attempt` |
+| [関数値の呼出し](#関数を値として渡して呼び出す) | `invoke` で呼ぶ関数型ごとに候補は 1〜16 個。名前付き関数と無名関数の両方で、値を返す呼出しと `void` に対応。無名関数は数値・真偽値・文字列を取り込める。引数と戻り値には数値・真偽値・文字列・タプル・レコード・列挙値を使える |
+| [`attempt` で計算結果を受け取る](#ゼロ除算を受け取って処理を続ける) | 開発版では整数の二項演算、単項の負号、真偽値の式を使える。関数内の条件分岐やループで計算が失敗したときも、呼出し側で理由と式の位置を調べられる |
+| 未対応の例 | 列挙値の二次元配列 `[[string; 1]; 1]` に `concat` の結果を入れる例。[#733](https://github.com/Cerune-Lang/Cerune/issues/733) の通信・DB・外部 C 関数 |
 | 標準モジュール | [`std:option` の例](../../experiments/images/optional_byte.ceru)で型の宣言と利用箇所をたどれる。保存できる範囲は読み込んだ全関数の命令で決まる |
 
 ### 保存したプログラムで複合値を比較する
@@ -337,7 +339,7 @@ cerune run-image vm lines.vm.json --diagnostic-format runtime-v1
 | 36–42 | 31–36 | 1,024 |
 | 43–46, 49, 58 | 37–40, 43, 51 | 2,048 |
 | 47–48, 50–54, 56–57, 59 | 41–42, 44–50, 52 | 4,096 |
-| 60–69 | 53–62 | 8,192 |
+| 60–71 | 53–64 | 8,192 |
 
 [読込み試験](../../src/ir/image/tests/input.rs)は同梱モジュールの版・本文、読取り命令の位置、上限を渡す引数と戻り値を検査します。[実行試験](../../tests/main_entry/image_pipe.rs)は空行、EOF、CRLF、NUL、不正な UTF-8、上限超過で、出力・停止位置・消費バイト数・記録をソース実行と照合します。
 
@@ -844,8 +846,10 @@ v0.12.0 で書き出せるのは IR 26・VM 21 までです。IR 27・VM 22 以�
 | [`const fn` を宣言するプログラム](#関数で計算した表を読み戻す)（開発版） | 65 | 58 |
 | [定数の初期式で `match` が選んだ整数を `const fn` に渡す](#選んだ整数を定数関数に渡す)（開発版） | 66 | 59 |
 | [`const fn` の引数、戻り値または関数内の式で文字列やその固定長配列を使う](#パケット名の配列を読み戻す)（開発版） | 67 | 60 |
-| [`const fn` が列挙値を扱う場合（レコードや配列に含む場合も該当）](#届いたバイト数から残りを求める)（開発版） | 69 | 62 |
 | [`type` で宣言したレコードを `const fn` の引数、戻り値または関数内の式に使う](#気温を記録したパケットを読み戻す)（開発版） | 68 | 61 |
+| [`const fn` が列挙値を扱う場合（レコードや配列に含む場合も該当）](#届いたバイト数から残りを求める)（開発版） | 69 | 62 |
+| [`invoke` で関数を呼ぶ](#関数を値として渡して呼び出す)（開発版） | 70 | 63 |
+| [`attempt` で整数や真偽値の計算結果を受け取る](#ゼロ除算を受け取って処理を続ける)（開発版） | 71 | 64 |
 
 複数の行に当てはまる場合は、一番下の該当行を使います。同じ `for` でも、更新式が `i = i + 1` なら IR 10・VM 5、`i = i - 1` なら IR 11・VM 6 が必要です。読み込む側にもその形式への対応が必要です。 形式は各ファイルに残る内容で決まります。たとえば、使われないフィールドの既定値だけがレコード配列を含む場合、IR は式を残すため 26、VM は既定値の宣言位置だけを残すため 18 です。
 
@@ -918,8 +922,8 @@ cerune run-image vm rows.vm.json --trace rows.vm.jsonl
 
 | 何を数えるか | UTF-8 の上限 | 読み込むときの検査 |
 | --- | ---: | --- |
-| 入口、相対パスの参照先、パッケージの本文 | IR 42〜45・58 と VM 36〜39・51 で合計32 KiB、IR 46・49・50 と VM 40・43・44 で合計64 KiB、IR 47〜48・51〜54・56〜57・59〜69 と VM 41〜42・45〜50・52〜62 で合計192 KiB | ファイル番号、相対名、式の開始位置と終了位置 |
-| 同梱の標準モジュールの本文 | 1 件 32 KiB。合計は IR 42〜50・58 と VM 36〜44・51 で 32 KiB、IR 51〜54・56〜57・59〜69 と VM 45〜50・52〜62 で 64 KiB | 識別名、版、本文をコンパイラに同梱したものと照合 |
+| 入口、相対パスの参照先、パッケージの本文 | IR 42〜45・58 と VM 36〜39・51 で合計32 KiB、IR 46・49・50 と VM 40・43・44 で合計64 KiB、IR 47〜48・51〜54・56〜57・59〜71 と VM 41〜42・45〜50・52〜64 で合計192 KiB | ファイル番号、相対名、式の開始位置と終了位置 |
+| 同梱の標準モジュールの本文 | 1 件 32 KiB。合計は IR 42〜50・58 と VM 36〜44・51 で 32 KiB、IR 51〜54・56〜57・59〜71 と VM 45〜50・52〜64 で 64 KiB | 識別名、版、本文をコンパイラに同梱したものと照合 |
 
 同じモジュールを複数の名前で使っても、ソースの一覧に載る本文は1件です。IR 42 の `node_fields` は `id,file,start,end,op;read=id,name,ty` です。変数の読取りを `{"read":[0,"sea","i64"]}` のように書き、番号、名前、型を宣言と照合します。VM 36 の命令の並びは VM 35 と同じです。
 
@@ -1007,7 +1011,7 @@ IR 49 と VM 43 は、IR 46 と VM 40 の命令、ソースの容量、関数数
 
 IR は変数の番号（BindingId）が 16,384～32,767 でも 50 を選びます。VM は関数ごとに変数を格納するので、この場合も 40 または 43 に収まることがあります。[保存・読込み試験](../../src/ir/image/tests/project_ids.rs)では関数と番号の上限前後を照合し、小さい番号しか使わないプログラムの版だけを 50・44 に書き換えたときに読込みが止まることも確かめます。
 
-IR 46〜54・56〜57・59〜69 は変数を読む式を `{"read":3}` のように記録します。番号 3 の宣言から名前と型を復元し、式が型に合うことを検査します。命令ごとのノード番号、ファイル番号、開始・終了位置はそのまま残ります。[読込み試験](../../src/ir/image/tests/sources.rs)では未宣言の番号、異なる版の記法、復元する変数名の合計が2 MiBを超える入力を検出します。VM 40〜62 の命令の並びは VM 39 と同じです。
+IR 46〜54・56〜57・59〜71 は変数を読む式を `{"read":3}` のように記録します。番号 3 の宣言から名前と型を復元し、式が型に合うことを検査します。命令ごとのノード番号、ファイル番号、開始・終了位置はそのまま残ります。[読込み試験](../../src/ir/image/tests/sources.rs)では未宣言の番号、異なる版の記法、復元する変数名の合計が2 MiBを超える入力を検出します。VM 40〜63 の命令の並びは VM 39 と同じです。VM 64 は `attempt` のためにコンパイラが加えた分岐を `capture_check` として記録します。
 
 [Luve](https://github.com/Cerune-Lang/Luve/tree/4858a6791583f1689fdff4943eb6ddfe12db34fd) の3本はそれぞれ利用者のファイル7件と標準モジュール7件（12,889バイト）を使います。Windows で `project build` に `--include-sources` を指定したときのバイト数です。
 
@@ -1157,6 +1161,88 @@ cerune run-image vm packet_record.vm.json
 
 読み込み時に `next_packet(FIRST, 21)` を再計算し、番号 `8`、名前 `"東京\0気温"`、気温 `[20, 21]` を `SECOND` の各フィールドと照合します。実行時にも同じ関数を呼んで `current` を更新します。[出力の 2 行目](constants.ja.md#直近-2-回の気温をパケットに入れる)の `true` は、`current` と `SECOND` が一致したことを示します。
 
+### 関数を値として渡して呼び出す
+
+`fn first_line` は関数を値として渡す書き方です。`invoke(fn first_line)` でその関数を呼び出します。例えば次のプログラムでは、`first_line` が返した整数と文字列 `"add"` を `entry` に渡し、`(7, "add")` を表示します。
+
+```cerune
+fn first_line() -> i64 { return 7; }
+fn entry(line: i64, name: string) -> (i64, string) { return (line, name); }
+print(invoke(fn entry, invoke(fn first_line), "add"));
+```
+
+開発版の [シンボル表の例](../../examples/symbol_order.ceru)では、`sort::stable_indices_by(borrow symbols, fn by_name)` が名前順に並べた添字を返します。`by_name` は 2 件の `Symbol` の名前を UTF-8 のバイト列として比べ、左の名前が右の名前より前に来るときに `true` を返します。リポジトリの先頭で次のコマンドを実行してください。
+
+```sh
+cerune build ir examples/symbol_order.ceru --include-sources -o symbols.ir.json
+cerune build vm examples/symbol_order.ceru --include-sources -o symbols.vm.json
+cerune run-image ir symbols.ir.json
+cerune run-image vm symbols.vm.json
+```
+
+どちらも最初の 2 行に `(1, "add", 7)`、`(4, "add", 12)` と表示します。同名の項目は元の添字 1、4 の順です。最後の行に `symbols[0]` を表示すると、先頭には 3 行目の `size` が残っています。
+
+開発版では一つの関数型につき 1〜16 個の呼出し先を保存できます。この例で `fn(Symbol, Symbol) -> bool` の値として渡すのは `by_name` だけです。IR 70・VM 63 は、候補の名前と、引数を渡す補助関数 `$invoke_0` を保存します。呼出し深さは `by_name` に入るときに 1 増えます。
+
+比較する 2 件はどちらも `Symbol` です。順番を入れ替えても型は合いますが、名前の並びは逆になります。そこで読込み時に、補助関数が指定の関数を呼び、引数を受け取った順に渡すことを検査します。[読込みと実行の試験](../../src/ir/image/tests/named_dispatch.rs)では、呼出し先や引数の順番を書き換えると実行前に止まることを確認します。
+
+#### 同じ関数に異なるしきい値を持たせる
+
+[測定値の例](../../examples/thresholds.ceru)では、`above(18)` と `above(22)` が同じ無名関数から二つの関数値を作ります。関数の本体は一つなので、どちらも同じ `invoke` で呼び出せます。
+
+```sh
+cerune build ir examples/thresholds.ceru --include-sources -o thresholds.ir.json
+cerune run-image ir thresholds.ir.json
+cerune build vm examples/thresholds.ceru --include-sources -o thresholds.vm.json
+cerune run-image vm thresholds.vm.json
+```
+
+どちらも実行時にしきい値を取り込み、18 を超える件数 `4`、22 を超える件数 `2` を順に表示します。`count` が呼出しの 1 段目、無名関数が 2 段目です。上限を 1 にすると、最初の件数を表示する前に 10 行目の `invoke` で止まります。
+
+`limit` と測定値はどちらも `i64` です。読み込むときは、取り込んだ値を宣言順に取り出し、その後ろに呼出し時の引数を並べるところまで確かめます。[標準ライブラリで検索する例](../../examples/first_alert.ceru)では、取り込みの宣言はアプリにあり、`invoke` は標準モジュールにあります。[両形式の試験](../../src/ir/image/tests/captured_dispatch.rs)では、宣言位置や値の順序、文字列の解放処理を変えたデータが実行前に検出されることも確認します。
+
+#### 実行中に呼ぶ関数を選ぶ
+
+[偶数と正の数を数える例](../../examples/count_matching.ceru)は、同じ配列を 2 回調べます。1 回目は `even` で偶数を 4 個、2 回目は `positive` で正の数を 2 個見つけます。保存したプログラムでも `choose` を実行してから、選んだ関数だけを各要素に適用します。
+
+開発版のコンパイラは、同じ関数型の候補を名前順に並べ、先頭から 0、1、… と番号を付けます。一つの無名関数に異なる値を取り込んでも候補は 1 個です。読み込むときは、[番号と呼出し先の対応](../../src/ir/image/tests/multiple_dispatch.rs)に加え、選んだ関数が終わった後に次の候補に進まず元の処理へ戻ることを確かめます。
+
+[行を表示する例](../../examples/visit_lines.ceru)では、`visit` に `fn(i64, string) -> void` を渡します。最初は各行をそのまま表示し、次はファイル名と行番号を添えます。空行にも 2 番が付きます。[出力と停止の試験](../../src/ir/image/tests/void_dispatch.rs)は、引数の評価順、停止までの出力、呼出し後に文字列を解放する順番を扱います。
+
+VM の保存時は、入口や関数ごとに、引数・局所変数・計算途中の値の置き場所を合わせて 256 個まで使えます。[16 個の無名関数で同じ文字列を取り込む試験](../../src/ir/image/tests/multiple_slots.rs)では、すべてを入口で作ると 321 個が必要です。各関数内で作ると入口は 49 個に収まり、IR と VM の両方で `id-0` から `id-15` までを再現できます。個数は現在の生成結果です。
+
+### ゼロ除算を受け取って処理を続ける
+
+[除算の例](../../examples/runtime_capture.ceru)では、`rt::attempt::<i64>(divide(8, 0))` が `Err` に停止理由と `divide` 内の式 `n / d` の位置を入れて返します。`match` で理由を表示した後も処理を続けられます。同じ `divide(8, 0)` を直接呼ぶと、`n / d` で実行が止まります。
+
+開発版では、この節の 4 例を IR 71・VM 64 で保存できます。まず、除算とループの 2 例をリポジトリの先頭で試してみましょう。出力先には新しい名前を指定してください。
+
+```sh
+cerune build ir examples/runtime_capture.ceru --include-sources --call-depth-limit 1 -o capture.ir.json
+cerune run-image ir capture.ir.json
+cerune build vm examples/runtime_conditions.ceru --include-sources --call-depth-limit 3 -o conditions.vm.json
+cerune run-image vm conditions.vm.json --trace conditions.jsonl
+```
+
+最初の例は `8 / 2` の結果 `4`、`8 / 0` の停止理由 `division-by-zero`、`continued` を順に 1 行ずつ表示します。
+
+[条件とループの例](../../examples/runtime_conditions.ceru)の出力は、順に `0`、`8`、`4`、`2`、`8`、`4`、`division-by-zero`、`continued` です。`report(0, 2)` は条件の左辺だけで判定を終えます。最後の `report(8, 0)` は `continue` 後の更新式 `divide(i, d)` で `4` を表示してからゼロ除算の理由を返します。
+
+呼出し深さは `report`、`inspect`、`divide` の順に 1、2、3 です。`--call-depth-limit 2` で保存し直すと、`0` を表示した後、9 行目の `divide(n, d)` を呼ぶ位置で上限を超えます。このときは `attempt` の中でもプログラム全体が止まります。
+
+[実行記録](../../src/ir/image/tests/runtime_attempt.rs)には、ソースに書いた `if` の判定が終わると、その条件式の番号と位置が残ります。整数の二項演算（加減乗除、剰余、シフト）にコンパイラが加えた検査は分岐の記録から省きます。
+
+最初のコマンドの `examples/runtime_capture.ceru` を次のファイルに替えると、整数の桁あふれと真偽値の短絡評価を試せます。保存先と `run-image` には同じ新しいファイル名を指定します。
+
+- [整数演算の例](../../examples/runtime_arithmetic.ceru)では、`packet_size(3, 4)` が 12 バイトの本文に 8 バイトを足して `20` を返します。続く 2 件では、乗算、加算の順に `u64` の上限を超え、どちらも `integer-overflow` と表示します。`1u64 << 64` では `invalid-shift-count` と表示します。
+- [真偽値の例](../../examples/runtime_boolean.ceru)では、`false && positive(0)` と `true || positive(0)` の結果が左辺で決まり、`false` と `true` を表示します。次の `positive(0)` は `0` を表示してからゼロ除算を起こし、呼出し側が `division-by-zero` を表示します。最後の `positive(3)` では `3` と `true` を表示します。
+
+`n` が `i64` のとき、単項の負号を使う `rt::attempt::<i64>(-n)` も保存できます。[整数変換の例](../../examples/runtime_conversion.ceru)は `-1`、`0`、`255`、`256` の順に `u8` への変換を試します。最初と最後の値で `integer-conversion-out-of-range` を受け取り、処理を続けて `continued` を表示します。
+
+現在の開発版で `attempt` の中に[配列の操作](../../examples/runtime_index.ceru)や[検査付きの浮動小数点変換](../../examples/runtime_float.ceru)を含む場合は、`cerune run` でソースから実行してください。
+
+4 例とも `ir` と `vm` を入れ替えて試せます。読込みには [IR 71・VM 64 に対応する開発版](https://github.com/Cerune-Lang/Cerune/issues/734)を使ってください。たとえば、`invoke` を使うシンボル表の例は従来の IR 70・VM 63 のまま読み込めます。
+
 ### 固定長配列の中の動的な行をコピーする
 
 外側の2次元が固定長で、内側の行だけが動的な配列をコピーする例です。従来の形式で保存できます。
@@ -1226,13 +1312,13 @@ IR の `id` は BindingId です。引数の宣言範囲 `span` とキーワー�
 | 36–42 | 31–36 | 0–32,767 | 0–8,191 |
 | 43–46, 49, 58 | 37–40, 43, 51 | 0–65,535 | 0–16,383 |
 | 47–48, 50–54, 56–57, 59 | 41–42, 44–50, 52 | 0–131,071 | 0–32,767 |
-| 60–69 | 53–62 | 0–262,143 | 0–65,535 |
+| 60–71 | 53–64 | 0–262,143 | 0–65,535 |
 
 IR の BindingId はプログラム全体で数えます。VM は入口や関数ごとに、引数・ローカル変数・コンパイラが作る一時変数の置き場所を数えます。VM 18 までは各64個、VM 19 以降では各256個まで記録できます。
 
 [変数の検査](../../src/ir/image/tests/origins.rs)では、17個の関数に計65個の引数を持たせます。各関数の引数は最大4個なので、IR 24 と VM 1 で保存できます。1つの関数で65個目を使うと VM 19 が必要です。分岐の合流点では、どの経路から来ても値が入っている変数だけを読めます。
 
-JSON の上限は IR 47〜54・56〜69 と VM 41〜62 が8 MiB、IR 36〜46・55 と VM 31〜40 が2 MiB、IR 35・VM 30 が1 MiB、IR 34・VM 29 が512 KiBです。従来の JSON の上限は、通常16 KiB、動的配列で32 KiB、一次元配列全体の表示で64 KiB、多次元配列や型宣言で128 KiBです。IR 24・VM 19 では、[文字列配列をコピーする例](../../examples/ir_stages/owned_values.ceru)のように、保持や解放の処理で命令が増えた場合も128 KiBまで保存できます。読み手はファイルに記録された版の上限を検査します。
+JSON の上限は IR 47〜54・56〜71 と VM 41〜64 が8 MiB、IR 36〜46・55 と VM 31〜40 が2 MiB、IR 35・VM 30 が1 MiB、IR 34・VM 29 が512 KiBです。従来の JSON の上限は、通常16 KiB、動的配列で32 KiB、一次元配列全体の表示で64 KiB、多次元配列や型宣言で128 KiBです。IR 24・VM 19 では、[文字列配列をコピーする例](../../examples/ir_stages/owned_values.ceru)のように、保持や解放の処理で命令が増えた場合も128 KiBまで保存できます。読み手はファイルに記録された版の上限を検査します。
 
 [標本を集計する例](../../examples/sample_window.ceru)は、標準モジュールとコンパイラが作る補助関数を含めて57関数です。NodeId が1,023を超えるため、IR 34・VM 29 を使います。[容量の試験](../../src/ir/image/tests/large.rs)では、関数の上限を従来の64個から128個に、JSON を512 KiBに広げても、VM の入口と各関数で命令数が2,050以内、変数の置き場所が256個以内に収まることを検査します。
 
@@ -1332,7 +1418,7 @@ cerune run-image vm tests/fixtures/images/next.vm1.json --diagnostic-format runt
 
 | 対象 | 現在の検査 | 次に確かめること |
 | --- | --- | --- |
-| IR・VM | IR 形式 6〜69 と VM 形式 1〜62 で、CLI と Rust API からの出力、呼出し、停止位置を照合 | 固定長配列を二段以上重ねた場合のコピーと、配布時に含めるソースを検討する |
+| IR・VM | IR 形式 6〜71 と VM 形式 1〜64 で、CLI と Rust API からの出力、呼出し、停止位置を照合 | 固定長配列を二段以上重ねた場合のコピーと、配布時に含めるソースを検討する |
 | Native | `build` でリンクし、`release` で配布物の内容、必要なランタイム、出自を検査 | 入出力を追加したら、必要なライブラリとマニフェストを更新し、失敗時の出力と診断を比較 |
 | [Lean・K の検証実験](lean-k-verification.ja.md) | 分岐とループの例で、計算結果や停止位置を実行記録と照合 | 扱う命令を増やすたびに、正常な例と、誤った規則を検出できる例を追加 |
 

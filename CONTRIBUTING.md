@@ -90,6 +90,18 @@ cargo test --lib
 
 一部の統合テストには外部ツールや特定のOSが必要です。すべての環境を用意する必要はありません。手元で実行できなかった検証、スキップされた検証、その理由をPRに記載してください。
 
+### テストで使うディスク容量を抑える
+
+次のコマンドは今回のビルドだけ、[CI のテスト](.github/workflows/ci.yml)と同じく増分コンパイルを無効にし、[デバッグ情報](https://doc.rust-lang.org/cargo/reference/profiles.html#debug)をファイル名と行番号に絞ります。
+
+```sh
+cargo --config "profile.dev.debug='line-tables-only'" --config profile.dev.incremental=false test --locked --lib
+```
+
+Windows（MSVC）では行番号などを [`.pdb` ファイル](https://doc.rust-lang.org/rustc/codegen-options/index.html#split-debuginfo)に記録します。デバッガで変数や引数の値を調べるときは通常の `cargo test --lib` を使ってください。
+
+`cargo test --test standard_input` の引数テストは終了時に `target/cerune-arguments-*` を回収しますが、OS がテストプロセスを強制終了すると、`program.exe` や `program.wasm` がフォルダごと残ることがあります。
+
 ## 検証・技術実験
 
 言語本体の機能追加に加え、実行経路間の差分検証、意味論モデルとの比較、生成コードの観測、性能測定などの実験も歓迎します。新しい実験を `experiments/` 直下に追加したら、[日本語](experiments/README.md)と[英語](experiments/README.en.md)の一覧に目的を書き、実験のフォルダや手順、ソースへリンクしてください。`git add` の後に `node scripts/check-docs.cjs` で掲載を確認できます。

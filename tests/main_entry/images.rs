@@ -7,6 +7,8 @@ use std::{
 #[allow(dead_code)]
 #[path = "../support/constant_cases.rs"]
 mod constant_cases;
+#[path = "../support/generic_cases.rs"]
+mod generic_cases;
 use constant_cases::{PACKET_LABELS, PACKET_OFFSETS, PACKET_RECORD, PACKET_SIZES, PACKET_STATUS};
 
 fn cli(root: &Path, args: &[&str]) -> Output {
@@ -887,11 +889,32 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
         ),
     ];
     const SPLIT: &str = include_str!("../../examples/split_fields.ceru");
+    const SYMBOL_ORDER: &str = include_str!("../../examples/symbol_order.ceru");
+    const THRESHOLDS: &str = include_str!("../../examples/thresholds.ceru");
+    const VISIT: &str = include_str!("../../examples/visit_lines.ceru");
+    const MATCHING: &str = include_str!("../../examples/count_matching.ceru");
+    const LOOKUP: &str = include_str!("../../examples/lookup_binding.ceru");
+    let example_output = |example: &str| {
+        generic_cases::all()
+            .find_map(|&(source, output)| (source == example).then_some(output))
+            .unwrap()
+    };
+    // The predicate in thresholds and count_matching is the second call, inside count.
     // Splitting reaches the fifth call while checking UTF-8 positions.
+    // Sorting reaches the fourth inside the string comparison.
     for (src, ok, expected, depth) in cases
         .into_iter()
         .map(|(src, ok, expected)| (src, ok, expected, 3))
         .chain([
+            (SYMBOL_ORDER, false, "", 3),
+            (SYMBOL_ORDER, true, example_output(SYMBOL_ORDER), 4),
+            (THRESHOLDS, false, "", 1),
+            (THRESHOLDS, true, example_output(THRESHOLDS), 2),
+            (VISIT, false, "", 1),
+            (VISIT, true, example_output(VISIT), 2),
+            (MATCHING, false, "", 1),
+            (MATCHING, true, example_output(MATCHING), 2),
+            (LOOKUP, true, example_output(LOOKUP), 3),
             (SPLIT, false, "", 4),
             (SPLIT, true, "tags\n3\n4\n0\n1\n0\n", 5),
         ])
@@ -916,12 +939,10 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
         );
         assert_eq!(baseline.status.success(), ok, "{baseline:?}");
         assert_eq!(baseline.stdout, expected.as_bytes());
-        if src == SPLIT && !ok {
-            assert!(
-                baseline
-                    .stderr
-                    .starts_with(b"cerune: call-v1 reason=depth-limit limit=4 ")
-            );
+        let uses_dispatch = [SYMBOL_ORDER, THRESHOLDS, MATCHING, VISIT, LOOKUP].contains(&src);
+        if !ok && (src == SPLIT || uses_dispatch) {
+            let reason = format!("cerune: call-v1 reason=depth-limit limit={depth} ");
+            assert!(baseline.stderr.starts_with(reason.as_bytes()));
         }
         for route in ["ir", "vm"] {
             let built = cli(
@@ -999,11 +1020,17 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             }
             let api = if route == "ir" {
                 let loaded = cerune_lang::ir::image::load_ir(&original[..]).unwrap();
+                if uses_dispatch {
+                    assert_eq!(loaded.format_version(), 70);
+                }
                 assert_eq!(loaded.program(), &program);
                 assert_eq!(loaded.call_depth_limit(), limit);
                 cerune_lang::ir::image::save_ir_with_sources(&program, &sources, limit)
             } else {
                 let loaded = cerune_lang::ir::image::load_vm(&original[..]).unwrap();
+                if uses_dispatch {
+                    assert_eq!(loaded.format_version(), 63);
+                }
                 assert_eq!(loaded.call_depth_limit(), limit);
                 if [PACKET_LABELS.0, PACKET_RECORD.0, PACKET_STATUS.0].contains(&src) {
                     assert_eq!(loaded.constants(), program.constant_definitions.as_slice());
@@ -1399,6 +1426,38 @@ fn saved_decoding_charges_only_the_selected_bytes_and_releases_them() {
 
 fn compare_heap(src: &str, limit: &str, bytes: &str, ok: bool, expected: &str) {
     compare_saved_heap(src, limit, bytes, ok, expected, "1");
+}
+
+#[test]
+fn saved_position_if_visits_the_same_readings_as_a_direct_loop() {
+    let measurements = "
+        fn over(sample: i64) -> bool { print(sample); return sample > 18; }
+        readings: [i64; 5] = [17, 19, 23, 20, 26];";
+    let direct = r#"import "std:option" as opt;
+        fn first_over(borrow values: [i64]) -> opt::Option<i64> {
+            for (mut i: i64 = 0; i < array_len(values); i = i + 1) {
+                if over(values[i]) { return opt::Option::<i64>::Some { value: i }; }
+            }
+            return opt::Option::<i64>::None {};
+        }"#;
+    for src in [
+        format!("{direct}\n{measurements}\nprint(first_over(borrow readings));"),
+        format!(
+            r#"import "std:collections::search" as items;
+            {measurements}
+            print(items::position_if(borrow readings, fn over));"#
+        ),
+    ] {
+        // The two values before Some show exactly which calls to over ran, in order.
+        compare_saved_heap(
+            &src,
+            "--array-heap-limit",
+            "0",
+            true,
+            "17\n19\nSome{value: 1}\n",
+            "2",
+        );
+    }
 }
 
 #[test]

@@ -7,10 +7,10 @@ use std::{
     fs,
     path::PathBuf,
     process::{Command, Output, Stdio},
-    sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
 };
-pub(crate) fn build(text: &str) -> Option<(PathBuf, Command)> {
+use tempfile::TempDir;
+pub(crate) fn build(text: &str) -> Option<(TempDir, Command)> {
     let configured = std::env::var_os("CERUNE_TEST_NODE");
     let node = configured.clone().unwrap_or_else(|| "node".into());
     let wabt_config = std::env::var_os("CERUNE_TEST_WAT2WASM_JS");
@@ -32,10 +32,9 @@ pub(crate) fn build(text: &str) -> Option<(PathBuf, Command)> {
         eprintln!("WAT argument tests skipped; set CERUNE_TEST_WAT2WASM_JS to require WABT");
         return None;
     }
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = directory(&format!("wat-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
-    let source = dir.join("program.wat");
-    let binary = dir.join("program.wasm");
+    let dir = directory("arguments-wat");
+    let source = dir.path().join("program.wat");
+    let binary = dir.path().join("program.wasm");
     fs::write(&source, text).unwrap();
     let out = process::bounded_output(
         Command::new(&node)
@@ -43,7 +42,7 @@ pub(crate) fn build(text: &str) -> Option<(PathBuf, Command)> {
             .arg(&source)
             .arg("-o")
             .arg(&binary),
-        &dir,
+        dir.path(),
         "arguments-wat-build",
         Duration::from_secs(30),
     )
@@ -59,20 +58,20 @@ pub(crate) fn build(text: &str) -> Option<(PathBuf, Command)> {
         .arg(binary);
     Some((dir, cmd))
 }
-fn run(dir: &std::path::Path, cmd: &mut Command, config: Option<&str>, input: &[u8]) -> Output {
+fn run(dir: &TempDir, cmd: &mut Command, config: Option<&str>, input: &[u8]) -> Output {
     cmd.env_remove("CERUNE_TEST_WAT_ARGUMENTS");
     if let Some(config) = config {
-        let file = dir.join("arguments.json");
+        let file = dir.path().join("arguments.json");
         fs::write(&file, config).unwrap();
         cmd.env("CERUNE_TEST_WAT_ARGUMENTS_FILE", file);
     } else {
         cmd.env_remove("CERUNE_TEST_WAT_ARGUMENTS_FILE");
     }
-    let input_file = dir.join("input.bin");
+    let input_file = dir.path().join("input.bin");
     fs::write(&input_file, input).unwrap();
     process::bounded_output_with_stdin(
         cmd,
-        dir,
+        dir.path(),
         "arguments-wat-run",
         Duration::from_secs(30),
         Stdio::from(fs::File::open(input_file).unwrap()),
@@ -339,15 +338,15 @@ fn wat_arguments_and_stdin_keep_order_and_returned_allocation_failures_keep_orig
 }
 #[test]
 fn wat_cli_limits_are_explicit_and_do_not_capture_host_arguments() {
-    let dir = directory("wat-cli");
-    let file = dir.join("source.ceru");
+    let dir = directory("arguments-wat-cli");
+    let file = dir.path().join("source.ceru");
     fs::write(&file, "import \"std:env\" as env; print(env::arg_count());").unwrap();
     let out = process::bounded_output(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
             .arg("emit-wat")
             .arg(&file)
             .args(["--argument-count-limit", "2", "--argument-byte-limit", "3"]),
-        &dir,
+        dir.path(),
         "wat-cli",
         Duration::from_secs(30),
     )
@@ -367,7 +366,7 @@ fn wat_cli_limits_are_explicit_and_do_not_capture_host_arguments() {
                 .arg("emit-wat")
                 .arg(&file)
                 .args(flags),
-            &dir,
+            dir.path(),
             "wat-cli-invalid",
             Duration::from_secs(30),
         )
@@ -393,7 +392,7 @@ fn wat_test_host_freezes_input_and_rejects_unpaired_surrogates() {
     let Some((dir, cmd)) = build(&wat::emit_wat(&hir("print(1);")).unwrap()) else {
         return;
     };
-    let script = dir.join("host-check.cjs");
+    let script = dir.path().join("host-check.cjs");
     fs::write(&script, r#"
 const assert=require('node:assert/strict');
 const {createArguments}=require(process.argv[2]);
@@ -411,7 +410,7 @@ for(const value of ['\ud800','\udc00','SECRET\ud800']) {
         Command::new(cmd.get_program())
             .arg(script)
             .arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/wat_arguments.cjs")),
-        &dir,
+        dir.path(),
         "wat-argument-host",
         Duration::from_secs(30),
     )

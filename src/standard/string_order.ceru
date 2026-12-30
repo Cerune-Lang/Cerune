@@ -1,0 +1,19 @@
+// The first differing UTF-8 byte decides the order. If one string is a
+// prefix of the other, the shorter string comes first.
+pub fn compare(left: string, right: string) -> i64 {
+    left_len: i64 = byte_len(left);
+    right_len: i64 = byte_len(right);
+    for (mut i: i64 = 0; i < left_len && i < right_len; i = i + 1) {
+        a: u8 = left[i];
+        b: u8 = right[i];
+        if a < b { return -1; }
+        if a > b { return 1; }
+    }
+    if left_len < right_len { return -1; }
+    if left_len > right_len { return 1; }
+    return 0;
+}
+
+pub fn less(left: string, right: string) -> bool {
+    return compare(left, right) < 0;
+}

@@ -4,6 +4,21 @@ use super::*;
 use BinaryOp::*;
 use LogicalOp::{And, Or};
 
+// Image readers compare operations and operands using temporary node IDs.
+pub(in crate::ir) fn integer_checks(
+    op: BinaryOp,
+    a: &Parameter,
+    b: &Parameter,
+    span: Span,
+) -> Vec<(Expr, FailureCode)> {
+    let mut checks = Vec::new();
+    let Ok(()) = Lowerer::default().emit_integer_checks(op, a, b, span, |_, test, code| {
+        checks.push((test, code));
+        Ok::<_, std::convert::Infallible>(())
+    });
+    checks
+}
+
 impl Lowerer {
     pub(super) fn guard_integer_binary(
         &mut self,
@@ -14,11 +29,28 @@ impl Lowerer {
         capture: &Capture<'_>,
         body: &mut Vec<Statement>,
     ) -> Result<(), Diagnostic> {
+        self.emit_integer_checks(op, a, b, site.1, |lowerer, test, code| {
+            lowerer.return_if_failure(test, code, site, capture, body)
+        })
+    }
+
+    // Lowering assigns node IDs to each failure branch before it builds the
+    // next test. Emit one check at a time to preserve that order.
+    fn emit_integer_checks<E>(
+        &mut self,
+        op: BinaryOp,
+        a: &Parameter,
+        b: &Parameter,
+        span: Span,
+        mut emit: impl FnMut(&mut Self, Expr, FailureCode) -> Result<(), E>,
+    ) -> Result<(), E> {
         let Type::Integer(ty) = a.ty else {
-            unreachable!()
+            return Ok(());
         };
+        if b.ty != a.ty {
+            return Ok(());
+        }
         let (min, max) = (ty.minimum(), ty.maximum());
-        let span = site.1;
         let overflow = match op {
             Add if !ty.is_signed() => self.crosses_limit(a, Greater, max, Subtract, b, span),
             Subtract if !ty.is_signed() => {
@@ -75,18 +107,12 @@ impl Lowerer {
                 } else {
                     FailureCode::RemainderByZero
                 };
-                self.return_if_failure(zero, code, site, capture, body)?;
+                emit(self, zero, code)?;
                 if op == Divide && ty.is_signed() {
                     let lowest = self.equals_integer(a, min, span);
                     let minus_one = self.equals_integer(b, -1, span);
                     let overflow = self.combine_checks(And, lowest, minus_one, span);
-                    self.return_if_failure(
-                        overflow,
-                        FailureCode::DivisionOverflow,
-                        site,
-                        capture,
-                        body,
-                    )?;
+                    emit(self, overflow, FailureCode::DivisionOverflow)?;
                 }
                 return Ok(());
             }
@@ -99,13 +125,7 @@ impl Lowerer {
                 } else {
                     too_large
                 };
-                self.return_if_failure(
-                    invalid,
-                    FailureCode::InvalidShiftCount,
-                    site,
-                    capture,
-                    body,
-                )?;
+                emit(self, invalid, FailureCode::InvalidShiftCount)?;
                 if op == ShiftRight {
                     return Ok(());
                 }
@@ -118,10 +138,10 @@ impl Lowerer {
                     high
                 }
             }
-            BitAnd | BitOr | BitXor | Wrapping(_) => return Ok(()),
-            _ => unreachable!("comparison results are boolean"),
+            BitAnd | BitOr | BitXor | Wrapping(_) | Equal | NotEqual | Less | LessEqual
+            | Greater | GreaterEqual => return Ok(()),
         };
-        self.return_if_failure(overflow, FailureCode::IntegerOverflow, site, capture, body)
+        emit(self, overflow, FailureCode::IntegerOverflow)
     }
 
     // Build a comparison such as a > MAX - b using the already evaluated operands.

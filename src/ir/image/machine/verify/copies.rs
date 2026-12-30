@@ -146,6 +146,7 @@ pub(super) fn inspect(
         | Op::Continue(to)
         | Op::For(to)
         | Op::JumpIfFalse(to)
+        | Op::CaptureCheck(to)
         | Op::AndThen(to)
         | Op::OrElse(to)) = step.op
         else {

@@ -8,9 +8,13 @@ use cerune_lang::{
 use serde_json::{Value, json};
 use std::{fs, process::Command, time::Duration};
 
-fn run(dir: &std::path::Path, cmd: &mut Command, config: &Value) -> (std::process::Output, Value) {
-    let settings = dir.join("files.json");
-    let trace = dir.join("files-trace.json");
+fn run(
+    dir: &tempfile::TempDir,
+    cmd: &mut Command,
+    config: &Value,
+) -> (std::process::Output, Value) {
+    let settings = dir.path().join("files.json");
+    let trace = dir.path().join("files-trace.json");
     fs::write(&settings, serde_json::to_vec(config).unwrap()).unwrap();
     cmd.env("CERUNE_TEST_WAT_FILES_FILE", settings)
         .env("CERUNE_TEST_WAT_FILES_TRACE", &trace)
@@ -19,7 +23,7 @@ fn run(dir: &std::path::Path, cmd: &mut Command, config: &Value) -> (std::proces
             r#"{"retry_after_failure":true,"retry_after_success":true}"#,
         );
     let output =
-        process::bounded_output(cmd, dir, "wat-files-run", Duration::from_secs(30)).unwrap();
+        process::bounded_output(cmd, dir.path(), "wat-files-run", Duration::from_secs(30)).unwrap();
     let trace: Value = serde_json::from_slice(&fs::read(trace).unwrap()).unwrap();
     (output, trace)
 }
@@ -181,7 +185,8 @@ fn wat_partial_write_unknown_progress_only_counts_confirmed_bytes() {
             assert_eq!(trace["handles"], 0);
             assert_eq!(trace["contents"]["a.txt"], json!(saved));
         }
-        fs::remove_dir_all(dir).unwrap();
+        drop(cmd);
+        dir.close().unwrap();
     }
 }
 
@@ -210,7 +215,8 @@ fn wat_partial_write_and_restart() {
                 (output, serde_json::from_value(saved.clone()).unwrap())
             });
         }
-        fs::remove_dir_all(dir).unwrap();
+        drop(cmd);
+        dir.close().unwrap();
     }
 }
 #[test]
@@ -286,7 +292,8 @@ fn wat_count_report() {
         let saved = serde_json::from_value(trace["contents"]["count.saved"].clone()).unwrap();
         (out, saved)
     });
-    fs::remove_dir_all(dir).unwrap();
+    drop(cmd);
+    dir.close().unwrap();
 }
 
 #[test]
@@ -620,7 +627,7 @@ fn wat_argument_order_large_writes_and_required_imports_are_explicit() {
     let Some((dir, mut cmd)) = build(&generated(&p)) else {
         return;
     };
-    let path = dir.join("files.json");
+    let path = dir.path().join("files.json");
     fs::write(&path, b"{}").unwrap();
     cmd.env("CERUNE_TEST_WAT_FILES_FILE", path);
     for import in [
@@ -638,7 +645,7 @@ fn wat_argument_order_large_writes_and_required_imports_are_explicit() {
         );
         let actual = process::bounded_output(
             &mut cmd,
-            &dir,
+            dir.path(),
             "missing-file-import",
             Duration::from_secs(30),
         )
@@ -666,17 +673,17 @@ fn wat_files_compose_with_input_arguments_and_flush() {
     let Some((dir, mut cmd)) = build(&generated(&p)) else {
         return;
     };
-    let config = dir.join("files.json");
+    let config = dir.path().join("files.json");
     fs::write(&config, br#"{"inspect":["x"]}"#).unwrap();
-    let input = dir.join("stdin");
+    let input = dir.path().join("stdin");
     fs::write(&input, b"abc\n").unwrap();
-    let trace = dir.join("trace.json");
+    let trace = dir.path().join("trace.json");
     cmd.env("CERUNE_TEST_WAT_FILES_FILE", config)
         .env("CERUNE_TEST_WAT_FILES_TRACE", &trace)
         .env("CERUNE_TEST_WAT_ARGUMENTS", r#"{"values":["one"]}"#);
     let actual = process::bounded_output_with_stdin(
         &mut cmd,
-        &dir,
+        dir.path(),
         "combined-files",
         Duration::from_secs(30),
         std::process::Stdio::from(fs::File::open(input).unwrap()),

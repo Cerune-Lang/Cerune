@@ -219,6 +219,7 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 
 | プログラムで使うもの | IR | VM |
 | --- | --- | --- |
+| [名前付き関数](../../examples/symbol_order.ceru)や[無名関数](../../examples/thresholds.ceru)を `invoke` で呼び出す | 70 | 63 |
 | [`const fn` が列挙値を扱う場合（レコードや配列に含む場合も該当）](../design/owned-routes.ja.md#届いたバイト数から残りを求める) | 69 | 62 |
 | [`type` で宣言したレコードを `const fn` の引数、戻り値または関数内の式に使う](../design/owned-routes.ja.md#気温を記録したパケットを読み戻す) | 68 | 61 |
 | [`const fn` の引数、戻り値または関数内の式で文字列やその固定長配列を使う](../design/owned-routes.ja.md#パケット名の配列を読み戻す) | 67 | 60 |
@@ -236,6 +237,28 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 | 合計32 KiBを超える標準モジュール | 51 | 45 |
 | [パケットから名前を読む例](../design/owned-routes.ja.md#必要な区間だけを文字列にする)のように、IR 35 の JSON だけが 1 MiB を超え、2 MiB 以内に収まる場合 | 55 | 30（上限 1 MiB） |
 
+開発版の IR 70 と VM 63 では、`invoke` の呼び出し先を関数の型ごとに 1〜16 個保存できます。値を返す関数と `void` の関数が対象です。関数の型は、引数の型とその順序、戻り値の型で決まります。引数は 0 個でも、異なる型の組み合わせでもかまいません。
+
+次の例では、名前付き関数 `fn by_name` を `sort::stable_indices_by` に渡して名前順に並べます。どちらの `run-image` でも、同じ名前 `"add"` の行番号が 7、12 の順に表示されます。
+
+```sh
+cerune build ir examples/symbol_order.ceru --include-sources -o symbol_order.ir.json
+cerune run-image ir symbol_order.ir.json
+cerune build vm examples/symbol_order.ceru --include-sources -o symbol_order.vm.json
+cerune run-image vm symbol_order.vm.json
+```
+
+無名関数に数値・真偽値・文字列を取り込むには、`[]` に変数名と型を明記します。同じ関数の定義は、取り込む値が違っても 1 候補と数えます。上のコマンドの `symbol_order` をすべて `thresholds` または `visit_lines` に替えると、次の 2 例を試せます。
+
+- [測定値の例](../../examples/thresholds.ceru)では、`above(18)` と `above(22)` が同じ無名関数に異なるしきい値を取り込みます。各しきい値を超えた件数が `4`、`2` の順に表示されます。
+- [行を表示する例](../../examples/visit_lines.ceru)では、`fn(i64, string) -> void` の候補が 2 つあります。`plain` は各行の本文を表示します。`numbered` は取り込んだファイル名と行番号を添え、空行も `("ops.txt", 2, "")` と表示します。
+
+開発版では、`std:runtime` の `attempt` で整数の二項演算、単項の負号（`-n`）、真偽値の式を評価するプログラムを IR 71・VM 64 で保存できます。[4 つの保存例](../design/owned-routes.ja.md#ゼロ除算を受け取って処理を続ける)では、関数呼出し、条件分岐、ループも使います。
+
+上のコマンドの `symbol_order` をすべて `runtime_capture` に替えて、[除算の例](../../examples/runtime_capture.ceru)を実行してみましょう。どちらの形式でも `4`、`division-by-zero`、`continued` を 1 行ずつ表示します。`cerune inspect-image vm runtime_capture.vm.json` で確認すると、`format_version` は `64` です。
+
+[整数変換の例](../../examples/runtime_conversion.ceru)では `convert<u8>(value)` が `0` と `255` を受け取り、`-1` と `256` で範囲外を返します。`attempt` 内で配列操作や検査付きの浮動小数点変換を使う場合は、`cerune run` でソースから実行してください。
+
 `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json` で送信長の例を保存します。`cerune inspect-image vm packet.vm.json` を実行すると、`format_version` の行に `58` と表示されます。
 
 `constant_evaluation` の行には、定数の ID、初期値の計算に使った命令数の順にタブで区切って表示します。たとえば ID が `2` なら、同じソースに `cerune emit-ir examples/packet_sizes.ceru` を使い、`const %TABLE@2` の下の `evaluation steps=` と照合できます。`--json` では `constant_evaluations` 配列の `id` と `evaluation_steps` が対応します。IR と VM のどちらも、命令数を記録した定数だけを宣言順に並べます。該当する定数が 0 件のときは、この行と JSON 項目を省きます。
@@ -246,7 +269,7 @@ IR 46・VM 40 で保存を試みたとき、関数の総数や番号が上限を
 
 短いソースでも、補助関数が増えると IR 60・VM 53 を使うことがあります。例えば IR 43・VM 37 に収まる操作でも、関数が2,049個になると切り替わります。[関数の数と番号の上限](../design/owned-routes.ja.md#関数や番号が増えた場合)を参照してください。
 
-IR 47〜54・56〜69 と VM 41〜62 の JSON は最大 8 MiB です。上限を超えた経路だけ、IR 60 なら IR 61、VM 53 なら VM 54 で保存を試みます。どちらも[項目名を一度だけ書いて容量を節約します](../design/owned-routes.ja.md#ir-60-または-vm-53-で-8-mib-を超える場合)。それでも上限を超えると、`image too large` と表示してビルドを止めます。再実行にはその形式に対応する開発版を使います。
+IR 47〜54・56〜71 と VM 41〜64 の JSON は最大 8 MiB です。上限を超えた経路だけ、IR 60 なら IR 61、VM 53 なら VM 54 で保存を試みます。どちらも[項目名を一度だけ書いて容量を節約します](../design/owned-routes.ja.md#ir-60-または-vm-53-で-8-mib-を超える場合)。それでも上限を超えると、`image too large` と表示してビルドを止めます。再実行にはその形式に対応する開発版を使います。
 
 ファイル単体が大きすぎる場合、`source too large` の後に、最初に上限を超えたファイルの番号、名前、実際のバイト数と上限が表示されます。合計が大きすぎる場合は、対象の種類と合計も表示されます。例えば `bundled modules total 65537 bytes (limit 65536)` は、標準モジュールの合計が上限を 1 バイト超えたことを示します。
 
@@ -254,7 +277,7 @@ IR 47〜54・56〜69 と VM 41〜62 の JSON は最大 8 MiB です。上限を�
 
 [子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。
 
-開発版の IR 48・51〜54・56〜57・59〜69 と VM 42・45〜50・52〜62 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
+開発版の IR 48・51〜54・56〜57・59〜71 と VM 42・45〜50・52〜64 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
 
 ## 標準入力からソースを実行する
 

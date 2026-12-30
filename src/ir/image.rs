@@ -1,5 +1,6 @@
 //! Versioned images for programs with scalars, arrays and records.
 //! Load checks references, types, limits and source offsets before returning code.
+mod attempt;
 mod branches;
 mod constants;
 mod display;
@@ -236,8 +237,13 @@ const IR_RECORD_FUNCTIONS: u16 = 68;
 const VM_RECORD_FUNCTIONS: u16 = 61;
 const IR_ENUM_FUNCTIONS: u16 = 69;
 const VM_ENUM_FUNCTIONS: u16 = 62;
-const MAX_IR_FORMAT: u16 = IR_ENUM_FUNCTIONS;
-const MAX_VM_FORMAT: u16 = VM_ENUM_FUNCTIONS;
+const IR_FUNCTION_DISPATCH: u16 = 70;
+const VM_FUNCTION_DISPATCH: u16 = 63;
+// Preserve the distinction between source conditions and recovery checks.
+const IR_STOP_CAPTURE: u16 = 71;
+const VM_STOP_CAPTURE: u16 = 64;
+const MAX_IR_FORMAT: u16 = IR_STOP_CAPTURE;
+const MAX_VM_FORMAT: u16 = VM_STOP_CAPTURE;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -308,6 +314,8 @@ enum Operation {
     RetainArray(Node<Value>),
     FreeArray(Node<Value>),
     If {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<attempt::Origin>,
         condition: Node<Value>,
         then_body: Vec<Node<Operation>>,
         else_body: Vec<Node<Operation>>,
@@ -673,7 +681,9 @@ fn operation_requirements(program: &Program) -> (u16, bool, bool) {
                 | super::LoweringKind::AggregateEquality
                 | super::LoweringKind::MatchBinding
                 | super::LoweringKind::MatchSelect
-                | super::LoweringKind::IfValue,
+                | super::LoweringKind::IfValue
+                | super::LoweringKind::FunctionDispatch
+                | super::LoweringKind::StopCapture,
             ) => 12,
             Some(_) => 13,
             None => 6,
@@ -1278,8 +1288,9 @@ fn encode_statement(
             condition,
             then_body,
             else_body,
-            ..
+            branch,
         } => Operation::If {
+            origin: attempt::Origin::encode(*branch)?,
             condition: encode_value(condition)?,
             then_body: encode_body(layout, then_body)?,
             else_body: encode_body(layout, else_body)?,
@@ -1475,8 +1486,13 @@ struct Decoder<'a> {
     source: &'a SourceFile,
     sources: &'a SourceMap,
     default_scope: Option<Span>,
-    // Only compiler temporaries consumed by a field default can originate
-    // outside their enclosing function's file.
+    capture_record: Option<usize>,
+    stop: Option<usize>,
+    protected_return: bool,
+    capture_value: Option<NodeId>,
+    checking_failure: bool,
+    capture_helpers: HashMap<u32, usize>,
+    // Temporaries consumed by a field default can originate in the declaring module.
     imported_temps: HashMap<BindingId, (Span, bool)>,
     ids: HashSet<NodeId>,
     process: Option<process::Types>,
@@ -1527,6 +1543,12 @@ impl<'a> Decoder<'a> {
             in_loop: false,
             binding_ids: HashSet::new(),
             default_scope: None,
+            capture_record: None,
+            stop: None,
+            protected_return: false,
+            capture_value: None,
+            checking_failure: false,
+            capture_helpers: HashMap::new(),
             imported_temps: HashMap::new(),
             process: None,
             tasks: None,
@@ -1535,6 +1557,18 @@ impl<'a> Decoder<'a> {
             remaining_read_names: MAX_READ_NAME_BYTES,
             remaining_constant_bytes: MAX_BYTES,
         }
+    }
+
+    // A generated dispatch and its copy helpers use the invoke site for
+    // the call and the captured parameter names for reads and releases.
+    // Once decoded, dispatch::check verifies the exact role of each span.
+    fn capture_source(&self, file: u32, start: u32, end: u32) -> Option<&'a SourceFile> {
+        let tag = self.records.get(self.capture_record?)?;
+        if !tag.capture_site(file, start, end) {
+            return None;
+        }
+        self.sources
+            .get(crate::source::SourceId::from_index(file as usize))
     }
 
     fn check<T>(&mut self, node: &Node<T>) -> Result<(NodeId, Span), &'static str> {
@@ -1546,7 +1580,10 @@ impl<'a> Decoder<'a> {
         if !self.ids.insert(id) {
             return Err("duplicate NodeId");
         }
-        let span = checked_span(self.source, node.file, node.start, node.end)?;
+        let source = self
+            .capture_source(node.file, node.start, node.end)
+            .unwrap_or(self.source);
+        let span = checked_span(source, node.file, node.start, node.end)?;
         if let Some(scope) = self.default_scope
             && (span.start() < scope.start() || span.end() > scope.end())
         {
@@ -1688,9 +1725,13 @@ impl<'a> Decoder<'a> {
         let guard = op == LogicalOp::And
             && left.span == span
             && records::tag_test(&left, self.records).is_some();
-        if span.start() > left.span.start()
-            || left.span.end() > right.span.start()
-            || (!guard && right.span.end() > span.end())
+        // A generated arithmetic guard tests the same operands repeatedly.
+        // attempt::check verifies its full expression against the guarded operation.
+        let repeated = self.checking_failure && span == left.span && span == right.span;
+        if !repeated
+            && (span.start() > left.span.start()
+                || left.span.end() > right.span.start()
+                || (!guard && right.span.end() > span.end()))
         {
             return Err("invalid short circuit operand positions");
         }
@@ -2264,7 +2305,11 @@ impl<'a> Decoder<'a> {
         node: Node<Operation>,
         result: Option<ValueType>,
     ) -> Result<Statement, &'static str> {
-        if node.file as usize != self.source.id().index() {
+        if node.file as usize != self.source.id().index()
+            && self
+                .capture_source(node.file, node.start, node.end)
+                .is_none()
+        {
             return self.imported_default_statement(node, result);
         }
         let (id, span) = self.check(&node)?;
@@ -2412,6 +2457,7 @@ impl<'a> Decoder<'a> {
                 value: self.typed_value(value, Scalar::F64)?,
             },
             Operation::If {
+                origin,
                 condition,
                 then_body,
                 else_body,
@@ -2419,16 +2465,37 @@ impl<'a> Decoder<'a> {
                 if self.format_version < 5 {
                     return Err("if requires format 5");
                 }
+                let branch = attempt::Origin::decode(origin, self.format_version)?;
+                self.checking_failure = branch == crate::ir::BranchOrigin::Check
+                    && else_body.is_empty()
+                    && matches!(
+                        then_body.as_slice(),
+                        [Node {
+                            op: Operation::Return(_),
+                            ..
+                        }]
+                    );
+                let condition = self.typed_value(condition, Scalar::Bool)?;
+                self.checking_failure = false;
                 StatementKind::If {
-                    branch: crate::ir::BranchOrigin::Condition,
-                    condition: self.typed_value(condition, Scalar::Bool)?,
+                    branch,
+                    condition,
                     then_body: self.branch(then_body, result)?,
                     else_body: self.branch(else_body, result)?,
                 }
             }
-            Operation::Return(expr) => StatementKind::Return {
-                value: Some(self.typed_value(expr, result.ok_or("return outside function")?)?),
-            },
+            Operation::Return(expr) => {
+                let ty = result.ok_or("return outside function")?;
+                if self.protected_return
+                    && let (Some(stop), ValueType::Record { record }) = (self.stop, ty)
+                    && attempt::result(self.records, record, stop)
+                {
+                    self.capture_value = Some(NodeId(expr.id as usize));
+                }
+                let value = self.typed_value(expr, ty)?;
+                self.capture_value = None;
+                StatementKind::Return { value: Some(value) }
+            }
             Operation::PrintI64(value) => StatementKind::Print {
                 value: self.typed_value(value, Scalar::I64)?,
             },
@@ -2902,6 +2969,19 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     }
     let has_records = image.format_version >= IR_GENERICS && !image.records.is_empty();
     let sizes = records::validate(&image.records, record_format || has_records)?;
+    records::check_closure_sources(
+        &image.records,
+        &sources,
+        image.format_version >= IR_FUNCTION_DISPATCH,
+        signatures.iter().zip(&bodies).map(|(f, (range, _))| {
+            (
+                f.name.as_str(),
+                range,
+                f.source_closure(),
+                f.parameter_names(),
+            )
+        }),
+    )?;
     let mut ids = HashSet::new();
     let (constant_definitions, remaining_constant_bytes) = constants::restore(
         image.constants,
@@ -2926,6 +3006,9 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         || (image.format_version >= IR_WIDE_BUNDLE && process::has_task_wrapper(&sources))
     {
         decoder.tasks = Some(process::TaskTypes::restore(&type_definitions, &sources)?);
+    }
+    if image.format_version == IR_STOP_CAPTURE {
+        decoder.stop = Some(attempt::check_types(&type_definitions, &sources)?);
     }
     decoder.remaining_constant_bytes = remaining_constant_bytes;
     decoder.records = &image.records;
@@ -2953,6 +3036,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         return Err("unused temporary from imported default");
     }
     let split_index = decoder.split_index;
+    let stop = decoder.stop;
     let pending_copies = decoder.pending_copies;
     let mut program = Program {
         string_heap_limit: image.string_heap_limit,
@@ -3013,7 +3097,10 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     for f in &mut program.function_definitions {
         f.generic_origin = origins.remove(&f.name);
     }
-    functions::check_helpers(&program, image.format_version)?;
+    functions::check_helpers(&program, image.format_version, &image.records)?;
+    if let Some(stop) = stop {
+        attempt::check(&program, &image.records, stop)?;
+    }
     if format == Some(IR_PROCESS_SESSIONS)
         || (image.format_version >= IR_EXPANDED_IDS && process::has_session_wrapper(&sources))
     {

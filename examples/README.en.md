@@ -145,6 +145,8 @@ With the development compiler, run `cargo run -- run examples/integer_format.cer
 
 [string_join.ceru](string_join.ceru) joins the station names in a slice to produce `品川・川崎`. It also shows how separators preserve empty fields.
 
+With the development compiler, run `cargo run -- run examples/symbol_order.ceru` to compare names with [`std:string::order`](../docs/reference/language.en.md#compare-strings-in-utf-8-byte-order) and sort their indices with [`std:collections::sort`](../docs/reference/language.en.md#sort-indices-while-keeping-the-input-in-place). The two `add` entries appear in source order, line 7 followed by line 12.
+
 [string_origins.ceru](string_origins.ceru) traces string operations through Cerune IR and annotated LLVM. String content is immutable; mutable bindings can be reassigned.
 
 ### Arrays and products: combining types
@@ -245,6 +247,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [line_sizes.ceru](line_sizes.ceru) | Find CRLF and return byte counts on each side with the development compiler |
 | [first_alert.ceru](first_alert.ceru) | Find the first reading above a threshold, counting from the start of the borrowed slice, with the development compiler |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights (development compiler) |
+| [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names (development compiler) |
 | [lookup_field.ceru](lookup_field.ceru) | Read warehouse numbers from a line and compare stock totals from binary search and a full scan (development compiler) |
 | [lookup_binding.ceru](lookup_binding.ceru) | Look up the most recent binding and return its index and slot with the development compiler |
 | [sample_window.ceru](sample_window.ceru) | Sum a borrowed window, find an item and replay a seeded sequence |
@@ -269,7 +272,8 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [product_arrays.ceru](product_arrays.ceru) | arrays of structs, nearest-point search, and array value copies |
 | [function_values.ceru](function_values.ceru) | passing and returning structs and nested fixed arrays as values |
 | [count_matching.ceru](count_matching.ceru) | Pass a predicate to count even and positive values in the same array |
-| [thresholds.ceru](thresholds.ceru) | Save two thresholds in closures and count readings above each |
+| [thresholds.ceru](thresholds.ceru) | Capture different thresholds with the same anonymous function and count readings above each |
+| [visit_lines.ceru](visit_lines.ceru) | Pass two functions to `visit` to print the same lines first as plain text and then with a file name and line number ([save and replay](../docs/reference/cli.en.md#run-a-saved-program)) |
 | [packet_counter.ceru](packet_counter.ceru) | Pass a high-bit u64 sequence, u8 flags, and immutable text in a product; run with the Cerune encoder |
 | [packet_fields.ceru](packet_fields.ceru) | Read a four-byte name length and distinguish a cut through a UTF-8 character from a truncated header |
 | [native_values.ceru](native_values.ceru) | Pass u64, integers, floats, strings, and structures through four mixed arguments; follow execution and machine code on Windows/Linux |
@@ -335,11 +339,13 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `generic_inference.ceru` | `空 → 3 → 3 → 255` |
 | `count_matching.ceru` | 4 even numbers and 2 positive numbers |
 | `thresholds.ceru` | 4 readings above 18 and 2 above 22 |
+| `visit_lines.ceru` | `add` → blank line → `load` → `("ops.txt", 1, "add")` → `("ops.txt", 2, "")` → `("ops.txt", 3, "load")` |
 | `generic_constraints.ceru` | `100 → 1 → 1.5 → 0.25` |
 | `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
+| `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `lookup_field.ceru` | `{warehouse: 10, rows: 3, net: 9} → ("invalid format", 5, 11) → {warehouse: 11, rows: 0, net: 0} → ("out of range", 19, 39) → {warehouse: 12, rows: 2, net: 0}` |
 | `lookup_binding.ceru` | `Some{value: (2, 30)} → Some{value: (0, 10)} → Some{value: (1, 30)} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |

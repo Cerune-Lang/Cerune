@@ -1,0 +1,36 @@
+// Return positions in the borrowed slice. Equal keys keep their input order.
+pub fn stable_indices_by<T>(borrow items: [T], less: fn(T, T) -> bool) -> [i64] {
+    count: = array_len(items);
+    mut order: = array_repeat::<i64>(0, count);
+    for (mut i: = 0; i < count; i = i + 1) {
+        order[i] = i;
+    }
+    if count > 1 {
+        // Only the left run needs temporary storage. Until it is exhausted,
+        // the write position stays strictly before the unread right run.
+        mut left_run: = array_repeat::<i64>(0, count - 1);
+        for (mut width: = 1; width < count; width = width * 2) {
+            for (mut start: = 0; start + width < count; start = start + 2 * width) {
+                mut right: = start + width;
+                mut end: = right + width;
+                if end > count {
+                    end = count;
+                }
+                for (mut i: = 0; i < width; i = i + 1) {
+                    left_run[i] = order[start + i];
+                }
+                mut left: = 0;
+                for (mut dest: = start; left < width; dest = dest + 1) {
+                    if right < end && invoke(less, items[order[right]], items[left_run[left]]) {
+                        order[dest] = order[right];
+                        right = right + 1;
+                    } else {
+                        order[dest] = left_run[left];
+                        left = left + 1;
+                    }
+                }
+            }
+        }
+    }
+    return order;
+}

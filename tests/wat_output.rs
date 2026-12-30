@@ -10,6 +10,8 @@ use std::{
 mod output_reference;
 #[path = "support/process.rs"]
 mod process;
+#[path = "support/test_dir.rs"]
+mod test_dir;
 use output_reference::reference;
 
 fn tools() -> Option<(std::ffi::OsString, PathBuf)> {
@@ -62,17 +64,12 @@ fn build(hir: &ir::Program, dir: &Path, node: &std::ffi::OsStr, wabt: &Path) -> 
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     wasm
 }
-fn directory(name: &str) -> PathBuf {
-    let dir = root()
-        .join("target")
-        .join(format!("wat-output-{name}-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+
 #[test]
 fn writes_match_four_executors_with_partial_failure_and_observation() {
     let Some((node, wabt)) = tools() else { return };
-    let dir = directory("comparison");
+    let temp = test_dir::directory("wat-comparison");
+    let dir = temp.path();
     let long = format!(
         "print(\"{}\"); print(999); flush();",
         "日本\\0\\r\\ne\\u{301}".repeat(6000)
@@ -93,7 +90,7 @@ fn writes_match_four_executors_with_partial_failure_and_observation() {
     ];
     for (index, source) in sources.iter().enumerate() {
         let hir = cerune_lang::compile_to_ir(source).unwrap();
-        let wasm = build(&hir, &dir, &node, &wabt);
+        let wasm = build(&hir, dir, &node, &wabt);
         for (limit, chunk, mode) in [
             (0, 2, "error"),
             (1, 2, "error"),
@@ -121,7 +118,7 @@ fn writes_match_four_executors_with_partial_failure_and_observation() {
                     .arg(root().join("tests/support/run_wasm.cjs"))
                     .arg(&wasm)
                     .env("CERUNE_TEST_WAT_OUTPUT", config),
-                &dir,
+                dir,
                 "execute",
             );
             assert_eq!(
@@ -151,7 +148,8 @@ fn writes_match_four_executors_with_partial_failure_and_observation() {
 #[test]
 fn module_failure_keeps_file_origin() {
     let Some((node, wabt)) = tools() else { return };
-    let dir = directory("modules");
+    let temp = test_dir::directory("wat-modules");
+    let dir = temp.path();
     fs::write(
         dir.join("lib.ceru"),
         "pub fn send() -> void { print(\"日本\"); flush(); print(999); }",
@@ -166,7 +164,7 @@ fn module_failure_keeps_file_origin() {
         .unwrap()
         .to_ir()
         .unwrap();
-    let wasm = build(&hir, &dir, &node, &wabt);
+    let wasm = build(&hir, dir, &node, &wabt);
     let expected = reference(&hir, 0, 2, 1, "error", 32);
     let record = format!("cerune: {}\n", expected.1.unwrap().record());
     assert!(record.contains(" file="));
@@ -178,7 +176,7 @@ fn module_failure_keeps_file_origin() {
                 "CERUNE_TEST_WAT_OUTPUT",
                 r#"{"limit":2,"chunk":1,"mode":"error"}"#,
             ),
-        &dir,
+        dir,
         "module",
     );
     assert_eq!(actual.status.code(), Some(1));
@@ -188,11 +186,12 @@ fn module_failure_keeps_file_origin() {
 #[test]
 fn versioned_imports_and_formatter_failures_are_explicit() {
     let Some((node, wabt)) = tools() else { return };
-    let dir = directory("contracts");
+    let temp = test_dir::directory("wat-contracts");
+    let dir = temp.path();
     let host = fs::read_to_string(root().join("tests/support/run_wasm.cjs")).unwrap();
     for (source, float) in [("print(1);", false), ("print(1.5);", true)] {
         let hir = cerune_lang::compile_to_ir(source).unwrap();
-        let wasm = build(&hir, &dir, &node, &wabt);
+        let wasm = build(&hir, dir, &node, &wabt);
         let wat = fs::read_to_string(dir.join("program.wat")).unwrap();
         assert_eq!(wat.contains("(import \"cerune\" \"format_f64_v1\""), float);
         assert!(!wat.contains("(import \"cerune\" \"format_f32_v1\""));
@@ -210,7 +209,7 @@ fn versioned_imports_and_formatter_failures_are_explicit() {
             .unwrap();
             let result = run(
                 Command::new(&node).arg(path).arg(&wasm),
-                &dir,
+                dir,
                 "missing-import",
             );
             assert!(!result.status.success());
@@ -224,7 +223,7 @@ fn versioned_imports_and_formatter_failures_are_explicit() {
     }
     for source in ["", "flush();", "print(true);"] {
         let hir = cerune_lang::compile_to_ir(source).unwrap();
-        let wasm = build(&hir, &dir, &node, &wabt);
+        let wasm = build(&hir, dir, &node, &wabt);
         let path = dir.join("minimal.cjs");
         let source_host = host
             .replace("format_f32_v1:", "old_format_f32_v1:")
@@ -240,7 +239,7 @@ fn versioned_imports_and_formatter_failures_are_explicit() {
         .unwrap();
         let result = run(
             Command::new(&node).arg(path).arg(&wasm),
-            &dir,
+            dir,
             "minimal-imports",
         );
         assert!(
@@ -250,7 +249,7 @@ fn versioned_imports_and_formatter_failures_are_explicit() {
         );
     }
     let hir = cerune_lang::compile_to_ir("print(1.234567891234567); flush(); print(999);").unwrap();
-    let wasm = build(&hir, &dir, &node, &wabt);
+    let wasm = build(&hir, dir, &node, &wabt);
     for response in [
         "[0n, -1]",
         "[0n, 0]",
@@ -266,7 +265,7 @@ fn versioned_imports_and_formatter_failures_are_explicit() {
         .unwrap();
         let result = run(
             Command::new(&node).arg(path).arg(&wasm),
-            &dir,
+            dir,
             "format-failed",
         );
         assert!(!result.status.success());
@@ -285,16 +284,17 @@ fn versioned_imports_and_formatter_failures_are_explicit() {
 #[test]
 fn float_host_matches_existing_rounding_and_extreme_values() {
     let Some((node, wabt)) = tools() else { return };
-    let dir = directory("floats");
+    let temp = test_dir::directory("wat-floats");
+    let dir = temp.path();
     let source = "print(12345678.5f32); print(0.1f32); print(-0.0f32); print(1.401298464324817e-45f32); print(3.4028234663852886e38f32); print(0.1); print(-0.0); print(0.0001); print(0.00001); print(-1e-20); print(1.7976931348623157e308); print(4.9406564584124654e-324);";
     let hir = cerune_lang::compile_to_ir(source).unwrap();
     let expected = reference(&hir, 0, usize::MAX, 8, "error", 0);
-    let wasm = build(&hir, &dir, &node, &wabt);
+    let wasm = build(&hir, dir, &node, &wabt);
     let result = run(
         Command::new(&node)
             .arg(root().join("tests/support/run_wasm.cjs"))
             .arg(&wasm),
-        &dir,
+        dir,
         "float-example",
     );
     assert!(
@@ -314,7 +314,8 @@ fn library_exports_execute_typed_functions_and_preserve_dependency_failure_origi
     };
     use std::sync::Arc;
     let Some((node, wabt)) = tools() else { return };
-    let dir = directory("library");
+    let temp = test_dir::directory("wat-library");
+    let dir = temp.path();
     let c = modules::load(&root().join("examples/host_calls/library.ceru")).unwrap();
     let library =
         cerune_lang::codegen::wat::emit_library(&c, &["step", "sum_to", "checked"]).unwrap();
@@ -372,7 +373,7 @@ fn library_exports_execute_typed_functions_and_preserve_dependency_failure_origi
             .arg(dir.join("library.wat"))
             .arg("-o")
             .arg(&wasm),
-        &dir,
+        dir,
         "library-assemble",
     );
     assert!(
@@ -414,7 +415,7 @@ fn library_exports_execute_typed_functions_and_preserve_dependency_failure_origi
                 .arg(dir.join(format!("{name}.wat")))
                 .arg("-o")
                 .arg(dir.join(format!("{name}.wasm"))),
-            &dir,
+            dir,
             name,
         );
         assert!(
@@ -473,7 +474,7 @@ fn library_exports_execute_typed_functions_and_preserve_dependency_failure_origi
             .arg(dir.join("names.wat"))
             .arg("-o")
             .arg(dir.join("names.wasm")),
-        &dir,
+        dir,
         "names",
     );
     assert!(
@@ -488,7 +489,7 @@ fn library_exports_execute_typed_functions_and_preserve_dependency_failure_origi
             .arg(wasm)
             .arg(dir.join("exports.json"))
             .arg(dir.join("failure.txt")),
-        &dir,
+        dir,
         "library-host",
     );
     assert!(

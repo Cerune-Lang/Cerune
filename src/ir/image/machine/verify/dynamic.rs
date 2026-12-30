@@ -717,6 +717,7 @@ fn reject_incoming(
     for (at, op) in ops.iter().enumerate() {
         if let Op::Jump(to)
         | Op::JumpIfFalse(to)
+        | Op::CaptureCheck(to)
         | Op::For(to)
         | Op::Break(to)
         | Op::Continue(to)

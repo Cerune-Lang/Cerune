@@ -1,4 +1,4 @@
-use super::generated::Route;
+use super::{generated::Route, test_dir};
 use serde_json::Value;
 use std::{
     fs,
@@ -39,21 +39,11 @@ fn same_run(actual: &Output, expected: &Output) {
     assert_eq!(actual.stdout, expected.stdout);
     assert_eq!(actual.stderr, expected.stderr);
 }
-fn fresh(name: &str) -> std::path::PathBuf {
-    let dir = super::directory(name).join(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-            .to_string(),
-    );
-    fs::create_dir(&dir).unwrap();
-    dir
-}
 
 #[test]
 fn aliases_and_exact_jsonl_limits() {
-    let dir = fresh("trace-bounds");
+    let temp = test_dir::directory("output-cli-trace-bounds");
+    let dir = temp.path();
     let src = Path::new("examples/recursion/factorial.ceru");
     let normal = run("run", src, None, &[]);
     assert_eq!(normal.stdout, b"120\n1\n");
@@ -137,7 +127,8 @@ fn aliases_and_exact_jsonl_limits() {
 
 #[test]
 fn executors_match_hir_events_output_and_stops() {
-    let dir = fresh("trace-routes");
+    let temp = test_dir::directory("output-cli-trace-routes");
+    let dir = temp.path();
     let branch = fs::read_to_string("experiments/lean/branch.ceru").unwrap();
     let choose = |name: &str, calls: &str| {
         let path = dir.join(name);
@@ -464,7 +455,8 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
 
 #[test]
 fn resolved_native_branches_keep_the_original_trace() {
-    let dir = fresh("sccp-branch");
+    let temp = test_dir::directory("output-cli-sccp-branch");
+    let dir = temp.path();
     let source = dir.join("branch.ceru");
     fs::write(
         &source,
@@ -519,7 +511,8 @@ fn resolved_native_branches_keep_the_original_trace() {
 
 #[test]
 fn native_trace_preserves_float_results_and_stack_arguments() {
-    let dir = fresh("native-trace-abi");
+    let temp = test_dir::directory("output-cli-native-trace-abi");
+    let dir = temp.path();
     let floats = dir.join("returns.ceru");
     fs::write(&floats,"fn single(x:f32)->f32{return x;} fn double(x:f64)->f64{return x;} print(single(1.25)); print(double(-2.75));").unwrap();
     for src in [
@@ -555,7 +548,8 @@ fn native_trace_preserves_float_results_and_stack_arguments() {
 
 #[test]
 fn stops_and_save_errors_preserve_execution_diagnostics() {
-    let dir = fresh("trace-stop");
+    let temp = test_dir::directory("output-cli-trace-stop");
+    let dir = temp.path();
     let src = dir.join("bad.ceru");
     fs::write(
         &src,
@@ -598,7 +592,8 @@ fn stops_and_save_errors_preserve_execution_diagnostics() {
 
 #[test]
 fn files_and_program_arguments_keep_their_meaning() {
-    let dir = fresh("trace-resources");
+    let temp = test_dir::directory("output-cli-trace-resources");
+    let dir = temp.path();
     for route in ["run-ir", "run-vm"] {
         let root = dir.join(route);
         fs::create_dir(&root).unwrap();
@@ -645,7 +640,8 @@ fn generated_routes_keep_arguments_trace_limits_and_file_creation_order() {
     }
 }
 fn check_generated_files(route: Route) {
-    let dir = fresh(&format!("trace-{route:?}-arguments-files"));
+    let temp = test_dir::directory(&format!("output-cli-trace-{route:?}-arguments-files"));
+    let dir = temp.path();
     let src = Path::new("examples/arguments/list.ceru");
     let Some(exe) = route.compile(&dir.join("arguments"), src, &[]) else {
         return;
@@ -752,7 +748,8 @@ fn wat_trace_keeps_program_arguments_and_saves_after_file_operations() {
     let Some(host) = std::env::var_os("CERUNE_TEST_WAT_HOST") else {
         return;
     };
-    let dir = fresh("wat-trace-host");
+    let temp = test_dir::directory("output-cli-wat-trace-host");
+    let dir = temp.path();
     let module = dir.join("example.wat");
     let invoke = |args: &[&str]| {
         Command::new(&host)
@@ -830,7 +827,7 @@ fn wat_trace_keeps_program_arguments_and_saves_after_file_operations() {
     assert!(actual.stdout.starts_with(b"true\n"));
     assert!(String::from_utf8_lossy(&actual.stderr).contains("trace-v1: could not save"));
     assert_eq!(fs::read(file).unwrap(), "日本語\0\r\né\n".as_bytes());
-    check_existing_file(&dir, invoke);
+    check_existing_file(dir, invoke);
 }
 
 #[test]
@@ -842,7 +839,8 @@ fn wat_binary_preserves_sites_and_requires_an_observer_import() {
         return;
     };
     let node = std::env::var_os("CERUNE_TEST_NODE").unwrap_or_else(|| "node".into());
-    let dir = fresh("wat-trace-binary");
+    let temp = test_dir::directory("output-cli-wat-trace-binary");
+    let dir = temp.path();
     let source = Path::new("examples/recursion/factorial.ceru");
     let wat = dir.join("example.wat");
     let wasm = dir.join("example.wasm");
@@ -898,7 +896,8 @@ assert.throws(() => new WebAssembly.Instance(m, {cerune}), /trace_event_v1/);
 
 #[test]
 fn malformed_trace_options_do_not_run_the_program() {
-    let dir = fresh("trace-options");
+    let temp = test_dir::directory("output-cli-trace-options");
+    let dir = temp.path();
     let path = dir.join("output");
     let path_arg = path.to_str().unwrap();
     let src = Path::new("examples/recursion/factorial.ceru");
@@ -939,7 +938,8 @@ fn malformed_trace_options_do_not_run_the_program() {
 #[test]
 fn piped_utf8_input_is_consumed_once_and_stays_out_of_the_trace() {
     use std::{io::Write, process::Stdio};
-    let dir = fresh("trace-stdin");
+    let temp = test_dir::directory("output-cli-trace-stdin");
+    let dir = temp.path();
     let path = dir.join("lines");
     let invoke = |trace: bool| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerune"));
@@ -971,7 +971,8 @@ fn piped_utf8_input_is_consumed_once_and_stays_out_of_the_trace() {
 
 #[test]
 fn generated_clocks_match_hir_at_the_call_site() {
-    let dir = fresh("trace-clock");
+    let temp = test_dir::directory("output-cli-trace-clock");
+    let dir = temp.path();
     let src = dir.join("main.ceru");
     fs::write(
         dir.join("ticks.ceru"),

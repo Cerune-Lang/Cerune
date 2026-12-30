@@ -145,6 +145,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 
 [string_join.ceru](string_join.ceru) は、駅名の配列から「品川・川崎」を作ります。空の項目があるときも区切り文字の数を確認できます。
 
+開発版で `cargo run -- run examples/symbol_order.ceru` を実行すると、[`std:string::order`](../docs/reference/language.ja.md#文字列の順序を調べる) で名前を比べ、[`std:collections::sort`](../docs/reference/language.ja.md#元の配列を保ったまま添字を並べる) で添字を名前順に並べる例を試せます。二つの `add` はソースに現れた順に 7 行目、12 行目と表示されます。
+
 [string_origins.ceru](string_origins.ceru)は文字列の処理をCerune IRと出自注釈付きLLVMで辿る例です。文字列の内容は不変ですが、mutな束縛への再代入はできます。
 
 ### 配列と構造体：型を組み合わせる
@@ -245,6 +247,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [line_sizes.ceru](line_sizes.ceru) | 開発版で CRLF を検索し、改行の前後のバイト数を組にして返す |
 | [first_alert.ceru](first_alert.ceru) | 開発版で基準値を超える最初の測定値を探し、借りた範囲の先頭から数えた位置を返す |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | 同じ分に届いた荷物を二分探索でまとめて探し、重さを合計する（開発版） |
+| [symbol_order.ceru](symbol_order.ceru) | 名前順に添字をたどり、同じ名前の行番号を出現順に表示する（開発版） |
 | [lookup_field.ceru](lookup_field.ceru) | 読点で区切った倉庫番号を読み、二分探索と全件走査で入出庫の集計を比べる（開発版） |
 | [lookup_binding.ceru](lookup_binding.ceru) | 開発版で同じ名前の変数を末尾から探し、位置と格納先の番号を返す |
 | [sample_window.ceru](sample_window.ceru) | 配列の一部を借りて合計・位置を調べ、初期値から数列を再現する |
@@ -269,7 +272,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [product_arrays.ceru](product_arrays.ceru) | 構造体を配列に並べ、最も近い点を探す。配列のコピーも確認する |
 | [function_values.ceru](function_values.ceru) | 構造体と入れ子の固定長配列を、関数へ値として渡して受け取る |
 | [count_matching.ceru](count_matching.ceru) | 数え方を選ぶ関数を渡し、同じ配列で偶数と正の数を数える |
-| [thresholds.ceru](thresholds.ceru) | 二つの基準値をクロージャに保存し、測定値を数える |
+| [thresholds.ceru](thresholds.ceru) | 同じ無名関数に異なる基準値を取り込み、それぞれを超える測定値を数える |
+| [visit_lines.ceru](visit_lines.ceru) | `visit` に渡す関数を替えて、各行の本文を表示した後にファイル名と行番号を添えて表示する（[保存と再実行](../docs/reference/cli.ja.md#保存した計算を実行する)） |
 | [packet_counter.ceru](packet_counter.ceru) | u64の最上位ビット、u8のフラグ、不変の文字列を構造体で渡し、自前エンコーダで実行する |
 | [packet_fields.ceru](packet_fields.ceru) | 先頭の4バイトから名前の長さを読み、UTF-8 の文字の途中で切れる場合とヘッダーが短い場合を見分ける |
 | [native_values.ceru](native_values.ceru) | u64・整数・小数・文字列・構造体を混在する4引数で渡し、Windows/Linuxの実行と機械語までを辿る |
@@ -335,11 +339,13 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `generic_inference.ceru` | `空 → 3 → 3 → 255` |
 | `count_matching.ceru` | 偶数が4個、正の数が2個 |
 | `thresholds.ceru` | 18を超える値が4件、22を超える値が2件 |
+| `visit_lines.ceru` | `add` → 空行 → `load` → `("ops.txt", 1, "add")` → `("ops.txt", 2, "")` → `("ops.txt", 3, "load")` |
 | `generic_constraints.ceru` | `100 → 1 → 1.5 → 0.25` |
 | `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
+| `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `lookup_field.ceru` | `{warehouse: 10, rows: 3, net: 9} → ("invalid format", 5, 11) → {warehouse: 11, rows: 0, net: 0} → ("out of range", 19, 39) → {warehouse: 12, rows: 2, net: 0}` |
 | `lookup_binding.ceru` | `Some{value: (2, 30)} → Some{value: (0, 10)} → Some{value: (1, 30)} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |

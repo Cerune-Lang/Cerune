@@ -1,0 +1,82 @@
+import "std:collections::sort" as sort;
+import "std:env" as env;
+import "std:num::format" as fmt;
+import "std:string::order" as order;
+import "std:time" as time;
+
+// Shift only larger names, keeping earlier occurrences of the same name first.
+fn insertion(borrow names: [string]) -> [i64] {
+    mut indices: = array_repeat::<i64>(0, array_len(names));
+    for (i: i64, name: string in borrow names) {
+        mut pos: i64 = i;
+        while pos > 0 && order::less(name, names[indices[pos - 1]]) {
+            indices[pos] = indices[pos - 1];
+            pos = pos - 1;
+        }
+        indices[pos] = i;
+    }
+    return indices;
+}
+
+fn batch(borrow names: [string], use_sort: bool) -> [i64] {
+    if use_sort { return sort::stable_indices_by(borrow names, fn order::less); }
+    return insertion(borrow names);
+}
+
+fn run_case(sorted: bool, check_only: bool) -> void {
+    // Place each label twice and record its input indices in the expected order.
+    count: i64 = 32;
+    mut names: = array_repeat::<string>("", 2 * count);
+    mut expected: = array_repeat::<i64>(0, 2 * count);
+    for (mut i: i64 = 0; i < count; i = i + 1) {
+        name: = concat("cerune_origin_mir_main_bb", fmt::decimal_i64(100 + i));
+        first: = if sorted { 2 * i } else { count - 1 - i };
+        second: = if sorted { first + 1 } else { first + count };
+        names[first] = name;
+        names[second] = name;
+        expected[2 * i] = first;
+        expected[2 * i + 1] = second;
+    }
+
+    for (mut i: i64 = 0; i < 3; i = i + 1) {
+        inserted: = batch(borrow names, false);
+        ordered: = batch(borrow names, true);
+        if inserted != expected || ordered != expected { print("result mismatch"); return; }
+        if check_only {
+            print([ordered[0], ordered[1]]);
+            return;
+        }
+    }
+
+    if sorted { print("sorted"); } else { print("descending twice"); }
+    print("ns per batch [insertion, stable_indices_by]");
+    for (mut i: i64 = 0; i < 10; i = i + 1) {
+        sort_first: = i % 2 == 1;
+        sort_second: = !sort_first;
+        start: = time::monotonic_ns();
+        first: = batch(borrow names, sort_first);
+        middle: = time::monotonic_ns();
+        second: = batch(borrow names, sort_second);
+        end: = time::monotonic_ns();
+        if first != expected || second != expected { print("result mismatch"); return; }
+        if start == middle || middle == end { print("too fast to measure"); return; }
+        if sort_first { print([end - middle, middle - start]); }
+        else { print([middle - start, end - middle]); }
+    }
+}
+
+fn main() -> void {
+    mut check_only: bool = false;
+    match env::arg(0) {
+        env::Argument::Value { text: mode } => {
+            if mode != "check" || env::arg_count() != 1 {
+                print("usage: symbol-order [check]");
+                return;
+            }
+            check_only = true;
+        },
+        env::Argument::Missing {} => {},
+    }
+    run_case(false, check_only);
+    run_case(true, check_only);
+}

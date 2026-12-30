@@ -11,7 +11,7 @@ const MAX_DEPTH: usize = 8;
 mod display;
 mod variants;
 pub(super) use display::{Part, check_display};
-pub(super) use variants::{Fact, Input, tag_test};
+pub(super) use variants::{Fact, Input, failure_code, tag_test};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -77,19 +77,160 @@ pub(super) fn temporary(name: &str) -> bool {
     name.starts_with("$owned") || name.starts_with("$read")
 }
 
+// The parser gives each literal a number in its source module. Imported
+// functions additionally carry the same module prefix as named functions.
+pub(super) fn closure_name(name: &str) -> bool {
+    fn number(s: &str) -> bool {
+        s.parse::<usize>().is_ok_and(|n| n.to_string() == s)
+    }
+    let local = match name.strip_prefix("module_").and_then(|n| n.split_once('_')) {
+        Some((module, local)) if number(module) => local,
+        _ => name,
+    };
+    local.strip_prefix("$closure_").is_some_and(number)
+}
+
+// A closure can be declared in the caller and invoked inside a library.
+// Match the saved parameters to their source names, including equal-width
+// names of equal-typed captures. The two loaders share this check.
+pub(super) fn check_closure_sources<'a, P: Iterator<Item = &'a str>>(
+    records: &[Record],
+    sources: &SourceMap,
+    enabled: bool,
+    functions: impl Iterator<Item = (&'a str, &'a SourceRange, bool, P)>,
+) -> Result<(), &'static str> {
+    let mut closures = HashMap::new();
+    for record in records.iter().filter(|r| r.is_function_value()) {
+        for (name, fields) in record.candidate_fields() {
+            if closure_name(name)
+                && (!enabled || closures.insert(name, &record.fields[fields]).is_some())
+            {
+                return Err("unexpected or repeated closure candidate");
+            }
+        }
+    }
+    for (name, declaration, is_source, mut params) in functions {
+        if !closure_name(name) {
+            continue;
+        }
+        let fields = closures.remove(name).ok_or("unknown closure declaration")?;
+        if !is_source || declaration.is_empty() {
+            return Err("invalid closure declaration");
+        }
+        let source = declaration.source(sources)?;
+        for field in fields {
+            if !declaration.contains(&field.span) {
+                return Err("capture outside closure declaration");
+            }
+            let text = sources
+                .slice(field.span.decode(source)?)
+                .ok_or("missing capture source")?;
+            let end = text
+                .bytes()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == b'_')
+                .count();
+            if end == 0 || params.next() != Some(&text[..end]) {
+                return Err("capture parameter does not match source");
+            }
+        }
+    }
+    if !closures.is_empty() {
+        return Err("missing closure declaration");
+    }
+    Ok(())
+}
+
+fn check_candidate_count(count: usize) -> Result<(), &'static str> {
+    if (1..=crate::parser::MAX_SYNTAX_NESTING).contains(&count) {
+        Ok(())
+    } else {
+        Err("invalid number of function value candidates")
+    }
+}
+
 impl Record {
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(super) fn is_stop_result(&self, stop: usize) -> bool {
+        let [tag, ok, err] = self.fields.as_slice() else {
+            return false;
+        };
+        let ValueType::Scalar(ty) = ok.ty else {
+            return false;
+        };
+        let qualified = crate::modules::qualified_name(
+            crate::source::SourceId::from_index(self.span.file as usize),
+            "Result",
+        );
+        let internal = self.name.strip_prefix("$protected_result_");
+        let result = match internal {
+            Some(name) => name == <&'static str>::from(ty),
+            None => self
+                .name
+                .strip_prefix("$enum_")
+                .and_then(|s| s.split_once('_'))
+                .is_some_and(|(n, name)| n.parse::<usize>().is_ok() && name == qualified),
+        };
+        result
+            && ty != Scalar::String
+            && matches!(self.variants.as_deref(),Some([a,b]) if a=="Ok" && b=="Err")
+            && tag.name == "$tag"
+            && tag.ty == Scalar::I64.into()
+            && ok.name == "$Ok$value"
+            && err.name == "$Err$error"
+            && err.ty == (ValueType::Record { record: stop })
+    }
+
     fn is_tuple(&self) -> bool {
         crate::ast::is_tuple_type(&self.name)
     }
 
-    // A payload field is named $Variant$field. The tag has no second '$'.
+    pub(super) fn capture_site(&self, file: u32, start: u32, end: u32) -> bool {
+        // Candidate names are sorted, but their declarations may be in
+        // different files. Only a single candidate's captures follow byte order.
+        self.candidate_fields().any(|(_, range)| {
+            let fields = &self.fields[range];
+            fields
+                .binary_search_by_key(&start, |f| f.span.start)
+                .is_ok_and(|i| {
+                    fields[i].span.file == file && start < end && end < fields[i].span.end
+                })
+        })
+    }
+
+    pub(super) fn field_span(&self, field: usize) -> Option<&SourceRange> {
+        self.fields.get(field).map(|f| &f.span)
+    }
+
+    pub(super) fn is_function_value(&self) -> bool {
+        self.name.starts_with("$fn_") && self.variants.is_some()
+    }
+
+    // Field zero is the tag. Each candidate owns a contiguous, possibly
+    // empty range. check_variants validates the ordering before we use it.
+    pub(super) fn candidate_fields(&self) -> impl Iterator<Item = (&str, std::ops::Range<usize>)> {
+        let mut first = 1;
+        self.variants.iter().flatten().map(move |name| {
+            let start = first;
+            first += self.fields[start..].partition_point(|field| {
+                field
+                    .name
+                    .strip_prefix('$')
+                    .and_then(|s| s.strip_prefix(name.as_str()))
+                    .is_some_and(|suffix| suffix.starts_with("$$capture_"))
+            });
+            (name.as_str(), start..first)
+        })
+    }
+
     pub(super) fn payload_variant(&self, field: usize) -> Option<&str> {
-        self.fields
-            .get(field)?
-            .name
-            .strip_prefix('$')?
-            .split_once('$')
-            .map(|(name, _)| name)
+        let name = self.fields.get(field)?.name.strip_prefix('$')?;
+        if self.is_function_value() {
+            return name.rsplit_once("$$capture_").map(|(target, _)| target);
+        }
+        name.split_once('$').map(|(name, _)| name)
     }
 
     pub(super) fn field_types(&self) -> impl Iterator<Item = ValueType> + '_ {
@@ -278,6 +419,7 @@ pub(super) fn validate(
             return Err("duplicate type name");
         }
         def.check_variants()?;
+        let callable = def.is_function_value();
         let mut fields = HashSet::new();
         let mut previous: Option<&SourceRange> = None;
         for (index, f) in def.fields.iter().enumerate() {
@@ -298,8 +440,9 @@ pub(super) fn validate(
                 return Err("invalid field default declaration");
             }
             if !fields.insert(&f.name)
-                || !def.span.contains(&f.span)
-                || previous.is_some_and(|last| !last.precedes(&f.span))
+                || (!callable
+                    && (!def.span.contains(&f.span)
+                        || previous.is_some_and(|last| !last.precedes(&f.span))))
             {
                 return Err("invalid field declaration");
             }
@@ -387,6 +530,8 @@ pub(super) enum Data {
     TextFunctions,
     RecordFunctions,
     EnumFunctions,
+    FunctionDispatch,
+    StopCapture,
 }
 
 impl Data {
@@ -540,6 +685,8 @@ impl Data {
             Self::TextFunctions => Some((IR_TEXT_FUNCTIONS, VM_TEXT_FUNCTIONS)),
             Self::RecordFunctions => Some((IR_RECORD_FUNCTIONS, VM_RECORD_FUNCTIONS)),
             Self::EnumFunctions => Some((IR_ENUM_FUNCTIONS, VM_ENUM_FUNCTIONS)),
+            Self::FunctionDispatch => Some((IR_FUNCTION_DISPATCH, VM_FUNCTION_DISPATCH)),
+            Self::StopCapture => Some((IR_STOP_CAPTURE, VM_STOP_CAPTURE)),
             Self::ConstantFunctions => Some((IR_CONSTANT_FUNCTIONS, VM_CONSTANT_FUNCTIONS)),
             Self::ConstantOperations => Some((IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
@@ -600,7 +747,20 @@ pub(super) fn program_arrays(
     use crate::ir::LoweringKind;
     let mut required = Data::Basic;
     for f in &program.function_definitions {
-        if f.lowering == Some(LoweringKind::IfValue) {
+        if f.lowering == Some(LoweringKind::StopCapture) {
+            required = required.max(Data::StopCapture);
+        } else if f.lowering == Some(LoweringKind::FunctionDispatch) {
+            // Check the candidate count before either writer encodes the variants.
+            let Some(Type::Named(id)) = f.parameters.first().map(|p| &p.ty) else {
+                return Err("missing dispatch signature");
+            };
+            let signature = program
+                .type_definitions
+                .get(id.0)
+                .ok_or("unknown dispatch signature")?;
+            check_candidate_count(signature.variants.as_ref().map_or(0, Vec::len))?;
+            required = required.max(Data::FunctionDispatch);
+        } else if f.lowering == Some(LoweringKind::IfValue) {
             required = required.max(Data::ValueSelection);
         } else if f.lowering == Some(LoweringKind::AggregateEquality) {
             required = required.max(Data::Equality);
@@ -726,7 +886,7 @@ pub(super) fn restore(
                 name: f.name.clone(),
                 ty: f.ty.ir(),
                 default: None,
-                span: f.span.decode(source)?,
+                span: f.span.decode(f.span.source(sources)?)?,
             });
         }
         definitions.push(TypeDefinition {
@@ -907,6 +1067,7 @@ impl Decoder<'_> {
         allow_fill: bool,
     ) -> Result<(Type, ExprKind), &'static str> {
         let def = get(self.records, record)?;
+        let stop = self.stop.filter(|_| self.capture_value == Some(id));
         if fields.len() > def.fields.len() {
             return Err("too many initializers");
         }
@@ -934,7 +1095,15 @@ impl Decoder<'_> {
                 let definition_span = declared.span.decode(declared.span.source(self.sources)?)?;
                 (value, FieldValueOrigin::Default { definition_span })
             } else {
+                let root = self.capture_value;
+                if field.generated
+                    && field.field == 2
+                    && stop.is_some_and(|s| attempt::result(self.records, record, s))
+                {
+                    self.capture_value = Some(NodeId(field.value.id as usize));
+                }
                 let value = self.value_in_field(field.value, field.generated)?;
+                self.capture_value = root;
                 if value.ty != declared.ty.ir() {
                     return Err("field type mismatch");
                 }
@@ -988,6 +1157,7 @@ impl Decoder<'_> {
                 base.is_some(),
                 &inputs,
                 self.layouts[record].contains_dynamic,
+                stop.map(|stop| (self.records, record, stop, &range)),
             )?
         };
         self.construct_values.insert(id, fact);

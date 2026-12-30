@@ -7,14 +7,8 @@ use cerune_lang::{
     ir,
     runtime::arguments::{Arguments, Code, Limits},
 };
-use std::{
-    ffi::OsStr,
-    fs,
-    path::PathBuf,
-    process::Command,
-    sync::atomic::{AtomicUsize, Ordering},
-    time::Duration,
-};
+use std::{ffi::OsStr, fs, path::PathBuf, process::Command, time::Duration};
+use tempfile::TempDir;
 
 fn target() -> Target {
     if cfg!(windows) {
@@ -34,7 +28,7 @@ fn artifact(p: &ir::Program, limits: Limits) -> String {
     )
     .unwrap()
 }
-pub(crate) fn build(text: &str, opt: &str, object: Option<Target>) -> Option<(PathBuf, PathBuf)> {
+pub(crate) fn build(text: &str, opt: &str, object: Option<Target>) -> Option<(TempDir, PathBuf)> {
     if object.is_none() && !cfg!(any(windows, target_os = "linux")) {
         eprintln!(
             "LLVM arguments execution needs a supported Linux/Windows target; object validation still runs"
@@ -55,10 +49,9 @@ pub(crate) fn build(text: &str, opt: &str, object: Option<Target>) -> Option<(Pa
         eprintln!("LLVM arguments test skipped: {cc:?}; set CERUNE_TEST_LLVM_CLANG to require it");
         return None;
     }
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = directory(&format!("llvm-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
-    let source = dir.join("program.ll");
-    let exe = dir.join(if object.is_some() {
+    let dir = directory("arguments-llvm");
+    let source = dir.path().join("program.ll");
+    let exe = dir.path().join(if object.is_some() {
         "program.o"
     } else if cfg!(windows) {
         "program.exe"
@@ -83,7 +76,7 @@ pub(crate) fn build(text: &str, opt: &str, object: Option<Target>) -> Option<(Pa
     }
     let out = process::bounded_output(
         &mut command,
-        &dir,
+        dir.path(),
         "arguments-llvm-build",
         Duration::from_secs(30),
     )
@@ -261,8 +254,8 @@ fn llvm_ownership_order_short_circuit_and_failures_match_four_executors() {
 }
 #[test]
 fn llvm_cli_limits_are_explicit_and_emission_never_consumes_program_arguments() {
-    let dir = directory("llvm-cli");
-    let file = dir.join("source.ceru");
+    let dir = directory("arguments-llvm-cli");
+    let file = dir.path().join("source.ceru");
     fs::write(&file, "import \"std:env\" as env; print(env::arg_count());").unwrap();
     let out = process::bounded_output(
         Command::new(env!("CARGO_BIN_EXE_cerune"))
@@ -276,7 +269,7 @@ fn llvm_cli_limits_are_explicit_and_emission_never_consumes_program_arguments() 
                 "--argument-byte-limit",
                 "3",
             ]),
-        &dir,
+        dir.path(),
         "llvm-cli-limits",
         Duration::from_secs(30),
     )
@@ -321,7 +314,7 @@ fn llvm_cli_limits_are_explicit_and_emission_never_consumes_program_arguments() 
                 .arg(&file)
                 .args(["--target", target().triple()])
                 .args(flags),
-            &dir,
+            dir.path(),
             "llvm-invalid-cli",
             Duration::from_secs(30),
         )
@@ -460,11 +453,11 @@ fn llvm_arguments_and_stdin_share_utf8_validation_without_changing_order() {
         let Some((dir, exe)) = build(&artifact(&p, Limits::default()), opt, None) else {
             return;
         };
-        let file = dir.join("input.txt");
+        let file = dir.path().join("input.txt");
         fs::write(&file, b"line\n").unwrap();
         let actual = process::bounded_output_with_stdin(
             Command::new(exe).arg("arg"),
-            &dir,
+            dir.path(),
             "llvm-arguments-and-stdin",
             Duration::from_secs(30),
             std::process::Stdio::from(fs::File::open(file).unwrap()),

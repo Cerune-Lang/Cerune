@@ -246,6 +246,8 @@ enum Op {
     Return(bool),
     Jump(usize),
     JumpIfFalse(usize),
+    // Internal attempt checks do not produce source branch events.
+    CaptureCheck(usize),
     AndThen(usize),
     OrElse(usize),
     For(usize),
@@ -284,6 +286,8 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_STOP_CAPTURE => super::IR_STOP_CAPTURE,
+        super::VM_FUNCTION_DISPATCH => super::IR_FUNCTION_DISPATCH,
         super::VM_ENUM_FUNCTIONS => super::IR_ENUM_FUNCTIONS,
         super::VM_RECORD_FUNCTIONS => super::IR_RECORD_FUNCTIONS,
         super::VM_TEXT_FUNCTIONS => super::IR_TEXT_FUNCTIONS,
@@ -440,6 +444,24 @@ impl VmImage {
         crate::ir::constant_usage::propagate(flags, calls)
     }
 
+    // The VM verifier works before restoring source text. During loading
+    // we also check this ID against the type declared by std:runtime.
+    fn stop_type(&self) -> Result<usize, &'static str> {
+        let Some(ValueType::Record { record }) = self
+            .functions
+            .iter()
+            .find(|f| f.helper == Some(Helper::StopCapture))
+            .and_then(|f| f.result)
+        else {
+            return Err("missing VM attempt result");
+        };
+        let ValueType::Record { record: stop } = records::get(&self.records, record)?.field(2)?
+        else {
+            return Err("missing VM stop type");
+        };
+        Ok(stop)
+    }
+
     fn data_version(
         &self,
         layouts: Option<&[records::Layout]>,
@@ -482,7 +504,11 @@ impl VmImage {
             data.include(ty, layouts)?;
         }
         for f in &self.functions {
-            if f.helper == Some(Helper::IfValue) {
+            if f.helper == Some(Helper::StopCapture) {
+                data = data.max(records::Data::StopCapture);
+            } else if f.helper == Some(Helper::Dispatch) {
+                data = data.max(records::Data::FunctionDispatch);
+            } else if f.helper == Some(Helper::IfValue) {
                 data = data.max(records::Data::ValueSelection);
             } else if f.helper == Some(Helper::Equality) {
                 data = data.max(records::Data::Equality);
@@ -599,7 +625,9 @@ impl VmImage {
                             | Helper::Equality
                             | Helper::MatchBinding
                             | Helper::MatchSelect
-                            | Helper::IfValue,
+                            | Helper::IfValue
+                            | Helper::Dispatch
+                            | Helper::StopCapture,
                         ) => 7,
                         Some(Helper::SliceView) => super::VM_SLICES,
                         Some(h) if h.manager() => 10,
@@ -702,6 +730,7 @@ struct Branches {
     constants: HashMap<NodeId, (usize, NodeId)>,
     string_indices: std::collections::HashSet<NodeId>,
     logical: HashMap<NodeId, LogicalOp>,
+    capture_checks: std::collections::HashSet<NodeId>,
     loops: HashMap<NodeId, LoopJump>,
     borrowed: std::collections::HashSet<NodeId>,
 }
@@ -743,6 +772,15 @@ impl Branches {
             &mut |s| {
                 if matches!(&s.kind, StatementKind::Binding { borrowed: true, .. }) {
                     branches.borrowed.insert(s.id);
+                }
+                if matches!(
+                    s.kind,
+                    StatementKind::If {
+                        branch: crate::ir::BranchOrigin::Check,
+                        ..
+                    }
+                ) {
+                    branches.capture_checks.insert(s.id);
                 }
                 let kind = match s.kind {
                     StatementKind::For { .. } => LoopJump::For,
@@ -939,6 +977,9 @@ impl Step {
                 _ => Op::Jump(*j),
             },
             I::JumpIfFalse(j) if matches!(loop_jump, Some(LoopJump::For)) => Op::For(*j),
+            I::JumpIfFalse(j) if node.is_some_and(|id| branches.capture_checks.contains(&id)) => {
+                Op::CaptureCheck(*j)
+            }
             I::JumpIfFalse(j) => match node.and_then(|id| branches.logical.get(&id)) {
                 Some(LogicalOp::And) => Op::AndThen(*j),
                 Some(LogicalOp::Or) => Op::OrElse(*j),
@@ -1142,7 +1183,11 @@ impl Step {
             },
             Op::Return(has_value) => I::Return { has_value },
             Op::Jump(j) | Op::Break(j) | Op::Continue(j) => I::Jump(j),
-            Op::JumpIfFalse(j) | Op::For(j) | Op::AndThen(j) | Op::OrElse(j) => I::JumpIfFalse(j),
+            Op::JumpIfFalse(j)
+            | Op::CaptureCheck(j)
+            | Op::For(j)
+            | Op::AndThen(j)
+            | Op::OrElse(j) => I::JumpIfFalse(j),
             Op::Halt => I::Halt,
         };
         let origin = match self.origin {
@@ -1601,6 +1646,9 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         image.array_heap_limit,
         image.call_depth_limit,
     )?;
+    let stop_type = (image.vm_format_version == super::VM_STOP_CAPTURE)
+        .then(|| image.stop_type())
+        .transpose()?;
     let function_values = image.function_values();
     let (layouts, data_version) =
         verify::program(&image, &function_values).map_err(VmSaveError::message)?;
@@ -1653,7 +1701,29 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     if check_constants.is_some_and(|limit| !constants_reach(&vm_constants, limit)) {
         return Err("VM format exceeds the required capacity");
     }
+    records::check_closure_sources(
+        &image.records,
+        &sources,
+        image.vm_format_version >= super::VM_FUNCTION_DISPATCH,
+        image.functions.iter().map(|f| {
+            (
+                f.name.as_str(),
+                &f.declaration,
+                !f.is_const && f.helper.is_none(),
+                f.body
+                    .slots
+                    .iter()
+                    .take(f.parameter_count)
+                    .map(|s| s.name.as_str()),
+            )
+        }),
+    )?;
     let definitions = records::restore(&image.records, &sources)?;
+    if let Some(stop) = stop_type
+        && super::attempt::check_types(&definitions, &sources)? != stop
+    {
+        return Err("wrong VM stop type");
+    }
     if data_version == Some(super::VM_PROCESS_SESSIONS)
         || (image.vm_format_version >= super::VM_EXPANDED_IDS
             && super::process::has_session_wrapper(&sources))

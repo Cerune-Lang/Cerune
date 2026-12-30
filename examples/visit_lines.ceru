@@ -1,0 +1,20 @@
+fn visit(borrow lines: [string], write: fn(i64, string) -> void) -> void {
+    mut number: i64 = 1;
+    for (line: string in borrow lines) {
+        invoke(write, number, line);
+        number = number + 1;
+    }
+}
+
+fn plain(number: i64, line: string) -> void {
+    print(line);
+}
+
+lines: = ["add", "", "load"];
+visit(borrow lines, fn plain);
+
+path: = concat("ops", ".txt");
+numbered: = fn [path: string](number: i64, line: string) -> void {
+    print((path, number, line));
+};
+visit(borrow lines, numbered);
