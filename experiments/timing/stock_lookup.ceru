@@ -1,0 +1,170 @@
+import "std:collections" as col;
+import "std:collections::map" as dict;
+import "std:collections::ordered" as ordered;
+import "std:collections::set" as set;
+import "std:env" as env;
+import "std:option" as opt;
+import "std:result" as res;
+import "std:time" as time;
+
+type StockUpdate = res::Result<dict::Map<u64, (i64, i64)>, col::InsertError>;
+type SetUpdate = res::Result<set::Set<u64>, col::InsertError>;
+
+// Use the six sorted movements in examples/lookup_field.ceru.
+fn sample(method: string) -> (u64, u64, bool) {
+    ids: [u64; 6] = [4, 10, 10, 10, 12, 12];
+    changes: [i64; 6] = [1, 4, -3, 8, 2, -2];
+    queries: [u64; 4] = [4, 10, 11, 12];
+    limit: = array_len(ids);
+    mut found: = [false, false, false, false];
+    mut totals: = [(0, 0), (0, 0), (0, 0), (0, 0)];
+    mut start: u64 = 0;
+    mut ready: u64 = 0;
+    mut end: u64 = 0;
+
+    if method == "rows" {
+        start = time::monotonic_ns();
+        mut keys: = array_empty::<u64>();
+        mut values: = array_empty::<i64>();
+        array_reserve(keys, limit);
+        array_reserve(values, limit);
+        for (i: i64, id: u64 in borrow ids) {
+            if !array_try_push(keys, id) || !array_try_push(values, changes[i]) {
+                return (0, 0, false);
+            }
+        }
+        ready = time::monotonic_ns();
+        for (i: i64, key: u64 in borrow queries) {
+            (first, after): = ordered::equal_range(borrow keys, key);
+            mut net: i64 = 0;
+            for (delta: i64 in borrow values[first .. after]) {
+                net = net + delta;
+            }
+            found[i] = first < after;
+            totals[i] = (after - first, net);
+        }
+        end = time::monotonic_ns();
+    } else if method == "map" {
+        start = time::monotonic_ns();
+        mut stock: = dict::empty::<u64, (i64, i64)>();
+        for (i: i64, id: u64 in borrow ids) {
+            delta: = changes[i];
+            total: = match dict::get(borrow stock, id) {
+                opt::Option::<(i64, i64)>::Some { value: (rows, net) } => (rows + 1, net + delta),
+                opt::Option::<(i64, i64)>::None {} => (1, delta),
+            };
+            StockUpdate::Ok { value: next } = dict::try_insert(borrow stock, id, total, limit) else {
+                return (0, 0, false);
+            };
+            stock = next;
+        }
+        ready = time::monotonic_ns();
+        for (i: i64, key: u64 in borrow queries) {
+            match dict::get(borrow stock, key) {
+                opt::Option::<(i64, i64)>::Some { value: total } => {
+                    found[i] = true;
+                    totals[i] = total;
+                },
+                opt::Option::<(i64, i64)>::None {} => {},
+            }
+        }
+        end = time::monotonic_ns();
+        if array_len(stock) != 3 {
+            return (0, 0, false);
+        }
+    } else if method == "ids" {
+        start = time::monotonic_ns();
+        mut keys: = array_empty::<u64>();
+        array_reserve(keys, limit);
+        for (id: u64 in borrow ids) {
+            if !array_try_push(keys, id) {
+                return (0, 0, false);
+            }
+        }
+        ready = time::monotonic_ns();
+        for (i: i64, key: u64 in borrow queries) {
+            first: = col::lower_bound(borrow keys, key);
+            found[i] = first < array_len(keys) && keys[first] == key;
+        }
+        end = time::monotonic_ns();
+    } else if method == "set" {
+        start = time::monotonic_ns();
+        mut seen: = set::empty::<u64>();
+        for (id: u64 in borrow ids) {
+            SetUpdate::Ok { value: next } = set::try_insert(borrow seen, id, limit) else {
+                return (0, 0, false);
+            };
+            seen = next;
+        }
+        ready = time::monotonic_ns();
+        for (i: i64, key: u64 in borrow queries) {
+            found[i] = set::contains(borrow seen, key);
+        }
+        end = time::monotonic_ns();
+        if array_len(seen) != 3 {
+            return (0, 0, false);
+        }
+    } else {
+        return (0, 0, false);
+    }
+
+    // Warehouse 11 is absent. Warehouse 12 has two movements that cancel.
+    present: = [true, true, false, true];
+    expected: = [(1, 1), (3, 9), (0, 0), (2, 0)];
+    check_totals: = method == "rows" || method == "map";
+    for (i: i64, key: u64 in borrow queries) {
+        if found[i] != present[i] {
+            print((method, key, "found", found[i], "expected", present[i]));
+            return (0, 0, false);
+        }
+        if check_totals && totals[i] != expected[i] {
+            print((method, key, "totals", totals[i], "expected", expected[i]));
+            return (0, 0, false);
+        }
+    }
+    return (ready - start, end - ready, true);
+}
+
+fn main() -> void {
+    methods: = ["rows", "map", "ids", "set"];
+    match env::arg(0) {
+        env::Argument::Value { text: method } => {
+            known: = col::position(borrow methods, method);
+            if env::arg_count() != 1 || known == opt::Option::<i64>::None {} {
+                print("usage: stock-lookup [rows|map|ids|set]");
+                return;
+            }
+            (write, read, valid): = sample(method);
+            if !valid {
+                print(("result mismatch", method));
+                return;
+            }
+            print([write, read]);
+            return;
+        },
+        env::Argument::Missing {} => {},
+    }
+
+    print("ns to build from 6 rows, then ns to query 4 warehouses [rows, map, ids, set]");
+    for (mut round: i64 = 0; round < 13; round = round + 1) {
+        mut build: [u64; 4] = [0, 0, 0, 0];
+        mut lookup: [u64; 4] = [0, 0, 0, 0];
+        for (mut i: i64 = 0; i < array_len(methods); i = i + 1) {
+            index: = if round % 2 == 0 { i } else { array_len(methods) - 1 - i };
+            (write, read, valid): = sample(methods[index]);
+            if !valid {
+                print(("result mismatch", methods[index]));
+                return;
+            }
+            if write == 0 || read == 0 {
+                print("too fast to measure");
+                return;
+            }
+            build[index] = write;
+            lookup[index] = read;
+        }
+        if round >= 3 {
+            print((build, lookup));
+        }
+    }
+}
