@@ -191,7 +191,18 @@ Use these examples from the development compiler to find the code that handles e
 
 When reorganizing code as proposed in [#103](https://github.com/Cerune-Lang/Cerune/issues/103), check operation order too. The [standard input tests](../../tests/standard_input.rs) check that HIR, MIR, SSA and the VM flush before the first read and perform zero reads if the flush fails.
 
-**Proposals.** [#742](https://github.com/Cerune-Lang/Cerune/issues/742) discusses how applications could write to standard error, how runtime profiles could select log fields and destinations, when a failed assertion should stop execution and how attributes or conditional compilation could select code to include.
+### Proposed warnings and checks
+
+In the midpoint example, the caller can already continue after `test::check` fails. The following proposals and tests would help decide what to add in [#742](https://github.com/Cerune-Lang/Cerune/issues/742).
+
+| Use | Proposed responsibilities and tests |
+| --- | --- |
+| Application warnings | The runtime writes messages from the application to standard error through `std:io`. After `print(7);`, issue a warning and trigger division by zero. Check that standard output retains `7` and that a reader can identify both the warning and the CLI stop diagnostic. |
+| Logging | The application selects fields and a runtime profile might send warnings and more severe events to a file. Test whether the runtime can report the reason and bytes written if permission is missing or space runs out during a write. |
+| Assertions that stop execution | The language would require one evaluation of the condition. The runtime would stop on a false result. Compare output up to the stop across HIR, MIR, SSA and the VM. Check that the diagnostic and trace identify the same expression. |
+| Attributes and conditional compilation | Consider deferring these while `--target` and Cargo features suffice. If applications need to mark Windows-only code in the source, decide whether Linux builds should type-check it. |
+
+[Go’s `log/slog`](https://pkg.go.dev/log/slog) evaluates arguments even when it discards the event. [Rust’s `debug_assert!`](https://doc.rust-lang.org/std/macro.debug_assert.html) always undergoes type checking and optimized builds skip execution by default. In a Cerune prototype, put a function call in the argument or condition. Have it print one line and count the lines under each setting.
 
 ## Deciding what to publish
 
