@@ -4,7 +4,7 @@
 
 The `.ceru` files in this directory are standalone examples. After [installing Cerune](../docs/getting-started.en.md), run `cerune run examples/hello.ceru` from the repository root. It prints `42`.
 
-If you installed v0.13.0, use the [examples from that release](https://github.com/Cerune-Lang/Cerune/tree/v0.13.0/examples). On `master`, try [finding seats](formatting/blocks.ceru), [moving a point](point_path.ceru), [weighing parcels](parcel_totals.ceru) and [padding packet numbers](packet_log.ceru). With Rust and Cargo, use `cargo run --locked --bin cerune -- run examples/point_path.ceru` to run the v0.14.0 development compiler.
+If you installed v0.13.0, use the [examples from that release](https://github.com/Cerune-Lang/Cerune/tree/v0.13.0/examples). On `master`, try [finding seats](formatting/blocks.ceru), [moving a point](point_path.ceru), [weighing parcels](parcel_totals.ceru), [checking stock](inventory_map.ceru) and [padding packet numbers](packet_log.ceru). With Rust and Cargo, use `cargo run --locked --bin cerune -- run examples/point_path.ceru` to run the v0.14.0 development compiler.
 
 | Location | Purpose |
 | --- | --- |
@@ -276,6 +276,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names |
 | [packet_fifo.ceru](packet_fifo.ceru) | When both slots are full, deliver the oldest packet and retry the pending one. |
 | [lookup_field.ceru](lookup_field.ceru) | Read warehouse numbers from a line and compare stock totals from binary search and a full scan |
+| [inventory_map.ceru](inventory_map.ceru) | Record changes as they arrive in a [map and a set](../docs/design/collection-map-set.en.md) and distinguish missing records from zero net change (development) |
 | [lookup_binding.ceru](lookup_binding.ceru) | Look up the most recent binding and return its index and slot |
 | [sample_window.ceru](sample_window.ceru) | Sum a borrowed window, find an item and replay a seeded sequence |
 | [path_record.ceru](path_record.ceru) | Find NUL, slice UTF-8 and inspect a file name and extension |

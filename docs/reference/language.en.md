@@ -447,7 +447,7 @@ See the [syntax and evaluation design](../design/product-updates.en.md) and [exa
 | `array_copy_range(values, start, end)` | Copy a half-open range with i64 bounds, including empty ranges |
 | `array_empty::<T>()` | Specify only the element type `T` to create a `[T]` with length and capacity zero. It uses zero bytes of the array budget. |
 | `array_repeat::<T>(value, count)` | Create `[T]` with an `i64` count of independent copies of an explicitly typed value |
-| `array_append(values, item)` | Return an independent `[T]` containing the fixed or dynamic array’s elements followed by one item of the same type |
+| `array_append(values, item)` | Return an independent `[T]` with the elements of a fixed array, a dynamic array or a borrowed parameter (development), followed by one item of the same type |
 | `array_len(values)`, indexing, display, equality, `for … in` | Existing array rules; compare the same type and iterate an independent entry snapshot |
 | `array_capacity(values)` | Evaluate a dynamic array `[T]` once and return its reserved slot count as `i64`. Reading one byte into four slots gives length 1 and capacity 4. |
 | `array_reserve(a, total);` | Grow a mutable dynamic array to `total` slots (`i64`). A smaller request preserves capacity. Length and elements stay the same. A negative request stops at the call. |
@@ -488,7 +488,7 @@ values: [i64; 4] = [2, 4, 6, 8];
 print(values[2]);
 ```
 
-The length is part of the type, so `[i64; 3]` and `[i64; 4]` are different types. Cerune reports an error when a literal has the wrong number of elements or its element types differ. Empty array literals are not currently available because they provide no element type to infer.
+The length is part of the type. For example, a literal for `[i64; 3]` needs three `i64` elements. The compiler reports a different length or element type at the source. To create an empty dynamic array in the development build, supply the element type as in `array_empty::<i64>()`.
 
 An index has type `i64`, and the first index is `0`. In the example above, `values[2]` reads the third value, `6`. A negative index or an index greater than or equal to the length stops execution in both the Cerune VM and generated programs. Every backend leaves this bounds check visible in its artifact.
 
@@ -598,6 +598,12 @@ Evaluate and copy the subject once on entry, in the outer scope. Changes to the 
 Use `in borrow values` or `in borrow values[start..end]` to read the source array. Indices start at zero within the range. Update the source after the loop. [Runnable example](../../examples/dynamic_arrays/borrowed_range.ceru)
 
 For ordinary iteration, Cerune IR exposes the snapshot, length, and cursor as internal `$for_in_*` bindings and an existing `for`. Subject/body source locations are retained; generated control expressions point to the header. See the [design](../design/array-iteration.en.md) and [aggregation/search example](../../examples/array_iteration.ceru).
+
+### Using maps and sets (v0.14.0 development build)
+
+The [inventory example](../../examples/inventory_map.ceru) uses `std:collections::map` to store a total for each warehouse ID and `std:collections::set` to store the IDs alone. Use `get` to look up a value that may be absent and `contains` to check membership.
+
+`try_insert` returns the updated collection in `Ok`. At the key limit an existing key can still be updated. A new key yields `Err` carrying `Full`. `remove` returns the remaining entries in insertion order. The [array checks, copies and storage example](../design/collection-map-set.en.md) shows how to vary the limit and inspect the result.
 
 ### Using an array as a queue
 

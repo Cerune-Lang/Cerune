@@ -30,7 +30,7 @@ v0.14.0 の開発では、[荷物を選ぶ例](../../examples/parcel_types.ceru)
 | 順序 | 取り組むこと | 次へ進む目安 |
 | --- | --- | --- |
 | 1 | 型システム、プログラミングパラダイム、構文プロファイルを公式サイトで学べるようにする（[#763](https://github.com/Cerune-Lang/Cerune/issues/763)・[#694](https://github.com/Cerune-Lang/Cerune/issues/694)・[#654](https://github.com/Cerune-Lang/Cerune/issues/654)）。 | 日英の教材から同じ作例を実行できる。型の誤り、集計方法による確保量の違い、表記を変えても同じ結果になる理由を、公開版と開発版の対応範囲とともに確認できる。 |
-| 2 | [在庫の例](../../examples/lookup_field.ceru)で辞書 `Map` と集合 `Set` を[標準 API](standard-library.ja.md)の候補として試す（[#671](https://github.com/Cerune-Lang/Cerune/issues/671)・[#342](https://github.com/Cerune-Lang/Cerune/issues/342)）。 | 記録がない倉庫と増減の合計が 0 の倉庫を判別できる。配列と比べ、同じキーの更新、削除、反復順、コピー後の独立性、容量不足時に残る値を確かめる。 |
+| 2 | 開発版の[辞書と集合](collection-map-set.ja.md)を[在庫の例](../../examples/inventory_map.ceru)で使う（[#671](https://github.com/Cerune-Lang/Cerune/issues/671)・[#342](https://github.com/Cerune-Lang/Cerune/issues/342)）。 | 記録のない倉庫と増減の合計が 0 の倉庫を見分ける。同じキーの更新、削除、反復順、コピー後の独立性、上限に達したときに残る値を確かめる。[配列との比較](../../experiments/timing/README.md#在庫の記録を追加して倉庫番号で引く)で登録・検索の時間と使用量を測る。 |
 | 3 | キーの比較など、型ごとに必要な操作を指定する方法を検討する（#763）。 | 比較関数を引数で渡す例を基に、型制約や trait、interface があればどの誤りを実行前に見つけられるか示す。呼び出す関数の決め方と、誤りを報告する位置を確かめて採否を決める。 |
 | 4 | 関数型、オブジェクト指向、データ指向の書き方で同じ集計を試す（#694）。 | 手順 2 と 3 で選んだ操作を使い、関数を渡す方法、値から呼び出す方法、列ごとに配列を持つ方法を比べる。結果に加え、評価順、呼び出し先、コピー回数、確保量を追える。 |
 | 5 | 手順 4 で繰り返し使う表記から、構文プロファイルの追加候補を選ぶ（[#306](https://github.com/Cerune-Lang/Cerune/issues/306)）。 | 現行の `let`、`infer`、ブロック、条件の丸括弧と組み合わせて、型・評価順・停止理由を保つ。各原文で原因の式を指し、CLI とエディタで診断と整形結果が一致する。対話入力では次の行を待つ条件も決める。 |
