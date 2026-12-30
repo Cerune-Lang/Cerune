@@ -84,6 +84,7 @@ pub(crate) fn lower(program: &Program) -> Result<Program, Diagnostic> {
             }
             Item::ConstantDefinition(d) => lowerer.expr(&mut d.value)?,
             Item::FunctionDefinition(d) => lowerer.statements(&mut d.body)?,
+            Item::TypeAlias(_) => {}
             Item::Statement(s) => lowerer.statement(s)?,
         }
     }

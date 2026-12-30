@@ -1,6 +1,8 @@
 use super::*;
+mod aliases;
 mod propagate;
 use crate::ast::{GenericArgument, GenericParameter};
+use aliases::Aliases;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -13,7 +15,8 @@ enum Kind {
 struct Symbol {
     name: String,
     public: bool,
-    is_enum: bool,
+    alias: Option<usize>,
+    type_arity: usize,
     generic_lengths: Vec<bool>,
 }
 #[derive(Default)]
@@ -23,10 +26,14 @@ struct Names {
     constants: HashMap<String, Symbol>,
 }
 
-pub(super) fn resolve(
-    units: &[Unit],
-    sources: &SourceMap,
-) -> Result<(Program, Vec<FunctionDeclaration>), Diagnostic> {
+pub(super) struct Resolved {
+    pub program: Program,
+    pub declarations: Vec<FunctionDeclaration>,
+    pub type_aliases: Vec<TypeAliasDeclaration>,
+}
+
+pub(super) fn resolve(units: &[Unit], sources: &SourceMap) -> Result<Resolved, Diagnostic> {
+    let mut aliases = Aliases::default();
     let mut names = Vec::new();
     let mut families = HashMap::new();
     for (index, unit) in units.iter().enumerate() {
@@ -35,10 +42,12 @@ pub(super) fn resolve(
             let (name, span, kind) = match item {
                 Item::FunctionDefinition(d) => (&d.name, d.name_span, Kind::Function),
                 Item::TypeDefinition(d) => (&d.name, d.name_span, Kind::Type),
+                Item::TypeAlias(d) => (&d.name, d.name_span, Kind::Type),
                 Item::ConstantDefinition(d) => (&d.name, d.name_span, Kind::Constant),
                 _ => continue,
             };
             if Type::from_name(name).is_some()
+                || (kind == Kind::Type && name == "infer")
                 || (kind != Kind::Type && crate::ast::is_builtin_function(name))
             {
                 return Err(Diagnostic::new(
@@ -64,8 +73,19 @@ pub(super) fn resolve(
                     }
                     _ => Vec::new(),
                 },
-                is_enum: matches!(item, Item::TypeDefinition(d) if d.variants.is_some()),
-                name: if kind == Kind::Function
+                alias: if let Item::TypeAlias(d) = item {
+                    Some(aliases.register(index, d))
+                } else {
+                    None
+                },
+                type_arity: match item {
+                    Item::TypeDefinition(d) => d.generic_parameters.len(),
+                    Item::TypeAlias(d) => d.generic_parameters.len(),
+                    _ => 0,
+                },
+                name: if unit.id == SourceId::ANONYMOUS {
+                    name.clone()
+                } else if kind == Kind::Function
                     && name == "attempt"
                     && matches!(
                         sources.get(unit.id).unwrap().kind(),
@@ -73,7 +93,8 @@ pub(super) fn resolve(
                             identifier: "std:runtime",
                             ..
                         }
-                    ) {
+                    )
+                {
                     RUNTIME_ATTEMPT.into()
                 } else if index == 0 && kind == Kind::Function && name == "main" {
                     name.clone()
@@ -87,6 +108,7 @@ pub(super) fn resolve(
                     .any(|(_, exported)| *exported == span),
             };
             if kind == Kind::Type
+                && unit.id != SourceId::ANONYMOUS
                 && let SourceKind::Standard { identifier, .. } =
                     sources.get(unit.id).unwrap().kind()
             {
@@ -118,18 +140,25 @@ pub(super) fn resolve(
         }
         names.push(scope);
     }
+    aliases.check_parameters(&names)?;
     let mut program = Program { items: Vec::new() };
     let mut declarations = Vec::new();
     for (index, unit) in units.iter().enumerate() {
         let resolver = Resolver {
             units,
             names: &names,
+            aliases: &aliases,
             current: index,
             generics: &[],
             target: None,
         };
         for mut item in unit.module.program.items.clone() {
             match &mut item {
+                Item::TypeAlias(d) => {
+                    let id = names[index].types[&d.name].alias.unwrap();
+                    aliases.resolve(&resolver, id, d.name_span)?;
+                    continue;
+                }
                 Item::ConstantDefinition(d) => {
                     let symbol = &names[index].constants[&d.name];
                     d.name = symbol.name.clone();
@@ -192,17 +221,29 @@ pub(super) fn resolve(
             program.items.push(item);
         }
     }
-    Ok((program, declarations))
+    aliases.validate(&program)?;
+    Ok(Resolved {
+        program,
+        declarations,
+        type_aliases: aliases.finish(&names),
+    })
 }
 
 struct Resolver<'a> {
     target: Option<propagate::Target<'a>>,
     units: &'a [Unit],
     names: &'a [Names],
+    aliases: &'a Aliases<'a>,
     current: usize,
     generics: &'a [GenericParameter],
 }
 impl Resolver<'_> {
+    // A local alias must not cause early checking of an unused generic body.
+    // Standalone sources keep their original names until specialization.
+    fn standalone(&self) -> bool {
+        self.units[self.current].id == SourceId::ANONYMOUS
+    }
+
     fn generic_parameters(&self, parameters: &[GenericParameter]) -> Result<(), Diagnostic> {
         for p in parameters {
             if self.units[self.current].imports.contains_key(&p.name)
@@ -244,6 +285,19 @@ impl Resolver<'_> {
     }
 
     fn name(&self, name: &str, span: Span, kind: Kind, public: bool) -> Result<String, Diagnostic> {
+        if self.standalone() && !self.aliases.resolving() {
+            return Ok(name.to_owned());
+        }
+        Ok(self.symbol(name, span, kind, public)?.name.clone())
+    }
+
+    fn symbol(
+        &self,
+        name: &str,
+        span: Span,
+        kind: Kind,
+        public: bool,
+    ) -> Result<&Symbol, Diagnostic> {
         let (target, member) = self.member(name, span)?;
         let qualified = target != self.current;
         if !qualified && let Some((alias, _)) = member.split_once("::") {
@@ -278,64 +332,127 @@ impl Resolver<'_> {
                 span,
             ));
         }
-        Ok(symbol.name.clone())
+        Ok(symbol)
     }
 
-    fn constructor_name(&self, path: &str, span: Span) -> Result<String, Diagnostic> {
-        let (target, member) = self.member(path, span)?;
-        if let Some((ty, _)) = member.split_once("::")
-            && self.names[target].types.get(ty).is_some_and(|s| s.is_enum)
-            && let Some((prefix, variant)) = path.rsplit_once("::")
-        {
-            return Ok(format!(
-                "{}::{variant}",
-                self.name(prefix, span, Kind::Type, false)?
-            ));
+    // Record literals, enum constructors and patterns follow the same type path.
+    // For a specialized alias, e.g. "type Maybe = Option<i64>", the arguments
+    // come from the declaration even when the use just says "Maybe::Some".
+    fn constructor_name(
+        &self,
+        path: &str,
+        span: Span,
+        arguments: &mut Vec<TypeRef>,
+    ) -> Result<String, Diagnostic> {
+        let (_, member) = self.member(path, span)?;
+        let (name, variant) = if member.contains("::") {
+            let (prefix, variant) = path.rsplit_once("::").unwrap();
+            (prefix, Some(variant))
+        } else {
+            (path, None)
+        };
+        if self.standalone() && !self.names[self.current].types.contains_key(name) {
+            return Ok(path.to_owned());
         }
-        self.name(path, span, Kind::Type, false)
+        let symbol = self.symbol(name, span, Kind::Type, false)?;
+        let target = if let Some(id) = symbol.alias {
+            let result = self.aliases.apply(self, id, span, arguments, 0)?;
+            arguments.clear();
+            match result {
+                TypeRefKind::Named(name) if Type::from_name(&name).is_none() => name,
+                TypeRefKind::Applied(app) if app.name != TUPLE => {
+                    *arguments = app.arguments;
+                    app.name
+                }
+                _ => {
+                    return Err(Diagnostic::new(
+                        "a constructor requires a record or an enum type",
+                        span,
+                    ));
+                }
+            }
+        } else {
+            symbol.name.clone()
+        };
+        Ok(match variant {
+            Some(variant) => format!("{target}::{variant}"),
+            None => target,
+        })
     }
 
     fn ty(&self, ty: &mut TypeRef, public: bool) -> Result<(), Diagnostic> {
-        match &mut ty.kind {
+        self.ty_at(ty, public, 0)
+    }
+
+    fn ty_at(&self, ty: &mut TypeRef, public: bool, depth: usize) -> Result<(), Diagnostic> {
+        let (name, args): (&mut String, &[TypeRef]) = match &mut ty.kind {
             TypeRefKind::Function { parameters, result } => {
                 for parameter in parameters {
-                    self.ty(parameter, public)?;
+                    self.ty_at(parameter, public, depth + 1)?;
                 }
                 if let ReturnTypeRef::Value(ty) = result.as_mut() {
-                    self.ty(ty, public)?;
+                    self.ty_at(ty, public, depth + 1)?;
                 }
+                return Ok(());
             }
             TypeRefKind::Applied(applied) => {
-                if applied.name != crate::ast::TUPLE {
-                    applied.name = self.name(&applied.name, ty.span, Kind::Type, public)?;
+                for arg in &mut applied.arguments {
+                    self.ty_at(arg, public, depth + 1)?;
                 }
-                for ty in &mut applied.arguments {
-                    self.ty(ty, public)?;
+                if applied.name == TUPLE {
+                    return Ok(());
                 }
+                (&mut applied.name, &applied.arguments)
             }
-            TypeRefKind::Named(name)
-                if Type::from_name(name).is_none()
-                    && name != "infer"
-                    && !self.generic(name, false) =>
-            {
-                *name = self.name(name, ty.span, Kind::Type, public)?
+            TypeRefKind::Named(name) => {
+                if name == "infer" && self.aliases.resolving() {
+                    return Err(Diagnostic::new(
+                        "a type alias requires an explicit type",
+                        ty.span,
+                    ));
+                }
+                if Type::from_name(name).is_some() || name == "infer" || self.generic(name, false) {
+                    return Ok(());
+                }
+                (name, &[])
             }
             TypeRefKind::Array { element, .. } | TypeRefKind::DynamicArray { element } => {
-                self.ty(element, public)?
+                return self.ty_at(element, public, depth + 1);
             }
             TypeRefKind::ArrayConstant { element, constant } => {
-                self.ty(element, public)?;
+                self.ty_at(element, public, depth + 1)?;
                 if !self.generic(&constant.name, true) {
                     constant.name =
                         self.name(&constant.name, constant.span, Kind::Constant, false)?;
                 }
+                return Ok(());
             }
-            _ => {}
+        };
+        if self.standalone()
+            && !self.aliases.resolving()
+            && !self.names[self.current].types.contains_key(name)
+        {
+            return Ok(());
+        }
+        let symbol = self.symbol(name, ty.span, Kind::Type, public)?;
+        if let Some(id) = symbol.alias {
+            ty.kind = self.aliases.apply(self, id, ty.span, args, depth)?;
+        } else {
+            if self.aliases.resolving() && args.len() != symbol.type_arity {
+                return Err(Diagnostic::new(
+                    format!("{name} requires {} type arguments", symbol.type_arity),
+                    ty.span,
+                ));
+            }
+            *name = symbol.name.clone();
         }
         Ok(())
     }
 
     fn binding(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
+        if self.standalone() {
+            return Ok(());
+        }
         if self.generics.iter().any(|p| p.name == name) {
             return Err(Diagnostic::new(
                 format!("binding conflicts with generic parameter {name}"),
@@ -368,16 +485,17 @@ impl Resolver<'_> {
     }
 
     fn match_arm(&self, arm: &mut MatchArm) -> Result<(), Diagnostic> {
-        let (name, variant) = arm.variant.rsplit_once("::").ok_or_else(|| {
-            Diagnostic::new("a match arm requires Enum::Variant", arm.variant_span)
-        })?;
+        if !arm.variant.contains("::") {
+            return Err(Diagnostic::new(
+                "a match arm requires Enum::Variant",
+                arm.variant_span,
+            ));
+        }
         for ty in &mut arm.type_arguments {
             self.ty(ty, false)?;
         }
-        arm.variant = format!(
-            "{}::{variant}",
-            self.name(name, arm.variant_span, Kind::Type, false)?
-        );
+        arm.variant =
+            self.constructor_name(&arm.variant, arm.variant_span, &mut arm.type_arguments)?;
         for (name, span) in arm.bindings() {
             self.binding(name, span)?;
         }
@@ -400,7 +518,7 @@ impl Resolver<'_> {
                 operator,
                 ..
             } => {
-                if self.target.is_none() {
+                if self.target.is_none() && !self.standalone() {
                     return Err(crate::modules::invalid_propagation(*operator));
                 }
                 self.binding(name, statement.span)?;
@@ -433,6 +551,7 @@ impl Resolver<'_> {
             } => {
                 if let Some(at) = operator
                     && self.target.is_none()
+                    && !self.standalone()
                 {
                     return Err(crate::modules::invalid_propagation(*at));
                 }
@@ -457,9 +576,10 @@ impl Resolver<'_> {
                 self.expr(value)?;
             }
             StmtKind::Assignment { target, value } => {
-                if self.names[self.current]
-                    .constants
-                    .contains_key(&target.name)
+                if !self.standalone()
+                    && self.names[self.current]
+                        .constants
+                        .contains_key(&target.name)
                 {
                     return Err(Diagnostic::new(
                         "cannot assign to a constant",
@@ -531,9 +651,11 @@ impl Resolver<'_> {
     }
 
     fn expr(&self, expr: &mut Expr) -> Result<(), Diagnostic> {
-        crate::generics::resolve_wrapping(expr, |name| {
-            self.names[self.current].functions.contains_key(name)
-        })?;
+        if !self.standalone() {
+            crate::generics::resolve_wrapping(expr, |name| {
+                self.names[self.current].functions.contains_key(name)
+            })?;
+        }
         match &mut expr.kind {
             ExprKind::FunctionRef {
                 name, name_span, ..
@@ -575,38 +697,28 @@ impl Resolver<'_> {
                 *arms = new_arms;
             }
             ExprKind::GenericCall(call) => {
-                if call.is_array_constructor() {
-                    for argument in &mut call.generic_arguments {
-                        if let GenericArgument::Type(ty) = argument {
-                            self.ty(ty, false)?;
-                        }
+                let parameters = if call.is_array_constructor() {
+                    None
+                } else if self.standalone() {
+                    self.names[self.current].functions.get(&call.name)
+                } else {
+                    let symbol = self.symbol(&call.name, call.name_span, Kind::Function, false)?;
+                    call.name = symbol.name.clone();
+                    if symbol.generic_lengths.len() != call.generic_arguments.len() {
+                        return Err(Diagnostic::new(
+                            format!(
+                                "{} requires {} generic arguments",
+                                call.name,
+                                symbol.generic_lengths.len()
+                            ),
+                            expr.span,
+                        ));
                     }
-                    for argument in &mut call.arguments {
-                        self.expr(argument)?;
-                    }
-                    return Ok(());
-                }
-                call.name = self.name(&call.name, call.name_span, Kind::Function, false)?;
-                let parameters = &self
-                    .names
-                    .iter()
-                    .flat_map(|n| n.functions.values())
-                    .find(|s| s.name == call.name)
-                    .unwrap()
-                    .generic_lengths;
-                if parameters.len() != call.generic_arguments.len() {
-                    return Err(Diagnostic::new(
-                        format!(
-                            "{} requires {} generic arguments",
-                            call.name,
-                            parameters.len()
-                        ),
-                        expr.span,
-                    ));
-                }
-                for (length, argument) in parameters.iter().zip(&mut call.generic_arguments) {
+                    Some(symbol)
+                };
+                for (i, argument) in call.generic_arguments.iter_mut().enumerate() {
                     if let GenericArgument::Type(ty) = argument {
-                        if *length {
+                        if parameters.is_some_and(|p| p.generic_lengths.get(i) == Some(&true)) {
                             if let TypeRefKind::Named(name) = &mut ty.kind
                                 && !self.generic(name, true)
                             {
@@ -673,11 +785,12 @@ impl Resolver<'_> {
                 base,
                 fields,
             } => {
-                for ty in type_arguments {
+                for ty in &mut *type_arguments {
                     self.ty(ty, false)?;
                 }
                 if type_name != crate::ast::TUPLE {
-                    *type_name = self.constructor_name(type_name, *type_name_span)?;
+                    *type_name =
+                        self.constructor_name(type_name, *type_name_span, type_arguments)?;
                 }
                 if let Some(base) = base {
                     self.expr(base)?;

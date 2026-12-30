@@ -251,7 +251,7 @@ impl Parser {
             } else if matches!(&self.peek().kind, TokenKind::Const) {
                 items.push(Item::ConstantDefinition(self.parse_constant_definition()?));
             } else if matches!(&self.peek().kind, TokenKind::Type) {
-                items.push(Item::TypeDefinition(self.parse_type_definition()?));
+                items.push(self.parse_type_definition()?);
             } else {
                 items.push(Item::Statement(self.parse_statement()?));
             }
@@ -547,10 +547,22 @@ impl Parser {
         Ok(params)
     }
 
-    fn parse_type_definition(&mut self) -> ParseResult<TypeDefinition> {
+    fn parse_type_definition(&mut self) -> ParseResult<Item> {
         let start = self.advance().span.start();
         let (name, name_span) = self.expect_identifier()?;
-        let generic_parameters = self.parse_type_parameters("product type")?;
+        let generic_parameters = self.parse_type_parameters("type")?;
+        if self.peek().kind == TokenKind::Equal {
+            self.advance();
+            let target = self.parse_type_ref()?;
+            let end = self.expect_simple(TokenKind::Semicolon)?.end();
+            return Ok(Item::TypeAlias(crate::ast::TypeAlias {
+                name,
+                name_span,
+                generic_parameters,
+                target,
+                span: self.span(start, end),
+            }));
+        }
         let opening = self.expect_simple(TokenKind::LeftBrace)?;
 
         if matches!(&self.peek().kind, TokenKind::RightBrace) {
@@ -605,14 +617,14 @@ impl Parser {
 
         let closing = self.expect_simple(TokenKind::RightBrace)?;
 
-        Ok(TypeDefinition {
+        Ok(Item::TypeDefinition(TypeDefinition {
             generic_parameters,
             variants: None,
             name,
             name_span,
             fields,
             span: self.span(start, closing.end()),
-        })
+        }))
     }
 
     // Lift the body into its own source function. Its only access to
@@ -663,12 +675,6 @@ impl Parser {
             if type_ref.is_named("infer") {
                 return Err(Diagnostic::new(
                     "function parameters require an explicit type",
-                    type_ref.span,
-                ));
-            }
-            if borrow.is_some() && !matches!(type_ref.kind, TypeRefKind::DynamicArray { .. }) {
-                return Err(Diagnostic::new(
-                    "borrowed slice parameters use [T]",
                     type_ref.span,
                 ));
             }

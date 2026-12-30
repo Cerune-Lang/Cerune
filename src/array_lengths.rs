@@ -18,6 +18,19 @@ pub(crate) fn resolve(program: &Program) -> Result<(Program, Vec<LengthUse>), Di
     Ok((output, resolver.uses))
 }
 
+pub(crate) fn validate_alias_lengths(
+    program: &Program,
+    lengths: &[&ArrayLengthRef],
+) -> Result<(), Diagnostic> {
+    if !lengths.is_empty() {
+        let mut resolver = resolver(program);
+        for length in lengths {
+            resolver.length(&length.name, length.span)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn resolve_length(
     program: &Program,
     name: &str,
@@ -589,6 +602,7 @@ impl<'a> Resolver<'a> {
                 }
             }
             Item::FunctionDefinition(d) => self.function(d)?,
+            Item::TypeAlias(_) => {}
             Item::Statement(s) => self.statement(s)?,
         }
         Ok(())

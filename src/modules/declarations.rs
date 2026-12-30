@@ -58,6 +58,50 @@ impl FunctionDeclaration {
     }
 }
 
+/// The source name, the written target and the spans that refer to this declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeAliasDeclaration {
+    pub definition: ast::TypeAlias,
+    pub public: bool,
+    pub uses: Vec<Span>,
+}
+
+pub(super) fn alias_manifest(declarations: &[TypeAliasDeclaration]) -> String {
+    if declarations.is_empty() {
+        return String::new();
+    }
+    fn position(span: Span) -> String {
+        format!(
+            "{{\"file\":{},\"start\":{},\"end\":{}}}",
+            span.source_id().index(),
+            span.start(),
+            span.end()
+        )
+    }
+    let entries = declarations
+        .iter()
+        .map(|d| {
+            let uses = d
+                .uses
+                .iter()
+                .copied()
+                .map(position)
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                "{{\"name\":{},\"public\":{},\"definition\":{},\"target\":{},\"uses\":[{}]}}",
+                super::json(&d.definition.name),
+                d.public,
+                position(d.definition.name_span),
+                position(d.definition.target.span),
+                uses
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(",\"type_aliases\":[{entries}]")
+}
+
 pub(super) fn private_functions(program: &ast::Program) -> Vec<FunctionDeclaration> {
     program
         .items

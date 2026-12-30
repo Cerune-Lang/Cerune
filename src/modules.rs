@@ -21,7 +21,7 @@ pub(crate) fn invalid_propagation(operator: Span) -> Diagnostic {
 #[cfg(test)]
 mod compatibility;
 mod declarations;
-pub use declarations::FunctionDeclaration;
+pub use declarations::{FunctionDeclaration, TypeAliasDeclaration};
 mod limits;
 mod project;
 #[cfg(any(unix, windows))]
@@ -41,6 +41,7 @@ pub struct Compilation {
     pub program: Program,
     entry: SourceId,
     declarations: Vec<FunctionDeclaration>,
+    type_aliases: Vec<TypeAliasDeclaration>,
     pub modular: bool,
     /// SHA-256 of the dependency lock verified for this project compilation.
     pub dependency_lock_sha256: Option<String>,
@@ -49,6 +50,11 @@ pub struct Compilation {
 impl Compilation {
     pub fn function_declarations(&self) -> &[FunctionDeclaration] {
         &self.declarations
+    }
+
+    /// Original declarations and direct uses, in source order, before type expansion.
+    pub fn type_aliases(&self) -> &[TypeAliasDeclaration] {
+        &self.type_aliases
     }
 
     pub fn to_ir(&self) -> Result<crate::ir::Program, Diagnostic> {
@@ -120,7 +126,8 @@ impl Compilation {
             })
             .collect::<Vec<_>>()
             .join(",");
-        format!("{{\"schema\":\"cerune-sources-v1\",\"files\":[{files}]}}\n")
+        let aliases = declarations::alias_manifest(&self.type_aliases);
+        format!("{{\"schema\":\"cerune-sources-v1\",\"files\":[{files}]{aliases}}}\n")
     }
 }
 
@@ -150,6 +157,39 @@ fn render_diagnostic(error: &Diagnostic, sources: &SourceMap, entry: SourceId) -
     } else {
         render::render_compact(error, sources.get(entry).unwrap().text())
     }
+}
+
+// Keep the fast path and anonymous spans of ordinary single-file programs.
+fn resolve_local(module: parser::Module) -> Result<resolve::Resolved, Diagnostic> {
+    if !module
+        .program
+        .items
+        .iter()
+        .any(|i| matches!(i, Item::TypeAlias(_)))
+    {
+        return Ok(resolve::Resolved {
+            declarations: declarations::private_functions(&module.program),
+            program: module.program,
+            type_aliases: Vec::new(),
+        });
+    }
+    let unit = Unit {
+        id: SourceId::ANONYMOUS,
+        path: PathBuf::new(),
+        module,
+        imports: HashMap::new(),
+        complete: true,
+    };
+    resolve::resolve(&[unit], &SourceMap::new())
+}
+
+pub(crate) fn resolve_local_aliases(program: Program) -> Result<Program, Diagnostic> {
+    Ok(resolve_local(parser::Module {
+        program,
+        imports: Vec::new(),
+        exports: Vec::new(),
+    })?
+    .program)
 }
 
 struct ImportedModule {
@@ -251,8 +291,7 @@ fn load_file(
         }
         let module = access.parse_user_file(&path, id, tokens, true)?;
         if !modular {
-            let declarations = declarations::private_functions(&module.program);
-            return Ok((module.program, declarations, false));
+            return Ok((resolve_local(module)?, false));
         }
         let mut units = vec![Unit {
             id,
@@ -263,7 +302,7 @@ fn load_file(
         }];
         let mut paths = HashMap::from([(units[0].path.clone(), 0)]);
         visit(0, &mut units, &mut paths, &mut sources, 0, access, budget)?;
-        let (program, declarations) = resolve::resolve(&units, &sources)?;
+        let resolved = resolve::resolve(&units, &sources)?;
         if let Some(imports) = imports {
             // Source order is stable even when several aliases resolve to one file.
             for unit in &units {
@@ -281,12 +320,20 @@ fn load_file(
                 }
             }
         }
-        Ok((program, declarations, true))
+        Ok((resolved, true))
     })();
     match result {
-        Ok((program, declarations, modular)) => Ok(Compilation {
+        Ok((
+            resolve::Resolved {
+                program,
+                declarations,
+                type_aliases,
+            },
+            modular,
+        )) => Ok(Compilation {
             dependency_lock_sha256: None,
             declarations,
+            type_aliases,
             sources,
             program,
             entry: entry_id.unwrap(),
@@ -761,8 +808,7 @@ fn from_tokens(
         }
         let module = parser::parse_module(tokens)?;
         if !modular {
-            let declarations = declarations::private_functions(&module.program);
-            return Ok((module.program, declarations, false));
+            return Ok((resolve_local(module)?, false));
         }
         let mut units = vec![Unit {
             id,
@@ -780,13 +826,21 @@ fn from_tokens(
             SourceAccess::Memory,
             &mut SourceBudget::new(LoadLimits::default()),
         )?;
-        let (program, declarations) = resolve::resolve(&units, &sources)?;
-        Ok((program, declarations, true))
+        let resolved = resolve::resolve(&units, &sources)?;
+        Ok((resolved, true))
     })();
     match result {
-        Ok((program, declarations, modular)) => Ok(Compilation {
+        Ok((
+            resolve::Resolved {
+                program,
+                declarations,
+                type_aliases,
+            },
+            modular,
+        )) => Ok(Compilation {
             dependency_lock_sha256: None,
             declarations,
+            type_aliases,
             sources,
             program,
             entry: id,

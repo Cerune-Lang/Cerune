@@ -25,7 +25,8 @@ pub fn reading(amount: u64) -> Reading {
 - Write `import "relative/path.ceru" as alias;` before definitions and statements. An alias is required. `import`, `as`, and `pub` are keywords.
 - Access external types, functions, and constants with `alias::name`. Local definitions use unqualified names. Definitions in separate files may have the same name.
 - Definitions are private to their file by default. Use `pub fn`, `pub type`, `pub enum` or `pub const` to expose each definition independently. In Cerune v0.13.0, exporting a function with [`pub const fn`](constants.en.md) lets an importing file call it in a constant initializer such as `const N: i64 = sizes::size(2);`.
-- A public type exposes all its fields and defaults; field visibility and opaque types are unsupported. Public parameter/result types and public fields cannot refer to private types, including inside arrays.
+- `pub type Parcel { grams: i64 }` exposes every record field and default. Use public types in public parameters, results and fields, including the element types of arrays.
+- The development compiler can export [a type alias](type-aliases.en.md) with `pub type Batch<T> = [T];`. After `import "./ship.ceru" as ship;`, `ship` names the file and `ship::Batch<ship::Parcel>` names the same type as `[ship::Parcel]`. Find the declaration and uses in `type_aliases` in the output of `emit-sources`.
 - Public function bodies may call private helpers in the same file. Importers cannot call those helpers directly.
 - Duplicate aliases and collisions between aliases and definitions, bindings, or parameters are diagnosed. Built-in type names, `infer`, `convert`, `byte_len`, and `array_len` cannot be aliases.
 - Multiple aliases may refer to one file. Diamond imports register that physical file once and preserve nominal type identity.

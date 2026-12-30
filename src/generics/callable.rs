@@ -22,11 +22,20 @@ struct Target {
     captures: Vec<FieldDefinition>,
 }
 
-fn value_name(ty: &TypeRef) -> Result<String, Diagnostic> {
+// Tuples and applied record/enum types acquire names during specialization.
+// Other signature components can already be checked in an alias declaration.
+pub(crate) fn check_callable_value(ty: &TypeRef) -> Result<(), Diagnostic> {
+    if matches!(&ty.kind, TypeRefKind::Applied(_)) {
+        return Ok(());
+    }
+    value_name(ty).map(|_| ())
+}
+
+fn value_name(ty: &TypeRef) -> Result<&str, Diagnostic> {
     if let TypeRefKind::Named(name) = &ty.kind
         && !name.starts_with("$fn_")
     {
-        return Ok(name.clone());
+        return Ok(name);
     }
     Err(Diagnostic::new(
         "function values require numeric, bool or string values, tuples, records or enums as arguments and results",
@@ -289,10 +298,12 @@ impl Signature {
         result: &ReturnTypeRef,
         span: Span,
     ) -> Result<Self, Diagnostic> {
-        let inputs = parameters.map(value_name).collect::<Result<Vec<_>, _>>()?;
+        let inputs = parameters
+            .map(|ty| value_name(ty).map(str::to_owned))
+            .collect::<Result<Vec<_>, _>>()?;
         let output = match result {
             ReturnTypeRef::Void(_) => None,
-            ReturnTypeRef::Value(ty) => Some(value_name(ty)?),
+            ReturnTypeRef::Value(ty) => Some(value_name(ty)?.to_owned()),
         };
         Ok(Self {
             span,

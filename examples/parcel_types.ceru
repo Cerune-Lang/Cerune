@@ -1,0 +1,25 @@
+import "std:collections::transform" as transform;
+
+type Mass = i64;
+type Predicate<T> = fn(T) -> bool;
+type Batch<T> = [T];
+
+fn count_heavy(borrow weights: Batch<Mass>, test: Predicate<Mass>) -> i64 {
+    mut count: i64 = 0;
+    for (grams: Mass in borrow weights) {
+        if invoke(test, grams) {
+            count = count + 1;
+        }
+    }
+    return count;
+}
+
+weights: = [500, 550, 700, 480, 550];
+limit: Mass = 500;
+heavy: Predicate<Mass> = fn [limit: Mass](grams: Mass) -> bool {
+    return grams > limit;
+};
+print(count_heavy(borrow weights, heavy));
+selected: Batch<Mass> = transform::filter(borrow weights, heavy);
+print(selected);
+print(array_len(selected));

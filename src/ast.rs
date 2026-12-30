@@ -97,7 +97,8 @@ impl Program {
         self.items
             .iter()
             .filter_map(|item| match item {
-                Item::TypeDefinition(_)
+                Item::TypeAlias(_)
+                | Item::TypeDefinition(_)
                 | Item::FunctionDefinition(_)
                 | Item::ConstantDefinition(_) => None,
                 Item::Statement(statement) => Some(statement),
@@ -111,6 +112,7 @@ impl Program {
 pub enum Item {
     ConstantDefinition(ConstantDefinition),
     TypeDefinition(TypeDefinition),
+    TypeAlias(TypeAlias),
     FunctionDefinition(FunctionDefinition),
     Statement(Stmt),
 }
@@ -251,6 +253,15 @@ pub struct Parameter {
 pub enum ReturnTypeRef {
     Void(Span),
     Value(TypeRef),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeAlias {
+    pub name: String,
+    pub name_span: Span,
+    pub generic_parameters: Vec<GenericParameter>,
+    pub target: TypeRef,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

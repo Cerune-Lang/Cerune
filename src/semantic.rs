@@ -441,7 +441,7 @@ pub(crate) fn analyze_lowered(program: &Program) -> SemanticResult<SemanticModel
     let mut scopes = vec![HashMap::new()];
     for item in &program.items {
         match item {
-            Item::TypeDefinition(_) | Item::ConstantDefinition(_) => {}
+            Item::TypeAlias(_) | Item::TypeDefinition(_) | Item::ConstantDefinition(_) => {}
             Item::FunctionDefinition(function) => {
                 check_function(function, &model)?;
             }
