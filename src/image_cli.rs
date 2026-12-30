@@ -1,5 +1,6 @@
 //! Build, inspect or run a self-contained image.
 mod inspect;
+pub(super) mod release;
 use cerune_lang::{
     bytecode::InstructionOrigin,
     diagnostic::render,

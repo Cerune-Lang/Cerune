@@ -245,6 +245,10 @@ fn publish(
         fs::set_permissions(output.join(name), fs::Permissions::from_mode(mode))
             .map_err(|e| e.to_string())?;
     }
+    finish_release(output, sums, release)
+}
+
+pub(crate) fn finish_release(output: &Path, sums: &str, release: &[u8]) -> Result<(), String> {
     write(&output.join("SHA256SUMS"), sums.as_bytes())?;
     // A short write must not leave a partial release.json at its final path.
     let mut marker = tempfile::Builder::new();
@@ -315,7 +319,7 @@ pub(crate) fn read(path: &Path, remaining: &mut u64) -> Result<Vec<u8>, String> 
     *remaining -= size;
     Ok(bytes)
 }
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::OpenOptions::new()
         .write(true)
         .create_new(true)
