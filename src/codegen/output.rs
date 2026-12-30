@@ -91,6 +91,7 @@ pub(super) fn llvm(
     }
 }
 
+#[cfg(feature = "backend-qbe")]
 pub(super) fn qbe(
     module: &super::qbe::ir::Module,
     mut rows: Option<&mut super::trace::RowTable>,

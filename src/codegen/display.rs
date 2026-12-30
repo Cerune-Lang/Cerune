@@ -58,6 +58,7 @@ pub(super) fn llvm_type(kind: &str) -> &'static str {
         _ => "i64",
     }
 }
+#[cfg(feature = "backend-qbe")]
 pub(super) fn qbe_type(kind: &str) -> &'static str {
     match kind {
         "bool" => "w",

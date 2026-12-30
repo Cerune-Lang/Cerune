@@ -1,3 +1,4 @@
+mod backend_cli;
 mod call_depth_cli;
 mod compute_cli;
 mod db_cli;
@@ -91,6 +92,9 @@ fn run() -> Result<(), String> {
     let command = command
         .into_string()
         .map_err(|_| "invalid Unicode in Cerune command")?;
+    if command == "backends" {
+        return backend_cli::list(args);
+    }
     if command == "debug-trace" {
         return debug_trace::run(args);
     }
@@ -153,6 +157,16 @@ fn run() -> Result<(), String> {
     let (rest, string_heap_limit, array_heap_limit) = parse_heap_limits(compiler_args, &command)?;
     let (rest, call_depth_limit) = call_depth_cli::parse(rest, &command)?;
     let mut args = rest.into_iter();
+    if let Some(backend) = backend_cli::for_command(&command) {
+        return backend.emit(
+            &command,
+            args,
+            string_heap_limit,
+            array_heap_limit,
+            argument_limits,
+            call_depth_limit,
+        );
+    }
     match command.as_str() {
         "compute" | "emit-wgsl" => {
             compute_cli::run(&command, args, string_heap_limit, array_heap_limit)
@@ -275,47 +289,6 @@ fn run() -> Result<(), String> {
             write_or_print(output, text)
         }
 
-        // C コード生成
-        "emit-c" => {
-            let input = required_path(args.next(), "missing input file")?;
-
-            let (rest, with_trace) = parse_flag(args.collect(), "--with-trace")?;
-
-            let (output, target, _) = parse_native_options(&rest, "emit-c", "c")?;
-            let target = target
-                .map(|t| {
-                    cerune_lang::codegen::c::Target::parse(&t)
-                        .ok_or("unsupported C subprocess target")
-                })
-                .transpose()?;
-
-            let source = read_source(&input)?;
-
-            let c = render_compilation_result(
-                {
-                    let program = ir_for(&source, string_heap_limit, array_heap_limit)?;
-                    if with_trace {
-                        cerune_lang::codegen::c::emit_c_with_trace(
-                            &program,
-                            target,
-                            call_depth_limit,
-                        )
-                    } else if let Some(target) = target {
-                        cerune_lang::codegen::c::emit_c_with_target(
-                            &program,
-                            target,
-                            Some(call_depth_limit),
-                        )
-                    } else {
-                        cerune_lang::codegen::c::emit_c_with_call_limit(&program, call_depth_limit)
-                    }
-                },
-                &source,
-            )?;
-
-            write_or_print(output, c)
-        }
-
         "emit-clock-runtime" => {
             let (rest, with_trace) = parse_flag(args.collect(), "--with-trace")?;
             let path = parse_output_option(
@@ -333,100 +306,7 @@ fn run() -> Result<(), String> {
             write_or_print(path, cerune_lang::codegen::trace::runtime_c())
         }
 
-        // LLVM コード生成
-        "emit-llvm" => {
-            let input = required_path(args.next(), "missing input file")?;
-
-            let (rest, with_trace) = parse_flag(args.collect(), "--with-trace")?;
-
-            let (output, target, annotate_origins) =
-                parse_native_options(&rest, "emit-llvm", "ll")?;
-            let target = match target.as_deref() {
-                None => None,
-                Some(value) => Some(cerune_lang::codegen::llvm::Target::parse(value).ok_or_else(|| {
-                    format!("unsupported LLVM target `{value}`; expected x86_64-unknown-linux-gnu or x86_64-pc-windows-msvc")
-                })?),
-            };
-
-            let source = read_source(&input)?;
-
-            let llvm = render_compilation_result(
-                cerune_lang::codegen::llvm::emit_llvm_for_execution(
-                    &ir_for(&source, string_heap_limit, array_heap_limit)?,
-                    cerune_lang::codegen::llvm::Options {
-                        target,
-                        annotate_origins,
-                    },
-                    argument_limits,
-                    call_depth_limit,
-                    with_trace,
-                ),
-                &source,
-            )?;
-
-            write_or_print(output, llvm)
-        }
-
-        // WAT コード生成
         "emit-wat-library" => wat_library_cli::run(args.as_slice()),
-        "emit-wat" => {
-            let input = required_path(args.next(), "missing input file")?;
-
-            let (rest, with_trace) = parse_flag(args.collect(), "--with-trace")?;
-            let output = parse_output_option(
-                &rest,
-                "cerune emit-wat <file> [--with-trace] [-o <output.wat>]",
-            )?;
-
-            let source = read_source(&input)?;
-
-            let wat = render_compilation_result(
-                cerune_lang::codegen::wat::emit_wat_for_execution(
-                    &ir_for(&source, string_heap_limit, array_heap_limit)?,
-                    argument_limits,
-                    call_depth_limit,
-                    with_trace,
-                ),
-                &source,
-            )?;
-
-            write_or_print(output, wat)
-        }
-
-        // QBE コード生成
-        "emit-qbe" => {
-            let input = required_path(args.next(), "missing input file")?;
-
-            let (rest, with_trace) = parse_flag(args.collect(), "--with-trace")?;
-
-            let (output, target, _) = parse_native_options(&rest, "emit-qbe", "ssa")?;
-            let target = match target.as_deref() {
-                None => None,
-                Some(value) => Some(cerune_lang::codegen::qbe::Target::parse(value).ok_or_else(
-                    || {
-                        format!(
-                            "unsupported QBE target `{value}`; expected x86_64-unknown-linux-gnu or x86_64-pc-windows-msvc"
-                        )
-                    },
-                )?),
-            };
-
-            let source = read_source(&input)?;
-
-            let qbe = render_compilation_result(
-                cerune_lang::codegen::qbe::emit_qbe_for_execution(
-                    &ir_for(&source, string_heap_limit, array_heap_limit)?,
-                    target,
-                    argument_limits,
-                    call_depth_limit,
-                    with_trace,
-                ),
-                &source,
-            )?;
-
-            write_or_print(output, qbe)
-        }
-
         // Native LIRの構造と出典を観測します。
         "emit-lir" => {
             let input = required_path(args.next(), "missing input file")?;
@@ -958,15 +838,12 @@ fn parse_heap_limits(args: Vec<String>, command: &str) -> Result<(Vec<String>, u
                 | "emit-mir"
                 | "observe"
                 | "emit-bytecode"
-                | "emit-c"
-                | "emit-llvm"
-                | "emit-qbe"
-                | "emit-wat"
                 | "emit-lir"
                 | "emit-asm"
                 | "emit-obj"
                 | "build"
-        ) {
+        ) && backend_cli::for_command(command).is_none()
+        {
             return Err(format!("{arg} is not supported by {command}"));
         }
         if limits[index].is_some() {
@@ -1070,6 +947,7 @@ fn write_or_print(output: Option<PathBuf>, content: String) -> Result<(), String
 }
 
 fn print_help() {
+    let emissions = observation_bundle::emissions::names();
     let passes = cerune_lang::mir::ssa::Pass::ALL
         .map(|pass| pass.name())
         .join(", ");
@@ -1123,6 +1001,7 @@ fn print_help() {
            cerune release native <build-directory> -o <new-directory>\n\
            cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]\n\
          Inspect and generate:\n\
+           cerune backends [--json]\n\
            cerune emit-sources <file> [-o <sources.json>]\n\
            cerune emit-ir <file> [-o <output.ceir>]\n\
            cerune emit-c <file> [--with-trace] [--target <triple>] [-o <output.c>]\n\
@@ -1137,7 +1016,7 @@ fn print_help() {
            cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]\n\
            cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>\n\
            cerune observe <file> [--ssa [--pass <name>]] [--emit <name>]... [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>\n\
-             --emit: bytecode, c, llvm, qbe, wat, asm, obj, obj-origins (repeat for distinct outputs)\n\
+             --emit: {emissions} (repeat for distinct outputs)\n\
              choose at most one of --object, --emit obj, --emit obj-origins\n\
            cerune emit-mir <file> [--ssa] [-o <output.txt>]\n\
            cerune emit-bytecode <file> [-o <output.cebc>]\n\
