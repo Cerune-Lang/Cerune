@@ -37,6 +37,7 @@ cargo test --locked --lib modules::compatibility
 | --- | --- |
 | `num::limits`、`num::float::limits`、`math::constants`、`time::units`、`bytes::units`、`ascii` | [定数の型と値](../reference/language.ja.md#標準モジュールの定数)を調べ、必要な単位に換算します。 |
 | `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
+| `collections::select`、`string::edit` | [時刻表から「港」を含む行を探す](#時刻表から一致する行を集める開発版)ときは、`contains` で各行を調べ、`positions_if` で添字を集めます。 |
 | `bytes`、`string`、`string::split`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
 | `bytes::read_le` と `encode_u16_le`・`encode_u32_le`・`encode_u64_le` | 読取りは範囲不足で `None`。書き出す値は固定長配列。[ELF の読取りとファイルへの保存](../../examples/files/README.md) |
 | `num`、`num::float`、`option`、`result`、`runtime`、`test` | 数値の形式と範囲、値の不在、計算の誤差を戻り値で調べます。[失敗の扱い](error-handling.ja.md)に従って呼出し元へ返せます。[attempt](runtime-diagnostics.ja.md) の対象式で停止前に確定した変更は残ります。 |
@@ -79,6 +80,21 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 開発版では、上の 3 例を IR と VM の両形式で保存できます。判定関数を渡す 2 例には [IR 70 と VM 63](../reference/cli.ja.md#保存した計算を実行する) を使います。測定値を調べる `over(18)` はしきい値 `18` を、変数を探す `lookup` は `"color"` などの名前を無名関数に取り込みます。[再実行の試験](../../src/ir/image/tests/captured_dispatch.rs)では、保存後も同じ位置が見つかることを確かめます。
 
 読み込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、ここで使う検索関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。`rposition_if` の追加前に `std:collections::search` を使って保存したアプリは、現在の開発版で元のソースから保存し直してください。
+
+## 時刻表から一致する行を集める（開発版）
+
+[時刻表の例](../../examples/matching_rows.ceru)では、[`std:collections::select`](../../src/standard/collections_select.ceru) を `select`、[`std:string::edit`](../../src/standard/string_edit.ceru) を `edit` として読み込みます。判定関数は検索語の「港」を取り込み、各行を `edit::contains(line, query)` で調べます。
+
+| 操作 | 結果と読み方 |
+| --- | --- |
+| `select::positions_if(borrow lines, matches)` | 各要素を先頭から順に 1 回ずつ、値で判定関数 `matches` に渡します。結果は `true` を返した要素の添字を順に並べた `[i64]` です。時刻表全体では `[1, 3, 4]`、`lines[2 .. 5]` では範囲の先頭を 0 と数えて `[1, 2]` です。 |
+| `edit::contains("空港", "港")` | UTF-8 のバイト列が一致する箇所があるので `true` です。空の検索語も `true` です。この例の `matching_rows` は検索欄を消すと選択を解除するため、判定を始める前に `[]` を返します。 |
+| `edit::trim_ascii("\t港 08:30\r\n")` | 両端の ASCII 空白（`0x09`〜`0x0D` と `0x20`）を取り除き、`"港 08:30"` を返します。途中の空白や全角空白は残ります。 |
+| `edit::replace_all("aaaaa", "aa", "x")` | 元の文字列を左から読み、一致した部分の直後から次を探します。結果は `Ok{value: "xxa"}` です。検索語が空なら `Err{error: EmptyNeedle{}}` を返します。 |
+
+`positions_if` は一致した添字を追加するときに空きが足りなければ配列を広げます。一致が 0 件なら結果は `[]` です。空の範囲では判定も 0 回です。[試験](../../tests/modules/stable_order.rs)では IR・VM に保存した時刻表の出力を照合します。[64 行の計測例](../../experiments/timing/README.md#港を含む行の添字を集める)で、一致の件数によって変わる配列の使用量を調べられます。
+
+`replace_all` の戻り値は `Result<string, ReplaceError>` です。出力のバイト数を先に数え、作業配列に書いた結果をまとめて文字列にします。UTF-8 の検査に失敗した場合は `InvalidUtf8` の `offset` に出力中のバイト位置が入ります。[上限の試験](../../tests/std_string.rs)では `"海x\0x\r\n"` の `x` を `🚀` に置き換えます。結果は 14 バイトです。配列用の上限を 112 バイトから 111 バイトに下げると、作業配列の確保で停止します。
 
 ## 元の番号でシンボルを参照する（開発版）
 

@@ -145,6 +145,8 @@ With the development compiler, run `cargo run -- run examples/integer_format.cer
 
 [string_join.ceru](string_join.ceru) joins the station names in a slice to produce `品川・川崎`. It also shows how separators preserve empty fields.
 
+Run `cargo run -- run examples/matching_rows.ceru` with the development compiler. The example tests each row for `港` with `contains` from `std:string::edit` and collects the matching indices with `positions_if` from `std:collections::select`. In `lines[2 .. 5]`, the original indices 3 and 4 become 1 and 2. See [row selection and text edits with `trim_ascii` and `replace_all`](../docs/design/standard-library.en.md#selecting-matching-timetable-rows-development-compiler).
+
 With the development compiler, run `cargo run -- run examples/symbol_order.ceru` to compare names with [`std:string::order`](../docs/reference/language.en.md#compare-strings-in-utf-8-byte-order) and sort their indices with [`std:collections::sort`](../docs/reference/language.en.md#sort-indices-while-keeping-the-input-in-place). The two `add` entries appear in source order, line 7 followed by line 12.
 
 [string_origins.ceru](string_origins.ceru) traces string operations through Cerune IR and annotated LLVM. String content is immutable; mutable bindings can be reassigned.
@@ -246,6 +248,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [split_fields.ceru](split_fields.ceru) | Use the development compiler to split `tags=海::🌙::::A::` into a name and field sizes in bytes, including empty and trailing fields |
 | [line_sizes.ceru](line_sizes.ceru) | Find CRLF and return byte counts on each side with the development compiler |
 | [first_alert.ceru](first_alert.ceru) | Find the first reading above a threshold, counting from the start of the borrowed slice, with the development compiler |
+| [matching_rows.ceru](matching_rows.ceru) | Collect the indices of timetable rows containing `港` and print those rows in order (development compiler) |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights (development compiler) |
 | [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names (development compiler) |
 | [packet_fifo.ceru](packet_fifo.ceru) | When both slots are full, deliver the oldest packet and retry the pending one (development compiler). |
@@ -345,6 +348,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
+| `matching_rows.ceru` | `[1, 3, 4] → -港 08:30 → +港 08:45 → +空港 09:30 → [1, 2] → []` |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `packet_fifo.ceru` | `("full", 9) → (7, 2) → (8, 1) → (9, 3)` |

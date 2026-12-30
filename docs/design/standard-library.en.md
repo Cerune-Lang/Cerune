@@ -37,6 +37,7 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 | --- | --- |
 | `num::limits`, `num::float::limits`, `math::constants`, `time::units`, `bytes::units`, `ascii` | Check [constant types and values](../reference/language.en.md#standard-module-constants) and convert to the required units. |
 | `math`, `collections` | `sum` adds in order using the element type and stops on integer overflow. An out-of-range `get` returns `None`. Pass ascending integers to `lower_bound`. [Example](../../examples/sample_window.ceru) |
+| `collections::select`, `string::edit` | To [find timetable rows containing `港`](#selecting-matching-timetable-rows-development-compiler), test each row with `contains` and collect its index with `positions_if`. |
 | `bytes`, `string`, `string::split`, `path` | `bytes::find` returns a [byte offset from the start of the borrowed slice](error-handling.en.md). Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
 | `bytes::read_le`, `encode_u16_le`, `encode_u32_le`, `encode_u64_le` | Short reads return `None`. Encoders return fixed arrays. [Read ELF fields and write a file](../../examples/files/README.en.md) |
 | `num`, `num::float`, `option`, `result`, `runtime`, `test` | Inspect return values for invalid syntax, range errors, missing values and numerical error. [Propagate a failure](error-handling.en.md) to the caller. Updates completed before a failure in an expression supported by [attempt](runtime-diagnostics.en.md) remain visible. |
@@ -79,6 +80,21 @@ The [execution tests](../../tests/modules/values.rs) run all three examples with
 The development compiler can save all three examples as IR and VM images. The two that pass predicates use [IR 70 and VM 63](../reference/cli.en.md#run-a-saved-program). In the readings example, `over(18)` captures the threshold `18`. In the variable search, the anonymous function in `lookup` captures a name such as `"color"`. The [replay tests](../../src/ir/image/tests/captured_dispatch.rs) check that the searches return the same indices after loading.
 
 The loader compares the saved standard module source with the compiler's bundled text. The new functions live in [`std:collections::search`](../../src/standard/collections_search.ceru) so existing images that import `std:collections` retain their original module text. Rebuild images that imported `std:collections::search` before the addition of `rposition_if` from the original application sources with the current development compiler.
+
+## Selecting matching timetable rows (development compiler)
+
+The [timetable example](../../examples/matching_rows.ceru) imports [`std:collections::select`](../../src/standard/collections_select.ceru) as `select` and [`std:string::edit`](../../src/standard/string_edit.ceru) as `edit`. The predicate captures the query `港` and tests each line with `edit::contains(line, query)`.
+
+| Operation | Result and interpretation |
+| --- | --- |
+| `select::positions_if(borrow lines, matches)` | `positions_if` passes each element by value to the predicate `matches` once, in order. It returns the matching indices in an array of type `[i64]`. The whole timetable gives `[1, 3, 4]`. The slice `lines[2 .. 5]` gives `[1, 2]` because its first index is zero. |
+| `edit::contains("空港", "港")` | The UTF-8 bytes match, so the result is `true`. An empty query also matches. To clear the selection when the user clears the search field, `matching_rows` returns `[]` before calling the predicate. |
+| `edit::trim_ascii("\t港 08:30\r\n")` | Removing ASCII whitespace (`0x09` through `0x0D` and `0x20`) from both ends gives `"港 08:30"`. Interior spaces and full-width spaces stay in the text. |
+| `edit::replace_all("aaaaa", "aa", "x")` | Search the original string from left to right, resuming after each match. The result is `Ok{value: "xxa"}`. An empty needle returns `Err{error: EmptyNeedle{}}`. |
+
+`positions_if` grows the index array on demand as it finds matches. Zero matches give `[]`. An empty slice makes zero predicate calls. The [tests](../../tests/modules/stable_order.rs) check the timetable output after saving and loading both IR and VM images. The [64-row benchmark](../../experiments/timing/README.en.md#collect-indices-of-rows-containing-港) shows how array usage changes with the number of matches.
+
+`replace_all` returns `Result<string, ReplaceError>`. It counts the output bytes first, writes them into a temporary array and converts the result to a string in one step. If UTF-8 validation fails, the `offset` in `InvalidUtf8` gives the byte position in the output. The [heap limit test](../../tests/std_string.rs) replaces each `x` in `"海x\0x\r\n"` with `🚀`, producing 14 bytes. Lowering the array limit from 112 to 111 bytes stops execution while allocating the temporary array.
 
 ## Looking up symbols by their original numbers (development compiler)
 

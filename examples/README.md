@@ -145,6 +145,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 
 [string_join.ceru](string_join.ceru) は、駅名の配列から「品川・川崎」を作ります。空の項目があるときも区切り文字の数を確認できます。
 
+開発版で `cargo run -- run examples/matching_rows.ceru` を実行すると、`std:string::edit` の `contains` で「港」を含む行を調べ、`std:collections::select` の `positions_if` で添字を集めます。範囲を `lines[2 .. 5]` に絞ると、元の添字 3 と 4 は範囲内の 1 と 2 になります。[行の選択と、`trim_ascii` や `replace_all` を使った文字列の編集](../docs/design/standard-library.ja.md#時刻表から一致する行を集める開発版)も参照してください。
+
 開発版で `cargo run -- run examples/symbol_order.ceru` を実行すると、[`std:string::order`](../docs/reference/language.ja.md#文字列の順序を調べる) で名前を比べ、[`std:collections::sort`](../docs/reference/language.ja.md#元の配列を保ったまま添字を並べる) で添字を名前順に並べる例を試せます。二つの `add` はソースに現れた順に 7 行目、12 行目と表示されます。
 
 [string_origins.ceru](string_origins.ceru)は文字列の処理をCerune IRと出自注釈付きLLVMで辿る例です。文字列の内容は不変ですが、mutな束縛への再代入はできます。
@@ -246,6 +248,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [split_fields.ceru](split_fields.ceru) | 開発版で `tags=海::🌙::::A::` から名前と各項目のバイト数を取り出す。途中と末尾の空欄も数える |
 | [line_sizes.ceru](line_sizes.ceru) | 開発版で CRLF を検索し、改行の前後のバイト数を組にして返す |
 | [first_alert.ceru](first_alert.ceru) | 開発版で基準値を超える最初の測定値を探し、借りた範囲の先頭から数えた位置を返す |
+| [matching_rows.ceru](matching_rows.ceru) | 時刻表から「港」を含む行の添字を集め、元の行を順に表示する（開発版） |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | 同じ分に届いた荷物を二分探索でまとめて探し、重さを合計する（開発版） |
 | [symbol_order.ceru](symbol_order.ceru) | 名前順に添字をたどり、同じ名前の行番号を出現順に表示する（開発版） |
 | [packet_fifo.ceru](packet_fifo.ceru) | 送信待ちの 2 枠が埋まったら、先頭を届けてから同じパケットを再登録する（開発版） |
@@ -345,6 +348,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
+| `matching_rows.ceru` | `[1, 3, 4] → -港 08:30 → +港 08:45 → +空港 09:30 → [1, 2] → []` |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `packet_fifo.ceru` | `("full", 9) → (7, 2) → (8, 1) → (9, 3)` |

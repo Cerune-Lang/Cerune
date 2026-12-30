@@ -216,6 +216,34 @@ clang -O2 target/string-range.c -o target/string-range.exe
 ./target/string-range.exe
 ```
 
+## 港を含む行の添字を集める
+
+[計測用プログラム](matching_rows.rs) は、架空の時刻表で文字列 `港` を含む行を探します。`bytes` は添字用に全行分の容量を先に確保し、検索語と各行を `to_bytes` でバイト列に変えて `std:bytes` の `find` で検索します。`select` は [行検索の例](../../examples/matching_rows.ceru) と同様に、`std:string::edit` の `contains` で判定し、`std:collections::select` の `positions_if` で添字を集めます。
+
+リポジトリのルートから次のコマンドを実行します。
+
+```powershell
+cargo build --release --locked --lib
+$lib = @('--extern','cerune_lang=target/release/libcerune_lang.rlib','-L','dependency=target/release/deps')
+rustc --edition 2024 -O @lib experiments/timing/matching_rows.rs -o target/matching-rows.exe
+./target/matching-rows.exe
+```
+
+`empty` は空の入力です。残る 3 条件は各 64 行で、`none` は一致なし、`sparse` は添字 `[3, 19, 35, 51]`、`dense` は 0 から 63 まで全件が一致します。毎回、出力された添字の並び全体を期待値と照合します。
+
+コンパイルを終えてから、HIR・MIR・SSA・VM で各方式を 3 回ずつ慣らし、先に実行する方式を交互に替えて 10 組測ります。`samples_ns` は入力配列の初期化と出力文字列の作成を含む各回のナノ秒数、`median_ns` はその中央値です。計時後に配列上限を二分探索し、成功する最小バイト数を `min_array_bytes` に示します。これは Cerune が同時に保持する動的配列の要素領域を、予約した空きも含めて数えた値です。正の値なら 1 バイト減らすと `allocation-limit-exceeded` で停止することも確かめます。
+
+Windows x86-64、Rust 1.98.0 の release ビルドで、64 行中 4 行が一致したときの実測例です。
+
+| 実行器 | bytes の中央値 (ms) | select の中央値 (ms) |
+| --- | ---: | ---: |
+| HIR | 38.08 | 12.53 |
+| MIR | 21.85 | 8.16 |
+| SSA | 35.77 | 17.44 |
+| VM | 13.21 | 4.55 |
+
+4 経路とも、成功する最小の配列上限は 824 バイトから 88 バイトになりました。一致が 0 行なら 824 から 0 バイト、64 行すべてなら 1,048 から 1,024 バイトです。この例では文字列から直接検索し、一致した行に合わせて添字の格納先を広げます。検索方法と配列の確保方法を同時に変えた結果なので、個々の変更の効果を調べるには片方だけを変えて測ります。
+
 ## 入出庫の 8 欄を整数として読む
 
 [計測例](integer_fields.ceru)では、倉庫名に続く入出庫数を集計します。まずコンマの位置をバイト単位で記録します。`check` と `measure` は各欄で [`slice`](../../src/standard/string.ceru) と [`parse_i64`](../../src/standard/num.ceru) を組み合わせた結果を、元の行を [`std:num::range::parse_i64`](../../src/standard/num_range.ceru) で読んだ結果と照合します。

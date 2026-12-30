@@ -216,6 +216,34 @@ clang -O2 target/string-range.c -o target/string-range.exe
 ./target/string-range.exe
 ```
 
+## Collect indices of rows containing 港
+
+The [measurement program](matching_rows.rs) searches a fictional timetable for the string `港`. The `bytes` method reserves one index slot per row, converts the query and each row with `to_bytes` and calls `find` from `std:bytes`. The `select` method follows the [row search example](../../examples/matching_rows.ceru), testing each row with `contains` from `std:string::edit` and collecting indices with `positions_if` from `std:collections::select`.
+
+Run these commands from the repository root.
+
+```powershell
+cargo build --release --locked --lib
+$lib = @('--extern','cerune_lang=target/release/libcerune_lang.rlib','-L','dependency=target/release/deps')
+rustc --edition 2024 -O @lib experiments/timing/matching_rows.rs -o target/matching-rows.exe
+./target/matching-rows.exe
+```
+
+The `empty` case has zero rows. The other cases each have 64 rows. In `none` there are no matches, `sparse` matches indices `[3, 19, 35, 51]`, and `dense` matches every index from 0 through 63. Every run checks the full output against the expected sequence of indices.
+
+After compilation, each of HIR, MIR, SSA and the VM runs three warmups per method and ten timed pairs, alternating which method runs first. `samples_ns` gives each duration in nanoseconds, including input array initialization and output string creation. `median_ns` gives the median. After timing, a binary search finds `min_array_bytes`, the smallest array limit in bytes that succeeds. This measures Cerune’s live dynamic array element storage, including unused reserved slots. For every positive minimum the program also checks that one byte less stops with `allocation-limit-exceeded`.
+
+This sample run used a Rust 1.98.0 release build on Windows x86-64 with 4 matches in 64 rows.
+
+| Executor | bytes median (ms) | select median (ms) |
+| --- | ---: | ---: |
+| HIR | 38.08 | 12.53 |
+| MIR | 21.85 | 8.16 |
+| SSA | 35.77 | 17.44 |
+| VM | 13.21 | 4.55 |
+
+On all four routes the smallest array limit that allowed the search fell from 824 to 88 bytes. With no matches it fell from 824 to 0 bytes, and with 64 matches from 1,048 to 1,024 bytes. The second program searches the string directly and grows the index array as it finds matches. These results include both changes. To measure either change individually, keep the other one fixed.
+
 ## Read eight inventory changes as integers
 
 The [benchmark](integer_fields.ceru) records the byte positions of the commas after a warehouse name and its stock changes. Both `check` and `measure` first compare each field's result from [`slice`](../../src/standard/string.ceru) followed by [`parse_i64`](../../src/standard/num.ceru) with the result from [`std:num::range::parse_i64`](../../src/standard/num_range.ceru) on the original line.
