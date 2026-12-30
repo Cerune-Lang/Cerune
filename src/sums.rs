@@ -644,28 +644,13 @@ impl Lowerer {
                     ty.span,
                 ));
             }
-            TypeRefKind::DynamicArray { element } => {
-                let seed = self.zero(element, span, path, budget)?;
-                let zero = Expr {
-                    kind: ExprKind::Integer(IntegerLiteral::with_type(
-                        "0",
-                        crate::types::IntegerType::I64,
-                    )),
-                    span,
-                };
-                ExprKind::Call {
-                    name: "array_copy_range".into(),
-                    name_span: span,
-                    arguments: vec![
-                        Expr {
-                            kind: ExprKind::Array(vec![seed]),
-                            span,
-                        },
-                        zero.clone(),
-                        zero,
-                    ],
-                }
-            }
+            // 空の配列には要素型だけが必要。未選択の要素や既定値を組み立てずに済む。
+            TypeRefKind::DynamicArray { element } => ExprKind::GenericCall(Box::new(GenericCall {
+                name: "array_empty".into(),
+                name_span: span,
+                generic_arguments: vec![GenericArgument::Type((**element).clone())],
+                arguments: Vec::new(),
+            })),
             TypeRefKind::ArrayConstant { constant, .. } => {
                 return Err(Diagnostic::new("unresolved array length", constant.span));
             }

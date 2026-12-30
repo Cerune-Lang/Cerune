@@ -62,8 +62,8 @@ After module name resolution, the shared frontend expands enums into tagged prod
 - Internal `$tag` and `$Found$text` storage, subject copies, tag comparisons, and branches remain visible. Source identifiers cannot contain `$`, preventing user-name collisions.
 - IR/bytecode mark tag and inactive initialization fields as `[generated]`/`generated`, distinct from explicit source fields and defaults. Fields materialized from evaluated constants are also marked generated.
 - Types, fields, constructor values, subject expressions, pattern bindings, and arm operations retain source positions. Generated comparisons use their pattern's location. Observation exposes no API for externally changing tags or values.
-- The initial layout is an `i64` tag plus the **sum of every variant's payload storage**. Fields do not overlap as a union. No dynamic allocation is introduced; layout and tag values are not a stable ABI.
-- Inactive storage uses typed zero initialization without executing user defaults or functions. Source patterns cannot extract those internal values. Expansion is limited to 100,000 nodes per constructor; reaching a named-type traversal depth of 128 is diagnosed.
+- The current layout stores an `i64` tag followed by space for every variant's payload. All variants contribute to the total size. The layout and tag values may change in future versions.
+- Inactive storage receives typed zero values. In the development build a dynamic array uses `array_empty::<T>()`. For example, `None` in `Option<Map<u64, (i64, i64)>>` has space for an empty map. This requires neither a key nor a value and runs no user defaults or functions. Patterns expose the active payload only. Expansion is limited to 100,000 nodes per constructor, with a diagnostic at a named-type traversal depth of 128.
 
 Overlapping payload storage is a possible later optimization after validating copies, lifetimes, target layouts, and observation mappings. The current representation prioritizes traceability and identical value semantics across routes.
 

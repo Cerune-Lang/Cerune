@@ -899,9 +899,9 @@ pub(super) fn program_arrays(
     Ok(data.max(required).max(statements))
 }
 
-// sums::zero takes [0..0] from a one-element array. Its record may
-// itself hold empty arrays of scalars. check_fields verifies the values
-// and this check limits the shape of the generated record.
+// Older images used [0..0] of a one-element array for inactive payloads.
+// Keep reading their generated records, which can contain empty scalar
+// arrays. check_fields verifies the values and this check limits the layout.
 pub(super) fn permits_record_seed(array: Fixed, records: &[Record]) -> bool {
     array.length == 1
         && !array.element.nested()

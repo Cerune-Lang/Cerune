@@ -300,30 +300,33 @@ fn child_copy_cannot_jump_into_the_parent_constructor() {
 }
 
 #[test]
-fn inactive_array_must_be_empty_even_for_an_in_bounds_range() {
+fn inactive_array_requires_an_empty_allocation() {
     let (ir, vm) = images("enum Result{Bytes{data:[u8]},Missing} x:=Result::Missing{};print(1);");
-    // The filler copies [0..0] of a one-element array. [0..1] would
-    // allocate live storage ignored by the release branch for Missing.
+    // The release path for Missing visits no Bytes payload.
     reject_edits(
         &ir,
-        &[
-            ("/functions/0/body/4/4/bind/value/4/i64", json!(1)),
-            (
-                "/functions/0/body/6/4/bind/value/4/binary/operator",
-                json!("add"),
-            ),
-        ],
+        &[(
+            "/functions/0/body/1/4/bind/value/4/allocate/length/4/i64",
+            json!(1),
+        )],
     );
-    reject_edits(
-        &vm,
-        &[
-            ("/functions/0/body/instructions/9/2/i64", json!(1)),
-            (
-                "/functions/0/body/instructions/17/2/binary/operator",
-                json!("add"),
-            ),
-        ],
+    reject_edits(&vm, &[("/functions/0/body/instructions/2/2/i64", json!(1))]);
+}
+
+#[test]
+fn missing_entries_need_no_dummy_record_or_tuple() {
+    let (mut ir, mut vm) = images(
+        "type Entry { id: u64, totals: (i64, i64) }
+         enum Lookup { Found { entries: [Entry] }, Missing }
+         result: = Lookup::Missing {}; print(result);",
     );
+    for image in [&mut ir, &mut vm] {
+        image["array_heap_limit"] = json!(0);
+    }
+    let ir = load_ir(serde_json::to_vec(&ir).unwrap().as_slice()).unwrap();
+    let vm = load_vm(serde_json::to_vec(&vm).unwrap().as_slice()).unwrap();
+    assert_eq!(ir_executor::run(ir.program()).unwrap(), "Missing{}\n");
+    assert_eq!(crate::run_bytecode(vm.program()).unwrap(), "Missing{}\n");
 }
 
 // Like the list of exported functions in Paletta, each row owns an array.
@@ -384,15 +387,17 @@ fn saved_rows_preserve_push_capacity_and_parameter_values() {
 }
 
 #[test]
-fn inactive_rows_require_zero_fields_and_empty_inner_and_outer_ranges() {
-    let (ir, vm) = images(REPORT);
-    // Row.id, the end of parameters[0..0], then the end of rows[0..0].
-    for (statement, pc) in [(1, 2), (6, 13), (15, 69)] {
-        let body = "/functions/14/body";
-        reject_edits(
-            &ir,
-            &[(&format!("{body}/{statement}/4/bind/value/4/i64"), json!(1))],
-        );
+fn inactive_rows_require_zero_fields_and_empty_arrays() {
+    // Check a record, its array and a second array of records independently.
+    let source = REPORT.replace("Found{rows:[Row]}", "Found{head:Row, rows:[Row]}");
+    let (ir, vm) = images(&source);
+    for (path, pc) in [
+        ("1/4/bind/value/4/i64", 2),                    // head.id
+        ("2/4/bind/value/4/allocate/length/4/i64", 4),  // head.parameters
+        ("4/4/bind/value/4/allocate/length/4/i64", 11), // rows
+    ] {
+        let body = "/functions/20/body";
+        reject_edits(&ir, &[(&format!("{body}/{path}"), json!(1))]);
         reject_edits(
             &vm,
             &[(&format!("{body}/instructions/{pc}/2/i64"), json!(1))],
@@ -486,26 +491,32 @@ fn take_array_from_temporary_and_copy_nested_enum() {
 }
 
 #[test]
-fn check_the_zero_seed_empty_range_and_retain_before_parent_release() {
+fn check_the_empty_plan_and_retain_before_parent_release() {
     let (ir, vm) = images(PLAN);
-    let mut body = ir["functions"][17]["body"].clone();
+    let mut body = ir["functions"][16]["body"].clone();
     body.as_array_mut().unwrap().swap(2, 3);
     reject_edits(
         &ir,
         &[
-            ("/functions/9/body/5/op/bind/value/op/i64", json!(1)),
-            ("/functions/9/body/9/op/bind/value/op/i64", json!(1)),
-            ("/functions/17/body", body),
+            (
+                "/functions/9/body/1/op/bind/value/op/string",
+                json!("other"),
+            ),
+            (
+                "/functions/9/body/3/op/bind/value/op/allocate/length/op/i64",
+                json!(1),
+            ),
+            ("/functions/16/body", body),
         ],
     );
-    let mut steps = vm["functions"][17]["body"]["instructions"].clone();
+    let mut steps = vm["functions"][16]["body"]["instructions"].clone();
     steps.as_array_mut().unwrap()[5..9].rotate_left(2);
     reject_edits(
         &vm,
         &[
-            ("/functions/9/body/instructions/10/op/i64", json!(1)),
-            ("/functions/9/body/instructions/21/op/i64", json!(1)),
-            ("/functions/17/body/instructions", steps),
+            ("/functions/9/body/instructions/2/op/string", json!("other")),
+            ("/functions/9/body/instructions/6/op/i64", json!(1)),
+            ("/functions/16/body/instructions", steps),
         ],
     );
 }
