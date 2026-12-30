@@ -8,6 +8,32 @@ This guide describes the CLI in this source tree. Run `cerune --version` to iden
 
 `emit-lir` displays Native LIR with an explicit target and optional `--ssa`. See [LIR observation and validation](../design/lir-observation.en.md). `run-lir` is deferred; independent execution covers HIR, MIR, SSA, and Bytecode.
 
+## Inspect code generators
+
+In the development build, `cerune backends` lists C, LLVM, QBE and WAT formats, extensions, targets and example tools. For example, writing QBE IL only needs a compiler built with the QBE generator.
+
+```sh
+cerune backends --json
+cerune emit-qbe examples/hello.ceru --target x86_64-unknown-linux-gnu -o hello.ssa
+```
+
+In `cerune-backends-v1`, `implemented` reports whether this build includes the generator and `can_emit` reports command availability. Generation checks the actual input and target. The list reads compiled data only.
+
+The tools appear in the order you would use them after emission. Each tool's role appears in parentheses in the text output and in `tools[].role` in JSON. Each `ci_version` is an example from CI.
+
+| Generator | Tool | `role` | Step |
+| --- | --- | --- | --- |
+| C | `cc` | `compile/link` | Compile C source and link an executable |
+| LLVM | `clang` | `compile/link` | Compile LLVM IR and link an executable |
+| QBE | `qbe` | `lower` | Translate QBE IL to assembly |
+| QBE | `clang` | `assemble/link` | Assemble the generated code and link an executable |
+| WAT | `wat2wasm` | `assemble` | Convert WebAssembly text to binary |
+| WAT | `node` | `run` | Run the WebAssembly module through a JavaScript host |
+
+For `link` and `run`, `unchecked` means the step still needs testing on your machine. The WAT example lists `link` as `not-applicable` because the host loads the converted module directly.
+
+See [how to select generators](../design/architecture.en.md#selecting-code-generators) and [how to obtain QBE](../../.github/vendor/qbe/README.en.md).
+
 ## Save observations together
 
 `observe` saves full sources, HIR, MIR, annotated assembly and `manifest.json` in one compilation. Specify the target with `--target` and a new directory with `-o`. Both heap limits are available. The compiler stops before program execution, external tools or linking.

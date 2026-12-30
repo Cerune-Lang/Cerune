@@ -23,7 +23,7 @@
 2. **生成先を選ぶ**　呼ばない関数も生成対象に残ります。例えば結果の型だけを使う場合は `std:process` で足ります。`std:process::run` を読み込んだ生成プログラムには、対応するランタイムまたはホストが必要です。
 3. **操作を実行する**　ネットワークへの接続や子プロセスの起動はプログラムが該当する呼出しに達した時点で行います。観測記録はその結果を読み取るために使います。
 
-[import の試験](../../src/modules/compatibility.rs)は各モジュールを一つずつ import して `print(true);` を実行します。接続設定が空でも HIR・MIR・SSA・VM の出力は `true` の1行です。C・LLVM・QBE・Native Object は Windows x64 MSVC と Linux x86-64 GNU、WAT は共通の出力を生成して確認します。下表の「実行器のみ」は import だけでも生成時に理由を表示します。リンクと実際の入出力は各操作の試験で確かめます。
+[import の試験](../../src/modules/compatibility.rs)は各モジュールを一つずつ import して `print(true);` を実行します。接続設定が空でも HIR・MIR・SSA・VM の出力は `true` の1行です。既定のビルドでは Windows x64 MSVC と Linux x86-64 GNU 向けの C・LLVM・QBE・Native Object と、両 OS で共通の WAT を生成して確認します。開発版では `cerune backends` で QBE の組込み状態を確認できます。下表の「実行器のみ」は import だけでも生成時に理由を表示します。リンクと実際の入出力は各操作の試験で確かめます。
 
 ```sh
 cargo test --locked --lib modules::compatibility
@@ -37,6 +37,7 @@ cargo test --locked --lib modules::compatibility
 | --- | --- |
 | `num::limits`、`num::float::limits`、`math::constants`、`time::units`、`bytes::units`、`ascii` | [定数の型と値](../reference/language.ja.md#標準モジュールの定数)を調べ、必要な単位に換算します。 |
 | `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
+| `collections::select`、`string::edit` | [時刻表から「港」を含む行を探す](#時刻表から一致する行を集める開発版)ときは、`contains` で各行を調べ、`positions_if` で添字を集めます。 |
 | `bytes`、`string`、`string::split`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
 | `bytes::read_le` と `encode_u16_le`・`encode_u32_le`・`encode_u64_le` | 読取りは範囲不足で `None`。書き出す値は固定長配列。[ELF の読取りとファイルへの保存](../../examples/files/README.md) |
 | `num`、`num::float`、`option`、`result`、`runtime`、`test` | 数値の形式と範囲、値の不在、計算の誤差を戻り値で調べます。[失敗の扱い](error-handling.ja.md)に従って呼出し元へ返せます。[attempt](runtime-diagnostics.ja.md) の対象式で停止前に確定した変更は残ります。 |
@@ -79,6 +80,21 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 開発版では、上の 3 例を IR と VM の両形式で保存できます。判定関数を渡す 2 例には [IR 70 と VM 63](../reference/cli.ja.md#保存した計算を実行する) を使います。測定値を調べる `over(18)` はしきい値 `18` を、変数を探す `lookup` は `"color"` などの名前を無名関数に取り込みます。[再実行の試験](../../src/ir/image/tests/captured_dispatch.rs)では、保存後も同じ位置が見つかることを確かめます。
 
 読み込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、ここで使う検索関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。`rposition_if` の追加前に `std:collections::search` を使って保存したアプリは、現在の開発版で元のソースから保存し直してください。
+
+## 時刻表から一致する行を集める（開発版）
+
+[時刻表の例](../../examples/matching_rows.ceru)では、[`std:collections::select`](../../src/standard/collections_select.ceru) を `select`、[`std:string::edit`](../../src/standard/string_edit.ceru) を `edit` として読み込みます。判定関数は検索語の「港」を取り込み、各行を `edit::contains(line, query)` で調べます。
+
+| 操作 | 結果と読み方 |
+| --- | --- |
+| `select::positions_if(borrow lines, matches)` | 各要素を先頭から順に 1 回ずつ、値で判定関数 `matches` に渡します。結果は `true` を返した要素の添字を順に並べた `[i64]` です。時刻表全体では `[1, 3, 4]`、`lines[2 .. 5]` では範囲の先頭を 0 と数えて `[1, 2]` です。 |
+| `edit::contains("空港", "港")` | UTF-8 のバイト列が一致する箇所があるので `true` です。空の検索語も `true` です。この例の `matching_rows` は検索欄を消すと選択を解除するため、判定を始める前に `[]` を返します。 |
+| `edit::trim_ascii("\t港 08:30\r\n")` | 両端の ASCII 空白（`0x09`〜`0x0D` と `0x20`）を取り除き、`"港 08:30"` を返します。途中の空白や全角空白は残ります。 |
+| `edit::replace_all("aaaaa", "aa", "x")` | 元の文字列を左から読み、一致した部分の直後から次を探します。結果は `Ok{value: "xxa"}` です。検索語が空なら `Err{error: EmptyNeedle{}}` を返します。 |
+
+`positions_if` は一致した添字を追加するときに空きが足りなければ配列を広げます。一致が 0 件なら結果は `[]` です。空の範囲では判定も 0 回です。[試験](../../tests/modules/stable_order.rs)では IR・VM に保存した時刻表の出力を照合します。[64 行の計測例](../../experiments/timing/README.md#港を含む行の添字を集める)で、一致の件数によって変わる配列の使用量を調べられます。
+
+`replace_all` の戻り値は `Result<string, ReplaceError>` です。出力のバイト数を先に数え、作業配列に書いた結果をまとめて文字列にします。UTF-8 の検査に失敗した場合は `InvalidUtf8` の `offset` に出力中のバイト位置が入ります。[上限の試験](../../tests/std_string.rs)では `"海x\0x\r\n"` の `x` を `🚀` に置き換えます。結果は 14 バイトです。配列用の上限を 112 バイトから 111 バイトに下げると、作業配列の確保で停止します。
 
 ## 元の番号でシンボルを参照する（開発版）
 
@@ -158,12 +174,38 @@ cerune emit-ir examples/lookup_field.ceru
 | 整数を読み、同じ番号の行を集める | 同梱の Cerune 関数が読取りと探索を行います。`emit-ir` で比較と反復をたどれます。 |
 | 引数を渡す順序や、借りた範囲の扱いを決める | [言語仕様](../reference/language.ja.md)に従います。引数を計算する関数が `print` する順や、範囲を超えたときの停止位置を各経路で比べられます。 |
 | 計算に使える容量を決める | 実行者が起動時に上限を指定し、実行器が確保時に検査します。上の例は配列と文字列の追加確保がともに 0 B で完走します。 |
-| 結果と停止理由を調べる | [標準出力・診断・記録](runtime-diagnostics.ja.md)で、アプリが表示した値、計算が止まった位置、そこまでの操作を確認します。 |
+| 入出庫の集計を確かめる | 全件を調べる `scan` と、同じ番号の範囲を探す `equal_range` を使った集計を照合します。倉庫 11 と 12 はともに増減が 0 で、入出庫の件数は 0 件と 2 件です。 |
 
-[HTTPS の例](secure-clients.ja.md)では、ビルド時に `tls` を有効にして接続処理を組み込みます。どの接続先を許可するかは起動時に指定します。[#742](https://github.com/Cerune-Lang/Cerune/issues/742) ではアプリから標準エラーへ書く方法や、実行設定で選べるログの項目を検討しています。
+### 入出力や検査、ビルドを変更するとき
+
+開発版で使える操作を例に、変更する処理を探します。
+
+| 目的 | 実装と確認方法 |
+| --- | --- |
+| 入力を待つ前に案内を出す | [行入力の例](../../examples/stdin/lines.ceru)では組込み文 `print("line>");` と `flush();` の後に `io::read_line(64)` を呼びます。[実行器](../../src/runtime/input.rs)が改行を含む 64 バイトの上限を検査し、[`std:io`](../../src/standard/io.ceru) が行を `Line`、入力の終わりを `End` で返します。 |
+| 検査に失敗しても次の例を試す | [中点の例](../../examples/modules/checks.ceru)で `check_midpoint(0.4, 0.2)` を呼ぶと、[`test::check(left <= right)`](../../src/standard/test.ceru) が `Err` を返します。`?` でエラーを返すと、呼出し元は失敗理由の `Condition` を表示して次の検査に進みます。 |
+| 定数計算の効果を測る | [送信長の例](../../examples/packet_sizes.ceru)は `const fn packet_size` でコンパイル時に表 `[4, 4, 4, 8]` を作ります。[計測例](../../experiments/timing/README.md#表から送信長を読む場合と毎回計算する場合)では、実行時に表を読む時間と同じ関数で再計算する時間を比べます。 |
+| 変換手順と対象 OS を選ぶ | [カウンタ](../../examples/project/Cerune.toml)の `project build native count` では、`--profile baseline` で MIR から LIR へ進み、`--profile inspect` で途中の SSA と対応表も保存します。対象 OS と CPU は `--target` で指定します。 |
+| 接続先を許可する | [HTTPS の例](secure-clients.ja.md)では Cerune のビルド時に `--features tls` を指定します。実行者は起動時に `--tcp-config` で `checks` の接続先と送受信の上限を指定します。 |
+| 停止した式を探す | [桁あふれの例](runtime-diagnostics.ja.md)を `--diagnostic-format runtime-v1` で実行すると、標準出力に 3 行、標準エラーに `integer-overflow` と `limit + 1` の位置が出ます。`--trace stop.jsonl` で記録した [`stop` のソース位置](observability.ja.md)を `cerune debug-trace stop.jsonl` で照合できます。 |
+
+[#103](https://github.com/Cerune-Lang/Cerune/issues/103) のように実装を整理するときは、操作の順序も確かめます。[標準入力の試験](../../tests/standard_input.rs)は HIR・MIR・SSA・VM で最初の読取りより先に `flush` が行われ、`flush` が失敗すると読取りが 0 回になることを検査します。
+
+### 警告や検査を追加する案
+
+上の中点の例では現在、`test::check` が失敗しても呼出し元が次の検査に進めます。[#742](https://github.com/Cerune-Lang/Cerune/issues/742) で採否を判断するための試作案を示します。
+
+| 用途 | 担当の案と確かめること |
+| --- | --- |
+| アプリの警告 | アプリが `std:io` に渡した文面を実行器が標準エラーへ書きます。`print(7);` の後に警告を出してゼロ除算を起こし、標準出力の `7` が残り、受け手が警告と CLI の停止診断を識別できるか調べます。 |
+| ログ | アプリが項目を選び、実行プロファイルで「警告以上をファイルに保存」などと指定します。書込み許可がないときと途中で容量を使い切ったときに、実行器が理由と書けたバイト数を返せるか試します。 |
+| 失敗時に停止するアサーション | 条件式の評価を 1 回と定め、偽のときは実行器が停止します。HIR・MIR・SSA・VM で停止までの出力を比べ、診断とトレースが同じ式を指すか調べます。 |
+| 属性と条件付きコンパイル | 既存の `--target` と Cargo の機能選択で足りる間は導入を保留する案です。Windows 専用の処理をソース内で選ぶ必要が生じたら、Linux 向けビルドでもその部分の型を検査するか決めます。 |
+
+[Go の `log/slog`](https://pkg.go.dev/log/slog) は記録を捨てる場合も引数を評価します。[Rust の `debug_assert!`](https://doc.rust-lang.org/std/macro.debug_assert.html) は常に型検査を受け、最適化ビルドでは既定で実行が省かれます。Cerune の試作では、引数や条件式の中で 1 行表示する関数を呼び、設定ごとに表示回数を数えます。
 
 ## 公開する API を決める
 
-- 型・評価順・所有・停止位置は言語仕様に従います。複数の用途で同じ処理を使うときは、まず通常の Cerune コードで試します。例えば [Git と ELF の検索](runtime-roadmap.ja.md)から `bytes::find` が生まれました。サービス固有の認証や CI の判定方法はアプリや外部パッケージが管理します。
+- 型・評価順・所有・停止位置は言語仕様に従います。複数のアプリで使う処理は通常の Cerune コードで試します。[Git と ELF の検索](runtime-roadmap.ja.md)から生まれた `bytes::find` のように、コンパイラと一緒に届ける関数は[同梱する標準モジュール](../../src/modules.rs)に置きます。サービス固有の認証や CI の判定はアプリに置き、利用者が版を選べるライブラリは [`project pack`](project-core.ja.md#ライブラリを1ファイルで渡す) で配布できます。
 - 関数名は `snake_case`、型名は `UpperCamelCase`。入力を先に、上限・許容差を後に置きます。単位、範囲、借用期間、コピーの有無、失敗後に残る値を明記し、空入力と上限の前後を試します。新しい外部操作には許可の照合、部分的な成功、取消後の回収、記録に残す項目を決めます。
 - [旧版の公開宣言](standard-modules.ja.md#以前の版から使っている関数や型を確かめる)を変更する場合は、旧ソースの実行結果、代替の呼出し、旧名を使える期間を記録します。生成物とランタイム間の引数や戻り値を変える場合は ABI の版を確認し、[保存したプログラム](owned-routes.ja.md)は旧版のファイルを実際に読み戻します。v1.0.0 で保証する期間と対象は [#498](https://github.com/Cerune-Lang/Cerune/issues/498) で検討中です。

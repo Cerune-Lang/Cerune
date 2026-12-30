@@ -131,6 +131,44 @@ Windows x64, Ryzen 9 5950X, `cargo build --locked --release --bin cerune`. Run f
 
 MIR, SSA and VM took about 31–33% less time on the array workload. All 50 Waves runs produced the [same 97,405 bytes](../../docs/design/waves-measurements.en.md). The frame also includes dynamic array writes and number formatting. The array result alone cannot predict the improvement for a whole frame.
 
+### Checking array types in the VM
+
+[The benchmark](vm_arrays.rs) runs 10,000 iterations for each fixed array length (2, 64 and 1,024). Reads alternate between 2 and 5. Writes compare the last updated element with a saved copy. HIR and VM must both print 35000 for reads, 9994 for writes and 9999 for the nested and dynamic cases.
+
+The VM compares the element type and length directly with the instruction and constructs diagnostic types on a mismatch. Each assignment clears the previous indices and reuses their storage until a call or return ends the current execution loop.
+
+```powershell
+cargo build --release --locked --lib
+$lib = @('--extern','cerune_lang=target/release/libcerune_lang.rlib','-L','dependency=target/release/deps')
+rustc --edition 2024 -O @lib experiments/timing/vm_arrays.rs -o target/array-time.exe
+rustc --edition 2024 -O @lib --cfg count_allocs experiments/timing/vm_arrays.rs -o target/array-count.exe
+./target/array-time.exe
+./target/array-count.exe
+```
+
+Run from the repository root. The timing program reports nanoseconds for each batch. The counting program reports allocation requests, total requested bytes and the largest increase in live allocation bytes over the start of the batch. Process RSS also accounts for other resident pages, including code.
+
+We compared VM array operations on Windows x64 with a Ryzen 9 5950X and Rust 1.98.0. The original comparison used `685fd214` → `1d8d56de`. After adding the standard APIs we repeated it with `7e038082` → `583323a7`. We saved the release library built before the merge and used the same `vm_arrays.rs` and `allocations.rs` for both versions. Each case compiles once, warms up three times and runs ten batches. Six pairs alternate which version runs first. Time per iteration is the median of all 60 batches divided by 10,000. Allocation counts and peak additional bytes matched the original measurements.
+
+For the peak working set, we adapted a copy of the timing program. At the start of `measure`, skip all but the selected case. At the end of `main`, wait for standard input while reading the process’s `PeakWorkingSet64` on Windows. We started a fresh process for each case and took the median across six processes per version. This includes source compilation and executable code.
+
+| Operation | Allocation requests | Peak extra bytes | Original (ns/iteration) | Repeat (ns/iteration) | Peak working set (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Read, length 2 | 40,012 → 12 | 1,600 → 1,599 | 562 → 396 | 574 → 403 | 6,136 → 6,176 |
+| Read, length 64 | 40,016 → 16 | 13,360 | 566 → 394 | 571 → 403 | 6,198 → 6,240 |
+| Read, length 1,024 | 40,020 → 20 | 197,680 | 574 → 405 | 580 → 415 | 6,636 → 6,686 |
+| Update, length 2 | 50,019 → 16 | 1,712 → 1,719 | 524 → 313 | 537 → 330 | 6,104 → 6,148 |
+| Update, length 64 | 50,023 → 20 | 13,432 → 13,431 | 519 → 317 | 535 → 329 | 6,162 → 6,206 |
+| Update, length 1,024 | 50,027 → 24 | 197,752 → 197,751 | 532 → 325 | 552 → 345 | 6,600 → 6,656 |
+| Nested array write | 190,042 → 20,031 | 2,088 → 2,031 | 1,346 → 614 | 1,376 → 642 | 6,118 → 6,156 |
+| Dynamic array write | 210,046 → 170,042 | 2,916 | 2,609 → 2,509 | 2,773 → 2,584 | 6,346 → 6,398 |
+
+Allocation requests cover one full run of 10,000 iterations. For example, reading an array of length 1,024 reduced total requested bytes from 1,255,893 to 295,893 while peak additional bytes stayed at 197,680. The median peak working set rose by 38–56 KiB depending on the input.
+
+In an additional check on the dynamic array we varied `array_heap_limit` from 0 through 64 bytes in steps of one in both HIR and VM. Both versions printed `9999` starting at 16 bytes, enough for two `i64` elements. At 15 bytes or less, both stopped at `array_copy([0, 0])` with `allocation-limit-exceeded` before printing. The fixed and nested arrays succeeded at zero.
+
+The repeat column uses runs after the other tests ended. Dynamic writes took less time in all six pairs, with a 6.8% drop in the overall median. The range per iteration was 2,695–2,838 → 2,485–2,818 ns. With tests running concurrently, six pairs gave a median of 3,052 → 2,730 ns and a range of 2,752–6,410 → 2,495–9,093 ns. Both comparisons include outliers.
+
 ## Repeated reads of a string literal
 
 The [literal example](literals.ceru) calls a function returning `byte_len("label") + 1` 20,000 times. Run `cerune project run literals --manifest Cerune.toml --allow-read .` here to check the sum of 120000.
@@ -215,6 +253,34 @@ cerune emit-c experiments/timing/string_range.ceru -o target/string-range.c
 clang -O2 target/string-range.c -o target/string-range.exe
 ./target/string-range.exe
 ```
+
+## Collect indices of rows containing 港
+
+The [measurement program](matching_rows.rs) searches a fictional timetable for the string `港`. The `bytes` method reserves one index slot per row, converts the query and each row with `to_bytes` and calls `find` from `std:bytes`. The `select` method follows the [row search example](../../examples/matching_rows.ceru), testing each row with `contains` from `std:string::edit` and collecting indices with `positions_if` from `std:collections::select`.
+
+Run these commands from the repository root.
+
+```powershell
+cargo build --release --locked --lib
+$lib = @('--extern','cerune_lang=target/release/libcerune_lang.rlib','-L','dependency=target/release/deps')
+rustc --edition 2024 -O @lib experiments/timing/matching_rows.rs -o target/matching-rows.exe
+./target/matching-rows.exe
+```
+
+The `empty` case has zero rows. The other cases each have 64 rows. In `none` there are no matches, `sparse` matches indices `[3, 19, 35, 51]`, and `dense` matches every index from 0 through 63. Every run checks the full output against the expected sequence of indices.
+
+After compilation, each of HIR, MIR, SSA and the VM runs three warmups per method and ten timed pairs, alternating which method runs first. `samples_ns` gives each duration in nanoseconds, including input array initialization and output string creation. `median_ns` gives the median. After timing, a binary search finds `min_array_bytes`, the smallest array limit in bytes that succeeds. This measures Cerune’s live dynamic array element storage, including unused reserved slots. For every positive minimum the program also checks that one byte less stops with `allocation-limit-exceeded`.
+
+This sample run used a Rust 1.98.0 release build on Windows x86-64 with 4 matches in 64 rows.
+
+| Executor | bytes median (ms) | select median (ms) |
+| --- | ---: | ---: |
+| HIR | 38.08 | 12.53 |
+| MIR | 21.85 | 8.16 |
+| SSA | 35.77 | 17.44 |
+| VM | 13.21 | 4.55 |
+
+On all four routes the smallest array limit that allowed the search fell from 824 to 88 bytes. With no matches it fell from 824 to 0 bytes, and with 64 matches from 1,048 to 1,024 bytes. The second program searches the string directly and grows the index array as it finds matches. These results include both changes. To measure either change individually, keep the other one fixed.
 
 ## Read eight inventory changes as integers
 

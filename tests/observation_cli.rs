@@ -183,6 +183,7 @@ fn string_observations_match_ir_bytecode_and_vm_output() {
         ("emit-ir", "ir.ceir"),
         ("emit-c", "c.c"),
         ("emit-llvm", "llvm.ll"),
+        #[cfg(feature = "backend-qbe")]
         ("emit-qbe", "qbe.ssa"),
         ("emit-wat", "wat.wat"),
         ("emit-asm", "asm.s"),
@@ -226,7 +227,12 @@ fn missing_string_targets_fail_without_overwriting_an_artifact() {
         assert_eq!(output.status.code(), Some(1));
         assert!(output.stdout.is_empty());
         let message = String::from_utf8(output.stderr).unwrap();
-        assert!(message.contains("explicit --target"), "{message}");
+        let reason = if command == "emit-qbe" && !cerune_lang::codegen::qbe::ENABLED {
+            cerune_lang::codegen::qbe::DISABLED_MESSAGE
+        } else {
+            "explicit --target"
+        };
+        assert!(message.contains(reason), "{message}");
         assert_eq!(fs::read(&path).unwrap(), b"existing artifact");
     }
     fs::remove_file(path).unwrap();
@@ -269,6 +275,7 @@ fn emit_llvm_matches_expected_output() {
     assert_observation_cases("emit-llvm", "llvm.ll");
 }
 
+#[cfg(feature = "backend-qbe")]
 #[test]
 fn emit_qbe_matches_expected_output() {
     assert_observation_cases("emit-qbe", "qbe.ssa");

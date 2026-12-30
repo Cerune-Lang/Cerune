@@ -49,6 +49,30 @@ print(saved);"#,
     "before\n海\0・・e\u{301}🚀\n",
 );
 
+// The first replacement produces 14 UTF-8 bytes in 14 dynamic u8 slots (112 bytes).
+pub const EDIT: (&str, &str) = (
+    r#"import "std:string::edit" as edit;
+import "std:result" as result;
+
+fn show(text: string, needle: string, replacement: string) -> void {
+    match edit::replace_all(text, needle, replacement) {
+        result::Result::<string, edit::ReplaceError>::Ok { value: output } => { print(output); },
+        result::Result::<string, edit::ReplaceError>::Err { error: reason } => { print(reason); },
+    }
+}
+
+print("before");
+show("海x\0x\r\n", "x", "🚀");
+print(edit::contains("海\0🚀", "\0🚀"));
+print(edit::trim_ascii("\u{b}\t水 \0é\r\n\u{c}"));
+show("aaaaa", "aa", "x");
+show("aba", "a", "aa");
+show("a\0\0b", "\0", "");
+show("🚀海🚀", "🚀", "e\u{301}");
+show("abc", "", "x");"#,
+    "before\n海🚀\0🚀\r\n\ntrue\n水 \0é\nxxa\naabaa\nab\ne\u{301}海e\u{301}\nEmptyNeedle{}\n",
+);
+
 // Neither the caller nor the range operations need a dynamic array or string.
 pub const RANGE: (&str, &str) = (
     r#"import "std:string" as s;

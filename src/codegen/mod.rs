@@ -8,6 +8,10 @@ mod display;
 mod exports;
 pub mod llvm;
 mod output;
+#[cfg(feature = "backend-qbe")]
+pub mod qbe;
+#[cfg(not(feature = "backend-qbe"))]
+#[path = "qbe/api.rs"]
 pub mod qbe;
 mod support;
 #[cfg(test)]

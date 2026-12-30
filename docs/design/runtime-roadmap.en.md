@@ -26,6 +26,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Keep equal names in source order | `string::order`, `collections::sort` | [Sort indices by name](../../examples/symbol_order.ceru) and read line numbers from the original array. |
 | Deliver in arrival order | `collections::fifo` | Reuse [two slots](../../examples/packet_fifo.ceru). When both are full, deliver the oldest packet and retry. |
 | Split text | `string::split` | [Count bytes per field](../../examples/split_fields.ceru), including empty fields between adjacent separators and after a trailing separator. |
+| Select rows and edit text | `collections::select`, `string::edit` | Keep [matching row indices](../../examples/matching_rows.ceru) and clear the selection when the query is empty. |
 | Format integers | `num::format` | Combine a hexadecimal offset and a decimal byte count in [one line of output](../../examples/integer_format.ceru). |
 | Read values | `string`, `num`, `num::range`, `num::float` | [Validate a borrowed UTF-8 range](strings.en.md) and locate the first error. Count bytes and Unicode scalars, parse integers and floating-point values. |
 | Supply inputs | `io`, `env` | Distinguish [a line from EOF](line-input.en.md) and retrieve arguments. Direct Windows console input is unsupported. |

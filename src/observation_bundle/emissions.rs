@@ -1,5 +1,6 @@
 //! Save additional outputs one backend at a time. The source has already been
 //! checked, and assembly and object code follow the chosen Native transformations.
+use crate::backend_cli::{self, Backend};
 use cerune_lang::{
     bytecode::{self, BytecodeProgram, InstructionOrigin},
     codegen::{c, llvm, qbe, wat, x86_64},
@@ -20,25 +21,28 @@ pub(super) type Create<'a> = dyn FnMut(&str) -> io::Result<File> + 'a;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Output {
     Bytecode,
-    C,
-    Llvm,
-    Qbe,
-    Wat,
+    Text(Backend),
     Asm,
     Obj,
     ObjOrigins,
 }
 
-const NAMES: [(&str, Output); 8] = [
-    ("bytecode", Output::Bytecode),
-    ("c", Output::C),
-    ("llvm", Output::Llvm),
-    ("qbe", Output::Qbe),
-    ("wat", Output::Wat),
-    ("asm", Output::Asm),
-    ("obj", Output::Obj),
-    ("obj-origins", Output::ObjOrigins),
-];
+fn registered_outputs() -> impl Iterator<Item = (&'static str, Output)> {
+    std::iter::once(("bytecode", Output::Bytecode))
+        .chain(backend_cli::ALL.map(|(name, backend)| (name, Output::Text(backend))))
+        .chain([
+            ("asm", Output::Asm),
+            ("obj", Output::Obj),
+            ("obj-origins", Output::ObjOrigins),
+        ])
+}
+
+pub(crate) fn names() -> String {
+    registered_outputs()
+        .map(|(name, _)| name)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 pub(crate) fn parse(args: Vec<String>) -> Result<(Vec<String>, BTreeSet<Output>), String> {
     let mut selected = BTreeSet::new();
@@ -57,13 +61,15 @@ pub(crate) fn parse(args: Vec<String>) -> Result<(Vec<String>, BTreeSet<Output>)
             }
             "--emit" => {
                 let name = args.next().ok_or("missing name after --emit")?;
-                let Some((_, output)) = NAMES.iter().find(|(n, _)| *n == name) else {
-                    return Err(format!(
-                        "unknown --emit {name}; expected {}",
-                        NAMES.map(|(n, _)| n).join(", ")
-                    ));
+                let Some((_, output)) = registered_outputs().find(|(n, _)| *n == name) else {
+                    return Err(format!("unknown --emit {name}; expected {}", names()));
                 };
-                if !selected.insert(*output) {
+                if let Output::Text(backend) = output {
+                    backend
+                        .require()
+                        .map_err(|e| format!("--emit {name}: {e}"))?;
+                }
+                if !selected.insert(output) {
                     return Err(format!("duplicate --emit {name}"));
                 }
             }
@@ -118,7 +124,7 @@ impl Selection<'_> {
         m["argument_count_limit"] = json!(limits.max_count);
         m["argument_byte_limit"] = json!(limits.max_bytes);
         let mut names = Vec::new();
-        for (name, output) in NAMES {
+        for (name, output) in registered_outputs() {
             if !outputs.contains(&output) {
                 continue;
             }
@@ -149,12 +155,12 @@ impl Selection<'_> {
                     m["artifacts"]["bytecode_map"] = json!(file);
                     m["artifact_inputs"]["bytecode_map"] = json!("bytecode");
                 }
-                Output::C => {
+                Output::Text(Backend::C) => {
                     let text = c::emit_c_with_target(self.hir, self.target, Some(calls))
                         .map_err(diagnostic)?;
                     save("c", "program.c", "hir", text.as_bytes())?;
                 }
-                Output::Llvm => {
+                Output::Text(Backend::Llvm) => {
                     let target = llvm::Target::parse(self.target.triple())
                         .ok_or("unsupported LLVM target")?;
                     let (plain, annotated) = llvm::emit_llvm_pair(self.hir, target, limits, calls)
@@ -167,7 +173,7 @@ impl Selection<'_> {
                         annotated.as_bytes(),
                     )?;
                 }
-                Output::Qbe => {
+                Output::Text(Backend::Qbe) => {
                     let target =
                         qbe::Target::parse(self.target.triple()).ok_or("unsupported QBE target")?;
                     let text =
@@ -175,7 +181,7 @@ impl Selection<'_> {
                             .map_err(diagnostic)?;
                     save("qbe", "program.qbe.ssa", "hir", text.as_bytes())?;
                 }
-                Output::Wat => {
+                Output::Text(Backend::Wat) => {
                     let text = wat::emit_wat_with_runtime_limits(self.hir, limits, calls)
                         .map_err(diagnostic)?;
                     save("wat", "program.wat", "hir", text.as_bytes())?;

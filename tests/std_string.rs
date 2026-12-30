@@ -78,6 +78,73 @@ fn join_keeps_each_utf8_byte_and_charges_only_the_selected_range() {
 }
 
 #[test]
+fn string_edits_reuse_unchanged_input_and_report_empty_needles() {
+    let mut program = compile_hir(
+        r#"import "std:string::edit" as edit;
+print(edit::contains("", ""));
+print(edit::contains("", "a"));
+print(edit::contains("e\u{301}", "é"));
+print(edit::trim_ascii("") == "");
+print(edit::trim_ascii("\t\n\u{b}\u{c}\r ") == "");
+print(edit::trim_ascii("　A\u{a0}") == "　A\u{a0}");
+print(edit::replace_all("", "", ""));
+print(edit::replace_all("", "a", "b"));
+print(edit::replace_all("abc", "ab", "ab"));
+print(edit::replace_all("海", "水", "a"));
+print(edit::replace_all("海海", "海", ""));"#,
+    );
+    program.string_heap_limit = 0;
+    program.array_heap_limit = 0;
+    let expected = concat!(
+        "true\nfalse\nfalse\ntrue\ntrue\ntrue\n",
+        "Err{error: EmptyNeedle{}}\n",
+        "Ok{value: \"\"}\nOk{value: \"abc\"}\nOk{value: \"海\"}\nOk{value: \"\"}\n",
+    );
+    for (route, run) in run_four_executors(&program).into_iter().enumerate() {
+        assert_eq!(run.unwrap(), expected, "route {route}");
+    }
+}
+
+#[test]
+fn string_edits_preserve_utf8_and_identify_each_allocation_on_failure() {
+    let (source, expected) = utf8_cases::EDIT;
+    let module = modules::from_source(source).unwrap();
+    let mut program = module.to_ir().unwrap();
+    program.string_heap_limit = 14;
+    program.array_heap_limit = 112;
+    for (route, run) in run_four_executors(&program).into_iter().enumerate() {
+        assert_eq!(run.unwrap(), expected, "route {route}");
+    }
+
+    for (strings, arrays, site) in [
+        (13, 112, "__cerune_string_from_utf8_bytes(bytes)"),
+        (14, 111, "array_repeat::<u8>(0u8, size)"),
+    ] {
+        program.string_heap_limit = strings;
+        program.array_heap_limit = arrays;
+        let stop = ir_executor::run(&program).unwrap_err();
+        let failure = stop.runtime_failure().unwrap();
+        assert_eq!(failure.code.name(), "allocation-limit-exceeded");
+        assert_eq!(module.sources.slice(failure.span), Some(site));
+        assert_eq!(stop.output(), "before\n");
+
+        let mir = mir::lower(&program).unwrap();
+        let ssa = mir::ssa::construct(&mir).unwrap();
+        let mir_stop = mir_executor::run(&mir).unwrap_err();
+        let ssa_stop = ssa_executor::run(&ssa).unwrap_err();
+        let vm_stop = cerune_lang::run_bytecode(&bytecode::lower(&program).unwrap()).unwrap_err();
+        for (reason, prior) in [
+            (mir_stop.runtime_failure(), mir_stop.output()),
+            (ssa_stop.runtime_failure(), ssa_stop.output()),
+            (vm_stop.runtime_failure(), vm_stop.vm_error().output()),
+        ] {
+            assert_eq!(reason, Some(failure));
+            assert_eq!(prior, stop.output());
+        }
+    }
+}
+
+#[test]
 fn validating_either_parameter_form_needs_one_source_call() {
     let p = compile_hir(
         r#"

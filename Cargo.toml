@@ -125,6 +125,8 @@ windows-sys = { version = "0.101", features = ["Win32_Networking_WinSock"] }
 libc = "0.2"
 
 [features]
+default = ["backend-qbe"]
+backend-qbe = []
 tls = ["dep:rustls", "dep:webpki-roots", "dep:httparse"]
 gpu = ["dep:cerune-gpu"]
 sqlite = ["dep:rusqlite"]
