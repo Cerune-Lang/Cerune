@@ -38,6 +38,10 @@ pub const STRINGS: &[(&str, &str)] = &[
         ),
     ),
     (
+        include_str!("../../examples/matching_rows.ceru"),
+        "[1, 3, 4]\n-港 08:30\n+港 08:45\n+空港 09:30\n[1, 2]\n[]\n",
+    ),
+    (
         include_str!("../../examples/symbol_order.ceru"),
         concat!(
             "(1, \"add\", 7)\n",
