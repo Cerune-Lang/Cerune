@@ -8,20 +8,17 @@
 
 ## 着手順
 
-```text
-型と失敗の規則 → 実用的な標準 API → 実アプリのテスト・配布 → 旧版からの移行試験
-    ↑                    ↑                      ↑
-性能の基準値 → コンパイルと実行の改善 → 同じ入力で出力・停止・負荷を再測定
-```
+[ロードマップ](language-roadmap.ja.md) に沿って、次の順で候補を調べます。実装状況の基準は `master` に入った [3f2bb5d7](https://github.com/Cerune-Lang/Cerune/commit/3f2bb5d7f1f1442d8f3fd5a2d26e10f2b61938bb) です。下の表は次の候補で行う試験です。作業中の変更は統合後に同じコミットからビルドし、結果を [#498](https://github.com/Cerune-Lang/Cerune/issues/498) に記録します。
 
-| 順序 | 最初の作業 | 次へ進む目安 |
+| 順序 | 何を試すか | 合否の見方 |
 | --- | --- | --- |
-| 1. 型引数と性能 | [型を指定した宣言](../../examples/generic_pairs.ceru)と[型を推論する呼出し](../../examples/generic_inference.ceru)を比較する。[コンパイル時間とメモリの計測](compiler-roadmap.ja.md)も続ける。 | [複数モジュールの試験](../../tests/modules.rs)では `Pair<string>` のコピーを更新した後、元の値「海」と新しい値「波」を読み、型の定義と使用箇所を確認する。 |
-| 2. 標準 API | #341・#342 で失敗の返し方を決める。Repolarium の Git レコードと Symnexa の ELF を使い、検索・切出し・整形の重複を調べる。 | 空入力、NUL、途中で切れたデータ、容量上限を試し、読んだ量・残る値・再試行の可否を説明できる。 |
-| 3. 実行環境と配布 | #338〜#340 で実アプリを登録し、依存を固定する。非同期・FFI を使う場合に必要な権限と配布方法を選ぶ。 | 新しい作業場所で編集、診断、テスト、ビルド、展開、実行を再現し、許可不足や未対応操作を起動前に判別できる。 |
-| 4. 安定化 | 旧版のソース、設定、観測記録、配布物を使う試験を継続する。 | 下の判定表に対象版と結果を記入し、未解決の必須項目を 0 件にする。 |
+| 1. 試験の再現 [#755](https://github.com/Cerune-Lang/Cerune/issues/755)・[#700](https://github.com/Cerune-Lang/Cerune/issues/700) | [生成結果の比較](verification.ja.md)で、34 例 × 5 形式の期待値を展開し、全文を比較する。配列のコピーを乱数の種と例番号で再現する。 | 命令やソース位置を 1 か所変えると、どの行が違うか分かる。元の配列を更新してもコピーには更新前の値が残る。 |
+| 2. コード生成先 [#742](https://github.com/Cerune-Lang/Cerune/issues/742)・[#732](https://github.com/Cerune-Lang/Cerune/issues/732) | QBE を組み込む場合と省く場合で `cerune backends --json`、`emit-qbe`、`observe` を試す。 | 一覧で生成形式、対象環境、必要なツール、リンクと実行の確認状況が分かる。組込みを省いた QBE の要求は入力や出力を開く前に診断し、共通の生成先は同じ結果になる。 |
+| 3. プロジェクトの表記 | [#646](https://github.com/Cerune-Lang/Cerune/issues/646)・[#654](https://github.com/Cerune-Lang/Cerune/issues/654) の `let` に続き、[`infer` の指定と `project fmt`](syntax-profile.ja.md) をエディタの整形と比べる。 | 2 項目の設定 9 組で 4 通りの宣言を試す。使える表記では `7` を表示した後、各原文の `1 / x` で停止する。修正が必要なら宣言の先頭、`:`、または省く語を指す。 |
+| 4. 標準 API [#671](https://github.com/Cerune-Lang/Cerune/issues/671)・[#675](https://github.com/Cerune-Lang/Cerune/issues/675)・[#694](https://github.com/Cerune-Lang/Cerune/issues/694) | 架空の時刻表で `港` を含む行をバイト列で探す方法と、`positions_if` に `contains` を使う判定関数を渡す方法を比べる。 | 空の入力と 64 行中 0・4・64 件の一致で、添字が元の順に並ぶ。4 実行器で時間と必要な配列上限を記録する。 |
+| 5. 更新と配布 [#498](https://github.com/Cerune-Lang/Cerune/issues/498)・[#729](https://github.com/Cerune-Lang/Cerune/issues/729) | [旧版の入力](#更新前のプログラムを試す)と展開した候補で、登録アプリと保存したファイルを試す。 | 出力と停止位置を照合し、古い許可、破損、読み手の対応版を確認する。[公開判断](#リリース判定に残す記録)に必要な修正と判断待ちの件数を記録する。 |
 
-段階ごとに必要な版数を見直します。型を省いた呼出しは明示指定した関数と同じ実装を使うことを確かめます。既存のアプリでの計測と回帰試験は最初から続けます。
+各段階で [コンパイル時間とメモリ](compiler-roadmap.ja.md) も測ります。標準 API を検討するときは、Repolarium の Git レコードや Symnexa の ELF を読む操作で、空入力、NUL、途中で切れたデータ、容量上限を試します。
 
 ## 一つの候補で周辺プロジェクトを試す
 
@@ -36,6 +33,33 @@
 [Issue 一覧](issue-triage.ja.md)の各項目について、安定版に必要な修正は実装と回帰試験まで、提案は採否と理由まで、研究は対象となる実験と互換性への影響まで確認します。次の候補を試すときは新たに報告された問題も加えます。
 
 ### 保存したアプリを検証する順序
+
+[#81 の試験](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-8135173199) では、公開 10 プロジェクトの登録アプリ 30 本を IR と VM の両方に保存して読み込みました。実行結果を比較した例には、再起動後のキーで応答が変わる Cordette と、[読取り先を省くと停止する Ribuné の照合器](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-8141159639) があります。次の候補では、アプリごとに入力と許可を記録し、再実行まで確認した件数も示します。
+
+開発版で [しきい値の例](../../examples/thresholds.ceru) を試すには、リポジトリのルートで新しい出力名を指定します。次の例は保存した命令を実行する前に内容を調べます。
+
+```sh
+cerune build ir examples/thresholds.ceru --include-sources -o thresholds.ir.json
+cerune build vm examples/thresholds.ceru --include-sources -o thresholds.vm.json
+cerune inspect-image ir thresholds.ir.json --json
+cerune inspect-image vm thresholds.vm.json --json
+```
+
+[`inspect-image` の結果](owned-routes.ja.md#保存した命令とソースを実行前に調べる) で、`format_version` は IR が 70、VM が 63 です。`image_sha256` でファイル全体を、`sources.files` で同梱ソースを照合します。`operations` は未使用の関数も含む操作の一覧です。実行者は `limits` と必要な許可を確認します。新しいディレクトリに両ファイルを移し、`cerune run-image ir thresholds.ir.json` と `cerune run-image vm thresholds.vm.json` を実行すると、どちらも `4`、`2` の順に表示します。
+
+この例では `count` から判定関数を呼ぶため、呼出し上限を 1 にして保存すると、最初の表示に先立って 10 行目の `invoke` で止まります。判定をループに直接書いた例と比べるときは、関数を 1 段深く呼ぶ分も確認します。[取り込んだ値の順序を入れ替えた試験](../../src/ir/image/tests/captured_dispatch.rs) では、読込み時の診断を確認できます。
+
+[#728](https://github.com/Cerune-Lang/Cerune/issues/728) の [パケットの例](../../experiments/images/packet_queue.ceru) では、予約した 1 件分の枠に追加する結果が `true`、`false` の順になり、最初のヘッダー `[7, 2]` と本文 `[65, 66]` が残ります。[配布版 v0.12.0 での試験](https://github.com/Cerune-Lang/Cerune/issues/729#issuecomment-8181931033) では、当時の開発版 `e5ccb7d6` が保存した IR 66・VM 59 を読むと `invalid image`・`invalid VM image` で終了しました。この場合はまず読み手の対応版を調べます。同じ版番号を表示する開発版でも、[使用した標準モジュールの本文が変わる](https://github.com/Cerune-Lang/Cerune/issues/729#issuecomment-8165228968) と読込み時に停止する例があります。
+
+次の表は、保存したファイルを配布するときに残る確認です。
+
+| 課題 | 次の試験と判断 |
+| --- | --- |
+| [#729 配布内容と対応版](https://github.com/Cerune-Lang/Cerune/issues/729) | [配布と受取時の検査](owned-routes.ja.md#保存したプログラムを配布する開発版)で、保存ファイル、目録、検査用ハッシュを照合する。実行器は梱包時に読み込めた版と SHA-256 を記録し、保存時のコンパイラは配布者のビルド記録で確かめる。[欠落、改変、許可の不一致](../../tests/main_entry/image_release.rs) と [旧版の実行器による再生](../../tests/modules/upgrade_v012.rs) を試す。配布元の認証には信頼できる署名が必要。 |
+| [#734 関数値と `attempt`](https://github.com/Cerune-Lang/Cerune/issues/734#issuecomment-8193181852) | IR 71・VM 64 で [6 例](owned-routes.ja.md#ゼロ除算を受け取って処理を続ける) を再実行。配列の要素読取りと浮動小数点数から整数への変換で、停止位置・先行出力・回復後の分岐を照合した。残る `runtime_assignment`・`runtime_slice` では一時変数の受渡しと解放順、`runtime_float` では `f32` への変換時の精度検査を確認する。 |
+| [#733 通信・DB・外部 C 関数](https://github.com/Cerune-Lang/Cerune/issues/733) | 保存時と検査時には外部操作を起こさず、起動時に登録名、型、許可を照合する方法を確認する。試験用の応答、実行ごとの一時 DB、試験用 C 関数を使って、途中までの更新と解放の順序を比べる。 |
+
+### 保存前後の実行を比べる
 
 [Paletta の設定作成](https://github.com/Cerune-Lang/Paletta/blob/04659c29d52734bf7b2c46269787a452bddc55aa/src/configure.ceru)を例に、[開発版での測定結果](https://github.com/Cerune-Lang/Cerune/issues/81#issuecomment-7901171225)と候補を次の手順で比較します。
 
@@ -69,17 +93,20 @@ Windows x64 で v0.12.0 と [開発版 17f5318f](https://github.com/Cerune-Lang/
 | 分野 | v0.12.0 の機能と公開後の実装 | 優先度 | 確認作業と担当候補 |
 | --- | --- | --- | --- |
 | 型・所有 | [型引数付き関数](generic-functions.ja.md)と [enum](sum-types.ja.md)、[読取り専用の引数](slice-parameters.ja.md)、[再帰呼出し](recursion.ja.md)は実装済み | 必須 | 評価順、コピー、借用終了後の値、呼出し深さ、容量不足を照合する。 |
-| 型引数 | [`type Pair<T>`](../../examples/generic_pairs.ceru)、[型と長さの推論](../../examples/generic_inference.ceru)、[数値の型制約](../../examples/generic_constraints.ceru)に対応。 | 目標 | 型引数を省いた呼出しで、明示した場合と同じ関数が選ばれることを確かめる。 |
-| 関数値とパターン | [判定関数の受渡し](../../examples/count_matching.ceru)、値を取り込む[無名関数](../../examples/thresholds.ceru)、`invoke`、`match` のガードと網羅性検査に対応。 | 目標 | 利用者が定義する型制約、入れ子のパターン、再帰的な値の格納と解放は検討中。記法は #105・#306。 |
-| 演算と失敗 | 検査付き整数演算、`Option`・`Result`、[対応する式の attempt](runtime-diagnostics.ja.md) は実装済み | 必須 | #341 で停止、呼出し側に返せる失敗、途中までの更新を例示。v0.11.0 以降の変更で [明示的な加減乗算](../../examples/wrapping.ceru) に対応。[型を書いた宣言の末尾の `?`](error-handling.ja.md) で `Err` や `None` を呼出し元に返せる。 |
+| 型引数 | [`type Pair<T>`](../../examples/generic_pairs.ceru)、[型と長さの推論](../../examples/generic_inference.ceru)、[数値の型制約](../../examples/generic_constraints.ceru)に対応。 | 目標 | 省略しても明示指定と同じ関数が選ばれることを確かめる。[複数モジュールの試験](../../tests/modules.rs)で `Pair<string>` のコピーを更新した後、元の値「海」と新しい値「波」、型の定義と使用箇所を照合する。 |
+| 関数値とパターン | [判定関数の受渡し](../../examples/count_matching.ceru)、値を取り込む[無名関数](../../examples/thresholds.ceru)、`invoke`、`match` のガードと網羅性検査に対応。 | 目標 | 利用者が定義する型制約、入れ子のパターン、再帰的な値の格納と解放は検討中。ブロックの書き方は #306 で検討中。 |
+| 型の推論・分岐・タプル | [#105](https://github.com/Cerune-Lang/Cerune/issues/105) の配列反復での `infer` 省略、`else if` と [`if` 式](../../examples/value_selection.ceru)、[#673](https://github.com/Cerune-Lang/Cerune/issues/673) の [入れ子の分解と `_`](../../examples/tuple_bindings.ceru) を開発版で使える。 | 目標 | `report(17, 0)` で割り算を飛ばし、`0` と `17` を表示する。タプルは右辺の評価回数と順序、取り出した配列を更新したときの元の値を [照合する](product-types.ja.md)。 |
+| コンパイル時の計算 | 開発版では [`const fn`](constants.ja.md) に文字列、固定長配列、レコード、列挙値を渡せる（[#678](https://github.com/Cerune-Lang/Cerune/issues/678)・[#747](https://github.com/Cerune-Lang/Cerune/issues/747)）。 | 目標 | [送信長の表](../../examples/packet_sizes.ceru) `[4, 4, 4, 8]` と実行時の計算を照合する。[上限超過や桁あふれの位置](../../tests/constants/functions.rs) と [保存した値や命令数を書き換えたときの診断](../../src/ir/image/tests/constant_records.rs) も確認する。 |
+| 演算と失敗 | [#341](https://github.com/Cerune-Lang/Cerune/issues/341) では [型付き宣言の `?`](error-handling.ja.md) で `Err` や `None` を返す場合と、式の評価中に停止する場合を確認した。検査付き整数演算、v0.11.0 以降に追加した [桁あふれを許す加減乗算](../../examples/wrapping.ceru)、[対応する式の `attempt`](runtime-diagnostics.ja.md) を使える。 | 必須 | [`match` と `?` の試験](../../tests/support/propagate.rs)で、呼出し先が `before` を表示した後、同じ式のゼロ除算で停止することを確かめる。[#677](https://github.com/Cerune-Lang/Cerune/issues/677) では途中まで書き込めた量と再試行する範囲を確認する。 |
 | 標準ライブラリ | [標準モジュール一覧](runtime-roadmap.ja.md)。文字列・バイト列、数値読取り、ファイル入出力などを提供。 | 必須 | #342 で公開する関数ごとに型・上限・失敗・対応経路・変更時の移行例を記録する。 |
-| 追加ライブラリ | [集計・数値計算・時刻・疑似乱数・パス操作](standard-modules.ja.md)に対応。`std:test` で真偽・等値・不等・誤差を検査できる。汎用の辞書・集合は検討中。 | 目標 | 数値整形・エンコーディングも含めて複数の利用例を集める。時刻と乱数は入力を固定して再生。JSON は外部パッケージ案と比較。 |
+| 追加ライブラリ | [集計・数値計算・時刻・疑似乱数・パス操作](standard-modules.ja.md)に対応。`std:test` で真偽・等値・不等・誤差を検査できる。汎用の辞書・集合は検討中。 | 目標 | [整数の 10 進・16 進表示](../../examples/integer_format.ceru)を複数のアプリで照合する。桁揃え、小数の精度、文字コード変換は利用例から検討する。時刻と乱数は入力を固定して再生。JSON は外部パッケージ案と比較。 |
 | 外部操作 | 同期 I/O は下表の範囲で実装。[非同期](async-io.ja.md)は子プロセスと TCP 各 1 件。[FFI](c-ffi.ja.md) はファイル指定と登録アプリに対応。 | 必須 | 対応を公表する操作で許可、時間切れ、部分送信、取消後の回収を検査。#89・#104・#153。 |
+| 取消と解放 | [#672](https://github.com/Cerune-Lang/Cerune/issues/672) では [受信を取り消して回収する例](../../examples/network/scoped_receive.ceru) と [TCP の切断用の票](tcp-client.ja.md) を確認した。 | 必須 | [再接続の試験](../../tests/tcp_client/lease.rs)で、古い `defer` が切断を試みた後も新しい接続で通信できることを確認する。実行時停止で残る登録と、通常の `return` で解放した回数を記録する。 |
 | 接続先の拡張 | [TLS 接続と HTTPS GET](secure-clients.ja.md) は `tls` が必要。Rust ホストは [C から届いた通知](c-ffi.ja.md)を受付順に取り出せる。 | 目標 | 通知の終了順、取消後の接続、証明書エラーを実例で確認する。再入と生成経路での非同期処理は検討中。 |
 | 最適化と観測 | 下表の SSA 変換 4 種から 1 つを指定。[変換前後を保存](observation-bundle.ja.md)できる。 | 必須 | #60・#94・#131 で入力、変換理由、出自と反例を保存。新しい変換の採用には[速度とメモリの比較](compiler-roadmap.ja.md)も使う。 |
 | GUI・描画 | [入力と再生](gui-interaction.ja.md)、[CPU/GPU 比較](gpu-rendering.ja.md)を実装。実機確認は一部。 | 目標 | #472 の IME、倍率の異なる画面、Retina、WSLg を実機で試す。安定対象に選ぶ操作には回帰試験を付ける。 |
-| 開発と配布 | [CPS](project-core.ja.md) の依存固定、テスト、[Native ビルド](native-build.ja.md)と配布は実装済み | 必須 | #338〜#340・#81。旧プロジェクトを読み込み、依存の変更、権限不足、破損した配布物を検出する。 |
-| 保存した計算 | [IR・VM](owned-routes.ja.md)で単一ファイルと登録アプリを保存。数値、真偽値、文字列、最大8次元の配列、`type`、`enum` に対応。 | 目標 | [読込み試験](../../tests/main_entry/images.rs)で型、参照先、停止位置を比較。[VM の初期化検査](../../experiments/lean/README.md#分岐の後で読める変数)で各経路の代入を確認。配布時に含めるソースと形式の更新手順を検討する。 |
+| 開発と配布 | [CPS](project-core.ja.md) の依存固定、テスト、[Native ビルド](native-build.ja.md)と配布は実装済み | 必須 | #338〜#340 で旧プロジェクトを読み込み、依存の変更、権限不足、破損した配布物を検出する。外部から呼べる [共有ライブラリの配布](https://github.com/Cerune-Lang/Cerune/issues/738) は検討中。 |
+| 保存した計算 | [IR・VM](owned-routes.ja.md)で単一ファイルと登録アプリを保存。数値、真偽値、文字列、最大 8 次元の配列、`type`、`enum` に対応。開発版ではタプル、関数値の呼出し、一部の `attempt` も保存できる。 | 目標 | [読込み試験](../../tests/main_entry/images.rs)で型、参照先、停止位置を比較。[VM の初期化検査](../../experiments/lean/README.md#分岐の後で読める変数)で各経路の代入を確認。[配布時の試験](#保存したアプリを検証する順序)で読み手の対応版を記録する。 |
 | 編集と調査 | [LSP の起動方法](../reference/cli.ja.md)に応じて単一文書または登録したターゲットの保存前の編集を検査。`debug-trace` で実行記録を DAP からたどれる。 | 目標 | [版と位置](../../tests/support/editor_session.rs)、[参照先の編集と依存の固定](../../tests/support/editor_project.rs)を試験。Tint*・VS Code での編集と REPL は検討中。 |
 | 並列計算 | [CPU 並列実行と WGSL](compute.ja.md)は対象を限定して実装。Metal 実機は未確認。 | 目標 | Nerune・Quantelia で数値誤差、最初の失敗、準備と転送を含む時間を測る。 |
 | 長期研究 | [個別の実験と提案](compiler-roadmap.ja.md) | 研究 | Ouroboros、RISC-V・FPGA、JIT、独自 GPU 接続、学習型最適化、Lean・K、ニューラルネットワーク向け生成。反例は本体の試験に戻す。 |
@@ -125,13 +152,22 @@ Windows x64 で v0.12.0 と [開発版 17f5318f](https://github.com/Cerune-Lang/
 
 ## 更新前のプログラムを試す
 
-v0.11.0 の公開 API と、各版で作った実行記録や保存ファイルを次のように試します。
+まずリポジトリのルートで、同梱の入力を使う移行試験を実行します。
+
+```sh
+cargo test --locked --test modules upgrade_v011::
+cargo test --locked --test modules upgrade_v012::
+```
+
+[旧版の公開キット](../distribution/compiler/README.md) と直接比較する場合は、アーカイブの SHA-256 を確認し、展開した実行ファイルの絶対パスを `CERUNE_V011_BIN` または `CERUNE_V012_BIN` に指定します。対応するコマンドの末尾に `-- --include-ignored` を加えます。v0.11.0 ではテスト計画、依存先の変更と許可の再確認を、v0.12.0 では 10 例について両版のソース実行、旧版で保存した IR・VM の再生、候補での再作成を照合します。旧版を使った結果にはキットの版と SHA-256 も記録します。
+
+移行試験と周辺プロジェクトの比較では、次の出力と位置を確認します。
 
 | 比較するもの | 試験で確かめること |
 | --- | --- |
 | [標準 API](standard-modules.ja.md#以前の版から使っている関数や型を確かめる) | v0.11.0 と v0.12.0 の計 33 モジュールを読み込み、公開宣言 240 件と別名 15 件を照合する。 |
-| [v0.12.0 の IR 26・VM 21](../../tests/modules/upgrade_v012.rs) | 配列をコピーして片方を更新し、範囲外の要素を読む。保存した命令を実行し、停止前の出力、理由、位置と 7 件の記録を照合する。 |
-| [v0.11.0 のカウンタ](../../tests/modules/upgrade_v011.rs) | 通常の計数と引数、桁あふれの直前の出力、停止理由・位置を照合する。改行は LF と CRLF、実行は6通り。旧版の実行ファイルを使う手順は[配布試験](../distribution/compiler/README.md)を参照。 |
+| [v0.12.0 の IR 26・VM 21](../../tests/modules/upgrade_v012.rs) | 配列をコピーして片方を更新する。`朝\0\r\n\n8\n9\n` を出力し、3 番目の要素を読むと `array-index-out-of-bounds` で停止する。記録の有無を変えても終了コード 1、ノード 4、`84..97` バイトを示す。記録した回は [7 件](../../tests/fixtures/images/hours.jsonl) を照合する。 |
+| [v0.11.0 のカウンタ](../../tests/modules/upgrade_v011.rs) | LF と CRLF の両方で通常の計数、引数付き実行、桁あふれを調べる。停止例は 6 通りの実行で `counting` の後、`src/counter.ceru` の 1 行 41 列に `integer-overflow` を示す。追加された標準モジュールを確認して新しい `--source-sha256` を渡すと、引数 `-2` で `-1` を表示する。 |
 | [開発中の保存形式](owned-routes.ja.md#読み書きする形式の選び方) | [IR 6・VM 1 の保存例](../../tests/main_entry/images.rs)で停止前の出力 `7`、停止位置、履歴を照合する。[IR 10・VM 5 のループ](../../experiments/lean/for_control.ceru)では `continue` 後の更新と `break` 後の戻り値を確かめる。 |
 | [C の関数を使うプロジェクト](../../examples/ffi/README.md) | [展開したコンパイラの試験](../../scripts/ffi-archive-smoke.cjs)で `probe` の申告書の SHA-256 と登録名を照合する。HIR・MIR・SSA・VM でファイル実行と同じ呼出し回数と計算結果を確認する。 |
 | [Parallax の停止例](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/cases/stop_after_loop.ceru) | ゼロ除算が2か所ある。正しくは `0`、`1`、`計測` の順に表示し、[指定した式](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/cases/stop_after_loop.json)で止まる。HIR・MIR・VM・元の SSA・4種類の変換で、記録の有無、診断と停止イベントのバイト位置を照合する。 |
