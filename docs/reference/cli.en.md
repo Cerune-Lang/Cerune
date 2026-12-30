@@ -357,7 +357,7 @@ Standalone `cerune fmt <file>` reads one file's syntax and prints the result to 
 | --- | --- |
 | `--let preserve` / `show` / `hide` | Keep, insert or omit the declaration prefix |
 | `--infer preserve` / `show` / `hide` | Keep, insert or omit the inference keyword. Explicit types and identifiers named `infer` stay intact |
-| `--blocks preserve` / `braces` / `indent` | Keep each block’s spelling, use braces, or indent nonempty named function bodies, statement branches and loops after `:`. Closure bodies keep their braces. |
+| `--blocks preserve` / `braces` / `indent` | Keep each block’s spelling, use braces, or indent after `:`. Applies to nonempty bodies of named functions, `if` statement branches, loops and the `else` clause of a `binding-else`. Closure bodies keep their braces. |
 | `--conditions preserve` / `parenthesized` / `bare` | Keep, add or remove optional parentheses around the whole condition of `if`, `else if` and `while`. Applies to both `if` statements and `if` expressions. |
 | `--check` | Exit 0 for formatted input, 1 for differences including spaces and line endings |
 | `--write` / `-o <file>` | Replace the input or save to a named file. Choose one output action, including `--check` |
@@ -382,13 +382,16 @@ Both `blocks` and `conditions` default to `"either"`. With this setting, `projec
 | `"required"` | Mark the binding start for a missing `let` or the colon for a missing `infer` | Supply the required word |
 | `"forbidden"` | Point to the word to omit | Remove the word |
 
+If your project used `blocks = "indent"` with an earlier development build, the updated compiler also flags `else {` in a `binding-else`. Run the commands below from the directory containing `Cerune.toml`. Replace `src/main.ceru` with the path named in the diagnostic. See [how the formatter changes the body after `else:`](../design/formatting.en.md#converting-braces-and-indentation).
+
 ```sh
 cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read .
 cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --write
 cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --check
+cerune project check --manifest Cerune.toml --allow-read .
 ```
 
-These commands preview, apply and check an edit to one file under the project's source roots. Use slash-separated paths relative to the manifest directory. Select a dependency's own manifest to edit its sources. Writing requires a regular file. The formatter checks the original identity and contents again before replacing the file with a prepared sibling.
+The first three commands preview, apply and check an edit to one file under the project's source roots. The last command checks the project. Use slash-separated paths relative to the manifest directory. Select a dependency's own manifest to edit its sources. Writing requires a regular file. The formatter checks the original identity and contents again before replacing the file with a prepared sibling.
 
 See the [example](../../examples/formatting/README.en.md) and [design](../design/formatting.en.md) for semantic and origin checks.
 

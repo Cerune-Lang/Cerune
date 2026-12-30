@@ -6,7 +6,7 @@ Cerune v0.13.0 の式と文を解説します。開発版の例にはその旨�
 
 ## 文法
 
-`let` は通常の宣言、タプルの分解、`for` の初期化、配列を反復するときの宣言と、列挙型の値を取り出す `binding-else` で省略できます。`let mut total: infer = 0;` と `mut total: infer = 0;` は同じ意味です。変数名の後には `:` を書きます。定数・引数・フィールド・`for` の更新節はそれぞれの文法に従います。`let: i64 = 1;` のように `let` を変数名として使うこともできます。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
+`let` は通常の宣言、タプルの分解、`for` の初期化、配列を反復するときの宣言と、列挙型の値を取り出す `binding-else` で省略できます。`let mut total: infer = 0;` と `mut total: infer = 0;` は同じ意味です。通常の宣言では変数名の後に `:` を書きます。定数・引数・フィールド・`for` の更新節はそれぞれの文法に従います。`let: i64 = 1;` のように `let` を変数名として使うこともできます。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
 
 [構文プロファイル](../design/syntax-profile.ja.md)の `[syntax]` で、プロジェクトで使う `let` と `infer` の表記を個別に選べます。v0.14.0 開発版では、ブロックの書き方を `blocks` で、`if`、`else if`、`while` の[条件全体を丸括弧で囲むかどうか](../design/syntax-profile.ja.md#条件全体を丸括弧で囲むか選ぶ)を `conditions` で選べます。例えば `if n > 0` と `if (n > 0)` は同じ条件です。
 
@@ -94,10 +94,12 @@ for_each_statement :=
     "for" "(" ("let"? IDENT ":" type_spec? ",")?
     "let"? "mut"? IDENT ":" type_spec? "in" (expression | borrowed_slice) ")" body
 
-block       := "{" (statement | binding_else)* "}"
-body        := block | ":" INDENT (statement | binding_else)+ DEDENT
+block         := "{" (statement | binding_else)* "}"
+indented_body := ":" INDENT (statement | binding_else)+ DEDENT
+body          := block | indented_body
 
-binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else" block ";"
+binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression
+                "else" (block ";" | indented_body)
 
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
              | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
@@ -636,7 +638,9 @@ fn main() -> void {
 
 `n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と実行例](../design/error-handling.ja.md)
 
-ブロック内で `binding-else` を使うと、指定した種類の値からフィールドを取り出せます。たとえば `num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` は、数値を読めた行に限って後続の文で `n` を使えます。先頭の `let` は任意です。種類が違うときは `else` の全経路で `return`、ループ内では `break` や `continue` で抜けます。[実行例と分岐の記録](../design/error-handling.ja.md)
+ブロック内で `binding-else` を使うと、指定した種類の値からフィールドを取り出せます。たとえば `num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` は、数値を読めた行に限って後続の文で `n` を使えます。先頭の `let` は任意です。種類が違うときは `else` の全経路で `return`、ループ内では `break` や `continue` で抜けます。
+
+パターンの直後には `=` を書きます。公開版 v0.13.0 では `else { continue; };` のように `};` で閉じます。v0.14.0 開発版では `else:` の次の行から `continue;` などを字下げして書くこともできます。字下げを戻した位置で宣言が終わり、外側の `;` は省きます。[実行例と分岐の記録](../design/error-handling.ja.md#binding-else-で数字の行だけを合計する)
 
 | 書き方 | 読み方 |
 | --- | --- |
@@ -1061,9 +1065,9 @@ Cerune IRでは、最初の初期化と再代入を別の文として保持し�
 
 ## 条件分岐、繰り返し、ブロックスコープ
 
-名前付き関数（`const fn` を含む）の本体、`if` 文の各分岐、`while` と `for` の本体では、波括弧の代わりに行末の `:` と字下げを使えます。最初の文を見出しより深く、続く文を同じ数の空白でそろえます。文末の `;` は残します。空行とコメントだけの行は飛ばして、次の文の位置で字下げを判定します。文法の `INDENT` は最初の文の字下げ、`DEDENT` は外側に戻る位置を表します。
+v0.14.0 開発版では、名前付き関数（`const fn` を含む）、`if` 文の各分岐、`while` と `for`、`binding-else` の `else` 節で、本体を行末の `:` と字下げで書けます。最初の文を見出しより深く、続く文を同じ数の空白でそろえます。本体の中の `return;` や `continue;` などには `;` を付けます。空行とコメントだけの行は飛ばして、次の文の位置で字下げを判定します。文法の `INDENT` は最初の文の字下げ、`DEDENT` は外側に戻る位置を表します。
 
-空の本体には `{}` を使います。クロージャの本体、値を返す `if` 式、`match` の各腕、`binding-else` の `else` 節には波括弧を使います。[バスの空席を探す例](../../examples/formatting/blocks.ceru)と[書き換え方](cli.ja.md#ソース整形)を参照してください。
+空の本体には `{}` を使います。クロージャの本体、値を返す `if` 式、`match` の各腕には波括弧を使います。[バスの空席を探す例](../../examples/formatting/blocks.ceru)と[書き換え方](cli.ja.md#ソース整形)を参照してください。
 
 **実行する文を選ぶとき**は `if` 文を使います。条件は `bool` で、最後の `else` は省略できます。`else if` を続けると、上から順に条件を評価し、最初に真になった分岐の文を実行します。`else if` は `else` の中に `if` を書いた場合と同じく、入れ子の深さに数えます。
 

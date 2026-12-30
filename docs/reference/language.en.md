@@ -6,7 +6,7 @@ This guide covers expressions and statements in Cerune v0.13.0. Examples that re
 
 ## Grammar
 
-`let` is optional on ordinary bindings, tuple destructuring, `for` initializers, array-iteration bindings and `binding-else`. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. A variable name requires a following colon. Constants, parameters, fields and `for` updates have their own syntax. You can also use `let` as a variable name, as in `let: i64 = 1;`. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
+`let` is optional on ordinary bindings, tuple destructuring, `for` initializers, array-iteration bindings and `binding-else`. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. In an ordinary binding, write a colon after the variable name. Constants, parameters, fields and `for` updates have their own syntax. You can also use `let` as a variable name, as in `let: i64 = 1;`. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
 
 A [Syntax Profile](../design/syntax-profile.en.md) lets a project choose the spellings of `let` and `infer` independently in `[syntax]`. The v0.14.0 development compiler adds `blocks` for block style and `conditions` for [parentheses around the whole condition](../design/syntax-profile.en.md#choosing-parentheses-around-conditions) in `if`, `else if` and `while`. For example, `if n > 0` and `if (n > 0)` test the same condition.
 
@@ -94,10 +94,12 @@ for_each_statement :=
     "for" "(" ("let"? IDENT ":" type_spec? ",")?
     "let"? "mut"? IDENT ":" type_spec? "in" (expression | borrowed_slice) ")" body
 
-block       := "{" (statement | binding_else)* "}"
-body        := block | ":" INDENT (statement | binding_else)+ DEDENT
+block         := "{" (statement | binding_else)* "}"
+indented_body := ":" INDENT (statement | binding_else)+ DEDENT
+body          := block | indented_body
 
-binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else" block ";"
+binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression
+                "else" (block ";" | indented_body)
 
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
              | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
@@ -636,7 +638,9 @@ Both operations first check that `capacity` matches the current slice length and
 
 In `n: i64 = decimal(text)?;`, `Ok` binds the value to `n` and `Err` returns immediately from the function. The corresponding variants of `Option` are `Some` and `None`. [Declarations ending in `?` and an example](../design/error-handling.en.md)
 
-Inside a block, `binding-else` selects one variant. For example, in a loop, `num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` makes `n` available to the following statements when parsing succeeds. The prefix `let` is optional. Every path through `else` must exit with `return` or, inside a loop, `break` or `continue`. [Example and branch trace](../design/error-handling.en.md)
+Inside a block, `binding-else` selects one variant. For example, in a loop, `num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` makes `n` available to the following statements when parsing succeeds. The prefix `let` is optional. Every path through `else` must exit with `return` or, inside a loop, `break` or `continue`.
+
+Write `=` directly after the pattern. In v0.13.0, close the binding with `};` as in `else { continue; };`. The v0.14.0 development build also accepts `else:` followed by indented statements such as `continue;` on the following lines. Returning to the enclosing indentation ends the binding, with no extra semicolon. [Example and branch trace](../design/error-handling.en.md#sum-numeric-rows-with-binding-else)
 
 | Spelling | Meaning |
 | --- | --- |
@@ -1061,9 +1065,9 @@ Cerune IR preserves initialization and reassignment as different statements. Byt
 
 ## Conditionals, loops, and block scope
 
-Named functions (including `const fn`), branches of an `if` statement, `while` and `for` can use a trailing colon and indentation. Indent the first statement further than the header and align the remaining statements with it using spaces. Keep semicolons. Blank lines and comment-only lines do not set the indentation. In the grammar, `INDENT` marks the first indented statement and `DEDENT` marks the return to the enclosing level.
+In the v0.14.0 development build, named functions (including `const fn`), branches of an `if` statement, `while` and `for` loops, and the `else` clause of a `binding-else` can use a trailing colon and indentation. Indent the first statement further than the header and align the remaining statements with it using spaces. Keep semicolons on statements such as `return;` and `continue;` inside the body. Blank lines and comment-only lines do not set the indentation. In the grammar, `INDENT` marks the first indented statement and `DEDENT` marks the return to the enclosing level.
 
-Use `{}` for an empty body and braces for closure bodies, value-producing `if` expressions, `match` arms and the `else` clause of a `binding-else`. See [the bus example](../../examples/formatting/blocks.ceru) and [how to change the spelling](cli.en.md#source-formatting).
+Use `{}` for an empty body and braces for closure bodies, value-producing `if` expressions and `match` arms. See [the bus example](../../examples/formatting/blocks.ceru) and [how to change the spelling](cli.en.md#source-formatting).
 
 **To choose which statements to run**, use an `if` statement. The condition must be `bool`. The final `else` is optional. An `else if` chain checks conditions in order and executes the first matching branch. Each `else if` counts toward the nesting limit just like an `if` inside an `else` block.
 

@@ -33,7 +33,7 @@ conditions = "either"
 | `"braces"` | 本体を `{` と `}` で囲む | `cerune fmt file.ceru --blocks braces` |
 | `"indent"` | 見出しの末尾に `:` を置き、次の行から本体を字下げする | `cerune fmt file.ceru --blocks indent` |
 
-名前付き関数（`fn`、`const fn`）、`if` 文の各分岐（`if`、`else if`、`else`）、`for` と `while` で、本体に文が一つ以上あるときに書き方を選べます。次のプログラムを `file.ceru` に保存し、`cerune run file.ceru` で試せます。
+名前付き関数（`fn`、`const fn`）、`if` 文の各分岐（`if`、`else if`、`else`）、`for` と `while`、[パターンが一致しないときの `else`](error-handling.ja.md#binding-else-で数字の行だけを合計する) で、本体に文が一つ以上あるときに書き方を選べます。次のプログラムを `file.ceru` に保存し、`cerune run file.ceru` で試せます。
 
 ```cerune
 const fn next(n: i64) -> i64:
@@ -61,8 +61,9 @@ fn main() -> void:
 
 - `:` の後には行末のコメントも置けます。空行とコメントだけの行を飛ばし、最初の文の行頭にある空白の数を、その本体で使います。字下げにはスペースを使います。[整形器](formatting.ja.md)は 1 段を 4 個のスペースにそろえます。
 - 同じ深さの文は行頭をそろえます。見出しと同じ位置まで戻ると本体が終わります。途中まで戻した行には、そろえる位置を示す診断が出ます。
+- `binding-else` の右辺を複数行に書くときは、束縛の先頭を基準にします。例えば `let` の前に空白を 4 個置いたら、`else:` の次の行に書く `return;` の前には空白を 8 個置くと、一段深くなります。
 - 代入、呼出し、`return` などの末尾には `;` を書きます。計算の途中では改行できます。`for` の丸括弧の内側にある `i: =` は変数の宣言で、丸括弧の後の `:` が本体の始まりです。
-- 空の本体は `{}` と書きます。値を選ぶ [`if` 式](../../src/parser/selection.rs)、無名関数の本体、`match` とその分岐、[パターンが合わないときの `else`](error-handling.ja.md) は波括弧で囲みます。例えば `let sign: = if n > 0 { 1 } else { 0 };` では、各分岐に値を一つ書きます。
+- 空の本体は `{}` と書きます。値を選ぶ [`if` 式](../../src/parser/selection.rs)、無名関数の本体、`match` とその分岐は波括弧で囲みます。例えば `let sign: = if n > 0 { 1 } else { 0 };` では、各分岐に値を一つ書きます。
 
 ### どの if に else が対応するか
 
@@ -148,13 +149,15 @@ fn main() -> void:
 
 ## どこで何を検査するか
 
-1. [パーサー](../../src/parser.rs)は宣言の先頭と接頭辞の位置を `BindingSyntax` に記録します。型を推論する宣言では、`:` と明記した `infer` の位置も記録します。`let: i64 = 1;` の `let` は変数名です。接頭辞を付けると `let let: i64 = 1;` になります。文を含むブロックの開始と終了の位置、字下げを使ったかどうかは `BlockSyntax` に記録します。`ConditionSyntax` には条件の範囲と外せる丸括弧の位置、値の組み立てに必要な丸括弧の有無を記録します。
+1. [パーサー](../../src/parser.rs)は宣言の先頭と接頭辞の位置を `BindingSyntax` に記録します。型を推論する宣言では、`:` と明記した `infer` の位置も記録します。`let: i64 = 1;` の `let` は変数名です。接頭辞を付けると `let let: i64 = 1;` になります。文を含むブロックの開始と終了の位置、字下げを使ったかどうかは `BlockSyntax` に記録します。Rust API の `parser::BlockSyntax` に加わった `pub binding_else: bool` は、`binding-else` の `else` に続く本体で `true` になります。`ConditionSyntax` には条件の範囲と外せる丸括弧の位置、値の組み立てに必要な丸括弧の有無を記録します。
 2. [ソースの読込み処理](../../src/modules.rs)が、[ファイルの所属](../../src/project/dependencies.rs)から設定を選びます。そのファイルの構文とモジュールの規則を確かめた後、最初の表記違反にファイル番号と位置を添えて報告します。検査やビルドの後もソースは元のままです。
 3. 検査を通ったプログラムは共通の名前解決、型検査、Cerune IR の生成へ進みます。どの実行器やコード生成先を選んでも、変数の有効範囲、変更の可否、評価順、停止条件は言語の規則で決まります。
 
 ## 診断に合わせて直す
 
 [カウンタの設定](project-core.ja.md#カウンタの関数を字下げで書く)を `blocks = "indent"` に変えて検査すると、関数を開く `{` に `--blocks indent` の案内が出ます。`blocks = "braces"` では、字下げを始める `:` が `--blocks braces` の案内の位置です。複数の指定に合わないときは、ファイル内で最初に直す位置を示します。例えば `for` の丸括弧内の宣言は、本体を開く記号より先に検査します。
+
+以前の開発版で `blocks = "indent"` を使っていた場合、更新後は `binding-else` の `else {` にある `{` も検査の対象です。[プロジェクトの整形手順](../reference/cli.ja.md#プロジェクトの設定で整える)で `else:` に変換できます。フィールドを選ぶ `Value { value: n }` の波括弧は残ります。
 
 次に `blocks = "either"` に戻し、`[syntax]` の `let` と `infer` をどちらも `"required"` にして、`fn main() -> void` の本体に次の一行を置きます。単独の `cerune fmt src/main.ceru --check` は既定の `preserve` で試します。
 

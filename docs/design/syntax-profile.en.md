@@ -33,7 +33,7 @@ For an explicit type such as `let x: i64 = 0;`, only the `let` setting applies. 
 | `"braces"` | Enclose the body in `{` and `}` | `cerune fmt file.ceru --blocks braces` |
 | `"indent"` | Put a colon at the end of the header and indent the body on the following lines | `cerune fmt file.ceru --blocks indent` |
 
-These settings apply to nonempty bodies of named functions (`fn` and `const fn`), branches of an `if` statement (`if`, `else if` and `else`), and `for` and `while` loops. Save the following program as `file.ceru` and try `cerune run file.ceru`.
+These settings apply to nonempty bodies of named functions (`fn` and `const fn`), branches of an `if` statement (`if`, `else if` and `else`), `for` and `while` loops, and the [`else` branch of a pattern binding](error-handling.en.md#sum-numeric-rows-with-binding-else). Save the following program as `file.ceru` and try `cerune run file.ceru`.
 
 ```cerune
 const fn next(n: i64) -> i64:
@@ -61,8 +61,9 @@ The loop in `count(3)` adds 1, 2 and 3 for `i` equal to 0, 1 and 2. The sum is 6
 
 - A line comment may follow the colon. Skip blank lines and lines containing only comments. The first statement in the body sets its indentation. Use spaces for indentation. The [formatter](formatting.en.md) uses four spaces per level.
 - Align statements at the same level. Returning to the indentation of the header ends the body. A partial return produces a diagnostic with the expected indentation.
+- When the value in a binding spans several lines, measure the fallback indentation from the start of the binding. For example, if `let` starts after four spaces, you can use eight spaces for `return;` under `else:`.
 - Keep the semicolon after an assignment, a call or a `return`. Expressions can continue across lines. In the `for` loop, `i: =` inside the parentheses declares a variable. The colon after the parentheses starts the body.
-- Use `{}` for an empty body. Keep braces around the branches of an [`if` expression](../../src/parser/selection.rs), the body of a closure, a `match` and its arms, and the [`else` after a pattern binding](error-handling.en.md). For example, `let sign: = if n > 0 { 1 } else { 0 };` supplies one value in each branch.
+- Use `{}` for an empty body. Keep braces around the branches of an [`if` expression](../../src/parser/selection.rs), the body of a closure, and a `match` and its arms. For example, `let sign: = if n > 0 { 1 } else { 0 };` supplies one value in each branch.
 
 ### Which if does an else belong to?
 
@@ -148,13 +149,15 @@ An application can require indentation while its library uses braces. [`project 
 
 ## How the compiler checks a spelling
 
-1. The [parser](../../src/parser.rs) records each binding’s start and any prefix in `BindingSyntax`. For an inferred type it also records the colon and any `infer` keyword. In `let: i64 = 1;`, the variable is named `let`. Adding a prefix gives `let let: i64 = 1;`. For each nonempty block with a choice of spelling, `BlockSyntax` records the opening and closing positions and whether indentation was used. `ConditionSyntax` records the condition span, the positions of removable parentheses and whether construction of a value requires a pair.
+1. The [parser](../../src/parser.rs) records each binding’s start and any prefix in `BindingSyntax`. For an inferred type it also records the colon and any `infer` keyword. In `let: i64 = 1;`, the variable is named `let`. Adding a prefix gives `let let: i64 = 1;`. For each nonempty block with a choice of spelling, `BlockSyntax` records the opening and closing positions and whether indentation was used. In the Rust API, `parser::BlockSyntax` gains a field `pub binding_else: bool`. It is `true` for the body following `else` in a pattern binding. `ConditionSyntax` records the condition span, the positions of removable parentheses and whether construction of a value requires a pair.
 2. The [source loader](../../src/modules.rs) selects the setting using [file ownership](../../src/project/dependencies.rs). After checking the file’s syntax and module rules, it reports the first spelling violation with the file ID and position. Checking and building leave the source intact.
 3. Accepted programs share name resolution, type checking and Cerune IR generation. The language determines scope, mutability, evaluation order and stop conditions across executors and code generators.
 
 ## Reading the diagnostics
 
 Change the [counter settings](project-core.en.md#use-indentation-in-the-counter) to `blocks = "indent"`. The diagnostic points at the opening `{` of the function and suggests `--blocks indent`. With `blocks = "braces"`, the diagnostic points at the colon that starts an indented body and suggests `--blocks braces`. If several spellings need a change, the compiler reports the earliest position in the file. For example, a declaration in a `for` header comes before the delimiter that opens its body.
+
+If your project used `blocks = "indent"` with an earlier development build, the updated compiler also checks the opening brace in `else {` after a pattern binding. Follow the [project formatting steps](../reference/cli.en.md#apply-project-settings) to convert it to `else:`. The braces in the pattern `Value { value: n }` stay in place.
 
 Set `blocks` back to `"either"`. Set both `let` and `infer` to `"required"` under `[syntax]`. Try one line at a time as the body of `fn main() -> void`. Use the default `preserve` settings for the standalone command `cerune fmt src/main.ceru --check`.
 

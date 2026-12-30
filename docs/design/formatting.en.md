@@ -76,6 +76,16 @@ The `// positive` comment stays at the end of the header and `// result` stays a
 
 Use `--blocks preserve` to keep each block’s spelling in a file that uses both. See [eligible bodies and nested examples](syntax-profile.en.md#choosing-braces-or-indentation) to check which `if` owns an `else`.
 
+Use the v0.14.0 development build to convert the `binding-else` in the [numeric row example](error-handling.en.md#sum-numeric-rows-with-binding-else). Choose a new filename for the output.
+
+```sh
+cerune fmt examples/modules/total.ceru --blocks indent -o total-indented.ceru
+cerune run total-indented.ceru
+cerune fmt total-indented.ceru --blocks braces
+```
+
+`--blocks indent` changes `else {` to `else:` and removes the closing `};`. It keeps `{ value: n } =` and `continue;` intact. The program prints `skipped` twice, followed by `7`. The last command previews the result with `else {` and `};` restored.
+
 ## Converting condition parentheses
 
 Use `show.ceru` above to change both the `if` statement and the `if` expression that selects a value. Choose a fresh output filename.

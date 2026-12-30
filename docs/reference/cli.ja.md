@@ -357,7 +357,7 @@ cerune run-vm --source-stdin --diagnostic-format runtime-v1 < example.ceru
 | --- | --- |
 | `--let preserve` / `show` / `hide` | 宣言の接頭辞をそのまま残す／付ける／省く |
 | `--infer preserve` / `show` / `hide` | 型推論のキーワードをそのまま残す／付ける／省く。明記した型や変数名の `infer` はそのまま |
-| `--blocks preserve` / `braces` / `indent` | ブロックごとの書き方を保つ／波括弧にそろえる／空でない名前付き関数・条件分岐・ループの本体を `:` と字下げで書く。クロージャの本体には波括弧を使う |
+| `--blocks preserve` / `braces` / `indent` | ブロックごとの書き方を保つ／波括弧にそろえる／`:` と字下げで書く。名前付き関数、`if` 文の各分岐、ループ、`binding-else` の `else` 節のうち、文を含む本体が対象。クロージャの本体には波括弧を使う |
 | `--conditions preserve` / `parenthesized` / `bare` | `if`、`else if`、`while` の条件全体を囲む丸括弧を元のままにする／付ける／省けるものを外す。文と式の両方の `if` に適用する |
 | `--check` | 整形済みなら終了0、差分があれば終了1。差分は空白と改行も含む |
 | `--write` / `-o <file>` | 入力を置換／指定先へ保存。出力方法は `--check` を含めて一つ選ぶ |
@@ -382,13 +382,16 @@ cerune fmt examples/formatting/blocks.ceru --blocks braces --conditions parenthe
 | `"required"` | `let` の不足は束縛の先頭、`infer` の不足は `:` を示す | 必要な語を補う |
 | `"forbidden"` | 省く語の位置を示す | その語を取り除く |
 
+以前の開発版で `blocks = "indent"` を指定していたプロジェクトでは、更新後に `binding-else` の `else {` も診断の対象になります。`Cerune.toml` がある場所で、診断されたファイルに合わせて `src/main.ceru` を置き換えてください。[字下げへの変換例](../design/formatting.ja.md#波括弧と字下げを変換する)では `else:` の後に続く文を確認できます。
+
 ```sh
 cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read .
 cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --write
 cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --check
+cerune project check --manifest Cerune.toml --allow-read .
 ```
 
-上から順に表示、保存、再検査です。対象はマニフェストのあるディレクトリから `/` 区切りで指定する、自分のソースディレクトリ内の1ファイルです。依存パッケージを整えるには、そのパッケージのマニフェストを指定します。保存時は通常ファイルを選び、元の内容とファイルの識別情報を再確認してから、同じディレクトリに準備したファイルで置き換えます。
+上から順に整形案を表示し、保存し、整形結果を確認してから、プロジェクトを検査します。`project fmt` の対象はマニフェストのあるディレクトリから `/` 区切りで指定する、自分のソースディレクトリ内の1ファイルです。依存パッケージを整えるには、そのパッケージのマニフェストを指定します。保存時は通常ファイルを選び、元の内容とファイルの識別情報を再確認してから、同じディレクトリに準備したファイルで置き換えます。
 
 [実行例](../../examples/formatting/README.md)と[設計](../design/formatting.ja.md)に意味と出自の検証を記載しています。
 
