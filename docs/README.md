@@ -79,6 +79,8 @@
 - [所有する動的配列](design/owned-arrays.ja.md)
 - [配列の一部を借りて関数に渡す](design/slice-parameters.ja.md)
 - [動的文字列とデータ](design/dynamic-data.ja.md)
+- [用途に合わせて型を選ぶ](design/type-choices.ja.md)
+- [型に名前を付けて用途を伝える](design/type-aliases.ja.md)
 - [名前付きproduct type](design/product-types.ja.md)
 - [構造体の更新式](design/product-updates.ja.md)
 - [直和型と分岐](design/sum-types.ja.md)

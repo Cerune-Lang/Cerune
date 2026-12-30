@@ -1,0 +1,99 @@
+# Choosing types for a task
+
+[日本語](type-choices.ja.md) · [Type reference](../reference/language.en.md#types) · [Proposal #763](https://github.com/Cerune-Lang/Cerune/issues/763)
+
+Parcel 12 arrives at warehouse 12. Can the compiler catch a parcel number passed to a function that looks up a warehouse? Start with the first example in Cerune v0.13.0, then consider which tasks could benefit from additional types.
+
+## Catch a mix-up between IDs
+
+Save this as `ids.ceru` and run `cerune run ids.ceru`. Warehouse 12 is at the harbor.
+
+```cerune
+type WarehouseId { value: u64 }
+type ParcelId { value: u64 }
+
+fn at_harbor(id: WarehouseId) -> bool {
+    return id.value == 12u64;
+}
+
+warehouse: = WarehouseId { value: 12u64 };
+parcel: = ParcelId { value: 12u64 };
+print(at_harbor(warehouse));
+```
+
+The program prints `true`. Change the last line to `print(at_harbor(parcel));`. The compiler points to `parcel` and reports `expects WarehouseId, found ParcelId`. Each [named product type](product-types.en.md) has its own identity even when the fields match. Wrapping a value in one field serves the purpose of a **newtype**. To check whether the warehouse exists, look it up in a directory.
+
+In the development build, a **type alias** gives an existing type a readable name. With `type Mass = i64;`, a function taking `Mass` accepts an `i64` directly. To catch a mix-up between grams and kilograms, use a dedicated type for each unit as above and a function to convert between them.
+
+Run `cerune run examples/parcel_types.ceru` with the development compiler. In the [parcel selection example](../../examples/parcel_types.ceru), the loop in `count_heavy` and `filter` use the same predicate `heavy` (of type `Predicate<Mass>`). Both check each of the five weights once in input order and find three parcels over 500 g.
+
+For a count alone, `count_heavy` needs just one integer to hold the result. To use the weights later, `filter` returns a `Batch<Mass>` array with the weights in input order, `[550, 700, 550]`. In this example the working array and the returned copy need 48 bytes in total. Append `--array-heap-limit 47` to see the loop print `3` before `filter` stops while [copying the result](collection-transform.en.md#space-for-the-selected-weights).
+
+## Did we record any stock movements?
+
+Run `cerune run examples/lookup_field.ceru` from the repository root. The [inventory example](../../examples/lookup_field.ceru) calls [`equal_range`](ordered-lookup.en.md) on a sorted array of warehouse IDs and compares the results with a full scan. Here are the three requests that parsed as numbers.
+
+| Warehouse | Stock movements | Any records? | Count and net change |
+| --- | --- | --- | --- |
+| 10 | `4, -3, 8` | Yes | `(3, 9)` |
+| 11 | None | No | `(0, 0)` |
+| 12 | `2, -2` | Yes | `(2, 0)` |
+
+Both 11 and 12 have a net change of zero. The proposed **set** `Set<T>` could store each ID with records once. A **map** `Map<K, V>` could use the ID to look up the count and net change. Warehouse 11 would have no entry and warehouse 12 would have `(2, 0)`.
+
+For occasional lookups, the sorted array already supports binary search. Frequent updates and repeated lookups make a good test for [standard collection APIs in #671](https://github.com/Cerune-Lang/Cerune/issues/671). Check duplicate updates, removal, iteration order, what remains when capacity runs out and whether copies stay independent. Compare storage, insertion time and lookup time with the array. For a hash table, test that equal keys hash alike and that distinct keys with the same hash keep their own entries.
+
+The Cerune compiler itself illustrates both uses. Its Rust code uses a map to [associate names with function IDs](../../src/semantic.rs) and a set to [detect repeated enum variants](../../src/sums.rs).
+
+## Follow the contents of a box
+
+A box holds two items, either of which might itself be a box. In `tree.ceru`, each parcel or box occupies one array slot. A box identifies its contents by index.
+
+```cerune
+enum Load { Parcel { grams: i64 }, Pair { left: i64, right: i64 } }
+
+fn weight(borrow loads: [Load], i: i64) -> i64 {
+    return match loads[i] {
+        Load::Parcel { grams: g } => g,
+        Load::Pair { left: a, right: b } =>
+            weight(borrow loads, a) + weight(borrow loads, b),
+    };
+}
+
+loads: = [Load::Parcel { grams: 500 }, Load::Parcel { grams: 550 },
+          Load::Pair { left: 0, right: 1 }];
+print(weight(borrow loads, 2));
+```
+
+Run `cerune run tree.ceru`. The box at index 2 holds 500 g at index 0 and 550 g at index 1. The output is `1050`. Change `right: 1` to `right: 0` and the program counts the same parcel twice, printing `1000`. To count each parcel once, record which IDs you have visited.
+
+- With `right: 3`, the access `loads[i]` is out of bounds. With `right: 2`, the box points to itself and execution reaches the [call depth limit](recursion.en.md). Requiring each child index to be nonnegative and smaller than its parent’s index guarantees progress.
+- With `Pair { left: Load, right: Load }`, each child contains another complete `Load`. The type checker reports `infinite size`. A design for recursive types needs to specify how to store a child ID or reference and when to release the child.
+- Today [`borrow`](slice-parameters.en.md) allows reading an array during a call. Storing general references would require rules for updates through two references to one parcel, use after removal, and relocation when the array grows.
+
+## When to consider adding a type
+
+These examples compare proposals in [#763](https://github.com/Cerune-Lang/Cerune/issues/763). The last column lists open questions and checks to make before choosing a design.
+
+| Candidate | What works today | Rules or tests to consider |
+| --- | --- | --- |
+| `char` | With [`std:string`](../../src/standard/string.ceru), “港” is one Unicode scalar and three UTF-8 bytes. The first byte is 230. | To explore [string APIs in #675](https://github.com/Cerune-Lang/Cerune/issues/675), try a function returning the next scalar and byte offset. A dedicated type would check for surrogates and values above `U+10FFFF` at construction. |
+| `unit` and `never` | A `-> void` function can return without a value. With `enum Saved { Done }`, pass `Saved::Done {}` to signal success. | A unit type has one value, such as the empty tuple. A never type has no values and can mark a call that never returns. Specify how to check branches and return paths. |
+| Traits, interfaces and constraints | [Numeric constraints](generic-functions.en.md) include `Integer`, `Float` and `Number`. [Sorting by name](../../examples/symbol_order.ceru) takes a comparison function. | When equality and hashing must go together, test how to choose an implementation, report ambiguous choices and measure the cost of choosing at runtime. |
+| `i128`, `u128` and arbitrary precision integers (BigInt) | Adding one to the largest `u64` stops on overflow. Two `u64` fields can hold the high and low halves of 128 bits. | Check carries, signed arithmetic, conversions and calls to external code. For growing integers, specify allocation limits and what survives an allocation failure. |
+| Decimal and complex numbers | Measure prices in units of 0.01 to calculate 0.10 + 0.20 as 10 + 20 = 30. A function on records with real and imaginary fields can compute `i × i = -1`. | Try library functions first. Define scale and rounding for decimal arithmetic, precision and comparison for complex values. |
+| `f16`, `bf16`, SIMD vectors and tensors | [Parallel computation](compute.en.md) can process arrays. Six entries and two dimensions can represent a 2 by 3 table. | Check rounding to lower precision, accumulator precision, five elements processed four at a time, incompatible dimensions and placement in CPU and GPU memory. |
+| Pointers, addresses, layout and alignment | A [call to C](c-ffi-bytes.en.md) can pass four `u8` elements as four contiguous bytes. | Check address width, field offsets and alignment against the external calling and layout rules (ABI). Specify read and write access and who releases the memory. |
+| Tasks, channels and shared resources | [Asynchronous I/O](async-io.en.md) uses a `std:task` ticket to collect a child process or TCP result once. | For [general tasks in #676](https://github.com/Cerune-Lang/Cerune/issues/676), test ownership after sending, waiting on a full channel, simultaneous writes and cleanup when completion races with cancellation. |
+
+## Which programming styles to try first
+
+This proposed order for [comparing programming styles in #694](https://github.com/Cerune-Lang/Cerune/issues/694) starts with examples you can run today.
+
+1. **Imperative and procedural, functional and expression-oriented, generic.** In the development [parcel example](collection-transform.en.md), a loop and a combination of `map` and `fold` both give 1,650 g. With a 48-byte array limit the run finishes. At 47 bytes it stops after printing the loop total, while copying the array returned by `map`. Compare callback counts and check that sorting preserves the order of equal keys across element types.
+2. **Data-oriented, declarative queries and object-oriented.** Store the inventory in columns and check duplicates and missing IDs in a full scan and a `GROUP BY` query. Warehouse 12 has two records and warehouse 11 is absent. To chain operations, the development [point example](../../examples/point_path.ceru) uses `start.move_right(5)` to call `move_right(start, 5)`. Look for cases where the type should select between operations with the same name.
+3. **Concurrency and parallelism, compile-time programming, domain-specific languages and metaprogramming.** Check cleanup after cancellation and which element fails in parallel work. The [packet sizes](../../examples/packet_sizes.ceru) are `[4, 4, 4, 8]` at compile time and runtime. When [generating code from a table](../../experiments/timing/matching_rows.rs), try tracing a diagnostic back to the input cell.
+
+In the development build, a [syntax profile](syntax-profile.en.md) can select spellings for `let`, `infer`, blocks and parentheses around conditions. Each profile still lets you combine loops and function values with the same types and evaluation order. As proposed in [#654](https://github.com/Cerune-Lang/Cerune/issues/654), check that diagnostics point to the corresponding expression after formatting.
+
+For new types, work out expected values by hand. Compare output, external effects in order, stop reasons and source positions on HIR, MIR, SSA, VM and supported [code generation targets](targets.en.md). For unsupported types, require a diagnostic naming the type and location and rule out implicit conversion. Trace [intermediate representations](ir-stages.en.md) back to the source and compare copies, allocations, releases and timings before and after optimization.

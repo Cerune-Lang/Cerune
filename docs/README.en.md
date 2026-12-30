@@ -79,6 +79,8 @@ Select a version to read its release notes.
 - [Owned arrays](design/owned-arrays.en.md)
 - [Borrow a slice for a function call](design/slice-parameters.en.md)
 - [Dynamic strings and data](design/dynamic-data.en.md)
+- [Choose a type for a task](design/type-choices.en.md)
+- [Give a type a name that describes its use](design/type-aliases.en.md)
 - [Named product types](design/product-types.en.md)
 - [Product updates](design/product-updates.en.md)
 - [Sum types and match](design/sum-types.en.md)

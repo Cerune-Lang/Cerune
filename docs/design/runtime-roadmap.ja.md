@@ -27,7 +27,7 @@
 | 受け取った順に取り出す | `collections::fifo` | [送信待ちの 2 枠](../../examples/packet_fifo.ceru)を繰り返し使い、満杯のときは先頭を届けてから追加をやり直す。 |
 | 文字列を区切る | `string::split` | [項目ごとのバイト数](../../examples/split_fields.ceru)を求め、連続する区切りの間と末尾の空の項目も数える。 |
 | 一覧から行を抽出し、文章を整える | `collections::select`, `string::edit` | [検索した行の位置](../../examples/matching_rows.ceru)を保存し、検索語を消すと選択を解除する。 |
-| 各要素を変換して合計する（v0.14.0 開発版） | `collections::transform` | [箱ごとの重さ](../../examples/parcel_totals.ceru)を `map` で計算し、`fold` で容器の重さに加える。 |
+| 重さを集計して条件に合う荷物を探す（v0.14.0 開発版） | `collections::transform` | [各組の重さ](../../examples/parcel_totals.ceru)を `map` で求め、`fold` で外箱の重さに加える。[500 g を超える荷物](../../examples/parcel_limits.ceru)を `filter` で集め、`any` と `all` が何個目まで調べるかを比べる。 |
 | 整数を表示用の文字列にする | `num::format` | [コードの位置と大きさ](../../examples/integer_format.ceru)を16進と10進で1行にまとめる。 |
 | 値を読む | `string`, `num`, `num::range`, `num::float` | [借りたバイト列を UTF-8 として検査](strings.ja.md)し、最初の誤りの位置を調べる。バイト数や Unicode スカラー値の個数を求め、整数と浮動小数点数を読む。 |
 | 入力を指定する | `io`, `env` | [行と EOF](line-input.ja.md)を判別し、引数を取得する。Windows の直接コンソール入力は未対応。 |

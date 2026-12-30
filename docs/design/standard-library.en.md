@@ -37,7 +37,7 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 | --- | --- |
 | `num::limits`, `num::float::limits`, `math::constants`, `time::units`, `bytes::units`, `ascii` | Check [constant types and values](../reference/language.en.md#standard-module-constants) and convert to the required units. |
 | `math`, `collections` | `sum` adds in order using the element type and stops on integer overflow. An out-of-range `get` returns `None`. Pass ascending integers to `lower_bound`. [Example](../../examples/sample_window.ceru) |
-| `collections::transform` | The [parcel example](collection-transform.en.md) uses `map` to weigh each batch in order and `fold` to total the weights starting with the crate. |
+| `collections::transform` | The [parcel examples](collection-transform.en.md) use `map` to weigh each batch and `fold` to total the weights. `filter` lists the weights over the limit. `any` checks whether at least one parcel exceeds it and `all` checks whether every parcel does. |
 | `collections::select`, `string::edit` | To [find timetable rows containing `港`](#selecting-matching-timetable-rows), test each row with `contains` and collect its index with `positions_if`. |
 | `bytes`, `string`, `string::split`, `path` | `bytes::find` returns a [byte offset from the start of the borrowed slice](error-handling.en.md). Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
 | `bytes::read_le`, `encode_u16_le`, `encode_u32_le`, `encode_u64_le` | Short reads return `None`. Encoders return fixed arrays. [Read ELF fields and write a file](../../examples/files/README.en.md) |
@@ -62,7 +62,9 @@ These examples use `std:collections` in Cerune 0.12.0. The measurements apply to
 
 ## Searching a borrowed slice
 
-Use [`std:collections::ordered`](ordered-lookup.en.md) to find a run of equal keys in a sorted integer slice with `equal_range`. To read a key from a field in a string, pass its start and end byte offsets to [`std:num::range`](integer-parsing.en.md).
+Use [`std:collections::ordered`](ordered-lookup.en.md) to find a run of equal keys in a sorted integer slice with `equal_range`. In the development [name index](../../examples/symbol_lookup.ceru), `equal_range_by` takes a function that compares a record with a search string. Searching for `"size"` returns `(3, 5)`, so you can read the definition lines from entries 3 and 4.
+
+To read a key from a field in a string, pass its start and end byte offsets to [`std:num::range`](integer-parsing.en.md).
 
 Use `import "std:collections::search" as items;`. All three functions count from zero at the start of the supplied slice.
 
