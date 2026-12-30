@@ -2,9 +2,9 @@
 
 [日本語](architecture.ja.md)
 
-Cerune is a statically typed experimental language that keeps type/semantic decisions and transformations into executable representations observable. The [observability contract](observability.en.md) and [output routes/targets](targets.en.md) define observation and artifact conditions.
+The Cerune compiler resolves names, types and evaluation order in a common intermediate representation, Cerune IR (HIR). Every execution route starts from that representation. For example, you can trace an addition from the source expression through its resolved type to the instructions that perform it.
 
-Current implementation and plans are summarized below.
+The [observability contract](observability.en.md) explains how to trace instructions and diagnostics back to the source. See [output formats and targets](targets.en.md) for the CPU and operating system requirements of each route.
 
 | Status | Contents |
 | --- | --- |
@@ -16,58 +16,46 @@ Current implementation and plans are summarized below.
 | Explicit option | Choose one SSA pass such as [constant folding](ssa-constant-folding.en.md), [copy elimination](ssa-copy-elimination.en.md), [constant propagation and branch simplification](ssa-sccp.en.md), or [loop-invariant code motion](ssa-licm.en.md). Original instructions remain available |
 | Implemented | [Column computation](compute.en.md) compares a numeric function on CPU and GPU, including failure positions |
 | Implemented | [`build native`](native-build.en.md) links the Cerune object with Clang. [`release native`](native-release.en.md) packages the executable and its requirements. |
-| Planned | [Build and release for IR and VM](owned-routes.en.md). External tools consume C, LLVM, QBE and WAT output. |
+| Implemented | `build ir` and `build vm` save instructions and sources as JSON. `run-image` loads and runs the file. `release ir` and `release vm` [package it for distribution](owned-routes.en.md#distribute-a-saved-program). |
 
 ## Principles
 
-A reader should be able to trace an addition from the source expression through its resolved type to the machine instructions.
-
-These principles guide each stage.
-
-- type decisions should be visible and predictable;
-- backend-independent meaning should be resolved before backend lowering;
-- Choose registers and calling conventions when lowering for the target CPU and OS.
-- emitters should format backend IR rather than reinterpret Cerune semantics;
-- optimizations should be introduced as explicit, observable passes that can be examined as part of an experiment;
-- generated observations should avoid incidental nondeterminism such as timestamps or random identifiers.
+- Developers can inspect resolved names and types before execution or code generation.
+- All routes share the language rules. The target CPU and operating system determine register use and calling conventions.
+- Each emitter reads its target representation and preserves the resolved types and evaluation order.
+- Developers select an optimization explicitly and can compare the instructions before and after it.
+- The compiler assigns identifiers in a predictable order so that observations from the same inputs and settings can be compared.
 
 Numeric conversions are explicit in the source. Use `emit-ir` to inspect the operation and destination type.
 
 ## Compiler architecture
 
-The common frontend resolves meaning before passing it to execution and generation routes.
+The frontend resolves names and types, specializes generic functions, expands `enum` and `match`, and inserts ownership operations. The [IR executor](ir-executor.en.md) runs the resulting HIR statements and expressions directly. Other routes transform the same HIR for their own use.
 
 ```text
-Source → Lexer / Parser → AST → Common frontend → Cerune IR (HIR)
-                                                  ├→ emit-ir / .ceir
-                                                  ├→ IR Executor: run / run-ir
-                                                  ├→ MIR lowering / validation
-                                                  │    ├→ emit-mir / run-mir
-                                                  │    ├→ SSA → SSA execution / MIR with copies → x86-64 LIR
-                                                  │    └→ x86-64 LIR → ASM → self-encoded object
-                                                  ├→ Bytecode → emit-bytecode / run-vm
-                                                  └→ C / LLVM / QBE / WAT IR → emit-*
+Source → Lexer and parser → AST → Name resolution, type checking and expansion
+  └─ Cerune IR (HIR)                          emit-ir / run / run-ir
+      ├─ MIR                                  emit-mir / run-mir
+      │   ├─ SSA → execute or convert to MIR
+      │   └─ x86-64 LIR → NativeProgram
+      │                     ├─ Assembly       emit-asm
+      │                     └─ Object file    emit-obj
+      ├─ Bytecode                             emit-bytecode / run-vm
+      └─ C / LLVM IR / QBE IL / WAT → external tools
 ```
 
-LIR is a Native generation stage observable through `emit-lir` / `observe --lir`. Reconstructed MIR follows the same LIR→ASM→Object path. Direct `run-lir` execution is [deferred after investigation](lir-observation.en.md).
+Converting SSA back to MIR inserts copies for the values that each branch passes to its destination. The resulting MIR follows the usual path to x86-64 LIR. Use `emit-lir` or `observe --lir` to inspect [instruction selection](lir-observation.en.md).
 
-The frontend resolves names, types, and contextual floats, and expands generics, enum/match, and ownership. The [IR Executor](ir-executor.en.md) directly executes completed HIR statements/expressions; generating routes translate resolved meaning into target representations.
+The [native backend](../../src/codegen/x86_64.rs) builds a typed instruction sequence called `NativeProgram`. `emit-asm` writes the assembly text. `emit-obj` uses SASHIMI to encode the same instructions directly.
 
-### Architectural invariants
+### Information preserved across stages
 
-Responsibilities and identifier meanings remain explicit.
+- **Types and evaluation order.** Each backend starts with type-checked HIR. It preserves argument order and the conditions for short-circuit evaluation when choosing instructions for its target.
+- **Name resolution.** The compiler assigns an ID to each binding. A reference keeps the ID of its declaration even when an inner block introduces the same name.
+- **Control flow.** HIR retains `if`, `while`, `for`, `break` and `continue`. For example, lowering a `for` loop to MIR or bytecode turns its initialization, condition, body and update into instructions with branches and a loop back to the condition.
+- **Source locations.** An HIR `NodeId` identifies a statement or expression within a compilation. A `Span` identifies a range of source text. MIR blocks and instructions have their own IDs and retain links to the originating HIR.
 
-1. Backends do not consume AST directly. They use HIR after common semantic/type resolution; Native first lowers HIR into MIR.
-2. A lowerer reads its input and output IRs. An emitter reads its backend IR without redetermining semantics from AST or semantic-analysis state.
-3. Backend-specific Rust IR is internal. Public observations are HIR/MIR/SSA text and generated artifacts, not stable serialization of internal structures.
-4. Optimization is never implicit; future passes expose selection and transformation.
-5. Bindings have deterministic compilation-local IDs that distinguish references across shadowing.
-6. HIR retains `if`, `while`, `for`, `break`, and `continue`, including separate for initializer/condition/body/update. MIR, bytecode, and backend lowering introduce branches, merges, updates, back edges, and exits.
-7. HIR statement/expression `NodeId` values are unique within a compilation. Element identity is distinct from source-location `Span`; MIR block/instruction IDs use separate namespaces.
-
-Object encoding and ELF/COFF writing use pinned [SASHIMI](native-encoder.en.md); Cerune owns instruction selection, ABI, runtime and source correspondence.
-
-Rust module layout varies by route. Native uses MIR→LIR→ASM; other generating backends use HIR→backend IR→artifact.
+On the Native route, Cerune handles instruction selection, calling conventions, runtime behavior and source mappings. A pinned version of [SASHIMI](native-encoder.en.md) encodes the instructions and writes ELF and COFF objects.
 
 ## Cerune IR
 
@@ -154,7 +142,7 @@ The current output routes and implementation boundaries are:
 | --- | --- | --- |
 | C | C IR | `.c` |
 | LLVM | LLVM IR representation | `.ll` |
-| QBE | QBE IR representation | `.ssa` |
+| QBE | QBE IL | `.ssa` |
 | WebAssembly | WAT-oriented instruction IR | `.wat` |
 | Direct x86-64 Windows/Linux assembly | MIR → x86-64 LIR → SASHIMI typed Program | `.s` |
 | Native object | instruction encoding, relocations and ELF/COFF from the same typed Program as ASM | `.o` / `.obj` |
@@ -187,37 +175,23 @@ The `node_id` identifies the Cerune IR element that produced an instruction. Whe
 
 The VM reports an execution error using its bytecode instruction index. `run_vm` resolves that instruction's origin and associates the Cerune IR `NodeId` and, when available, a source location with the execution error. This provenance is currently an internal representation and is not included in the `emit-bytecode` text format.
 
-## Observation boundaries
+## Inspecting intermediate representations and generated artifacts
 
-HIR, MIR, and generated artifacts are observable. These are distinct from runtime results and execution traces.
+Use an `emit-*` command to inspect how a source expression becomes instructions at a particular stage. Use [`observe`](observation-bundle.en.md) to save several stages from one compilation.
 
-### Observation 1: resolved Cerune meaning
+| Command | What the output shows |
+| --- | --- |
+| `emit-ir <file>` | Name resolution, expression types and numeric conversions in HIR |
+| `emit-mir <file>` | Evaluation order through MIR blocks, branches, temporaries and ownership operations |
+| `emit-mir <file> --ssa` | The `original-mir` and `ssa` sections for comparing value definitions and uses |
+| `emit-lir <file> --target <triple>` | Target-specific instruction selection in [x86-64 LIR](lir-observation.en.md) |
+| `emit-bytecode <file>` | A readable listing of VM instructions |
 
-`emit-ir <file> [-o <output.ceir>]` emits backend-independent HIR after parsing, semantic validation, expression typing, and contextual float resolution. It explains how the source was interpreted, without ABI, physical value allocation, stack-machine, or target-instruction decisions.
+[Output routes and targets](targets.en.md) lists the formats and target requirements for C, LLVM IR, QBE IL, WAT, assembly and object files. The [CLI reference](../reference/cli.en.md) includes output options and examples.
 
-### MIR: explicit execution steps
+### Saving programs for execution
 
-`emit-mir <file> [-o <output.txt>]` emits non-SSA MIR with typed locals/temporaries, blocks/branches, ownership operations, and original provenance. `Cerune MIR v0.1` is observation text, not a stable distribution format or loadable Image. `run-mir` independently executes that representation. Use `emit-mir <file> --ssa` to see the original MIR followed by SSA.
-
-### Observation 2: output artifact
-
-Artifacts show how the selected route and target represent resolved meaning.
-
-| Command | Artifact | Options |
-| --- | --- | --- |
-| `emit-c` | `.c` | `-o` to save. Subprocess operations require `--target`. |
-| `emit-llvm` | `.ll` | `--target`, `--annotate-origins`, `-o` |
-| `emit-qbe` | `.ssa` | `--target`, `-o` |
-| `emit-wat` | `.wat` | `-o` to save |
-| `emit-asm` | `.s` | `--ssa`, `--target`, `--annotate-origins`, `-o` |
-| `emit-obj` | `.o` / `.obj` | Requires `--target` and `-o`. Optional `--ssa` and `--annotate-origins`. |
-| `emit-bytecode` | `.cebc` | `-o` to save |
-
-Each command accepts `<file>`. The [CLI reference](../reference/cli.en.md) defines features requiring targets and omission behavior. Individual observations use `emit-*`. [`observe`](observation-bundle.en.md) collects existing observations from one compilation into a bundle; it is not another semantic representation or execution route.
-
-### Internal backend IR is not an observation contract
-
-Internal Rust structures are not part of a stable v0.1 serialization contract. `emit-lir` provides [versioned observation text](lir-observation.en.md), not a loadable distribution format.
+The text listings show instructions and their origins. To save instructions for later execution, create an image with [`build ir` or `build vm`](owned-routes.en.md) and load it with `run-image`. Each image format defines the supported language features and the checks applied when loading.
 
 ## Code generation
 
@@ -327,7 +301,6 @@ Possible future work includes:
 - applying a sequence of optimizations and recording the instructions and source locations at each step
 - optional backend-IR inspection when a concrete use case requires it;
 - including more generated representations and link results in observation bundles
-- verified, loadable IR/VM Images as completed artifacts, with formats and verifiers described in the [build / release plan](owned-routes.en.md).
 
 Those features should be added only when they preserve the central rule:
 

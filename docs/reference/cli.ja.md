@@ -112,7 +112,7 @@ cerune check <file>
 cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
-cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
+cerune run-mir <file> [--ssa [--pass <name>]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-vm <file> [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune --version
 cerune digest (--stdin | --compiler)
@@ -204,7 +204,7 @@ cerune emit-lir <file> [--ssa] --target <triple> [-o <output.lir.txt>]
 cerune emit-asm <file> [--with-trace] [--ssa] [--reuse-registers] [--target <triple>] [--annotate-origins] [-o <output.s>]
 cerune emit-obj <file> [--with-trace] [--ssa] [--reuse-registers] --target <triple> [--annotate-origins] -o <output.o>
 cerune observe <file> [--ssa [--pass <name>]] [--emit <name>]... [--reuse-registers] [--lir] [--object] --target <triple> -o <new-directory>
-cerune emit-mir <file> [--ssa] [-o <output.txt>]
+cerune emit-mir <file> [--ssa [--pass <name>]] [-o <output.txt>]
 cerune emit-bytecode <file> [-o <output.cebc>]
 ```
 
@@ -649,30 +649,33 @@ cerune emit-ir <file> [-o <output.ceir>]
 
 ## MIRの独立実行
 
+`run-mir` はソースを HIR から MIR に変換し、検証したブロックと命令を直接実行します。ファイル名の後に `--ssa` を付けると SSA を実行します。変換を一つ試すには `--pass` にその名前を指定します。
+
 ```sh
 cerune run-mir examples/ir_stages/owned_values.ceru
+cerune run-mir examples/ir_stages/ssa_values.ceru --ssa
+cerune run-mir examples/ir_stages/ssa_values.ceru --ssa --pass ssa-const-fold-v1
 cerune run-mir examples/dynamic_arrays/lowering_order.ceru --array-heap-limit 47 --diagnostic-format runtime-v1
 ```
 
-`run-mir`はソースからHIR→MIRへ変換・検証し、MIRの命令・ブロックを直接実行します。現行言語機能に対応し、HIR実行器・VMを内部利用しません。`run`／`run-ir`の既定の意味は変わりません。
-
-`--string-heap-limit`／`--array-heap-limit`と`--diagnostic-format runtime-v1`を受け付けます。成功は終了コード0、失敗は1で、言語の停止では元の位置と先行出力を保持します。検証失敗・内部不整合を言語の停止と混同しません。`-o`・`--target`・SSA／pass指定は拒否します。MIRテキストのloaderや新しいbuild形式ではありません。[API・検証範囲](../design/mir-executor.ja.md)も参照してください。
+`--string-heap-limit` と `--array-heap-limit` で文字列と配列の上限を指定できます。実行に成功すると終了コードは 0、失敗すると 1 です。実行中に停止した場合、`--diagnostic-format runtime-v1` で停止理由とソース位置を調べられます。停止までの標準出力も残ります。MIR の検証エラーや内部エラーは、実行したプログラムの停止理由と区別して報告します。[MIR 実行器](../design/mir-executor.ja.md)と [SSA の直接実行](../design/mir-ssa.ja.md)に詳しい説明があります。
 
 ## MIRの観測
 
+`emit-mir` は既定で最適化前の MIR を標準出力に表示します。`-o` を付けると指定したファイルに保存します。`--ssa` を付けると、`original-mir` に元の MIR、`ssa` に SSA への変換結果が入ります。
+
 ```sh
-cerune emit-mir examples/ir_stages/control_flow.ceru -o target/control_flow.mir.txt
+cerune emit-mir examples/ir_stages/control_flow.ceru -o control_flow.mir.txt
+cerune emit-mir examples/ir_stages/ssa_values.ceru --ssa
 ```
 
-完成済みIRを最適化なし・非SSAのMIRへ変換し、検証後に観測テキストを出力します。`-o`省略時はstdoutへ出します。ターゲットは不要で、`--target`・`--ssa`・pass指定は受け付けません。二つのheap予算は出力に記録します。
-
-`Cerune MIR v0.1`には型付き局所値、明示的な評価順、basic block・辺、所有操作、HIR NodeId／SourceId／Spanを含めます。本文・パスは自動で含めません。ソースの文字列リテラルと識別子はプログラムの一部として表示します。専用の拡張子・loaderはなく、実行可能な配布成果物ではありません。`run`は引き続きHIR直接実行です。[変換と検証範囲](../design/ir-stages.ja.md)も参照してください。
+`Cerune MIR v0.1` には、型付きの局所値、評価順序、基本ブロックとその間の遷移、所有権に関する操作、文字列と配列の上限、変換元の `NodeId`・`SourceId`・`Span` が含まれます。出力を共有するときは、プログラムの識別子と文字列リテラルが含まれる点に注意してください。[IR の変換と検証](../design/ir-stages.ja.md)に各段階の読み方をまとめています。
 
 ## 出力成果物の生成
 
 ```text
-cerune emit-c <file> [--with-trace] [-o <output.c>]
-cerune emit-llvm <file> --target <triple> [--with-trace] [-o <output.ll>]
+cerune emit-c <file> [--with-trace] [--target <triple>] [-o <output.c>]
+cerune emit-llvm <file> --target <triple> [--with-trace] [--annotate-origins] [-o <output.ll>]
 cerune emit-clock-runtime [--with-trace] [-o <runtime.c>]
 cerune emit-trace-runtime [-o <runtime.c>]
 cerune emit-qbe <file> --target <triple> [--with-trace] [-o <output.ssa>]
@@ -687,18 +690,18 @@ cerune emit-bytecode <file> [-o <output.cebc>]
 
 | コマンド | 出力経路 | 現在のターゲット | 成果物 |
 | --- | --- | --- | --- |
-| `emit-c` | C | Ceruneでは指定しない | `.c` |
+| `emit-c` | C | 子プロセス実行、SQLite 操作、TCP 通信を含む場合は `--target` が必須 | `.c` |
 | `emit-llvm` | LLVM IR | 明示的なWindows x64 / Linux x86-64 | `.ll` |
-| `emit-qbe` | QBE IR | 明示的なWindows x64 / Linux x86-64 | `.ssa` |
+| `emit-qbe` | QBE IL | 明示的なWindows x64 / Linux x86-64 | `.ssa` |
 | `emit-wat` | WebAssembly Text | WebAssembly | `.wat` |
 | `emit-wat-library` | [関数公開用 WAT・JS・型宣言・出自](../design/wat-library.ja.md) | WebAssembly | 新規ディレクトリ |
 | `emit-asm` | ネイティブアセンブリ | x86-64、Windows / Linux、各OSの呼出規約 | `.s` |
 | `emit-obj` | 自前のネイティブオブジェクト | 明示的なWindows x64 / Linux x86-64 | `.obj` / `.o` |
-| `emit-bytecode` | Cerune bytecode | Cerune VM | `.cebc` |
+| `emit-bytecode` | バイトコードのテキスト表示 | Cerune VM | `.cebc` |
 
 テキストを出力する`emit-*`コマンドは、`-o`を指定しない場合、観測結果を標準出力へ書き出します。`-o`を指定した場合は、利用者が出力先のパスを決定します。`emit-obj` ではオブジェクトファイルを、`emit-wat-library` では新規ディレクトリを `-o` で指定します。
 
-`emit-asm --target x86_64-unknown-linux-gnu`でLinux、`--target x86_64-pc-windows-msvc`でWindows向けのアセンブリを生成します。省略時は互換性のためWindows固定で、ホストOSから推測しません。`--annotate-origins`で式と命令の対応を注釈とラベルとして残せます。[機械語までの観測](../design/native-code.ja.md)も参照してください。
+`cerune emit-asm <file> --target x86_64-unknown-linux-gnu` で Linux 向け、`--target x86_64-pc-windows-msvc` で Windows 向けのアセンブリを生成します。`--target` の既定値はどの OS でも Windows x64 です。`--annotate-origins` で式と命令の対応を注釈とラベルに残せます。[機械語までの観測](../design/native-code.ja.md)も参照してください。
 
 ### LLVMのターゲット指定
 

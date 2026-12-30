@@ -2,9 +2,9 @@
 
 [English](architecture.en.md)
 
-Ceruneは静的型付きの実験言語です。型・意味の決定と、実行表現への変換を観測可能に保ちます。[可観測性の契約](observability.ja.md)と[出力経路・ターゲット](targets.ja.md)が、観測と生成物の条件を定めます。
+Cerune のコンパイラは、名前が指す宣言、式の型、評価の順序を決め、どの実行経路でも使う中間表現 Cerune IR（HIR）に記録します。例えば、ソースで書いた加算がどの型で行われ、どの命令に変わるかを追えます。
 
-現在の実装と計画は次のとおりです。
+[可観測性の設計](observability.ja.md)に、命令や診断から元の式を特定する方法をまとめています。出力形式と対応する CPU・OS は[生成先と対応環境](targets.ja.md)で確認できます。
 
 | 状態 | 内容 |
 | --- | --- |
@@ -16,58 +16,46 @@ Ceruneは静的型付きの実験言語です。型・意味の決定と、実�
 | 明示指定 | SSA に対し、[定数畳み込み](ssa-constant-folding.ja.md)、[コピー除去](ssa-copy-elimination.ja.md)、[定数伝播と分岐の簡約](ssa-sccp.ja.md)、[ループ外への移動](ssa-licm.ja.md)などから 1 種類を選ぶ。変換前の命令も保存できる |
 | 実装済み | [配列の並列計算](compute.ja.md)では数値を扱う関数を指定し、CPU と GPU の結果や失敗した位置を比較する |
 | 実装済み | [`build native`](native-build.ja.md) で自前の Object を Clang でリンクし、[`release native`](native-release.ja.md) で実行ファイルと依存条件を梱包 |
-| 計画 | [IR・VM 向けの build / release](owned-routes.ja.md)。C・LLVM・QBE・WAT は生成物を外部ツールに渡す |
+| 実装済み | `build ir` と `build vm` で命令やソースを JSON に保存。`run-image` で読み込んで実行し、`release ir` と `release vm` で[配布用に梱包](owned-routes.ja.md#保存したプログラムを配布する) |
 
 ## 設計原則
 
-たとえば、ソースの加算式がどの型で評価され、どの機械命令になったかを追えるようにします。
-
-各段階で次の原則に従います。
-
-- 型に関する決定を目に見える予測可能なものにします。
-- バックエンドに依存しない意味は、バックエンドへのloweringより前に解決します。
-- レジスタや関数の呼出し規約は、対象の CPU と OS に合わせてコードを生成するときに決めます。
-- emitterはCeruneの意味を再解釈せず、バックエンドIRを出力形式へ変換します。
-- 最適化を行う場合は、実験対象となる明示的で観測可能なパスとして導入します。
-- 生成する観測結果に、タイムスタンプやランダムな識別子などの偶発的な非決定性を含めません。
+- 名前や型を解決した結果を、実行やコード生成の前に確認できるようにします。
+- 言語の規則は各経路で共有します。レジスタや呼び出し規約は、対象の CPU と OS に合わせて決めます。
+- コードを出力する処理は、その出力先に合わせた中間表現を読み、型や評価順序を引き継ぎます。
+- 最適化は利用者が明示的に選び、変換の前後を比較できます。
+- 同じ入力と設定で作った観測ファイルを比較できるように、識別子を決まった順で割り当てます。
 
 数値の型を変える操作はソースに明記します。`emit-ir` で変換の種類と変換先の型を確認できます。
 
 ## コンパイラ構成
 
-共通frontendが意味を確定し、各実行器・生成経路へ渡します。
+フロントエンドは、名前と型を解決し、ジェネリック関数の具体化、`enum` と `match` の展開、所有権に応じた処理を行います。[IR 実行器](ir-executor.ja.md)は完成した HIR の文と式を直接実行します。他の経路では同じ HIR を目的に応じて変換します。
 
 ```text
-Source → Lexer / Parser → AST → 共通frontend → Cerune IR (HIR)
-                                               ├→ emit-ir / .ceir
-                                               ├→ IR Executor: run / run-ir
-                                               ├→ MIR変換・検証
-                                               │    ├→ emit-mir / run-mir
-                                               │    ├→ SSA → SSA実行／copy付きMIR → x86-64 LIR
-                                               │    └→ x86-64 LIR → ASM → 自前Object
-                                               ├→ Bytecode → emit-bytecode / run-vm
-                                               └→ C / LLVM / QBE / WAT向けIR → emit-*
+ソース → 字句解析・構文解析 → AST → 名前解決・型検査・展開
+  └─ Cerune IR（HIR）                         emit-ir / run / run-ir
+      ├─ MIR                                 emit-mir / run-mir
+      │   ├─ SSA → 直接実行 または MIR に戻す
+      │   └─ x86-64 LIR → NativeProgram
+      │                     ├─ アセンブリ      emit-asm
+      │                     └─ オブジェクト    emit-obj
+      ├─ バイトコード                          emit-bytecode / run-vm
+      └─ C / LLVM IR / QBE IL / WAT → 外部ツール
 ```
 
-LIRはNative生成の段階です。`emit-lir`／`observe --lir`で観測できます。SSAから戻したMIRも同じLIR→ASM→Objectを通ります。`run-lir`の追加は[調査の結果、保留](lir-observation.ja.md)としました。
+SSA から戻すときは、分岐先で必要になる値をコピーする命令を MIR に挿入します。その後は通常の MIR と同じ手順で x86-64 LIR に変換します。`emit-lir` や `observe --lir` で[命令選択の結果](lir-observation.ja.md)を確認できます。
 
-frontendは名前・型・文脈上の浮動小数点型を解決し、generic・enum/match・所有処理を共通展開します。[IR Executor](ir-executor.ja.md)は完成済みHIRの文・式を直接実行し、生成経路は確定済みの意味を対象の表現へ変換します。
+[Native の生成処理](../../src/codegen/x86_64.rs)は、型の付いた命令列 `NativeProgram` を組み立てます。`emit-asm` はその命令をテキストにし、`emit-obj` は同じ命令を SASHIMI で直接符号化します。
 
-### 構造上の不変条件
+### 各段階で引き継ぐ情報
 
-各段階の責務と識別子の意味を保ちます。
+- **式の型と評価順序**　各バックエンドは、型検査を終えた HIR を使います。出力先に合わせて命令を選ぶときも、引数を評価する順序や短絡評価の条件を引き継ぎます。
+- **変数の参照先**　コンパイラは宣言ごとに ID を割り当てます。同じ名前の変数を内側のブロックで宣言しても、各参照が指す変数を特定できます。
+- **制御の流れ**　HIR には `if`、`while`、`for`、`break`、`continue` が残ります。例えば `for` の初期化・条件・本文・更新は、MIR やバイトコードでは分岐と繰り返しを含む命令列になります。
+- **ソース位置**　HIR の `NodeId` は一度のコンパイルで文や式を識別し、`Span` はソース中の範囲を示します。MIR のブロックや命令には固有の番号があり、変換元の HIR をたどれます。
 
-1. ASTからbackendへ直接進まず、共通の意味検証・型解決を済ませたHIRを使います。NativeはHIRからMIRへ変換した後にloweringします。
-2. lowererは入力IRと出力IRを参照します。emitterは自身のbackend IRを読み、ASTや意味解析状態から意味を再決定しません。
-3. backend固有のRust IRは内部実装です。公開する観測はHIR・MIR・SSAのテキストと生成成果物で、内部構造を安定したシリアライズ契約とはしません。
-4. 最適化は暗黙に行わず、将来のpassも選択と変換過程を明示します。
-5. 束縛にはコンパイル内で決定的なIDを付け、shadowing後も参照先を区別します。
-6. HIRは`if`・`while`・`for`・`break`・`continue`を保持し、forの初期化・条件・本文・更新を分けます。MIR・bytecodeや各backendへの変換が分岐・合流・更新・後方辺・出口を具体化します。
-7. HIRの文・式の`NodeId`はコンパイル内で一意です。要素の同一性を示すIDと、ソース位置を示す`Span`を混同しません。MIRのblock・命令IDは別の番号空間です。
-
-Objectの符号化・ELF/COFF出力は固定版[SASHIMI](native-encoder.ja.md)へ接続し、命令選択・ABI・runtime・出自対応はCeruneが担当します。
-
-Rustモジュールの配置は経路ごとに異なります。NativeはMIR→LIR→ASM、他の生成backendはHIR→backend IR→成果物へ変換します。
+Native では Cerune が命令選択、呼び出し規約、実行時の処理、ソースと命令の対応を担当します。命令の符号化と ELF・COFF への書き出しには、版を固定した [SASHIMI](native-encoder.ja.md) を使います。
 
 ## Cerune IR
 
@@ -154,7 +142,7 @@ Cerune IRで一つの整数演算として見える式は、backend loweringで�
 | --- | --- | --- |
 | C | C IR | `.c` |
 | LLVM | LLVM IR表現 | `.ll` |
-| QBE | QBE IR表現 | `.ssa` |
+| QBE | QBE IL | `.ssa` |
 | WebAssembly | WAT指向の命令IR | `.wat` |
 | Windows/Linux x86-64直接アセンブリ | MIR→x86-64 LIR→SASHIMIの型付きProgram | `.s` |
 | ネイティブオブジェクト | ASMと同じ型付きProgramから命令符号化・再配置・ELF/COFF生成 | `.o` / `.obj` |
@@ -187,37 +175,23 @@ Cerune IRの文と式は、対応するソースコードのUTF-8バイト範囲
 
 VMは実行エラーをbytecode命令番号で報告します。`run_vm`はその番号から命令の出自を解決し、Cerune IRの`NodeId`と、利用可能な場合はソース位置を実行エラーへ関連付けます。この出自情報は現在の内部表現であり、`emit-bytecode`のテキスト形式には含めません。
 
-## 観測境界
+## 中間表現と生成物の観測
 
-現在はHIR、MIR、各経路の生成物を観測できます。実行結果・実行履歴とは区別します。
+ソースからどのような命令ができたかを調べるには、`emit-*` で目的の段階を選びます。複数の段階を一度のコンパイルから保存するには [`observe`](observation-bundle.ja.md) を使います。
 
-### 観測1: 解決済みのCeruneの意味
+| コマンド | 出力から分かること |
+| --- | --- |
+| `emit-ir <file>` | HIR で名前の参照先、式の型、数値変換を確認できる |
+| `emit-mir <file>` | MIR のブロック、分岐、一時値、所有権に関する操作から評価順序を追える |
+| `emit-mir <file> --ssa` | `original-mir` と `ssa` を見比べ、各値を定義した命令と参照先を追える |
+| `emit-lir <file> --target <triple>` | [x86-64 LIR](lir-observation.ja.md) で対象環境に合わせた命令の選択を確認できる |
+| `emit-bytecode <file>` | VM が使う命令をテキストで読める |
 
-`emit-ir <file> [-o <output.ceir>]`は、構文・意味検証、式と文脈上の浮動小数点型の解決を終えた、backend非依存のHIRを出力します。「ソースをどう解釈したか」を示し、ABI・物理的な値配置・stack machine・対象命令の選択は含めません。
+C、LLVM IR、QBE IL、WAT、アセンブリ、オブジェクトの生成条件と形式は[出力経路とターゲット](targets.ja.md)にまとめています。[CLI リファレンス](../reference/cli.ja.md)に保存先の指定と実行例があります。
 
-### MIR: 明示的な実行手順
+### 実行用に保存する形式
 
-`emit-mir <file> [-o <output.txt>]` は、型付き局所値・一時値、block・分岐、所有操作、元の出自を持つ非SSAのMIRを出力します。`Cerune MIR v0.1`は観測テキストであり、安定した配布形式やload可能なImageではありません。`run-mir`は同じ表現を独立実行する操作です。 `emit-mir <file> --ssa` では元の MIR と SSA を順に表示します。
-
-### 観測2: 出力成果物
-
-生成物は「選択した経路・ターゲットが、確定済みの意味をどう表現したか」を示します。
-
-| コマンド | 成果物 | 指定 |
-| --- | --- | --- |
-| `emit-c` | `.c` | `-o` で保存。子プロセスの実行には `--target` が必要 |
-| `emit-llvm` | `.ll` | `--target`、`--annotate-origins`、`-o` |
-| `emit-qbe` | `.ssa` | `--target`、`-o` |
-| `emit-wat` | `.wat` | `-o`で保存 |
-| `emit-asm` | `.s` | `--ssa`、`--target`、`--annotate-origins`、`-o` |
-| `emit-obj` | `.o` / `.obj` | `--target`・`-o` 必須。`--ssa` と `--annotate-origins` は任意 |
-| `emit-bytecode` | `.cebc` | `-o`で保存 |
-
-各コマンドは`<file>`を入力に取ります。ターゲットが必須になる機能や省略時の扱いは[CLI](../reference/cli.ja.md)で定めます。個別の観測には`emit-*`を使います。[`observe`](observation-bundle.ja.md)は既存の観測結果を同一コンパイルのbundleへ保存する操作で、新しい意味表現や実行経路ではありません。
-
-### 内部バックエンドIRは観測契約ではない
-
-内部のRust構造は、v0.1の安定したserialization契約に含めません。`emit-lir`は[バージョン付き観測テキスト](lir-observation.ja.md)であり、load可能な配布形式ではありません。
+中間表現を読むためのテキストには、変換元の情報や命令を表示します。命令を保存して後から実行する場合は、[`build ir` または `build vm`](owned-routes.ja.md) で実行用ファイルを作り、`run-image` で読み込みます。実行用の形式ごとに、扱える機能と読み込み時の検査を定めています。
 
 ## コード生成
 
@@ -327,7 +301,6 @@ Cerune の回帰試験では、診断の理由、ソース上の位置、停止�
 - 複数の最適化を順に適用して、各段階の命令と元のソース位置を記録する方法
 - 具体的な用途が生じた場合の、任意のバックエンドIR観測
 - 観測ファイルに他の生成先の命令やリンク結果を追加
-- IR・VMの完成成果物としての、検証・load可能なImage。形式と検証器は[build / releaseの計画](owned-routes.ja.md)で整理
 
 これらの機能は、次の中心原則を保てる場合にのみ追加します。
 
