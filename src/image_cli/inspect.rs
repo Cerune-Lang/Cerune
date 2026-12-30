@@ -12,13 +12,13 @@ use std::{
 const USAGE: &str = "usage: cerune inspect-image (ir|vm) (<file>|--image-stdin) [--json]";
 
 // Hash exactly the bytes consumed by the bounded loader, even for pipes.
-struct ImageReader<'a> {
-    input: Box<dyn Read>,
+struct ImageReader<'a, R> {
+    input: R,
     hash: &'a mut Sha256,
     bytes: &'a mut usize,
 }
 
-impl Read for ImageReader<'_> {
+impl<R: Read> Read for ImageReader<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.input.read(buf)?;
         self.hash.update(&buf[..n]);
@@ -41,14 +41,14 @@ struct ConstantEvaluation {
 }
 
 #[derive(Serialize)]
-struct Report<'a> {
+pub(super) struct Report<'a> {
     schema: &'static str,
     route: &'a str,
     format_version: u16,
     semantics_version: u16,
     image_bytes: usize,
-    image_sha256: String,
-    sources: CheckedSources,
+    pub(super) image_sha256: String,
+    pub(super) sources: CheckedSources,
     limits: Limits,
     operations: BTreeSet<&'static str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -56,7 +56,7 @@ struct Report<'a> {
 }
 
 impl Report<'_> {
-    fn write_text(&self, mut out: impl Write) -> io::Result<()> {
+    pub(super) fn write_text(&self, mut out: impl Write) -> io::Result<()> {
         writeln!(out, "route\t{}", self.route)?;
         writeln!(out, "format_version\t{}", self.format_version)?;
         writeln!(out, "semantics_version\t{}", self.semantics_version)?;
@@ -99,11 +99,28 @@ pub(crate) fn inspect(args: Vec<String>) -> Result<(), String> {
     if file.starts_with("--") && file != "--image-stdin" {
         return Err(USAGE.into());
     }
+    let report = describe(route, USAGE, || open_image(file))?;
+    let mut out = io::stdout().lock();
+    if json {
+        serde_json::to_writer(&mut out, &report).map_err(|e| e.to_string())?;
+        writeln!(out)
+    } else {
+        report.write_text(&mut out)
+    }
+    .and_then(|_| out.flush())
+    .map_err(|e| e.to_string())
+}
+
+pub(super) fn describe<'a, R: Read>(
+    route: &'a str,
+    usage: &str,
+    open: impl FnOnce() -> Result<R, String>,
+) -> Result<Report<'a>, String> {
     let mut hash = Sha256::new();
     let mut image_bytes = 0;
-    let code = Code::load(route, USAGE, || {
+    let code = Code::load(route, usage, || {
         Ok(ImageReader {
-            input: open_image(file)?,
+            input: open()?,
             hash: &mut hash,
             bytes: &mut image_bytes,
         })
@@ -144,7 +161,7 @@ pub(crate) fn inspect(args: Vec<String>) -> Result<(), String> {
             })
         })
         .collect();
-    let report = Report {
+    Ok(Report {
         schema: "cerune-image-inspection-v1",
         route,
         format_version,
@@ -155,14 +172,5 @@ pub(crate) fn inspect(args: Vec<String>) -> Result<(), String> {
         limits,
         operations,
         constant_evaluations,
-    };
-    let mut out = io::stdout().lock();
-    if json {
-        serde_json::to_writer(&mut out, &report).map_err(|e| e.to_string())?;
-        writeln!(out)
-    } else {
-        report.write_text(&mut out)
-    }
-    .and_then(|_| out.flush())
-    .map_err(|e| e.to_string())
+    })
 }
