@@ -135,11 +135,19 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut impl FnMut(&Expr)) {
             visit_expr(then_value, f);
             visit_expr(else_value, f);
         }
-        ExprKind::ArrayCopy { value, range } => {
+        ExprKind::ArrayCopy { value, range }
+        | ExprKind::ArrayAppend {
+            source: value,
+            range,
+            ..
+        } => {
             visit_expr(value, f);
             if let Some((start, end)) = range {
                 visit_expr(start, f);
                 visit_expr(end, f);
+            }
+            if let ExprKind::ArrayAppend { item, .. } = &expr.kind {
+                visit_expr(item, f);
             }
         }
         ExprKind::StringFromUtf8Bytes { bytes, start, end } => {
@@ -162,10 +170,6 @@ pub(super) fn visit_expr(expr: &Expr, f: &mut impl FnMut(&Expr)) {
         | ExprKind::Unary { value, .. }
         | ExprKind::FieldAccess { base: value, .. } => visit_expr(value, f),
         ExprKind::ArrayTryPush {
-            source: left,
-            item: right,
-        }
-        | ExprKind::ArrayAppend {
             source: left,
             item: right,
         }

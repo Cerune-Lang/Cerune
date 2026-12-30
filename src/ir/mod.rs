@@ -404,6 +404,8 @@ pub enum ExprKind {
     },
     ArrayAppend {
         source: Box<Expr>,
+        /// 借用引数なら元の配列での開始・終了の添字。通常の配列なら None。
+        range: Option<(Box<Expr>, Box<Expr>)>,
         item: Box<Expr>,
     },
     ArrayReserve {

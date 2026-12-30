@@ -1,10 +1,5 @@
 use super::*;
 
-pub(super) enum CopyElements {
-    Range(Option<(Expr, Expr)>),
-    Append(Expr),
-}
-
 impl Lowerer {
     pub(super) fn dynamic(&self, ty: &Type) -> bool {
         match ty {
@@ -189,7 +184,8 @@ impl Lowerer {
     pub(super) fn copy_array(
         &mut self,
         source: Expr,
-        elements: CopyElements,
+        range: Option<(Expr, Expr)>,
+        tail: Option<Expr>,
         span: Span,
         out: &mut Vec<Statement>,
     ) -> Expr {
@@ -199,31 +195,32 @@ impl Lowerer {
         };
         let source_value = self.copy(&source);
         let length = self.length(source_value);
-        let (start, count, tail) = match elements {
-            CopyElements::Range(range) => {
-                let (start, end) = range.unwrap_or_else(|| (self.int(0, span), self.copy(&length)));
-                let checked_length = self.copy(&length);
-                let checked_start = self.copy(&start);
-                let checked_end = self.copy(&end);
-                out.push(self.stmt(
-                    StatementKind::ArrayRangeCheck {
-                        length: checked_length,
-                        start: checked_start,
-                        end: checked_end,
-                    },
-                    span,
-                ));
-                let start_copy = self.copy(&start);
-                let count = self.binary(
-                    Type::Integer(IntegerType::I64),
-                    BinaryOp::Subtract,
-                    end,
-                    start_copy,
-                    span,
-                );
-                (Some(start), count, None)
-            }
-            CopyElements::Append(item) => (None, length, Some(item)),
+        // A whole-array append already has the count. For a slice, only copy
+        // elements in its checked window and place the tail just after them.
+        let (start, count) = if range.is_none() && tail.is_some() {
+            (None, length)
+        } else {
+            let (start, end) = range.unwrap_or_else(|| (self.int(0, span), self.copy(&length)));
+            let checked_length = self.copy(&length);
+            let checked_start = self.copy(&start);
+            let checked_end = self.copy(&end);
+            out.push(self.stmt(
+                StatementKind::ArrayRangeCheck {
+                    length: checked_length,
+                    start: checked_start,
+                    end: checked_end,
+                },
+                span,
+            ));
+            let start_copy = self.copy(&start);
+            let count = self.binary(
+                Type::Integer(IntegerType::I64),
+                BinaryOp::Subtract,
+                end,
+                start_copy,
+                span,
+            );
+            (Some(start), count)
         };
         let count = self.bind(count, false, out);
         let mut length = self.var(&count);
@@ -304,7 +301,7 @@ impl Lowerer {
             Type::DynamicArray { .. } => {
                 let source = self.bind_read(value, out);
                 let value = self.var(&source);
-                self.copy_array(value, CopyElements::Range(None), span, out)
+                self.copy_array(value, None, None, span, out)
             }
             Type::Array { element, length } => {
                 // 固定長の外側を値として複製し、所有する各要素を順に置き換えます。

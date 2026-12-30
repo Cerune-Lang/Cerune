@@ -2081,11 +2081,7 @@ fn check_call(
                 name_span,
             ));
         }
-        let actual = if name == "array_append" {
-            model.expr_type(&arguments[0], bindings)?
-        } else {
-            model.read_array_type(&arguments[0], bindings)?
-        };
+        let actual = model.read_array_type(&arguments[0], bindings)?;
         let (Type::Array { element, .. } | Type::DynamicArray { element }) = actual else {
             return Err(Diagnostic::new(
                 format!("{name} expects an array, found {}", model.type_name(actual)),

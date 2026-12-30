@@ -73,6 +73,13 @@ impl Builder<'_> {
         )
     }
 
+    pub(super) fn window_bounds(&self, window: &Parameter, span: Span) -> (Box<Expr>, Box<Expr>) {
+        (
+            Box::new(self.endpoint(window, 0, span)),
+            Box::new(self.endpoint(window, 1, span)),
+        )
+    }
+
     // std:string passes a named binding. Its checked window already holds absolute indices.
     pub(super) fn byte_range(&self, bytes: &Expr, span: Span) -> (Expr, Expr) {
         if let Some(window) = self.window_for(bytes) {
@@ -304,10 +311,7 @@ impl Builder<'_> {
             source.ty.clone(),
             ExprKind::ArrayCopy {
                 value: Box::new(self.read_parameter(&backing, span)),
-                range: Some((
-                    Box::new(self.endpoint(&window, 0, span)),
-                    Box::new(self.endpoint(&window, 1, span)),
-                )),
+                range: Some(self.window_bounds(&window, span)),
             },
             span,
         );

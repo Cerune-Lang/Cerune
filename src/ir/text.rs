@@ -537,25 +537,34 @@ fn emit_expr(expr: &Expr, program: &Program, output: &mut String) {
             emit_expr(count, program, output);
             output.push(')');
         }
-        ExprKind::ArrayTryPush { source, item } | ExprKind::ArrayAppend { source, item } => {
-            output.push_str(if matches!(expr.kind, ExprKind::ArrayTryPush { .. }) {
-                "array.try-push("
-            } else {
-                "array.append("
-            });
+        ExprKind::ArrayTryPush { source, item } => {
+            output.push_str("array.try-push(");
             emit_expr(source, program, output);
             output.push_str(", ");
             emit_expr(item, program, output);
             output.push(')');
         }
-        ExprKind::ArrayCopy { value, range } => {
-            output.push_str("array.copy(");
+        ExprKind::ArrayCopy { value, range }
+        | ExprKind::ArrayAppend {
+            source: value,
+            range,
+            ..
+        } => {
+            output.push_str(if matches!(expr.kind, ExprKind::ArrayAppend { .. }) {
+                "array.append("
+            } else {
+                "array.copy("
+            });
             emit_expr(value, program, output);
             if let Some((start, end)) = range {
                 output.push_str(", ");
                 emit_expr(start, program, output);
                 output.push_str(", ");
                 emit_expr(end, program, output);
+            }
+            if let ExprKind::ArrayAppend { item, .. } = &expr.kind {
+                output.push_str(", ");
+                emit_expr(item, program, output);
             }
             output.push(')');
         }

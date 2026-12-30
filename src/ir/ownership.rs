@@ -899,12 +899,19 @@ impl Lowerer {
         if let ExprKind::ArrayTryPush { source, item } = value.kind {
             return self.try_push(*source, *item, span, body);
         }
-        if let ExprKind::ArrayAppend { source, item } = value.kind {
+        if let ExprKind::ArrayAppend {
+            source,
+            range,
+            item,
+        } = value.kind
+        {
             let source = self.read(*source, body);
+            let range =
+                range.map(|(start, end)| (self.owned(*start, body), self.owned(*end, body)));
             let item = self.read(*item, body);
             let input = self.copy(&source.value);
             let tail = self.copy(&item.value);
-            let result = self.copy_array(input, arrays::CopyElements::Append(tail), span, body);
+            let result = self.copy_array(input, range, Some(tail), span, body);
             if item.owned {
                 self.manage(item.value, false, body);
             }
@@ -922,7 +929,7 @@ impl Lowerer {
             let range =
                 range.map(|(start, end)| (self.owned(*start, body), self.owned(*end, body)));
             let input = self.copy(&source.value);
-            let result = self.copy_array(input, arrays::CopyElements::Range(range), span, body);
+            let result = self.copy_array(input, range, None, span, body);
             if source.owned {
                 self.manage(source.value, false, body);
             }
