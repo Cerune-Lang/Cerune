@@ -204,7 +204,10 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
                 || Type::from_name(&d.name).is_some()
             {
                 return Err(Diagnostic::new(
-                    format!("reserved name `{}` cannot name a generic function", d.name),
+                    format!(
+                        "a function with reserved name `{}` cannot have generic parameters",
+                        d.name
+                    ),
                     d.name_span,
                 ));
             }
