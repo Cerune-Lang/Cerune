@@ -2,31 +2,41 @@
 
 [English](syntax-profile.en.md)
 
-同じ変数宣言を四通りに書いてみます。どれも初期値の `0` から型を `i64` に決め、変更できない変数 `x` を作ります。
+同じ初期値 `0` から型を `i64` に決め、変更できない変数 `x` を作る宣言を四通りに書けます。開発版では、プロジェクトの [`Cerune.toml`](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) にある `[syntax]` で、先頭の `let` と型を推論する位置の `infer` をそれぞれ指定できます。
 
-| 宣言 | 単独実行・設定省略・`optional` | `required` | `forbidden` |
-| --- | --- | --- | --- |
-| `x: = 0;` | 可 | 要修正 | 可 |
-| `x: infer = 0;` | 可 | 要修正 | 可 |
-| `let x: = 0;` | 可 | 可 | 要修正 |
-| `let x: infer = 0;` | 可 | 可 | 要修正 |
+```toml
+[syntax]
+let = "required"
+infer = "forbidden"
+```
 
-**構文プロファイル（Syntax Profile）** は、[言語の文法](../reference/language.ja.md#文法)で使える書き方のうち、プロジェクトで受け付けるものを選ぶ設定です。開発版で選べるのは [`Cerune.toml` の `[syntax].let`](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) です。例えば `let = "required"` では `for (let i:, let v: in a)` と書けます。添字にも要素にも `let` を付けたまま、[型を明記するか推論するか](infer-omission.ja.md)を選べます。
+この設定に合うのは、次の表の 3 行目 `let x: = 0;` です。`required` はその語を付け、`forbidden` は省く指定です。`optional` はどちらの書き方も受け付けます。項目を省くと、その項目に `optional` が適用されます。
+
+| 宣言 | 受け付ける `syntax.let` | 受け付ける `syntax.infer` |
+| --- | --- | --- |
+| `x: = 0;` | `optional`、`forbidden` | `optional`、`forbidden` |
+| `x: infer = 0;` | `optional`、`forbidden` | `optional`、`required` |
+| `let x: = 0;` | `optional`、`required` | `optional`、`forbidden` |
+| `let x: infer = 0;` | `optional`、`required` | `optional`、`required` |
+
+このように、[文法](../reference/language.ja.md#文法)で使える表記からプロジェクトで受け付けるものを選ぶ設定を**構文プロファイル**と呼びます。`let x: i64 = 0;` のように型名を書くと、`let` の指定だけが効きます。`for (let i:, let v: in a)` では、[添字と要素の型](infer-omission.ja.md)を両方とも推論し、各宣言に表の指定が効きます。
 
 ## どのファイルに適用するか
 
+コマンドとファイルの所属から、表記の検査に使う設定が決まります。
+
 | 操作 | 検査に使う設定 |
 | --- | --- |
-| 単独モード（Standalone Mode）の `cerune run file.ceru` など | 近くに `Cerune.toml` があっても、言語で有効な組合せをすべて受け付ける。一つのファイルに両方の書き方を混ぜてもよい |
-| プロジェクトモード（Project Mode）の `project check`、`project run`、`project build`、`project pack` | 指定したプロジェクトに属し、その操作で読み込むファイルに適用する。未指定の項目は言語で有効な全表記を受け付ける |
-| `pkg:` で取り込んだ依存先と、その中の相対 import | 利用側から読むときは両方の表記を受け付ける。依存先の表記を検査するときは、依存先の `Cerune.toml` を指定して実行する |
+| 単独の `cerune run file.ceru` など | 近くに `Cerune.toml` があっても、文法で有効な表記を自由に組み合わせられる |
+| `project check`、`project run`、`project build`、`project pack` | 指定したプロジェクトに属し、その操作で読み込むファイルに適用する |
+| `pkg:` で取り込んだ依存先と、その中の相対 import | 利用側から読むときは四通りとも受け付ける。依存先の表記を検査するときは、そのパッケージの `Cerune.toml` を指定する |
 | 同梱の標準モジュール | コンパイラが提供するソースをそのまま使う |
 
-たとえば、アプリで `required`、ライブラリで `forbidden` を選べます。ライブラリを修正するときは、そのライブラリをプロジェクトとして開きます。アプリ側で開いたエディタに依存先のファイルを表示しただけなら、単一文書の診断と整形が使われます。
+例えばアプリで `infer` を必須にして、ライブラリでは省くことができます。アプリの `project lsp` で依存先や仮想文書を開くと、単一文書の診断と整形が使われます。ライブラリの設定で修正案を受け取るには、ライブラリをプロジェクトとして開きます。
 
 ## どこで何を検査するか
 
-1. [パーサー](../../src/parser.rs)は元のファイルを読み、束縛の先頭と、接頭辞があればその範囲を `BindingSyntax` に記録します。`let: i64 = 1;` の `let` は変数名です。`required` に合わせると `let let: i64 = 1;` になります。
+1. [パーサー](../../src/parser.rs)は宣言の先頭と接頭辞の位置を `BindingSyntax` に記録します。型を推論する宣言では、`:` と明記した `infer` の位置も記録します。`let: i64 = 1;` の `let` は変数名です。接頭辞を付けると `let let: i64 = 1;` になります。
 2. [ソースの読込み処理](../../src/modules.rs)が、[ファイルの所属](../../src/project/dependencies.rs)から設定を選びます。そのファイルの構文とモジュールの規則を確かめた後、最初の表記違反にファイル番号と位置を添えて報告します。検査やビルドの後もソースは元のままです。
 3. 検査を通ったプログラムは共通の名前解決、型検査、Cerune IR の生成へ進みます。どの実行器やコード生成先を選んでも、変数の有効範囲、変更の可否、評価順、停止条件は言語の規則で決まります。
 
@@ -34,14 +44,29 @@
 
 ## 診断に合わせて直す
 
-`[syntax]` で `let = "required"` を指定し、`fn main() -> void` の本体に次の一行だけを置きます。`fmt --check` は既定の `preserve` で試します。
+`[syntax]` の `let` と `infer` をどちらも `"required"` にして、`fn main() -> void` の本体に次の一行を置きます。単独の `cerune fmt src/main.ceru --check` は既定の `preserve` で試します。
 
-| 本体の一行 | `project check` | `fmt --check` | 直す箇所 |
+| 本体の一行 | `project check` | 単独の `fmt --check` | 直す箇所 |
 | --- | --- | --- | --- |
 | `let x: = ;` | 構文エラー | 構文エラー | `=` の後に初期値を書く |
-| `x: = 1;` | 接頭辞が必要 | 整形済み | `--let show` で `let` を補う |
+| `x: = 1;` | `x` に `let` の案内 | 整形済み | `--let show --infer show` で両方補う |
+| `let x: = 1;` | `:` に `infer` の案内 | 整形済み | `--infer show` で `let x: infer = 1;` にする |
 | `let x: i64 = true;` | 型エラー | 整形済み | 型と初期値を合わせる |
-| `let x:=1;` | 成功 | 整形が必要 | `let x: = 1;` と空白を入れる |
+| `let x:infer=1;` | 成功 | 整形が必要 | `let x: infer = 1;` と空白を入れる |
+
+ファイルごとに宣言を先頭から調べ、最初の違反を報告します。一つの宣言では `let` を先に確認します。`let` が必要なら宣言の先頭で `--let show` を、`let` を省く設定なら接頭辞の位置で `--let hide` を案内します。
+
+`let x: = 1;` で `infer` が必須なら、コロンを指して次の修正方法を案内します。
+
+```text
+project requires 'infer' after ':' for an inferred type. Use cerune fmt <file> --infer show
+```
+
+`infer = "forbidden"` で `let x: infer = 1;` を検査すると、取り除く `infer` の 5 文字を指します。
+
+```text
+project forbids 'infer' for an inferred type. Use cerune fmt <file> --infer hide
+```
 
 ## 同じ意味をどう確かめるか
 
@@ -51,7 +76,7 @@ fn main() -> void {
 }
 ```
 
-冒頭の表の四つの宣言を一つずつ当てはめます。表記が許可された場合は `7` を一度表示し、`1 / x` で `division-by-zero` により停止します。`print(99)` は停止位置の後にあります。接頭辞を加えると式の先頭が2行29列から33列に移ります。各ファイルのその位置に実際に割り算があることを確かめます。表記違反の場合は宣言の先頭で修正方法を示し、出力は空です。
+[プロジェクトの試験](../../tests/modules/project_let.rs)では、2 項目の設定 9 組に対し、冒頭の表の四つの宣言を一つずつ当てはめます。許可された表記では `7` を一度表示し、`print(99)` に到達する前に `1 / x` で `division-by-zero` が起きます。式の先頭は、表の上から順に 2 行目の 29、35、33、39 列目です。違反した表記では実行前に宣言の該当箇所が示され、標準出力は空です。
 
 今後、同じ意味を表す書き方を増やすときも、先に例ごとの期待値を決めます。複数の経路が同じ誤りを含む可能性があるためです。
 

@@ -72,7 +72,7 @@ cerune doctor
 cerune lsp
 cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
-cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]
+cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -104,6 +104,7 @@ cerune project init <new-directory>
 cerune project lsp <name> --manifest <path> --allow-read <project-directory>
 cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]
 cerune project list --manifest <path> [--json]
+cerune project fmt <relative-source> --manifest <path> --allow-read <project-directory> [--check | --write]
 cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]
 ```
 
@@ -307,26 +308,34 @@ A failed link retains records with failed status. Generation failure creates no 
 
 ## Source formatting
 
-`fmt` validates and formats syntax in one explicitly selected file. It does not load imports, type-check or execute code. By default it writes to stdout without changing files.
+Standalone `cerune fmt <file>` reads one file's syntax and prints the result to stdout. It uses four spaces and LF, retaining comments, literal spellings and import order. Use `project check` to check types and dependencies.
 
 | Selection | Behavior |
 | --- | --- |
-| `--let preserve` (default) | Keep original prefix choices |
-| `--let show` / `hide` | Add/remove binding prefixes; preserve identifiers named let |
-| `--check` | Exit 0 when formatted, 1 when different; no stdout or file changes |
-| `--write` / `-o <file>` | Replace input/save to the selected path; mutually exclusive with each other and check |
+| `--let preserve` / `show` / `hide` | Keep, insert or omit the declaration prefix |
+| `--infer preserve` / `show` / `hide` | Keep, insert or omit the inference keyword. Explicit types and identifiers named `infer` stay intact |
+| `--check` | Exit 0 for formatted input, 1 for differences including spaces and line endings |
+| `--write` / `-o <file>` | Replace the input or save to a named file. Choose one output action, including `--check` |
 
-Use four-space indentation and LF endings while retaining comments and literals. Keep the original presence/absence of `infer` on initialized bindings; `--let` does not change it. Input is limited to 8 MiB; syntax, UTF-8 and save errors also exit 1. Saving uses a temporary file and refuses replacement of links, directories and read-only files. Configuration files, import sorting and recursive formatting are unsupported.
+Both spelling options default to `preserve`. For example, `cerune fmt file.ceru --let hide --infer show` turns `let n: = 1;` into `n: infer = 1;`. Input is limited to 8 MiB. Syntax, UTF-8 and save errors also exit 1.
 
-The development compiler’s [Syntax Profile](../design/syntax-profile.en.md) lets you choose how to write binding prefixes in [the `[syntax]` table of `Cerune.toml`](../design/project-core.en.md#choose-a-let-spelling-for-a-project).
+### Apply project settings
 
-| Value of `let` | What `project check` checks | Matching option for `cerune fmt <file>` |
+The development [Syntax Profile](../design/syntax-profile.en.md) supports individual choices for `let` and `infer` in [the `[syntax]` table in `Cerune.toml`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). When the table is present, `project list --manifest Cerune.toml --json` reports both values.
+
+| Value | `project check` | `project fmt` and editor formatting |
 | --- | --- | --- |
-| Omitted or `"optional"` | Accept either spelling | `--let preserve` |
-| `"required"` | Require the prefix and report the start of a binding that needs one | `--let show` |
-| `"forbidden"` | Point to the prefix to remove | `--let hide` |
+| Omitted or `"optional"` | Accept either spelling | Keep the original spelling |
+| `"required"` | Mark the binding start for a missing `let` or the colon for a missing `infer` | Supply the required word |
+| `"forbidden"` | Point to the word to omit | Remove the word |
 
-`project list --manifest Cerune.toml --json` reports `syntax.let` when the table is present. An empty `[syntax]` table selects `optional`. Standalone `fmt` follows its command-line options. `fmt --check` compares the formatted text with the original, including spaces and line endings. Use `--write` to apply changes to the input file.
+```sh
+cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read .
+cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --write
+cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --check
+```
+
+These commands preview, apply and check an edit to one file under the project's source roots. Use slash-separated paths relative to the manifest directory. Select a dependency's own manifest to edit its sources. Writing requires a regular file. The formatter checks the original identity and contents again before replacing the file with a prepared sibling.
 
 See the [example](../../examples/formatting/README.en.md) and [design](../design/formatting.en.md) for semantic and origin checks.
 
@@ -383,7 +392,7 @@ Configure an [LSP 3.17](https://microsoft.github.io/language-server-protocol/spe
 | --- | --- |
 | Open or change | The first syntax or type error, or an empty list for a corrected revision. |
 | Show document symbols | Names and locations of functions declared in this document, excluding imported functions. |
-| Format document | Single documents keep their `let` spelling. For files in the project, `project lsp` uses [`syntax.let`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). The editor applies and saves the edits. |
+| Format document | Single documents keep their `let` spelling. For files in the project, `project lsp` uses [`syntax.let` / `syntax.infer`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). The editor applies and saves the edits. |
 | Close | Release the text and clear the diagnostics. |
 
 For example, in `print("青🌙");print(missing);` the underline covers `missing`, from offset 19 up to but excluding 26 in zero-based UTF-16 units. A late notification carrying an older revision leaves the newer text in place.

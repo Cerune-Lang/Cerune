@@ -72,7 +72,7 @@ cerune doctor
 cerune lsp
 cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
-cerune fmt <file> [--let preserve|show|hide] [--check | --write | -o <file>]
+cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-mir <file> [--ssa] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -104,6 +104,7 @@ cerune project init <new-directory>
 cerune project lsp <name> --manifest <path> --allow-read <project-directory>
 cerune project graph <name> --manifest <path> --allow-read <project-directory> [--json]
 cerune project list --manifest <path> [--json]
+cerune project fmt <relative-source> --manifest <path> --allow-read <project-directory> [--check | --write]
 cerune project check --manifest <path> --allow-read <project-directory> [--sources] [--json]
 ```
 
@@ -307,26 +308,34 @@ cerune run-vm --source-stdin --diagnostic-format runtime-v1 < example.ceru
 
 ## ソース整形
 
-`fmt`は指定した単一ファイルの構文だけを確認して整形します。import先の読込み・型検査・実行はしません。既定は標準出力で、ファイルを変更しません。
+単独の `cerune fmt <file>` はファイルの構文を読み、整形結果を標準出力に表示します。字下げは空白4個、改行は LF です。コメント、文字列、数値の表記、import 順を保ちます。型や依存先の検査は `project check` で行えます。
 
 | 選択 | 動作 |
 | --- | --- |
-| `--let preserve`（既定） | 元のlet有無を保持 |
-| `--let show` / `hide` | 束縛の接頭辞を追加／除去。識別子のletは保持 |
-| `--check` | 整形済みなら終了0、差分があれば終了1。stdout・ファイルは変更しない |
-| `--write` / `-o <file>` | 入力を置換／指定先へ保存。checkを含め相互に併用不可 |
+| `--let preserve` / `show` / `hide` | 宣言の接頭辞をそのまま残す／付ける／省く |
+| `--infer preserve` / `show` / `hide` | 型推論のキーワードをそのまま残す／付ける／省く。明記した型や変数名の `infer` はそのまま |
+| `--check` | 整形済みなら終了0、差分があれば終了1。差分は空白と改行も含む |
+| `--write` / `-o <file>` | 入力を置換／指定先へ保存。出力方法は `--check` を含めて一つ選ぶ |
 
-4空白、LF改行、コメント・リテラルの保持を基本とします。初期値を持つ束縛の`infer`有無は元のまま保持し、`--let`では切り替えません。読込み上限は8 MiBで、構文・UTF-8・保存エラーも終了1です。保存は一時ファイルを経由し、リンク・ディレクトリ・読取り専用ファイルへの置換を拒否します。設定ファイル・import整列・再帰的整形は未対応です。
+既定は両方とも `preserve` です。例えば `cerune fmt file.ceru --let hide --infer show` は `let n: = 1;` を `n: infer = 1;` に整えます。読込み上限は 8 MiB です。構文・UTF-8・保存エラーも終了1です。
 
-開発版の[構文プロファイル](../design/syntax-profile.ja.md)では、[`Cerune.toml` の `[syntax]`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ)で束縛の接頭辞を指定できます。
+### プロジェクトの設定で整える
 
-| `let` の値 | `project check` で検査する内容 | `cerune fmt <file>` で合わせる方法 |
+開発版の[構文プロファイル](../design/syntax-profile.ja.md)では、[`Cerune.toml` の `[syntax]`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) で `let` と `infer` を個別に選べます。`project list --manifest Cerune.toml --json` で設定した表の両方の値を確認できます。
+
+| 値 | `project check` | `project fmt` とエディタの整形 |
 | --- | --- | --- |
-| 省略・`"optional"` | 両方を許可 | `--let preserve` |
-| `"required"` | 接頭辞が必要。欠けている束縛の先頭を示す | `--let show` |
-| `"forbidden"` | 接頭辞があればその範囲を示す | `--let hide` |
+| 省略・`"optional"` | 両方の表記を許可 | 元の表記を保つ |
+| `"required"` | `let` の不足は束縛の先頭、`infer` の不足は `:` を示す | 必要な語を補う |
+| `"forbidden"` | 省く語の位置を示す | その語を取り除く |
 
-`project list --manifest Cerune.toml --json` は表を指定した場合に `syntax.let` を返します。空の `[syntax]` の値は `optional` です。単体の `fmt` はコマンドの指定を使います。`fmt --check` は空白や改行を含む整形結果を原文と比べます。入力ファイルに反映するには `--write` を付けます。
+```sh
+cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read .
+cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --write
+cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --check
+```
+
+上から順に表示、保存、再検査です。対象はマニフェストのあるディレクトリから `/` 区切りで指定する、自分のソースディレクトリ内の1ファイルです。依存パッケージを整えるには、そのパッケージのマニフェストを指定します。保存時は通常ファイルを選び、元の内容とファイルの識別情報を再確認してから、同じディレクトリに準備したファイルで置き換えます。
 
 [実行例](../../examples/formatting/README.md)と[設計](../design/formatting.ja.md)に意味と出自の検証を記載しています。
 
@@ -383,7 +392,7 @@ cerune emit-sources examples/modules/main.ceru -o sources.json
 | --- | --- |
 | 開く・編集する | 構文や型の最初の誤り。修正するとその版の診断一覧が空になります。 |
 | 文書内のシンボルを表示する | この文書で宣言した関数の名前と位置。標準モジュール内の関数は一覧から省きます。 |
-| 文書を整形する | 単一文書は元の `let` の有無を保ちます。`project lsp` はプロジェクト内の文書に [`syntax.let`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) を適用します。編集案の適用と保存はエディタで行います。 |
+| 文書を整形する | 単一文書は元の `let` の有無を保ちます。`project lsp` はプロジェクト内の文書に [`syntax.let` / `syntax.infer`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) を適用します。編集案の適用と保存はエディタで行います。 |
 | 閉じる | 保存していた本文を解放し、診断を消します。 |
 
 たとえば `print("青🌙");print(missing);` の診断は `missing` に付きます。先頭を 0 として UTF-16 で 19 から 26 の手前までです。古い版が遅れて届いた場合は新しい版を維持します。

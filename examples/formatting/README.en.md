@@ -28,6 +28,7 @@ false
 | --- | --- |
 | `--let preserve` (default) | Keep original prefix choices |
 | `--let show` / `hide` | Add/remove declaration prefixes; keep identifiers named let |
+| `--infer preserve` / `show` / `hide` | In development builds, keep, insert or omit the inference keyword while retaining type and variable names |
 | No destination | Print formatted text to stdout |
 | `--check` | Exit 1 when changes are needed; do not modify files |
 | `--write` / `-o <file>` | Replace input/save to another file; mutually exclusive |
@@ -47,7 +48,7 @@ cargo run --quiet -- run examples/formatting/comments.ceru
 
 ```sh
 cargo run --quiet -- run examples/formatting/infer.ceru
-cargo run --quiet -- fmt examples/formatting/infer.ceru --let show -o target/infer.ceru
+cargo run --quiet -- fmt examples/formatting/infer.ceru --let show --infer show -o target/infer.ceru
 cargo run --quiet -- run target/infer.ceru
 cargo run --quiet -- emit-ir target/infer.ceru
 ```
