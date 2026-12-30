@@ -925,7 +925,9 @@ print(invoke(keep, 8));
 - `fn((u8, bool)) -> bool` に `invoke(f, (7, true))` と渡すと、`7` は `u8` になります。レコードと列挙値は宣言した型と型引数まで照合します。配列を含む値の受渡しには通常の関数と同じコピー規則が適用されます。
 - モジュールの外からは `fn filters::even` のように公開名を使います。
 
-開発版の[荷物を選ぶ例](../design/collection-transform.ja.md)では、`filter`、`any`、`all` に同じ判定関数を渡します。`any` は最初の `true`、`all` は最初の `false` で判定を終えます。すでに名前順に並んだレコードから一致範囲を探す場合は、[レコードと検索キーの比較](../design/ordered-lookup.ja.md)を `equal_range_by` に渡せます。
+開発版の[荷物を選ぶ例](../design/collection-transform.ja.md)では、`filter`、`any`、`all` に同じ判定関数を渡します。`any` は最初の `true`、`all` は最初の `false` で判定を終えます。
+
+開発版の `equal_range_by` は名前順に並んだレコードから、指定した名前に一致する範囲を探せます。[レコードと検索キーを比べる関数](../design/ordered-lookup.ja.md)を渡します。
 
 #### 元の配列を保ったまま添字を並べる
 

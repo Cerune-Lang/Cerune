@@ -97,6 +97,29 @@ In this example, set `--array-heap-limit` to 7 or 23 to stop at `array_reserve` 
 
 An empty `filter` result and the booleans from `any` and `all` need zero result slots. Passing a record to the predicate still copies any dynamic arrays it contains. The [tests](../../tests/modules/collection_transform.rs) check where execution stops and what has printed when the budget runs out during that copy, while appending a match, or while copying the return value.
 
+## Check a borrowed line without testing the final newline
+
+[Repolarium](https://github.com/Cerune-Lang/Repolarium/blob/ae17b666408fb1ae5c7fcb3a880c1bd5a73a7ea5/src/revision.ceru) checks that a line from Git contains 40 or 64 lowercase hexadecimal digits followed by a newline. After checking that the last byte is LF, use `all` to check the remaining bytes.
+
+```cerune
+import "std:collections::transform" as t;
+
+fn digit(b: u8) -> bool {
+    return (48u8 <= b && b <= 57u8) || (97u8 <= b && b <= 102u8);
+}
+
+fn valid(borrow line: [u8]) -> bool {
+    n: = array_len(line);
+    if n != 41 && n != 65 { return false; }
+    if line[n - 1] != 10u8 { return false; }
+    return t::all(borrow line[0 .. n - 1], fn digit);
+}
+```
+
+Checking the length first makes an empty line safe to inspect. `digit` accepts `0` through `9` and `a` through `f`. An uppercase `A` in the second position ends the check after two calls. A wrong length or final byte takes zero calls.
+
+In a development build we compared this version with the original loop on 676 inputs, varying the length, all 256 possible first bytes and several middle and final bytes. HIR, MIR, SSA and VM agreed on every result. Both versions can borrow a slice of a fixed array with a zero-byte array heap. When `main` calls `valid` directly, the loop needs a call depth of 2. Calling `digit` through `all` takes 4. A [four-digit test](../../tests/modules/collection_transform.rs) shows which bytes are read and how often the predicate runs. Repolarium uses the loop with v0.12.0.
+
 ## Omitting the initial value of an empty array
 
 [The Git status example](../../examples/repolarium/status.ceru) uses `array_empty::<u8>()` for the child process's empty standard input. This gives the same zero length and zero capacity as `array_repeat::<u8>(0u8, 0)`. [The byte search example](../../examples/repolarium/search.ceru) uses the empty array both as input and as a search pattern.

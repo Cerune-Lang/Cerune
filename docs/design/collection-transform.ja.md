@@ -97,6 +97,29 @@ false
 
 `filter` の結果が空のときや `any`、`all` で答えだけを求めるときは、結果用の配列の枠は 0 個です。要素に動的配列が入っている場合は、述語に渡すときにもその配列をコピーします。[試験](../../tests/modules/collection_transform.rs)ではこのコピー、一致した要素の追加、戻り値のコピーで上限に達する例を用意し、停止位置とそれまでの出力を確かめています。
 
+## 借りた行の末尾を除いて文字を確かめる
+
+[Repolarium の入力検査](https://github.com/Cerune-Lang/Repolarium/blob/ae17b666408fb1ae5c7fcb3a880c1bd5a73a7ea5/src/revision.ceru)は、Git が返す 40 桁か 64 桁の小文字の 16 進表記と、その後の改行を確認します。最後の 1 バイトが LF であることを確かめた後、残りの文字の検査を `all` で書くと次のようになります。
+
+```cerune
+import "std:collections::transform" as t;
+
+fn digit(b: u8) -> bool {
+    return (48u8 <= b && b <= 57u8) || (97u8 <= b && b <= 102u8);
+}
+
+fn valid(borrow line: [u8]) -> bool {
+    n: = array_len(line);
+    if n != 41 && n != 65 { return false; }
+    if line[n - 1] != 10u8 { return false; }
+    return t::all(borrow line[0 .. n - 1], fn digit);
+}
+```
+
+長さを先に確認するので、空の行でも安全に検査できます。`digit` は `0` から `9` と `a` から `f` の範囲を調べます。`A` が 2 文字目にあれば 2 回で判定が終わります。行の長さか末尾が不正なら 0 回です。
+
+開発版でこの書き換えを試し、長さ、先頭の全 256 通りのバイト、途中や末尾の文字を変えた 676 件で、元のループと同じ結果を HIR・MIR・SSA・VM で得ました。固定配列から範囲を借りると、どちらも配列用ヒープを 0 バイトに設定して動きます。`main` から `valid` を直接呼ぶ例で必要な深さは、ループなら 2、`all` を通して `digit` を呼ぶなら 4 です。[4 桁に縮めた試験](../../tests/modules/collection_transform.rs)で、読み取る位置と呼出し回数を確認できます。Repolarium が使う v0.12.0 では元のループを利用できます。
+
 ## 空の配列を作るための初期値を省く
 
 [Git の状態を読む例](../../examples/repolarium/status.ceru)は、子プロセスに渡す空の標準入力を `array_empty::<u8>()` で作ります。以前の `array_repeat::<u8>(0u8, 0)` と同じく、長さも容量も 0 です。[空の配列を検索する例](../../examples/repolarium/search.ceru)でも、検索先と検索語のどちらにも使えます。

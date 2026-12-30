@@ -927,7 +927,9 @@ In [count_matching.ceru](../../examples/count_matching.ceru), `choose` returns t
 
 #### Sort indices while keeping the input in place
 
-The development [parcel example](../design/collection-transform.en.md) passes one predicate to `filter`, `any` and `all`. `any` stops at the first `true` and `all` at the first `false`. For records already sorted by name, pass [a comparison of a record and a key](../design/ordered-lookup.en.md) to `equal_range_by` to locate the matching range.
+The development [parcel example](../design/collection-transform.en.md) passes one predicate to `filter`, `any` and `all`. `any` stops at the first `true` and `all` at the first `false`.
+
+In the development build, `equal_range_by` locates a range of matching names in records already sorted by name. Supply a function that [compares a record with a search key](../design/ordered-lookup.en.md).
 
 `stable_indices_by<T>(borrow items: [T], less: fn(T, T) -> bool) -> [i64]` in `std:collections::sort` returns the indices in the order in which to read the elements. Pass a function that returns `true` only when its first argument comes before its second. If both argument orders give `false`, the elements retain their input order. This is a stable sort. Use a consistent ordering. For example, comparing identical names always gives `false`, and if `a` precedes `b` and `b` precedes `c`, then `a` precedes `c`.
 
