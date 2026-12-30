@@ -1,0 +1,36 @@
+import "std:collections::search" as items;
+import "std:option" as opt;
+
+type LinkId = i64;
+type Edge { from_id: LinkId, to_id: LinkId }
+type Graph { edges: [Edge; 3], length: i64 }
+
+fn scan(borrow edges: [Edge], source: LinkId, target: LinkId) -> opt::Option<i64> {
+    for (i:, edge: in borrow edges) {
+        if edge.from_id == source && edge.to_id == target {
+            return opt::Option::<i64>::Some { value: i };
+        }
+    }
+    return opt::Option::<i64>::None {};
+}
+
+fn search(borrow edges: [Edge], source: LinkId, target: LinkId) -> opt::Option<i64> {
+    return items::position_if(borrow edges, fn [source: LinkId, target: LinkId](edge: Edge) -> bool {
+        return edge.from_id == source && edge.to_id == target;
+    });
+}
+
+// The third slot still holds a removed edge.
+graph: Graph = Graph {
+    edges: [
+        Edge { from_id: 1, to_id: 2 },
+        Edge { from_id: 2, to_id: 3 },
+        Edge { from_id: 2, to_id: 1 },
+    ],
+    length: 2,
+};
+
+print(scan(borrow graph.edges[0 .. graph.length], 2, 3));
+print(search(borrow graph.edges[0 .. graph.length], 2, 3));
+print(search(borrow graph.edges[0 .. graph.length], 2, 1));
+print(search(borrow graph.edges, 2, 1));

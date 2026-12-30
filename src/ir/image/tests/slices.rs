@@ -80,3 +80,103 @@ fn an_argument_cannot_take_the_owner_of_another_borrowed_argument() {
         assert!(state.call(None, borrowed.into_iter(), false).is_err());
     }
 }
+
+fn replay(code: &str, expected: &str, versions: (u16, u16)) -> (Json, Json) {
+    let (ir, vm) = save(code);
+    let source = load_ir(&ir[..]).unwrap();
+    let machine = load_vm(&vm[..]).unwrap();
+    assert_eq!(
+        (source.format_version(), machine.format_version()),
+        versions
+    );
+    assert_eq!(ir_executor::run(source.program()).unwrap(), expected);
+    assert_eq!(crate::run_bytecode(machine.program()).unwrap(), expected);
+    (
+        serde_json::from_slice(&ir).unwrap(),
+        serde_json::from_slice(&vm).unwrap(),
+    )
+}
+
+#[test]
+fn fixed_field_views_and_stop_capture_require_the_exact_format() {
+    let code = r#"import "std:runtime" as rt;
+        type Row { a: [i64; 2] }
+        fn first(borrow cells: [i64]) -> i64 { return cells[0]; }
+        row: Row = Row { a: [4, 5] };
+        other: [i64; 2] = [6, 7];
+        print(first(borrow row.a));
+        result: = rt::attempt::<i64>(other[2]);
+        match result {
+            rt::result::Result::<i64, rt::Stop>::Ok { value: n } => { print(n); },
+            rt::result::Result::<i64, rt::Stop>::Err { error: e } => { print(e.code); },
+        }"#;
+    let (ir, vm) = replay(code, "4\narray-index-out-of-bounds\n", (72, 65));
+    reject_edits(&ir, &[("/format_version", json!(71))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(64))]);
+
+    // Changing only the borrowed source leaves the older stop checks intact.
+    let plain = code.replace("borrow row.a", "borrow other");
+    let (ir, vm) = replay(&plain, "6\narray-index-out-of-bounds\n", (71, 64));
+    reject_edits(&ir, &[("/format_version", json!(72))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(65))]);
+}
+
+#[test]
+fn fixed_field_views_check_every_record_and_keep_the_owner_borrowed() {
+    let (ir, vm) = replay(
+        r#"type Neighbors { left: [i64; 2], right: [i64; 2] }
+        type Graph { edges: Neighbors, label: string }
+        fn first(borrow cells: [i64]) -> i64 { return cells[0]; }
+        spare: Graph = Graph { edges: Neighbors { left: [1, 2], right: [3, 4] }, label: "a" };
+        graph: Graph = Graph { edges: Neighbors { left: [5, 6], right: [8, 9] }, label: "b" };
+        print(first(borrow graph.edges.right[1 .. 2]));
+        print(first(borrow spare.edges.left));"#,
+        "9\n1\n",
+        (72, 65),
+    );
+    let ir_view = "/entry/top_level/2/4/bind/5/4/borrow_fixed_field";
+    let vm_view = "/entry/instructions/4/2/borrow_fixed_field";
+    // The owners have the same type, and so do both arrays in Neighbors.
+    for (image, view) in [(&ir, ir_view), (&vm, vm_view)] {
+        assert_eq!(
+            image.pointer(view).unwrap()["path"],
+            json!([
+                {"record":1,"field":0,"name":"edges"},
+                {"record":0,"field":1,"name":"right"}
+            ])
+        );
+        reject_edits(
+            image,
+            &[
+                (&format!("{view}/path"), json!([])),
+                (&format!("{view}/path/0/record"), json!(0)),
+                (&format!("{view}/path/1/record"), json!(1)),
+                (&format!("{view}/path/1/field"), json!(0)),
+                (&format!("{view}/path/1/name"), json!("left")),
+                (&format!("{view}/array/length"), json!(3)),
+                (&format!("{view}/array/element"), json!("bool")),
+            ],
+        );
+    }
+    reject_edits(
+        &ir,
+        &[
+            ("/format_version", json!(70)),
+            (
+                &format!("{ir_view}/root/id"),
+                ir["entry"]["top_level"][0][4]["bind"][0].clone(),
+            ),
+            (&format!("{ir_view}/root/ty/record"), json!(0)),
+            ("/entry/top_level/2/4/bind/3", json!(false)),
+        ],
+    );
+    reject_edits(
+        &vm,
+        &[
+            ("/vm_format_version", json!(63)),
+            (&format!("{vm_view}/slot"), json!(0)),
+            (&format!("{vm_view}/name"), json!("spare")),
+            ("/entry/instructions/5/2", json!({"store":2})),
+        ],
+    );
+}

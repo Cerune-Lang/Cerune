@@ -193,7 +193,7 @@ fn field_borrow_validates_the_field_and_keeps_the_owner_live() {
         ("p.n", "requires an array", "p.n"),
         ("p.missing", "has no field", "missing"),
         ("p.data[0 .. true]", "bounds must be i64", "true"),
-        ("p.fixed", "fixed array field", "p.fixed"),
+        ("p.fixed[false .. 1]", "bounds must be i64", "false"),
     ] {
         rejects(
             &format!("{prefix}print(head(borrow {arg}));"),
@@ -201,14 +201,18 @@ fn field_borrow_validates_the_field_and_keeps_the_owner_live() {
             excerpt,
         );
     }
-    rejects(
-        &format!("{prefix}for (v:infer in borrow p.data){{p=p;}}"),
-        "borrowed array",
-        "p",
-    );
-    let source = format!("{prefix}print(head(borrow p.data[0 .. 1]));p=p;");
+    for field in ["data", "fixed"] {
+        rejects(
+            &format!("{prefix}for (v:infer in borrow p.{field}){{p=p;}}"),
+            "borrowed array",
+            "p",
+        );
+    }
+    let source =
+        format!("{prefix}print(head(borrow p.data[0 .. 1]));print(head(borrow p.fixed));p=p;");
     let formatted = format(&source, LetStyle::Preserve).unwrap();
     assert!(formatted.contains("borrow p.data[0 .. 1]"));
+    assert!(formatted.contains("borrow p.fixed"));
     compile(&formatted).unwrap();
 }
 
