@@ -380,8 +380,13 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     i += 1;
                 }
 
-                // A double dot after an integer starts a range.
-                if bytes.get(i) == Some(&b'.') && bytes.get(i + 1) != Some(&b'.') {
+                // Keep ranges and receiver calls (e.g. 2.twice()) out of the literal.
+                if bytes.get(i) == Some(&b'.')
+                    && !matches!(
+                        bytes.get(i + 1),
+                        Some(b'.' | b'a'..=b'z' | b'A'..=b'Z' | b'_')
+                    )
+                {
                     is_float = true;
                     i += 1;
 

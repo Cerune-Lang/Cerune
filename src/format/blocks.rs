@@ -93,6 +93,66 @@ fn indentation_follows_statements_and_comments_keep_their_lines() {
 }
 
 #[test]
+fn multiline_results_align_the_body_with_fn() {
+    let src = r#"fn add(x: i64, y: i64)
+    -> i64: // result
+    return x + y;
+fn choose()
+    -> fn(i64, i64)
+        -> i64:
+    return fn add;
+print(7.add(3));
+print(invoke(choose(), 2, 3));"#;
+    assert_eq!(crate::run_ir(src).unwrap(), "10\n5\n");
+    let formatted = render(src, BlockStyle::Braces);
+    assert_eq!(crate::run_ir(&formatted).unwrap(), "10\n5\n");
+}
+
+#[test]
+fn else_continues_a_multiline_value_even_at_a_different_margin() {
+    let src = r#"enum Mode { On, Off }
+type Item { count: i64 }
+fn choose(b: bool) -> Mode:
+    return if b { Mode::On {} }
+        else { Mode::Off {} };
+if true:
+    x: = if true { 1 }
+         else { 2 };
+    y: = if false { 3 }
+else { 4 };
+    item: = if false { Item { count: 1 } }
+         else { Item { count: 2 } };
+    print(x + y + item.count);
+    print(choose(true) == Mode::On {});
+    if false { print(99); }
+else:
+    print(98);"#;
+    for style in [BlockStyle::Preserve, BlockStyle::Indent, BlockStyle::Braces] {
+        let out = render(src, style);
+        assert_eq!(out, render(&out, style));
+        assert_eq!(crate::run_ir(&out).unwrap(), "7\ntrue\n");
+    }
+}
+
+#[test]
+fn array_receivers_start_statements_but_indices_continue_expressions() {
+    let src = r#"fn show(a: [i64; 2]) -> void { print(a[0]); }
+if false:
+    if true { print(1); } // end of the inner block
+[7, 8].show();
+if true:
+    n: = if false { [1, 2] } else { [3, 4] }
+[0];
+    print(n);"#;
+    assert_eq!(crate::run_ir(src).unwrap(), "7\n3\n");
+    for style in [BlockStyle::Preserve, BlockStyle::Indent, BlockStyle::Braces] {
+        let formatted = render(src, style);
+        assert_eq!(render(&formatted, style), formatted);
+        assert_eq!(crate::run_ir(&formatted).unwrap(), "7\n3\n");
+    }
+}
+
+#[test]
 fn malformed_indentation_and_missing_semicolons_are_errors() {
     for (src, reason) in [
         ("if true:\n// empty\n", "expected an indented statement"),

@@ -102,6 +102,8 @@ mod fifo;
 mod integer_format;
 #[path = "modules/ordered_lookup.rs"]
 mod ordered_lookup;
+#[path = "modules/receiver_calls.rs"]
+mod receiver_calls;
 #[path = "modules/route_checks.rs"]
 mod route_checks;
 #[path = "modules/stable_order.rs"]

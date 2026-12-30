@@ -28,10 +28,30 @@ impl Margin {
     }
 }
 
+#[derive(Default)]
+struct Delimiter {
+    header: Option<Margin>,
+    // The semicolon of a binding, assignment or return still lies ahead.
+    // An empty constructor, as in "if c { Mode::On {} }", can otherwise
+    // look like the end of an empty statement block.
+    in_value: bool,
+}
+
 struct Block {
     header: usize,
     body: usize,
     depth: usize,
+}
+
+// A line starting with 'else' or '[' may continue an expression. Look
+// through nested closing braces and trailing commas of match arms for
+// the end of a statement, e.g. 'print(1);' in an inner braced if.
+fn closes_statement_block(tokens: &[Token]) -> bool {
+    tokens
+        .iter()
+        .rev()
+        .find(|t| !matches!(t.kind, K::RightBrace | K::Comma))
+        .is_some_and(|t| matches!(t.kind, K::LeftBrace | K::Semicolon | K::Dedent))
 }
 
 /// Keep the colon's source range. Each implicit close has an empty range
@@ -47,10 +67,11 @@ pub(super) fn blocks(source: &str, tokens: Vec<Token>) -> Result<Vec<Token>, Dia
 
     // A parenthesized condition, a for header, or an index can contain
     // its own colons. Remember the pending header at each explicit depth.
-    let mut headers: Vec<Option<Margin>> = vec![None];
+    let mut groups = vec![Delimiter::default()];
     let mut stack = Vec::<Block>::new();
     let mut result: Vec<Token> = Vec::with_capacity(tokens.len());
     let mut margin = Margin::at(source, 0);
+    let mut function_margin = margin;
     let mut end = 0;
     for token in tokens {
         let gap = &source[end..token.span.start()];
@@ -58,19 +79,24 @@ pub(super) fn blocks(source: &str, tokens: Vec<Token>) -> Result<Vec<Token>, Dia
         if let Some(break_at) = newline {
             margin = Margin::at(source, end + break_at + 1);
         }
-        let depth = headers.len() - 1;
+        let depth = groups.len() - 1;
+        let group = &mut groups[depth];
         let eof = token.kind == K::Eof;
         // A constructor can finish a condition, e.g. "if item == Key { n: 1 }:".
         // A brace followed by the next statement ends the previous header.
-        let after_brace = result.last().is_some_and(|last| last.kind == K::RightBrace)
-            && !matches!(token.kind, K::Colon | K::LeftBracket)
-            && (!super::continues_expression(&token.kind) || token.kind == K::Else);
+        let after_brace = !group.in_value
+            && result.last().is_some_and(|last| last.kind == K::RightBrace)
+            && match token.kind {
+                K::Colon => false,
+                K::Else | K::LeftBracket => closes_statement_block(&result),
+                _ => !super::continues_expression(&token.kind),
+            };
         if after_brace {
-            headers[depth] = None;
+            group.header = None;
         }
         if let Some(last) = result.last_mut()
             && last.kind == K::Colon
-            && let Some(parent) = headers[depth].take()
+            && let Some(parent) = group.header.take()
             && (newline.is_some() || eof)
         {
             let header = parent.spaces()?;
@@ -124,15 +150,22 @@ pub(super) fn blocks(source: &str, tokens: Vec<Token>) -> Result<Vec<Token>, Dia
         }
 
         match token.kind {
-            K::If | K::Else | K::While | K::For => headers[depth] = Some(margin),
-            // Only a module-level arrow can start the result of a named function.
-            // Keep the marker over commas in a result such as Result<T, E>.
-            K::Arrow if depth == 0 => headers[depth] = Some(margin),
-            K::LeftParen | K::LeftBracket | K::LeftBrace => headers.push(None),
-            K::RightParen | K::RightBracket | K::RightBrace if depth > 0 => {
-                headers.pop();
+            K::If | K::Else | K::While | K::For if !group.in_value => group.header = Some(margin),
+            // A result may wrap onto another line and contain another arrow.
+            // Wait for the first arrow so a constraint like T: Number stays a type.
+            K::Fn if depth == 0 => function_margin = margin,
+            K::Arrow if depth == 0 && !group.in_value && group.header.is_none() => {
+                group.header = Some(function_margin)
             }
-            K::Semicolon | K::Equal | K::FatArrow => headers[depth] = None,
+            K::LeftParen | K::LeftBracket | K::LeftBrace => groups.push(Delimiter::default()),
+            K::RightParen | K::RightBracket | K::RightBrace if depth > 0 => {
+                groups.pop();
+            }
+            K::Equal | K::Return | K::FatArrow => {
+                group.header = None;
+                group.in_value = true;
+            }
+            K::Semicolon => *group = Delimiter::default(),
             _ => {}
         }
         end = token.span.end();

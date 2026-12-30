@@ -1,0 +1,24 @@
+type Point {
+    x: i64,
+    y: i64
+}
+
+fn move_right(point: Point, distance: i64) -> Point {
+    return Point { .. point, x: point.x + distance };
+}
+
+fn climb(point: Point, height: i64) -> Point {
+    return Point { .. point, y: point.y + height };
+}
+
+fn show(point: Point) -> void {
+    print((point.x, point.y));
+}
+
+start: = Point { x: 10, y: 20 };
+by_calls: = climb(move_right(start, 5), 2);
+by_steps: = start.move_right(5).climb(2);
+
+start.show();
+by_steps.show();
+print(by_steps == by_calls);

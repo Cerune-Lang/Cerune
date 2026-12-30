@@ -1,5 +1,6 @@
 mod bindings;
 mod limits;
+mod receiver;
 mod selection;
 mod tuples;
 pub use limits::{MAX_EXPRESSION_DEPTH, MAX_SYNTAX_NESTING};
@@ -75,8 +76,18 @@ pub struct BlockSyntax {
     pub indented: bool,
 }
 
+/// For `point.shift(dx)`, record the full call, `point`, and `shift`
+/// before passing the first argument to the ordinary function call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReceiverSyntax {
+    pub call: Span,
+    pub receiver: Span,
+    pub name: Span,
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SourceSyntax {
+    pub receiver_calls: Vec<ReceiverSyntax>,
     pub blocks: Vec<BlockSyntax>,
     pub bindings: Vec<BindingSyntax>,
     /// Opening braces belonging to values, match patterns, or enum payloads.
@@ -821,7 +832,12 @@ impl Parser {
         self.type_angle(TokenKind::Greater)?;
         Ok(parameters)
     }
-    fn parse_generic_call(&mut self, name: String, name_span: Span) -> ParseResult<Expr> {
+    fn parse_generic_call(
+        &mut self,
+        name: String,
+        name_span: Span,
+        receiver: Option<Expr>,
+    ) -> ParseResult<Expr> {
         self.expect_simple(TokenKind::ColonColon)?;
         self.type_angle(TokenKind::Less)?;
         let mut generic_arguments = Vec::new();
@@ -846,7 +862,7 @@ impl Parser {
         }
         self.type_angle(TokenKind::Greater)?;
         let product = self.starts_construct();
-        if product || matches!(self.peek().kind, TokenKind::ColonColon) {
+        if receiver.is_none() && (product || matches!(self.peek().kind, TokenKind::ColonColon)) {
             let type_arguments = generic_arguments
                 .into_iter()
                 .map(|arg| match arg {
@@ -867,24 +883,7 @@ impl Parser {
             let (variant, span) = self.variant_suffix(name, name_span)?;
             return self.parse_construct(variant, span, type_arguments);
         }
-        let expr = self.parse_call(name, name_span)?;
-        let ExprKind::Call {
-            name,
-            name_span,
-            arguments,
-        } = expr.kind
-        else {
-            unreachable!()
-        };
-        Ok(Expr {
-            span: expr.span,
-            kind: ExprKind::GenericCall(Box::new(GenericCall {
-                name,
-                name_span,
-                generic_arguments,
-                arguments,
-            })),
-        })
+        self.parse_call(name, name_span, receiver, generic_arguments)
     }
 
     fn parse_statement(&mut self) -> ParseResult<Stmt> {
@@ -896,9 +895,28 @@ impl Parser {
         }
         match &self.peek().kind {
             TokenKind::Match => self.parse_match(),
+            kind if (matches!(kind, TokenKind::LeftParen | TokenKind::LeftBracket)
+                || receiver::literal(kind))
+                && self.receiver_statement() =>
+            {
+                self.parse_call_statement(false)
+            }
             TokenKind::Mut | TokenKind::LeftParen => self.parse_binding(),
             TokenKind::Identifier(name) => match &self.peek_next().kind {
-                TokenKind::Identifier(_) if name == "defer" => self.parse_call_statement(true),
+                // Keep defer(x) and defer[i] available when 'defer' is a user name.
+                next if name == "defer"
+                    && (matches!(next, TokenKind::Identifier(_)) || receiver::literal(next)) =>
+                {
+                    self.parse_call_statement(true)
+                }
+                TokenKind::Dot
+                | TokenKind::LeftBracket
+                | TokenKind::LeftBrace
+                | TokenKind::ColonColon
+                    if self.receiver_statement() =>
+                {
+                    self.parse_call_statement(false)
+                }
                 TokenKind::Colon => self.parse_binding(),
                 TokenKind::ColonColon => {
                     // A qualified name may introduce a call or a variant pattern.
@@ -1895,7 +1913,7 @@ impl Parser {
 
         loop {
             if matches!(&self.peek().kind, TokenKind::Dot) {
-                expr = self.parse_field_access(expr)?;
+                expr = self.parse_member(expr)?;
             } else if matches!(&self.peek().kind, TokenKind::LeftBracket) {
                 self.advance();
                 let index = self.parse_expression()?;
@@ -1972,7 +1990,7 @@ impl Parser {
             TokenKind::Identifier(name) => {
                 let (name, span) = self.finish_path(name, span)?;
                 if matches!(&self.peek().kind, TokenKind::ColonColon) {
-                    self.parse_generic_call(name, span)
+                    self.parse_generic_call(name, span, None)
                 } else if ConversionMode::from_name(&name).is_some()
                     && self.starts_explicit_conversion()
                 {
@@ -1999,7 +2017,7 @@ impl Parser {
                         span.start(),
                     )
                 } else if matches!(&self.peek().kind, TokenKind::LeftParen) {
-                    self.parse_call(name, span)
+                    self.parse_call(name, span, None, Vec::new())
                 } else if self.starts_construct() {
                     self.parse_construct(name, span, Vec::new())
                 } else {
@@ -2128,9 +2146,19 @@ impl Parser {
         ))
     }
 
-    fn parse_call(&mut self, name: String, name_span: Span) -> ParseResult<Expr> {
+    fn parse_call(
+        &mut self,
+        name: String,
+        name_span: Span,
+        receiver: Option<Expr>,
+        generic_arguments: Vec<GenericArgument>,
+    ) -> ParseResult<Expr> {
         self.expect_simple(TokenKind::LeftParen)?;
+        let receiver_span = receiver.as_ref().map(|r| r.span);
         let mut arguments = Vec::new();
+        if let Some(receiver) = receiver {
+            arguments.push(receiver);
+        }
         while !matches!(&self.peek().kind, TokenKind::RightParen) {
             let argument = if self.starts_borrow() {
                 let (slice, span) = self.parse_borrow()?;
@@ -2152,14 +2180,29 @@ impl Parser {
             }
         }
         let closing = self.expect_simple(TokenKind::RightParen)?;
-        Ok(Expr {
-            kind: ExprKind::Call {
+        let span = self.span(receiver_span.unwrap_or(name_span).start(), closing.end());
+        if let Some(receiver) = receiver_span {
+            self.syntax.receiver_calls.push(ReceiverSyntax {
+                call: span,
+                receiver,
+                name: name_span,
+            });
+        }
+        let kind = if generic_arguments.is_empty() {
+            ExprKind::Call {
                 name,
                 name_span,
                 arguments,
-            },
-            span: self.span(name_span.start(), closing.end()),
-        })
+            }
+        } else {
+            ExprKind::GenericCall(Box::new(GenericCall {
+                name,
+                name_span,
+                generic_arguments,
+                arguments,
+            }))
+        };
+        Ok(Expr { kind, span })
     }
 
     fn parse_array(&mut self, opening_span: Span) -> ParseResult<Expr> {
