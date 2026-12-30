@@ -201,7 +201,11 @@ impl SourceAccess<'_> {
                 &module,
                 entry && matches!(root, project::ProjectRoot::Executable),
             )?;
-            files.let_policy(path).check(id, &syntax.bindings)?;
+            crate::project::Syntax {
+                let_prefix: files.let_policy(path),
+                infer: files.infer_policy(path),
+            }
+            .check(id, &syntax.bindings)?;
         }
         Ok(module)
     }
