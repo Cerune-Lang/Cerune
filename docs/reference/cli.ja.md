@@ -4,7 +4,7 @@
 
 Cerune v0.13.0 のコマンドを紹介します。`cerune --version` で手元の版を確認できます。
 
-[Native build](../design/native-build.ja.md) と [Native release](../design/native-release.ja.md) が使えます。[保存・実行](../design/owned-routes.ja.md)できる形式は、v0.12.0 では IR 26・VM 21 まで、v0.13.0 では IR 71・VM 64 までです。[Lean 出力](../design/lean-verification.ja.md) は検証中です。
+[Native build](../design/native-build.ja.md) と [Native release](../design/native-release.ja.md) が使えます。[保存・実行](../design/owned-routes.ja.md)できる形式は、v0.12.0 では IR 26・VM 21 まで、v0.13.0 では IR 71・VM 64 までです。v0.14.0 開発版では、固定長配列のフィールドを借りるプログラムを IR 72・VM 65 で保存できます。[Lean 出力](../design/lean-verification.ja.md) は検証中です。
 
 `emit-lir`はNative生成のLIRを表示します。targetを明示し、`--ssa`でSSA経由も選べます。[LIRの観測・検証](../design/lir-observation.ja.md)を参照してください。`run-lir`は保留で、独立実行はHIR・MIR・SSA・Bytecodeです。
 
@@ -261,6 +261,7 @@ v0.13.0 は下の表を上から順に調べ、最初に当てはまる形式を
 
 | プログラムで使うもの | IR | VM |
 | --- | --- | --- |
+| [固定長配列のフィールドを借りる](../design/owned-routes.ja.md#固定長配列のフィールドを借りる)（開発版） | 72 | 65 |
 | [`attempt` で計算結果や配列の要素を受け取る](../design/owned-routes.ja.md#ゼロ除算を受け取って処理を続ける) | 71 | 64 |
 | [名前付き関数](../../examples/symbol_order.ceru)や[無名関数](../../examples/thresholds.ceru)を `invoke` で呼び出す | 70 | 63 |
 | [`const fn` が列挙値を扱う場合（レコードや配列に含む場合も該当）](../design/owned-routes.ja.md#届いたバイト数から残りを求める) | 69 | 62 |
@@ -312,7 +313,7 @@ IR 46・VM 40 で保存を試みたとき、関数の総数や番号が上限を
 
 短いソースでも、補助関数が増えると IR 60・VM 53 を使うことがあります。例えば IR 43・VM 37 に収まる操作でも、関数が2,049個になると切り替わります。[関数の数と番号の上限](../design/owned-routes.ja.md#関数や番号が増えた場合)を参照してください。
 
-IR 47〜54・56〜71 と VM 41〜64 の JSON は最大 8 MiB です。上限を超えた経路だけ、IR 60 なら IR 61、VM 53 なら VM 54 で保存を試みます。どちらも[項目名を一度だけ書いて容量を節約します](../design/owned-routes.ja.md#ir-60-または-vm-53-で-8-mib-を超える場合)。それでも上限を超えると、`image too large` と表示してビルドを止めます。再実行にはその形式を読み込める版を使います。
+IR 47〜54・56〜72 と VM 41〜65 の JSON は最大 8 MiB です。上限を超えた経路だけ、IR 60 なら IR 61、VM 53 なら VM 54 で保存を試みます。どちらも[項目名を一度だけ書いて容量を節約します](../design/owned-routes.ja.md#ir-60-または-vm-53-で-8-mib-を超える場合)。それでも上限を超えると、`image too large` と表示してビルドを止めます。再実行にはその形式を読み込める版を使います。
 
 ファイル単体が大きすぎる場合、`source too large` の後に、最初に上限を超えたファイルの番号、名前、実際のバイト数と上限が表示されます。合計が大きすぎる場合は、対象の種類と合計も表示されます。例えば `bundled modules total 65537 bytes (limit 65536)` は、標準モジュールの合計が上限を 1 バイト超えたことを示します。
 
@@ -320,7 +321,7 @@ IR 47〜54・56〜71 と VM 41〜64 の JSON は最大 8 MiB です。上限を�
 
 [子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。
 
-IR 48・51〜54・56〜57・59〜71 と VM 42・45〜50・52〜64 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
+IR 48・51〜54・56〜57・59〜72 と VM 42・45〜50・52〜65 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
 
 ## 標準入力からソースを実行する
 

@@ -469,7 +469,13 @@ v0.14.0 から `array_empty` は組込み関数の名前です。以前のコー
 
 `scan::read_le(borrow data, offset, width)` は借りた範囲から下位バイト順に 1〜8 バイトを読みます。位置と幅は `i64` です。幅が不正、位置が負、または入力が足りないときは `Option<u64>` の `None` が返ります。[整数と固定長配列の変換例](../design/standard-modules.ja.md)で書込みも確認できます。
 
-`--array-heap-limit <bytes>`は配列要素領域の予算で、既定64 MiB、文字列予算とは独立です。コピーは新旧の領域が同時に必要になります。表示・長さ・比較のためだけにコピーはしません。`array_reserve(a, n)` で容量を予約できます。関数には `borrow a[start .. end]` で範囲を貸します。動的配列のフィールドは [`borrow packet.body.bytes`](../../examples/dynamic_arrays/field_slice.ceru) や [`borrow rows[i].values`](../../examples/dynamic_arrays/indexed_slice.ceru) で直接読めます。添字と範囲の両端は[左から一度ずつ評価](../design/slice-parameters.ja.md)します。呼出し後も値を保持する場合は `array_copy` でコピーします。`const` 内の動的配列は未対応です。[実行例](../../examples/dynamic_arrays/README.md)と[所有・生成過程の設計](../design/owned-arrays.ja.md)を参照してください。
+配列に確保できる要素の合計サイズを `--array-heap-limit <bytes>` で指定します。既定は 64 MiB です。文字列の上限は `--string-heap-limit` で設定します。コピー中は元の配列と新しい配列の両方が必要です。表示・長さの取得・比較は元の要素をそのまま読みます。`array_reserve(a, n)` で追加に備えて容量を予約できます。
+
+関数には `borrow a[start .. end]` で範囲を貸します。動的配列のフィールドは [`borrow packet.body.bytes`](../../examples/dynamic_arrays/field_slice.ceru) や [`borrow rows[i].values`](../../examples/dynamic_arrays/indexed_slice.ceru) で直接読めます。添字と範囲の両端は[左から一度ずつ評価](../design/slice-parameters.ja.md)します。呼出し後も値を保持する場合は `array_copy` でコピーします。
+
+v0.14.0 開発版では、変数からフィールド名をたどって固定長配列も関数に貸せます。[`borrow graph.edges[0 .. graph.length]`](../../examples/dynamic_arrays/borrowed_fields.ceru) なら、3 枠のうち登録中の 2 件だけを検索できます。v0.13.0 では `edges: = graph.edges;` と取り出し、`borrow edges[0 .. graph.length]` と書きます。
+
+`const` 内の動的配列は未対応です。[実行例](../../examples/dynamic_arrays/README.md)と[所有・生成過程の設計](../design/owned-arrays.ja.md)を参照してください。
 
 ## 固定長配列
 

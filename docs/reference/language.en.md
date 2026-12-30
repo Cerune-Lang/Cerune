@@ -469,7 +469,13 @@ Import `"std:bytes" as scan` to search a borrowed byte range. `scan::find(borrow
 
 `scan::read_le(borrow data, offset, width)` reads 1 to 8 bytes in little-endian order within the borrowed range. The offset and width are `i64`. An invalid width, negative offset or short input returns `None` in `Option<u64>`. See [conversions between integers and fixed arrays](../design/standard-modules.en.md).
 
-`--array-heap-limit <bytes>` limits logical element storage, defaulting to 64 MiB independently of strings. Copies require old and new storage simultaneously. Display, length, and equality do not copy solely to read. Use `array_reserve(a, n)` to reserve slots and `borrow a[start .. end]` to pass a range to a borrowed parameter. Pass a dynamic array field directly with [`borrow packet.body.bytes`](../../examples/dynamic_arrays/field_slice.ceru) or [`borrow rows[i].values`](../../examples/dynamic_arrays/indexed_slice.ceru). Indices and range bounds are [evaluated once, left to right](../design/slice-parameters.en.md). Use `array_copy` to keep the elements after the call. Dynamic arrays in `const` remain unsupported. See [examples](../../examples/dynamic_arrays/README.en.md) and [ownership and generation design](../design/owned-arrays.en.md).
+Set `--array-heap-limit <bytes>` to limit the combined size of live array elements. It defaults to 64 MiB. Use `--string-heap-limit` for strings. A copy needs room for both the original and the new array. Display, length and equality read the original elements directly. Use `array_reserve(a, n)` to reserve space.
+
+Pass a range to a function with `borrow a[start .. end]`. You can lend a dynamic array field directly with [`borrow packet.body.bytes`](../../examples/dynamic_arrays/field_slice.ceru) or [`borrow rows[i].values`](../../examples/dynamic_arrays/indexed_slice.ceru). Indices and range bounds are [evaluated once, left to right](../design/slice-parameters.en.md). Use `array_copy` to keep the elements after the call.
+
+The v0.14.0 development build also accepts a fixed array reached by following field names from a variable. For example, [`borrow graph.edges[0 .. graph.length]`](../../examples/dynamic_arrays/borrowed_fields.ceru) lets a search inspect only the two active entries in three slots. In v0.13.0, bind `edges: = graph.edges;` first and pass `borrow edges[0 .. graph.length]`.
+
+Dynamic arrays in `const` remain unsupported. See the [examples](../../examples/dynamic_arrays/README.en.md) and [ownership and code generation](../design/owned-arrays.en.md).
 
 ## Fixed arrays
 
