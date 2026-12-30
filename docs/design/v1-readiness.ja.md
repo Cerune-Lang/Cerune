@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | 1. 試験の再現 [#755](https://github.com/Cerune-Lang/Cerune/issues/755)・[#700](https://github.com/Cerune-Lang/Cerune/issues/700) | [生成結果の比較](verification.ja.md)で、34 例 × 5 形式の期待値を展開し、全文を比較する。配列のコピーを乱数の種と例番号で再現する。 | 命令やソース位置を 1 か所変えると、どの行が違うか分かる。元の配列を更新してもコピーには更新前の値が残る。 |
 | 2. コード生成先 [#742](https://github.com/Cerune-Lang/Cerune/issues/742)・[#732](https://github.com/Cerune-Lang/Cerune/issues/732) | QBE を組み込む場合と省く場合で `cerune backends --json`、`emit-qbe`、`observe` を試す。 | 一覧で生成形式、対象環境、必要なツール、リンクと実行の確認状況が分かる。組込みを省いた QBE の要求は入力や出力を開く前に診断し、共通の生成先は同じ結果になる。 |
-| 3. プロジェクトの表記 | [#646](https://github.com/Cerune-Lang/Cerune/issues/646)・[#654](https://github.com/Cerune-Lang/Cerune/issues/654) の `let` に続き、[`infer` の指定と `project fmt`](syntax-profile.ja.md) をエディタの整形と比べる。 | 2 項目の設定 9 組で 4 通りの宣言を試す。使える表記では `7` を表示した後、各原文の `1 / x` で停止する。修正が必要なら宣言の先頭、`:`、または省く語を指す。 |
+| 3. プロジェクトの表記 | [#646](https://github.com/Cerune-Lang/Cerune/issues/646)・[#654](https://github.com/Cerune-Lang/Cerune/issues/654) の `let` と `infer`、[#306](https://github.com/Cerune-Lang/Cerune/issues/306) の[ブロックの書き方](syntax-profile.ja.md)を CLI とエディタで比べる。 | `let` と `infer` の設定 9 組で 4 通りの宣言を試し、出力 `7` と `1 / x` の停止位置を確認する。ブロックの指定を加えた 27 組で関数の呼出し順と再整形後の結果を確認する。 |
 | 4. 標準 API [#671](https://github.com/Cerune-Lang/Cerune/issues/671)・[#675](https://github.com/Cerune-Lang/Cerune/issues/675)・[#694](https://github.com/Cerune-Lang/Cerune/issues/694) | 架空の時刻表で `港` を含む行をバイト列で探す方法、`contains` を直接呼ぶ方法、`positions_if` に `contains` を使う判定関数を渡す方法を比べる。 | 空の入力と 64 行中 0・4・64 件の一致で、添字が元の順に並ぶ。4 実行器で時間と必要な配列上限を記録する。 |
 | 5. 更新と配布 [#498](https://github.com/Cerune-Lang/Cerune/issues/498)・[#729](https://github.com/Cerune-Lang/Cerune/issues/729) | [旧版の入力](#更新前のプログラムを試す)と展開した候補で、登録アプリと保存したファイルを試す。 | 出力と停止位置を照合し、古い許可、破損、読み手の対応版を確認する。[公開判断](#リリース判定に残す記録)に必要な修正と判断待ちの件数を記録する。 |
 
@@ -174,6 +174,24 @@ cargo test --locked --test modules upgrade_v012::
 | [C の関数を使うプロジェクト](../../examples/ffi/README.md) | [展開したコンパイラの試験](../../scripts/ffi-archive-smoke.cjs)で `probe` の申告書の SHA-256 と登録名を照合する。HIR・MIR・SSA・VM でファイル実行と同じ呼出し回数と計算結果を確認する。 |
 | [Parallax の停止例](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/cases/stop_after_loop.ceru) | ゼロ除算が2か所ある。正しくは `0`、`1`、`計測` の順に表示し、[指定した式](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/cases/stop_after_loop.json)で止まる。HIR・MIR・VM・元の SSA・4種類の変換で、記録の有無、診断と停止イベントのバイト位置を照合する。 |
 | [Whitebase の加算例](https://github.com/Hokutaka/Whitebase/blob/52a3777bf235fb1a8da2bd91edc2cf2dcf290ca7/crates/compute/whitebase-runner/examples/cerune_routes.rs) | Rust ホストが読み戻した関数を8通りで呼ぶ。4組の入力で戻り値の64ビット、呼出し深さ、出力を確かめてから36経路を計測する。 |
+
+### v0.13.0 から v0.14.0 開発版へ移る
+
+v1.0.0 より前は、同じ働きに同じ書き方を使えることを重視します。書き方を変えるときは、影響するソースや保存データを調べ、周辺プロジェクトと一緒に移行手順を試します。
+
+- **空の配列**　`array_empty::<T>()` は要素型だけを指定し、長さと容量が 0 の配列を作ります。`array_repeat::<T>(x, 0)` は `x` を評価します。そこに出力や停止の可能性があるときは評価を残してください。
+- **既存の名前**　関数、定数、ジェネリックの引数に `array_empty` を使っていたら、用途に合わせて改名します。[単独の 4 例](../../tests/dynamic_arrays.rs)と[読み込む関数の 2 例](../../tests/modules/collection_transform.rs)は、予約名に変わる影響を確かめるための入力です。整数定数、整数を返す関数、受け取った値を返す関数を使っています。
+- **Rust からの整形**　`format::Style` と `project::Syntax` に `blocks` が加わりました。指定を省いた項目を既定値にするには `..Default::default()` を使えます。`modules::ProjectInput` で `let_policy` と `infer_policy` を実装していた場合は、`syntax_for(path)` からそのファイルの `project::Syntax` を返します。
+- **保存した IR・VM**　`std:collections::select`、`std:string`、`std:num::format` の本文が変わりました。ほかのモジュールから読み込む場合も、保存した本文とコンパイラ同梱の本文が違うと、検査・実行時に再作成を案内します。元のソースを確認し、古いファイルを残して新しい名前に保存します。
+
+```sh
+cerune build ir app.ceru --include-sources -o app-new.ir.json
+cerune run-image ir app-new.ir.json
+cerune build vm app.ceru --include-sources -o app-new.vm.json
+cerune run-image vm app-new.vm.json
+```
+
+[移行試験](../../tests/modules/upgrade_v013.rs)には公開版の実行ファイルの絶対パスを `CERUNE_V013_BIN` に設定し、`cargo test --locked --test modules upgrade_v013:: -- --ignored` を実行します。3 件の直接読み込みと `std:string::edit` 経由の 1 件は再作成後の出力を照合します。`std:option` だけを使う例と、モジュールを読み込まない配列の例では、旧版の保存ファイルをそのまま実行できます。
 
 ### 変更を知らせるときの書き方（案）
 

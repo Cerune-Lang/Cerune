@@ -91,6 +91,8 @@ impl Drop for Workspace {
 mod upgrade_v011;
 #[path = "modules/upgrade_v012.rs"]
 mod upgrade_v012;
+#[path = "modules/upgrade_v013.rs"]
+mod upgrade_v013;
 
 #[path = "modules/collection_transform.rs"]
 mod collection_transform;

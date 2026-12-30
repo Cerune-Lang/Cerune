@@ -16,7 +16,7 @@ Repeat these checks for each candidate in [roadmap order](language-roadmap.en.md
 | --- | --- | --- |
 | 1. Reproducible tests [#755](https://github.com/Cerune-Lang/Cerune/issues/755) and [#700](https://github.com/Cerune-Lang/Cerune/issues/700) | [Unpack and compare](verification.en.md) the full expected output for 34 examples in five formats. Reproduce array copies by seed and case number. | Changing one instruction or source location reveals the differing line. Updating the original array leaves the earlier value in the copy. |
 | 2. Code generators [#742](https://github.com/Cerune-Lang/Cerune/issues/742) and [#732](https://github.com/Cerune-Lang/Cerune/issues/732) | Try `cerune backends --json`, `emit-qbe` and `observe` in builds with and without QBE. | The list identifies output formats, targets, required tools and whether linking and execution have been checked. A disabled QBE request produces a diagnostic before opening the input or output. Shared generators produce identical results. |
-| 3. Project spelling | Follow up on `let` in [#646](https://github.com/Cerune-Lang/Cerune/issues/646) and [#654](https://github.com/Cerune-Lang/Cerune/issues/654) by comparing [`infer` settings and `project fmt`](syntax-profile.en.md) with editor formatting. | Try four declarations under nine pairs of settings. Accepted forms print `7` and stop at `1 / x` in that source. Other forms get a diagnostic at the start of the declaration, the colon or the word to remove. |
+| 3. Project spelling | Compare `let` and `infer` ([#646](https://github.com/Cerune-Lang/Cerune/issues/646), [#654](https://github.com/Cerune-Lang/Cerune/issues/654)) and [block styles](syntax-profile.en.md) ([#306](https://github.com/Cerune-Lang/Cerune/issues/306)) in the CLI and editor. | Check four declarations under nine pairs of word settings for output `7` and the stop at `1 / x`. With block settings, verify call order and repeat formatting under all 27 profiles. |
 | 4. Standard APIs [#671](https://github.com/Cerune-Lang/Cerune/issues/671), [#675](https://github.com/Cerune-Lang/Cerune/issues/675) and [#694](https://github.com/Cerune-Lang/Cerune/issues/694) | Find `港` in a fictional timetable by searching bytes, calling `contains` directly and passing a predicate that calls `contains` to `positions_if`. | Check the complete sequence of indices in input order for empty input and for 0, 4 and 64 matches among 64 rows. Record time and the minimum array limit on four executors. |
 | 5. Upgrades and distribution [#498](https://github.com/Cerune-Lang/Cerune/issues/498) and [#729](https://github.com/Cerune-Lang/Cerune/issues/729) | Try registered applications and saved files with [older inputs](#check-programs-after-an-upgrade) and an unpacked candidate. | Compare output and stop sites. Check stale permissions, file damage and reader compatibility. Record the number of required fixes and pending decisions for [release review](#evidence-for-a-release-decision). |
 
@@ -174,6 +174,24 @@ Check the following outputs and locations in the upgrade tests and project compa
 | [Project calling C](../../examples/ffi/README.en.md) | The [archive test](../../scripts/ffi-archive-smoke.cjs) verifies the policy digest and requested names for `probe`. It checks call counts and results against the single-file run on HIR, MIR, SSA and VM. |
 | [Parallax stop example](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/cases/stop_after_loop.ceru) | Two divisions can fail. Expect `0`, `1`, then `計測`, followed by a stop at [the specified expression](https://github.com/Cerune-Lang/Parallax/blob/99fbbec2afbcb8bbcb336331c758121312d6f4a8/cases/stop_after_loop.json). Compare results with tracing on and off, including diagnostic and stop offsets, on HIR, MIR, VM, original SSA and four individual passes. |
 | [Whitebase addition](https://github.com/Hokutaka/Whitebase/blob/52a3777bf235fb1a8da2bd91edc2cf2dcf290ca7/crates/compute/whitebase-runner/examples/cerune_routes.rs) | A Rust host checks reloaded functions on eight executors. It compares all 64 result bits, call depth and output on four inputs before timing 36 routes. |
+
+### Moving from v0.13.0 to the v0.14.0 development compiler
+
+Before v1.0.0 we favor consistent notation for operations with the same meaning. When a spelling changes, check the affected sources and saved programs and try the upgrade with projects that use them.
+
+- **Empty arrays.** `array_empty::<T>()` needs only the element type and creates an array with zero length and capacity. `array_repeat::<T>(x, 0)` still evaluates `x`. Keep that evaluation if it can produce output or stop.
+- **Existing names.** Rename functions, constants and generic parameters named `array_empty`. The [four local cases](../../tests/dynamic_arrays.rs) and [two imported cases](../../tests/modules/collection_transform.rs) are fixtures that measure the effect of reserving a name. These declarations use integers or pass a value through. None constructs an empty array.
+- **Rust formatters.** `format::Style` and `project::Syntax` now have a `blocks` field. Use `..Default::default()` to retain the default spelling. An implementation of `modules::ProjectInput` that supplied `let_policy` and `infer_policy` now returns the file’s `project::Syntax` from `syntax_for(path)`.
+- **Saved IR and VM files.** The text of `std:collections::select`, `std:string` and `std:num::format` has changed. Inspection and execution ask for a rebuild if any bundled source differs, including an indirect import. Check the original sources and write new files alongside the old ones.
+
+```sh
+cerune build ir app.ceru --include-sources -o app-new.ir.json
+cerune run-image ir app-new.ir.json
+cerune build vm app.ceru --include-sources -o app-new.vm.json
+cerune run-image vm app-new.vm.json
+```
+
+To run the [upgrade test](../../tests/modules/upgrade_v013.rs), set `CERUNE_V013_BIN` to the absolute path of the released executable and run `cargo test --locked --test modules upgrade_v013:: -- --ignored`. Three direct imports and one through `std:string::edit` require a rebuild and produce the same output afterwards. An example using only `std:option` and an array example without imports can run from the original files.
 
 ### How to announce a change (proposal)
 
