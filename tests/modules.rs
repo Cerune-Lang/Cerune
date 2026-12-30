@@ -136,6 +136,9 @@ mod project_check;
 #[path = "modules/project_let.rs"]
 mod project_let;
 
+#[path = "modules/project_fmt.rs"]
+mod project_fmt;
+
 #[path = "modules/project_permissions.rs"]
 mod project_permissions;
 

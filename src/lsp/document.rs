@@ -1,7 +1,7 @@
 //! All spans refer to one immutable revision. An editor URI is only an identifier.
 use cerune_lang::{
     diagnostic::Diagnostic,
-    format::{self, LetStyle},
+    format::{self, Style},
     modules, semantic,
     source::{SourceId, SourceKind, SourceMap, Span},
 };
@@ -89,8 +89,8 @@ impl Document {
         })
     }
 
-    pub fn format(&self, style: LetStyle) -> Value {
-        let Ok(output) = format::format(&self.text, style) else {
+    pub fn format(&self, style: Style) -> Value {
+        let Ok(output) = format::format_with_style(&self.text, style) else {
             return Value::Null;
         };
         if output == self.text {

@@ -23,6 +23,10 @@ fn edit(uri: &str, version: i32, text: &str) -> Value {
     json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":version},"contentChanges":[{"text":text}]}})
 }
 
+fn formatting(uri: &str, id: i32) -> Value {
+    json!({"id":id,"method":"textDocument/formatting","params":{"textDocument":{"uri":uri}}})
+}
+
 fn close(uri: &str) -> Value {
     json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":uri}}})
 }
@@ -84,10 +88,10 @@ fn project_let_rule_guides_diagnostics_and_requested_edits_in_memory() {
             &mut project(root, "app"),
             vec![
                 open(&math, current),
-                json!({"id":2,"method":"textDocument/formatting","params":{"textDocument":{"uri":math}}}),
+                formatting(&math, 2),
                 edit(&math, 2, expected),
                 open(&outside, current),
-                json!({"id":3,"method":"textDocument/formatting","params":{"textDocument":{"uri":outside}}}),
+                formatting(&outside, 3),
             ],
         );
         let events: Vec<_> = replies
@@ -105,6 +109,124 @@ fn project_let_rule_guides_diagnostics_and_requested_edits_in_memory() {
             fs::read_to_string(root.join("src/math.ceru")).unwrap(),
             GOOD
         );
+    }
+}
+
+#[test]
+fn infer_diagnostics_track_the_unsaved_import_and_its_utf16_positions() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_project(root);
+    let math = uri(root, "src/math.ceru");
+    for (policy, binding, token, hint, corrected) in [
+        (
+            "required",
+            "let x: = 1;",
+            ":",
+            "--infer show",
+            "let x: infer = 1;",
+        ),
+        (
+            "forbidden",
+            "x: infer = 1;",
+            "infer",
+            "--infer hide",
+            "x: = 1;",
+        ),
+    ] {
+        fs::write(
+            root.join("Cerune.toml"),
+            format!("{MANIFEST}\n[syntax]\nlet='{policy}'\ninfer='{policy}'\n"),
+        )
+        .unwrap();
+        let before = "    print(\"青🌙\"); ";
+        let text =
+            format!("pub fn one() -> i64 {{\r\n{before}{binding}\r\n    return x;\r\n}}\r\n");
+        let expected = format!(
+            "pub fn one() -> i64 {{\n    print(\"青🌙\");\n    {corrected}\n    return x;\n}}\n"
+        );
+        let replies = session(
+            &mut project(root, "app"),
+            vec![
+                open(&math, GOOD),
+                edit(&math, 2, &text),
+                formatting(&math, 2),
+                edit(&math, 3, &expected),
+                formatting(&math, 3),
+            ],
+        );
+        let params = &replies[1]["params"];
+        assert_eq!(params["uri"], math);
+        assert_eq!(params["version"], 2);
+        let error = &params["diagnostics"][0];
+        assert!(error["message"].as_str().unwrap().contains(hint), "{error}");
+        let start = before.encode_utf16().count() + binding.find(token).unwrap();
+        assert_eq!(
+            error["range"],
+            json!({
+                "start":{"line":1,"character":start},
+                "end":{"line":1,"character":start + token.len()}
+            })
+        );
+        assert_eq!(replies[2]["result"][0]["newText"], expected);
+        assert_eq!(
+            replies[3]["params"],
+            json!({"uri":math,"version":3,"diagnostics":[]})
+        );
+        assert_eq!(replies[4]["result"], json!([]));
+    }
+    assert_eq!(
+        fs::read_to_string(root.join("src/math.ceru")).unwrap(),
+        GOOD
+    );
+}
+
+#[test]
+fn omitted_preferences_and_virtual_documents_preserve_the_original_spellings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_project(root);
+    let math = uri(root, "src/math.ceru");
+    let original = "pub fn one() -> i64 {\n    let x: infer = 1;\n    y: = x;\n    return y;\n}\n";
+    let scratch = "untitled:math";
+    for (settings, expected) in [
+        ("", original.to_owned()),
+        (
+            "[syntax]\nlet='required'",
+            original.replace("y: =", "let y: ="),
+        ),
+        (
+            "[syntax]\nlet='forbidden'\ninfer='required'",
+            original
+                .replace("let x:", "x:")
+                .replace("y: =", "y: infer ="),
+        ),
+    ] {
+        fs::write(
+            root.join("Cerune.toml"),
+            format!("{MANIFEST}\n{settings}\n"),
+        )
+        .unwrap();
+        let replies = session(
+            &mut project(root, "app"),
+            vec![
+                open(&math, original),
+                formatting(&math, 2),
+                open(scratch, "x: = 1;\nlet y: infer = x;\nprint(y);\n"),
+                formatting(scratch, 3),
+            ],
+        );
+        if settings.is_empty() {
+            assert_eq!(replies[0]["params"]["diagnostics"], json!([]));
+            assert_eq!(replies[1]["result"], json!([]));
+        } else {
+            assert_eq!(replies[1]["result"][0]["newText"], expected);
+        }
+        assert_eq!(
+            replies[2]["params"],
+            json!({"uri":scratch,"version":1,"diagnostics":[]})
+        );
+        assert_eq!(replies[3]["result"], json!([]));
     }
 }
 
@@ -186,15 +308,20 @@ roots=["src"]
 [targets.unit]
 kind="library"
 entry="src/unit.ceru"
+[syntax]
+let="required"
+infer="required"
 "#,
     )
     .unwrap();
     let unit = "deps/units/src/unit.ceru";
-    fs::write(root.join(unit), GOOD).unwrap();
+    let unit_uri = uri(root, unit);
+    let saved = "pub fn one() -> i64 {\n    let x: infer = 1;\n    return x;\n}\n";
+    fs::write(root.join(unit), saved).unwrap();
     let manifest = root.join("Cerune.toml");
     fs::write(
         &manifest,
-        format!("{MANIFEST}\n[dependencies.units]\npath='deps/units'\n"),
+        format!("{MANIFEST}\n[syntax]\nlet='forbidden'\ninfer='forbidden'\n[dependencies.units]\npath='deps/units'\n"),
     )
     .unwrap();
     cerune_lang::project::write_dependency_lock(&manifest, root, &root.join("Cerune.lock"))
@@ -209,7 +336,8 @@ entry="src/unit.ceru"
         &mut project(root, "app"),
         vec![
             open(&main, &text),
-            open(&uri(root, unit), "pub fn different() -> i64 { return 1; }"),
+            open(&unit_uri, &saved.replace("one()", "different()")),
+            formatting(&unit_uri, 2),
             edit(&main, 2, &text),
             open(&uri(root, "src/unsaved.ceru"), GOOD),
             edit(&main, 3, &APP.replace("math.ceru", "unsaved.ceru")),
@@ -231,7 +359,26 @@ entry="src/unit.ceru"
             .contains("unsaved.ceru")
     );
     assert!(!root.join("src/unsaved.ceru").exists());
-    fs::write(root.join(unit), format!("{GOOD}\n")).unwrap();
+    let formatted = replies.iter().find(|r| r["id"] == 2).unwrap();
+    assert_eq!(formatted["result"], json!([]));
+
+    // Open the dependency as a project to apply its own spelling preferences.
+    let direct = session(
+        &mut project(&dep, "unit"),
+        vec![
+            open(&unit_uri, &saved.replace("let x: infer", "x:")),
+            formatting(&unit_uri, 3),
+            edit(&unit_uri, 2, saved),
+        ],
+    );
+    assert_eq!(
+        direct[0]["params"]["diagnostics"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(direct[1]["result"][0]["newText"], saved);
+    assert_eq!(direct[2]["params"]["diagnostics"], json!([]));
+    assert_eq!(fs::read_to_string(root.join(unit)).unwrap(), saved);
+    fs::write(root.join(unit), format!("{saved}\n")).unwrap();
     let result = run_pipe(&mut project(root, "app"), b"");
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("Cerune.lock"));

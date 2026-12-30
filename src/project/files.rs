@@ -131,3 +131,21 @@ impl ProjectInput for ProjectFiles {
         }
     }
 }
+
+impl super::TargetList {
+    /// Match a project-relative editor path before any filesystem access.
+    pub fn is_project_source(&self, relative: &Path) -> bool {
+        relative.extension().is_some_and(|ext| ext == "ceru")
+            && relative
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
+            && self
+                .roots
+                .iter()
+                .any(|root| root == "." || relative.starts_with(root))
+            && self
+                .dependencies
+                .values()
+                .all(|dep| dep.path.is_empty() || !relative.starts_with(&dep.path))
+    }
+}
