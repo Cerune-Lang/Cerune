@@ -148,20 +148,26 @@ rustc --edition 2024 -O @lib --cfg count_allocs experiments/timing/vm_arrays.rs 
 
 Run from the repository root. The timing program reports nanoseconds for each batch. The counting program reports allocation requests, total requested bytes and the largest increase in live allocation bytes over the start of the batch. Process RSS also accounts for other resident pages, including code.
 
-We ran the same benchmark on `685fd214` and the updated VM on Windows x64 with a Ryzen 9 5950X and Rust 1.98.0. Each case compiles once, warms up three times and runs ten timed batches. Six sets alternate which version runs first. Time per iteration is the median of 60 batches divided by 10,000.
+We compared VM array operations on Windows x64 with a Ryzen 9 5950X and Rust 1.98.0. The original comparison used `685fd214` → `1d8d56de`. After adding the standard APIs we repeated it with `7e038082` → `583323a7`. We saved the release library built before the merge and used the same `vm_arrays.rs` and `allocations.rs` for both versions. Each case compiles once, warms up three times and runs ten batches. Six pairs alternate which version runs first. Time per iteration is the median of all 60 batches divided by 10,000. Allocation counts and peak additional bytes matched the original measurements.
 
-| Operation | Allocations per batch | Peak additional bytes | Time per iteration (ns) |
-| --- | ---: | ---: | ---: |
-| Read, length 2 | 40,012 → 12 | 1,600 → 1,599 | 562 → 396 |
-| Read, length 64 | 40,016 → 16 | 13,360 | 566 → 394 |
-| Read, length 1,024 | 40,020 → 20 | 197,680 | 574 → 405 |
-| Update, length 2 | 50,019 → 16 | 1,712 → 1,719 | 524 → 313 |
-| Update, length 64 | 50,023 → 20 | 13,432 → 13,431 | 519 → 317 |
-| Update, length 1,024 | 50,027 → 24 | 197,752 → 197,751 | 532 → 325 |
-| Nested array write | 190,042 → 20,031 | 2,088 → 2,031 | 1,346 → 614 |
-| Dynamic array write | 210,046 → 170,042 | 2,916 | 2,609 → 2,509 |
+For the peak working set, we adapted a copy of the timing program. At the start of `measure`, skip all but the selected case. At the end of `main`, wait for standard input while reading the process’s `PeakWorkingSet64` on Windows. We started a fresh process for each case and took the median across six processes per version. This includes source compilation and executable code.
 
-Initializing a longer array increases peak live bytes. Direct type checks and index reuse primarily reduce the number of allocation requests in the loop.
+| Operation | Allocation requests | Peak extra bytes | Original (ns/iteration) | Repeat (ns/iteration) | Peak working set (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Read, length 2 | 40,012 → 12 | 1,600 → 1,599 | 562 → 396 | 574 → 403 | 6,136 → 6,176 |
+| Read, length 64 | 40,016 → 16 | 13,360 | 566 → 394 | 571 → 403 | 6,198 → 6,240 |
+| Read, length 1,024 | 40,020 → 20 | 197,680 | 574 → 405 | 580 → 415 | 6,636 → 6,686 |
+| Update, length 2 | 50,019 → 16 | 1,712 → 1,719 | 524 → 313 | 537 → 330 | 6,104 → 6,148 |
+| Update, length 64 | 50,023 → 20 | 13,432 → 13,431 | 519 → 317 | 535 → 329 | 6,162 → 6,206 |
+| Update, length 1,024 | 50,027 → 24 | 197,752 → 197,751 | 532 → 325 | 552 → 345 | 6,600 → 6,656 |
+| Nested array write | 190,042 → 20,031 | 2,088 → 2,031 | 1,346 → 614 | 1,376 → 642 | 6,118 → 6,156 |
+| Dynamic array write | 210,046 → 170,042 | 2,916 | 2,609 → 2,509 | 2,773 → 2,584 | 6,346 → 6,398 |
+
+Allocation requests cover one full run of 10,000 iterations. For example, reading an array of length 1,024 reduced total requested bytes from 1,255,893 to 295,893 while peak additional bytes stayed at 197,680. The median peak working set rose by 38–56 KiB depending on the input.
+
+In an additional check on the dynamic array we varied `array_heap_limit` from 0 through 64 bytes in steps of one in both HIR and VM. Both versions printed `9999` starting at 16 bytes, enough for two `i64` elements. At 15 bytes or less, both stopped at `array_copy([0, 0])` with `allocation-limit-exceeded` before printing. The fixed and nested arrays succeeded at zero.
+
+The repeat column uses runs after the other tests ended. Dynamic writes took less time in all six pairs, with a 6.8% drop in the overall median. The range per iteration was 2,695–2,838 → 2,485–2,818 ns. With tests running concurrently, six pairs gave a median of 3,052 → 2,730 ns and a range of 2,752–6,410 → 2,495–9,093 ns. Both comparisons include outliers.
 
 ## Repeated reads of a string literal
 
