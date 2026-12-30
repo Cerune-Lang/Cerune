@@ -1,0 +1,23 @@
+import "std:num::format" as fmt;
+import "std:option" as opt;
+
+// パケット番号、フラグ、前回からのバイト数の増減を 1 行にまとめます。
+fn packet_log(number: u64, flags: u8, change: i64) -> opt::Option<string> {
+    id: string = fmt::decimal_u64_padded(number, 4)?;
+    bits: string = fmt::hex_u64_padded(u64(flags), 2)?;
+    delta: string = fmt::decimal_i64_padded(change, 3)?;
+    packet: string = concat("packet=", id);
+    status: string = concat(" flags=0x", bits);
+    return opt::Option::<string>::Some { value: concat(concat(packet, status), concat(" delta=", delta)) };
+}
+
+previous: i64 = 64;
+current: i64 = 61;
+match packet_log(7, 10, current - previous) {
+    opt::Option::<string>::Some { value: line } => {
+        print(line);
+    },
+    opt::Option::<string>::None {} => {
+        print("expected 0 to 20 digits");
+    },
+}

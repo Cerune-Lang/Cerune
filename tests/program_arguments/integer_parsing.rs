@@ -318,7 +318,10 @@ pub(super) fn cases() -> Vec<(ir::Program, Vec<&'static str>, String)> {
            inputs: [string; {}] = {:?};
            for (s: string in inputs) {{
                match num::parse_i64(s) {{
-                   num::ParseI64::Value {{ value: n }} => {{ print(fmt::decimal_i64(n)); }},
+                   num::ParseI64::Value {{ value: n }} => {{
+                       print(fmt::decimal_i64(n));
+                       print(fmt::decimal_i64_padded(n, 20));
+                   }},
                    num::ParseI64::OutOfRange {{}} => {{}},
                    num::ParseI64::InvalidFormat {{}} => {{ print("invalid"); }},
                }}
@@ -326,11 +329,14 @@ pub(super) fn cases() -> Vec<(ir::Program, Vec<&'static str>, String)> {
                    num::ParseU64::Value {{ value: n }} => {{
                        print(fmt::decimal_u64(n));
                        print(fmt::hex_u64(n));
+                       print(fmt::decimal_u64_padded(n, 4));
+                       print(fmt::hex_u64_padded(n, 2));
                    }},
                    num::ParseU64::OutOfRange {{}} => {{}},
                    num::ParseU64::InvalidFormat {{}} => {{ print("invalid"); }},
                }}
-           }}"#,
+           }}
+           print(fmt::hex_u64_padded(0, 21));"#,
         text.len(),
         text
     );
@@ -338,12 +344,16 @@ pub(super) fn cases() -> Vec<(ir::Program, Vec<&'static str>, String)> {
     for s in text {
         let value = s.parse::<i128>().unwrap();
         if let Ok(n) = i64::try_from(value) {
-            output.push_str(&format!("{n}\n"));
+            let width = 20 + usize::from(n < 0);
+            output.push_str(&format!("{n}\nSome{{value: \"{n:0width$}\"}}\n"));
         }
         if let Ok(n) = u64::try_from(value) {
-            output.push_str(&format!("{n}\n{n:x}\n"));
+            output.push_str(&format!(
+                "{n}\n{n:x}\nSome{{value: \"{n:04}\"}}\nSome{{value: \"{n:02x}\"}}\n"
+            ));
         }
     }
+    output.push_str("None{}\n");
     cases.push((hir(&formatted), vec![], output));
     let seed = hir(include_str!("../../examples/arguments/seed.ceru"));
     for (args, out) in [
