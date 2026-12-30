@@ -322,3 +322,33 @@ fn compare_symbols(a: Symbol, b: Symbol) -> bool {
 残りの列は Windows x64 で `cerune emit-c cerune/object_pair.ceru --target x86_64-pc-windows-msvc` の出力を `pair.c` に保存し、カウンターを加えて測りました。並べ替え中に `cerune_string_byte_at` を呼んだ回数と、`cerune_array_live_bytes` に加算した回数・バイト数を記録します。割り当て時の `origin` が `next` または `order` を指す場合が全体のコピーです。`clang -std=c11 -O0 pair.c -o pair.exe -lshell32 -ladvapi32` でビルドし、空の `out` ディレクトリを作って `./pair.exe --cerune-runtime-v1 --file-root out --` を実行します。
 
 元の版は併合の各段階で `order = next` により配列全体をコピーします。標準関数は左側の列だけを一時保存し、全体のコピーは結果を返す 4 回です。プログラム全体で同時に使った配列の最大容量は両版とも 21,776 B でした。
+
+## 通知を受信順に処理する
+
+[計測例](fifo_notifications.ceru)では、1、74、147、… と届く 256 件の通知番号を 32 枠と 128 枠の配列にそれぞれ入れます。満杯なら最も古い 1 件を処理し、同じ番号の追加をやり直します。最後の番号を入れた後は、空になるまで取り出します。
+
+`shift` は 1 件取り出すたびに後ろの番号を左に詰めます。`std:collections::fifo` では、`plan_push` が書き込む枠を、`plan_pop` が読み出す枠を示します。どちらも配列の読み書きを終えてから `next` でカーソルを更新します。
+
+リポジトリの先頭で開発版を実行します。`check` は両方式で全番号の順序と再試行の回数を照合し、`[処理件数, 満杯で再試行した回数]` として、32 枠で `[256, 224]`、128 枠で `[256, 128]` を表示します。
+
+```sh
+cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --case fifo-notifications
+cerune run-vm experiments/timing/fifo_notifications.ceru
+```
+
+引数を省くと両方式を 3 回ずつ試し、先に測る方式を交互に替えて 10 組測ります。表示は `[左に詰める時間, fifo で枠を再利用する時間]` の順で、単位は 256 件あたりのナノ秒です。各回の時間には配列の用意と処理順の記録を含みます。入力の作成と結果の照合は計測の外です。
+
+Windows x64 上で、開発版のデバッグビルドで動かした VM と、次のコマンドで作成した Native の実行時間を測りました。出力先は新しいディレクトリを指定します。
+
+```powershell
+$clang = (Get-Command clang.exe).Source
+cerune build native experiments/timing/fifo_notifications.ceru --target x86_64-pc-windows-msvc --linker $clang -o target/fifo-notifications
+.\target\fifo-notifications\program.exe
+```
+
+| 枠数 | 左詰めで移した件数 | VM 左詰め (ms) | VM FIFO (ms) | Native 左詰め (µs) | Native FIFO (µs) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 7,440 | 163.12 | 97.57 | 239.25 | 296.20 |
+| 128 | 24,384 | 495.66 | 93.50 | 626.50 | 270.65 |
+
+時間は 10 回の中央値です。32 枠の Native では左詰めが速く、128 枠では FIFO が速くなりました。VM ではどちらも FIFO が速い結果です。移した件数は取り出すたびに後ろに残る件数を足した値です。FIFO では残りの番号を元の位置に置いたまま、次に読む位置を進めます。

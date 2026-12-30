@@ -61,3 +61,7 @@ entry = "integer_format.ceru"
 [targets.symbol-order]
 kind = "application"
 entry = "symbol_order.ceru"
+
+[targets.fifo-notifications]
+kind = "application"
+entry = "fifo_notifications.ceru"
