@@ -51,7 +51,7 @@
 - [本体のロードマップ](design/language-roadmap.ja.md)・[v1.0.0 に向けた優先順位と対応表](design/v1-readiness.ja.md)・[Issue 一覧](design/issue-triage.ja.md)
 - [標準モジュールと外部関数](design/runtime-roadmap.ja.md)・[コンパイラと検証](design/compiler-roadmap.ja.md)
 - [2026-10-11時点の実行経路と調査記録](design/development-status.ja.md)
-- [命名と移行](design/naming.ja.md)
+- [言語名・拡張子・形式名](design/naming.ja.md)
 - [本体と周辺プロジェクトの役割](design/ecosystem.ja.md)
 - [利用例から進める引数と数値の読取り](design/dogfooding-inputs.ja.md)
 

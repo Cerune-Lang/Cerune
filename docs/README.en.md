@@ -51,7 +51,7 @@ Select a version to read its release notes.
 - [Roadmap](design/language-roadmap.en.md) · [Priorities and coverage for v1.0.0](design/v1-readiness.en.md) · [Issue inventory](design/issue-triage.en.md)
 - [Standard modules and external calls](design/runtime-roadmap.en.md) · [Compiler and verification](design/compiler-roadmap.en.md)
 - [Execution routes and findings as of 2026-10-11](design/development-status.en.md)
-- [Naming and migration](design/naming.en.md)
+- [Language, file and format names](design/naming.en.md)
 - [Responsibilities across projects](design/ecosystem.en.md)
 - [Arguments and integer parsing from real uses](design/dogfooding-inputs.en.md)
 
