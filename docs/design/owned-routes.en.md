@@ -9,7 +9,7 @@ IR, VM, and Native are the three routes for which Cerune defines completed artif
 Neither operation selects an execution strategy or enables implicit optimization.
 
 Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`observe` for observation bundles](observation-bundle.en.md).
-[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Cerune v0.12.0 can save and reload small programs using numbers, booleans, strings, arrays of up to eight dimensions, records and enums as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
+[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Cerune v0.12.0 can save and reload small programs using numbers, booleans, strings, arrays of up to eight dimensions, records and enums as IR or VM instructions. Development builds also support [Packaging and inspecting a release](#distribute-a-saved-program-development). [Lean and K exports](lean-k-verification.en.md) are experimental.
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
@@ -26,7 +26,7 @@ The [follow-up list for #81](https://github.com/Cerune-Lang/Cerune/issues/81#iss
 | Backend registration | Proposal [#732](https://github.com/Cerune-Lang/Cerune/issues/732) would list registered targets, available operations and required tools. |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
-| IR/VM `build`, `inspect-image` (development), `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Development builds also support [tuples](#save-and-run-a-tuple), [calls through function values](#pass-and-call-a-function-value) and [recovery from division by zero with `attempt`](#recover-from-division-by-zero-and-continue). [#729](https://github.com/Cerune-Lang/Cerune/issues/729) covers source inclusion and compatible versions for distribution. |
+| IR/VM `build`, `inspect-image` (development), `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Development builds also support [tuples](#save-and-run-a-tuple), [calls through function values](#pass-and-call-a-function-value) and [recovery from division by zero with `attempt`](#recover-from-division-by-zero-and-continue). [Packaging and inspecting a release](#distribute-a-saved-program-development) |
 
 Ownership of a route depends on Cerune managing conditions, artifacts, compatibility, failures, and execution, not on the absence of external tools. **Owned, implemented, available in this environment, buildable for the target, and executable here are separate states.** Route and artifact kind are also distinct.
 
@@ -43,12 +43,12 @@ flowchart LR
         IR --> R["IR Executor<br/>run / run-ir"]
         IR --> IB["build ir → IR Image"]
         IB --> IL["verify / load → IR Executor"]
-        IB -.-> IP["release ir → distribution"]
+        IB --> IP["release ir → distribution"]
         IR --> BC["Bytecode"]
         BC --> VM["VM<br/>run-vm"]
         BC --> VB["build vm → Bytecode Image"]
         VB --> VL["verify / load → VM"]
-        VB -.-> VP["release vm → distribution"]
+        VB --> VP["release vm → distribution"]
         IR --> MIR["Non-SSA MIR"]
         MIR --> RMIR["MIR Executor<br/>run-mir"]
         MIR --> X["x86-64 LIR<br/>selection, layout, calling convention"]
@@ -83,7 +83,7 @@ Assembly display and Object generation share the typed NativeProgram; neither As
 | `build ir` / `build vm` | Save format and semantics versions, entry point, instructions, limits, locations and source in a new JSON file |
 | `build native` | Explicit target/Clang produce an executable with generation/link records. [Contract](native-build.en.md) |
 | `release native` | Save a successful build, direct runtime requirements, SHA-256 and usage guides; require system libraries from the target environment |
-| Planned IR/VM `release` | Package each Image with runtime and compatibility conditions |
+| `release ir` and `release vm` (development) | Package the image, inventory and checksums for verification with `inspect-release` |
 
 Use the `.ceir` and `.cebc` text from `emit-ir` and `emit-bytecode` to inspect the instructions. Pass the JSON file above to `run-image`.
 
@@ -1393,6 +1393,55 @@ Format 5 records the condition and both arms of an `if`. The reader checks that 
 For example, one arm prints `1` and returns `n + 1`, and the other prints `2` and returns `1 + n`. With the largest `i64` as `n`, both the original and reloaded IR print the selected number and stop at the addition in that arm. [Branch tests](../../src/ir/image/tests/branches.rs)
 
 Use `cargo test --lib ir::image::` for migration, round trips and malformed files. Run `cargo test --test main_entry images::` for CLI results and traces.
+
+## Distribute a saved program (development)
+
+Try [the division example](../../examples/runtime_capture.ceru). The recipient needs a Cerune build that can read the image. Check the names and operations with `inspect-image` first. The image includes full source text. Review the files, including literals and comments, before confirming publication with `--include-sources`.
+
+```sh
+cerune build ir examples/runtime_capture.ceru --include-sources -o capture.ir.json
+cerune inspect-image ir capture.ir.json
+cerune release ir capture.ir.json --include-sources -o capture-kit
+cerune inspect-release ir capture-kit --json
+cerune run-image ir capture-kit/program.ir.json
+```
+
+`release` writes three files to a new directory. The recipient can move just that directory and inspect it. Only the final `run-image` command runs the application. It prints `4`, `division-by-zero` and `continued` on successive lines.
+
+| File | Contents |
+| --- | --- |
+| `program.ir.json` or `program.vm.json` | The original image bytes, including sources and instructions |
+| `release.json` | Format and semantics versions, call depth and allocation limits, source inventory, operations, and the version and executable SHA-256 of the reader used at packaging time |
+| `SHA256SUMS` | SHA-256 of each of the two files above |
+
+`inspect-release` loads the instructions with the current reader and checks its findings against the inventory, file names and digests. Missing, extra or mismatched files and unsupported formats fail inspection. The bundled checksums detect accidental damage in transit. If the publisher supplies `release_sha256` through a trusted channel, add `--release-sha256 <digest>` to verify the inventory itself.
+
+For a [registered application](../../examples/project/Cerune.toml), you can record the project, target and entry, plus the requested names and permissions file digest when present. This example prints `5` with no arguments.
+
+```sh
+cerune project build vm count --manifest examples/project/Cerune.toml --allow-read examples/project --include-sources -o count.vm.json
+cerune release vm count.vm.json --manifest examples/project/Cerune.toml --target count --include-sources -o count-kit
+cerune inspect-release vm count-kit --manifest examples/project/Cerune.toml --target count --json
+cerune run-image vm count-kit/program.vm.json
+```
+
+Select the application whose entry name matches the saved entry. Recipients can pass `--manifest` and `--target` to compare their local declarations with the recorded ones. The recipient grants access and connects resources at run time. Keep credentials on the recipient's machine.
+
+In `--json` output, `release_sha256_checked` and `project_checked` show whether inspection compared a supplied digest or project. When upgrading, compare `release.reader_at_release` with `reader`. Development builds with the same version label can support different instructions. If loading fails, use the reader tested at packaging time or rebuild from source with the local version and compare outcomes.
+
+### Check which readers can run a package
+
+At packaging time Cerune checks the entry file name. If several projects use the same entry name, compare each source digest in `inspect-image` with the local files before choosing the application. If the publisher supplies a signature, verify it with a trusted key to authenticate the publisher.
+
+These checks moved the directory to another location on Windows x86-64. A reader must support both the file format and the file size.
+
+| File after the move | Development reader | v0.12.0 reader using the same bytes |
+| --- | --- | --- |
+| Earlier formats below (IR 6 and VM 1) | Prints `7` and stops with `integer-overflow` | Same output, reason, NodeId and byte range |
+| IR 71 and VM 64 for `runtime_capture.ceru` | `4`, `division-by-zero`, `continued` | Fails to load the unsupported format before execution |
+| Registered `count` application | `5` | Both files exceed the earlier 128 KiB limit and fail to load |
+
+Cerune v0.11.0 predates `run-image`. Use source files to test that reader.
 
 ## Run saved files after updating the compiler
 
