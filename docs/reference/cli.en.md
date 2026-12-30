@@ -8,6 +8,19 @@ This guide describes the CLI in this source tree. Run `cerune --version` to iden
 
 `emit-lir` displays Native LIR with an explicit target and optional `--ssa`. See [LIR observation and validation](../design/lir-observation.en.md). `run-lir` is deferred; independent execution covers HIR, MIR, SSA, and Bytecode.
 
+## Inspect code generators
+
+In the development build, `cerune backends` lists C, LLVM, QBE and WAT formats, extensions, targets and example tools. For example, writing QBE IL only needs a compiler built with the QBE generator.
+
+```sh
+cerune backends --json
+cerune emit-qbe examples/hello.ceru --target x86_64-unknown-linux-gnu -o hello.ssa
+```
+
+In `cerune-backends-v1`, `implemented` reports whether this build includes the generator and `can_emit` reports command availability. Generation checks the actual input and target. The list reads compiled data only. Each `ci_version` is an example from CI. For `link` and `run`, `unchecked` means the local toolchain still needs testing and `not-applicable` marks a step that the format can skip.
+
+See [how to select generators](../design/architecture.en.md#selecting-code-generators) and [how to obtain QBE](../../.github/vendor/qbe/README.en.md).
+
 ## Save observations together
 
 `observe` saves full sources, HIR, MIR, annotated assembly and `manifest.json` in one compilation. Specify the target with `--target` and a new directory with `-o`. Both heap limits are available. The compiler stops before program execution, external tools or linking.

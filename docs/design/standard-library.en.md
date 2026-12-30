@@ -23,7 +23,7 @@ To [run this example](secure-clients.en.md), register the destination at startup
 2. **Select a target.** Generated programs retain unused functions. For example, `std:process` suffices for the result types. Importing `std:process::run` requires a matching runtime or host in the generated program.
 3. **Execute the operation.** The program opens a connection or starts a child when it reaches the call. A recorded event lets you inspect the result.
 
-The [import test](../../src/modules/compatibility.rs) imports each module by itself and executes `print(true);`. With no configured services, HIR, MIR, SSA and the VM each print one line containing `true`. The test also checks emission of C, LLVM, QBE and native objects for Windows x64 MSVC and Linux x86-64 GNU, plus WAT. For imports marked **executors only** below, emission reports the unsupported operation even if the program only imports the module. Individual operation tests cover linking and actual I/O.
+The [import test](../../src/modules/compatibility.rs) imports each module by itself and executes `print(true);`. With no configured services, HIR, MIR, SSA and the VM each print one line containing `true`. With the default features, the test also checks emission of C, LLVM, QBE and native objects for Windows x64 MSVC and Linux x86-64 GNU, plus WAT. In a development build, `cerune backends` shows whether QBE is enabled. For imports marked **executors only** below, emission reports the unsupported operation even if the program only imports the module. Individual operation tests cover linking and actual I/O.
 
 ```sh
 cargo test --locked --lib modules::compatibility
@@ -174,12 +174,27 @@ cerune emit-ir examples/lookup_field.ceru
 | Parse numbers and find rows with the same key | Bundled Cerune functions parse and search. Use `emit-ir` to inspect their comparisons and loops. |
 | Evaluate arguments and borrow a slice | The [language reference](../reference/language.en.md) defines the rules. Compare the output order of functions computing arguments and the location of an invalid slice across routes. |
 | Limit memory for arrays and strings | The caller sets limits at startup. The executor checks them on allocation. This example runs with both limits set to 0 B. |
-| Check results and failures | [Standard output, diagnostics and traces](runtime-diagnostics.en.md) show printed values, the failing expression and recorded operations. |
+| Verify the stock totals | Compare the full scan in `scan` with the totals for the range found by `equal_range`. Warehouses 11 and 12 both have a net change of zero, with zero and two transactions respectively. |
 
-For [HTTPS](secure-clients.en.md), choose `tls` at build time to include client support. At launch, specify the permitted destinations. [#742](https://github.com/Cerune-Lang/Cerune/issues/742) discusses how applications might write to standard error and how users could choose log details at runtime.
+### Changing I/O, checks and builds
+
+Use these examples from the development compiler to find the code that handles each operation.
+
+| Goal | Implementation and check |
+| --- | --- |
+| Display a prompt before waiting for input | The [line input example](../../examples/stdin/lines.ceru) uses the built-in statements `print("line>");` and `flush();` before calling `io::read_line(64)`. The [executor](../../src/runtime/input.rs) checks the 64-byte limit including the line ending. [`std:io`](../../src/standard/io.ceru) returns `Line` for a line and `End` at end of input. |
+| Continue after a failed check | In the [midpoint example](../../examples/modules/checks.ceru), calling `check_midpoint(0.4, 0.2)` makes [`test::check(left <= right)`](../../src/standard/test.ceru) return `Err`. The `?` operator passes the error to the caller, which prints the reason `Condition` and tries the next case. |
+| Measure the effect of compile-time evaluation | The [packet size example](../../examples/packet_sizes.ceru) uses `const fn packet_size` to build the table `[4, 4, 4, 8]` at compile time. The [benchmark](../../experiments/timing/README.en.md#looking-up-a-packet-size-or-computing-it-on-each-call) compares lookup time with the time to call the same function at runtime. |
+| Select transformations and a target | When you run `project build native count` for the [counter](../../examples/project/Cerune.toml), `--profile baseline` goes from MIR to LIR directly. With `--profile inspect`, the build also saves the intermediate SSA and its mappings. Choose the OS and CPU with `--target`. |
+| Grant access to a destination | Build Cerune with `--features tls` for the [HTTPS example](secure-clients.en.md). At launch, the operator supplies the address and transfer limits for `checks` with `--tcp-config`. |
+| Locate a failing expression | Run the [overflow example](runtime-diagnostics.en.md) with `--diagnostic-format runtime-v1`. Standard output contains three lines. Standard error reports `integer-overflow` and the location of `limit + 1`. Record events with `--trace stop.jsonl`, then use `cerune debug-trace stop.jsonl` to compare the [source location in the `stop` event](observability.en.md). |
+
+When reorganizing code as proposed in [#103](https://github.com/Cerune-Lang/Cerune/issues/103), check operation order too. The [standard input tests](../../tests/standard_input.rs) check that HIR, MIR, SSA and the VM flush before the first read and perform zero reads if the flush fails.
+
+**Proposals.** [#742](https://github.com/Cerune-Lang/Cerune/issues/742) discusses how applications could write to standard error, how runtime profiles could select log fields and destinations, when a failed assertion should stop execution and how attributes or conditional compilation could select code to include.
 
 ## Deciding what to publish
 
-- The language specifies types, evaluation order, ownership and stop locations. Try reusable operations in ordinary Cerune first. For example, [searches in Git and ELF data](runtime-roadmap.en.md) led to `bytes::find`. Applications and external packages manage service-specific authentication and CI decisions.
+- The language specifies types, evaluation order, ownership and stop locations. Try reusable operations in ordinary Cerune first. Put functions that ship with the compiler in [bundled standard modules](../../src/modules.rs), as with `bytes::find` from [searches in Git and ELF data](runtime-roadmap.en.md). Keep service-specific authentication and CI decisions in the application. To let users choose a library version independently, distribute it with [`project pack`](project-core.en.md#share-a-library-as-one-file).
 - Use `snake_case` for functions and `UpperCamelCase` for types. Place inputs before limits and tolerances. Specify units, ranges, borrow duration, copies and values available after failure. Test empty inputs and values on either side of a limit. For an external operation, document grants, partial success, cleanup after cancellation and which fields appear in traces.
 - When changing a [previously published declaration](standard-modules.en.md#check-calls-and-types-from-previous-releases), record how old programs behave, the replacement call and how long the old name will work. Check the ABI version for changes to the arguments and results exchanged by generated code and its runtime. Load old files to test [saved programs](owned-routes.en.md). The scope and duration of v1.0.0 support are under [review for #498](https://github.com/Cerune-Lang/Cerune/issues/498).

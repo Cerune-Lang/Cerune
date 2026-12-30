@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [#755](https://github.com/Cerune-Lang/Cerune/issues/755) [#700](https://github.com/Cerune-Lang/Cerune/issues/700) | 試験の軽量化と再現 | [配列のコピー](verification.ja.md)のように期待値を手で求め、[旧版の入力](../../tests/modules/upgrade_v012.rs)を残す。大きな生成物は圧縮やハッシュ照合を試し、命令・出自の変更を検出できるか比べる。生成した入力で失敗したら、入力、乱数の種、上限、再現コマンドを記録する。 |
 | [#742](https://github.com/Cerune-Lang/Cerune/issues/742) | 標準 API と実行・開発ツール | [在庫を集計する例](standard-library.ja.md#処理をどこに書くか)では、言語が評価順を決め、標準ライブラリが整数を読み、実行器が容量を検査する。出力先やログを追加するときは、アプリが書く内容、実行時の許可、開発ツールが表示する診断を確かめる。 |
-| [#732](https://github.com/Cerune-Lang/Cerune/issues/732) | 追加の生成先を登録する案 | まず C・LLVM・QBE・WAT で、生成できる形式とリンク・実行に必要なツールを一覧にする。外部ツールを起動するのは利用者が動作確認を選んだときに限る。 |
+| [#732](https://github.com/Cerune-Lang/Cerune/issues/732) | 生成先の確認 | [一覧と選択ビルド](architecture.ja.md#コード生成先の選択)で C・LLVM・QBE・WAT を確認できる。外部ツールでの起動は #731 で追う。 |
 | [#694](https://github.com/Cerune-Lang/Cerune/issues/694) [#699](https://github.com/Cerune-Lang/Cerune/issues/699) | 複数の書き方と読みやすさ | [待ち行列が満杯のとき](../../examples/packet_fifo.ceru)に、7 番を届けてから 9 番の追加をやり直す理由を説明する。[通知の例](../../experiments/timing/README.md#通知を受信順に処理する)で、先頭を取り出すたびに残りを詰める方法と、空いた枠を再利用する方法の処理順、移す件数、所要時間を比べる。 |
 | [#498](https://github.com/Cerune-Lang/Cerune/issues/498) | 公開判断 | [周辺プロジェクトの9項目](ecosystem.ja.md)が v0.12.0 の Windows・Linux キットで通った。次の候補で[移行と配布の試験](v1-readiness.ja.md#リリース判定に残す記録)を行い、必要な修正、提案の採否、研究の影響、未確認の件数を記録する。v1.0.0 の正式タグと公開にはプロジェクト責任者の明示的な承認が必要。 |
 | [#610](https://github.com/Cerune-Lang/Cerune/issues/610) | 完了。出自付き Native 生成 | [100万1シンボルの検証](compiler-roadmap.ja.md)で Windows と Linux 両方の Object を生成し、リンク後に港の例を実行した。[本体への導入](https://github.com/Cerune-Lang/Cerune/pull/614)と[出自の照合](https://github.com/Cerune-Lang/Cerune/issues/610#issuecomment-7882987505)を参照。 |

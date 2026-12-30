@@ -189,7 +189,7 @@ pub fn compile_to_qbe(source: &str) -> Result<String, Diagnostic> {
     codegen::emit_qbe(&program)
 }
 
-/// QBEの実行環境を明示します。文字列ではLinux x86-64の指定が必要です。
+/// QBE の生成先として Linux または Windows の x86-64 を指定できます。
 pub fn compile_to_qbe_with_target(
     source: &str,
     target: Option<codegen::qbe::Target>,
@@ -408,11 +408,18 @@ pub fn run_bytecode_with_io<R: std::io::Read, W: std::io::Write>(
 
 #[cfg(test)]
 mod tests {
-    fn compile_to_qbe(source: &str) -> Result<String, crate::diagnostic::Diagnostic> {
-        super::compile_to_qbe_with_target(
-            source,
-            Some(crate::codegen::qbe::Target::X86_64UnknownLinuxGnu),
-        )
+    fn check_qbe(source: &str, fragments: &[&str]) {
+        use crate::codegen::qbe;
+        let result =
+            super::compile_to_qbe_with_target(source, Some(qbe::Target::X86_64UnknownLinuxGnu));
+        if qbe::ENABLED {
+            let il = result.unwrap();
+            for fragment in fragments {
+                assert!(il.contains(fragment), "missing {fragment}");
+            }
+        } else {
+            assert_eq!(result.unwrap_err().message(), qbe::DISABLED_MESSAGE);
+        }
     }
 
     use super::{
@@ -565,9 +572,7 @@ mod tests {
         assert!(wat.contains("i64.lt_s"));
         assert!(wat.contains("unreachable"));
 
-        let qbe = compile_to_qbe(source).unwrap();
-        assert!(qbe.contains("array_index_out_of_bounds"));
-        assert!(qbe.contains("call $abort()"));
+        check_qbe(source, &["array_index_out_of_bounds", "call $abort()"]);
 
         let asm = compile_to_x86_64_win_asm(source).unwrap();
         assert!(asm.contains("array_oob"));
@@ -604,7 +609,7 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(compile_to_qbe(source).is_ok());
+        check_qbe(source, &[]);
         assert!(compile_to_wat(source).is_ok());
         assert!(compile_to_x86_64_win_asm(source).is_ok());
     }
@@ -683,7 +688,7 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(compile_to_qbe(source).is_ok());
+        check_qbe(source, &[]);
         assert!(compile_to_wat(source).is_ok());
         assert!(compile_to_x86_64_win_asm(source).is_ok());
     }
@@ -719,7 +724,7 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(compile_to_qbe(source).is_ok());
+        check_qbe(source, &[]);
         assert!(compile_to_wat(source).is_ok());
         assert!(compile_to_x86_64_win_asm(source).is_ok());
     }
@@ -746,7 +751,7 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(compile_to_qbe(source).is_ok());
+        check_qbe(source, &[]);
         assert!(compile_to_wat(source).is_ok());
         assert!(compile_to_x86_64_win_asm(source).is_ok());
     }
@@ -775,7 +780,7 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(compile_to_qbe(source).is_ok());
+        check_qbe(source, &[]);
         assert!(compile_to_wat(source).is_ok());
         assert!(compile_to_x86_64_win_asm(source).is_ok());
     }
@@ -874,7 +879,7 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(compile_to_qbe(source).is_ok());
+        check_qbe(source, &[]);
         assert!(compile_to_wat(source).is_ok());
         assert!(compile_to_x86_64_win_asm(source).is_ok());
     }
@@ -898,7 +903,7 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(compile_to_qbe(source).is_ok());
+        check_qbe(source, &[]);
         assert!(compile_to_wat(source).is_ok());
         assert!(compile_to_x86_64_win_asm(source).is_ok());
     }
@@ -947,7 +952,7 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(compile_to_qbe(source).is_ok());
+        check_qbe(source, &[]);
         assert!(compile_to_wat(source).is_ok());
         assert!(compile_to_x86_64_win_asm(source).is_ok());
     }
@@ -983,7 +988,7 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(compile_to_qbe(source).is_ok());
+        check_qbe(source, &[]);
         assert!(compile_to_wat(source).is_ok());
         assert!(compile_to_x86_64_win_asm(source).is_ok());
     }

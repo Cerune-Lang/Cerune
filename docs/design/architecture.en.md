@@ -235,6 +235,18 @@ Examples of legitimate backend lowering include:
 
 Use `--ssa --pass ssa-const-fold-v1` to select constant folding. Inspect the original instructions and their replacements with `observe`.
 
+## Selecting code generators
+
+[One list](../../src/backend_cli.rs) supplies `cerune backends`, the individual `emit-*` commands and `observe --emit`. Cerune IR carries resolved names, types, evaluation order, stop conditions and expression origins. Each generator selects an ABI, format and runtime helpers. For example, when printing the same string, QBE IL for Windows sets stdout to binary mode.
+
+| Approach | When to use it |
+| --- | --- |
+| Built-in list | Check availability before opening the source. Test the command and observation bundle whenever a name is added. |
+| Cargo features | The default build includes every generator. Use `cargo build --locked --no-default-features` to omit QBE generation and `--features backend-qbe` to restore it. |
+| Dedicated crate, under consideration | If a generator needs independent distribution or dependencies, check IR and diagnostic compatibility first. Today the modules share types directly. |
+
+A build without QBE retains Rust entry points and target names. A request for QBE explains how to enable it, even in a mixed bundle, before creating output. [Inventory tests](../../tests/observation_bundle/backends.rs) check that listing generators starts no tools. [Output tests](../../tests/observation_cli.rs) use the same expectations for the shared outputs in both builds. Releases and full route comparisons use the default build.
+
 ## Tool responsibilities
 
 ### Cerune
