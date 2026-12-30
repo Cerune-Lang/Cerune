@@ -219,9 +219,7 @@ pub(super) fn program(
     let helpers = CheckedHelpers {
         rows,
         dispatch_origins,
-        stop: (image.vm_format_version == super::super::VM_STOP_CAPTURE)
-            .then(|| image.stop_type())
-            .transpose()?,
+        stop: image.stop_type()?,
     };
     let mut nodes = HashSet::new();
     for (id, f) in image.functions.iter().enumerate() {
@@ -979,6 +977,22 @@ fn body(
                 {
                     return Err("expected an initialized fixed array slot");
                 }
+                state.push(ValueType::Dynamic {
+                    dynamic: array.element,
+                });
+            }
+            Op::BorrowFixedField {
+                slot,
+                ref name,
+                array,
+                ref path,
+            } => {
+                let owner = b
+                    .slots
+                    .get(slot)
+                    .filter(|s| state.initialized.contains(slot) && s.name == *name)
+                    .ok_or("invalid VM fixed array field owner")?;
+                path.check(&image.records, owner.ty, array)?;
                 state.push(ValueType::Dynamic {
                     dynamic: array.element,
                 });

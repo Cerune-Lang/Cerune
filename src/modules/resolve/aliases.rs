@@ -14,7 +14,7 @@ struct Entry<'a> {
     declaration: &'a TypeAlias,
     target: OnceCell<TypeRef>,
     active: Cell<bool>,
-    uses: RefCell<Vec<Span>>,
+    uses: RefCell<Vec<(Span, usize)>>,
 }
 
 #[derive(Default)]
@@ -116,6 +116,7 @@ impl<'a> Aliases<'a> {
         &self,
         resolver: &Resolver<'_>,
         id: usize,
+        path: &str,
         at: Span,
         arguments: &[TypeRef],
         depth: usize,
@@ -133,7 +134,10 @@ impl<'a> Aliases<'a> {
             ));
         }
         let target = self.resolve(resolver, id, at)?;
-        entry.uses.borrow_mut().push(at);
+        // The resolved path ends at the type, even in Alias::Alias where the
+        // second identifier denotes an enum variant.
+        let qualifiers = path.matches("::").count();
+        entry.uses.borrow_mut().push((at, qualifiers));
         let bindings = d
             .generic_parameters
             .iter()
@@ -280,11 +284,13 @@ impl<'a> Aliases<'a> {
             .into_iter()
             .map(|entry| {
                 let mut uses = entry.uses.into_inner();
-                uses.sort_by_key(|s| (s.source_id().index(), s.start(), s.end()));
+                uses.sort_by_key(|(s, _)| (s.source_id().index(), s.start(), s.end()));
+                let (uses, qualifiers) = uses.into_iter().unzip();
                 TypeAliasDeclaration {
                     definition: entry.declaration.clone(),
                     public: names[entry.module].types[&entry.declaration.name].public,
                     uses,
+                    qualifiers,
                 }
             })
             .collect()

@@ -1078,15 +1078,22 @@ impl Lowerer<'_> {
                     _ => unreachable!("a float literal has a float type"),
                 },
             },
-            cerune_ir::ExprKind::BorrowFixed { id, length, .. } => {
+            cerune_ir::ExprKind::BorrowFixed {
+                id, length, path, ..
+            } => {
                 let cerune_ir::Type::DynamicArray { element } = &expr.ty else {
                     unreachable!()
                 };
                 let stride = type_size(self.program, element) as i64;
+                let distance = path
+                    .iter()
+                    .map(|field| field_offset(self.program, field.type_id.0, field.field_id.0))
+                    .sum();
+                let data = self.address(Operand::Slot(self.slot(*id)), distance);
                 let header = Operand::Slot(self.allocate_aggregate(56));
                 let length = *length as i64;
                 for (offset, value) in [
-                    (0, Operand::Slot(self.slot(*id))),
+                    (0, data),
                     (8, Operand::Integer(length)),
                     (16, Operand::Integer(1)),
                     (24, Operand::Integer(0)),

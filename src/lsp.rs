@@ -1,5 +1,6 @@
 //! A local language server for the editor's current, possibly unsaved, documents.
 mod document;
+mod navigation;
 #[cfg(any(unix, windows))]
 mod project;
 
@@ -121,6 +122,8 @@ impl Server {
                         "positionEncoding":"utf-16",
                         "textDocumentSync":{"openClose":true,"change":1},
                         "documentFormattingProvider":true,
+                        "definitionProvider":true,
+                        "referencesProvider":true,
                         "documentSymbolProvider":true
                     },
                     "serverInfo":{"name":"cerune","version":env!("CARGO_PKG_VERSION")}
@@ -134,7 +137,13 @@ impl Server {
                 self.phase = Phase::Shutdown;
                 Value::Null
             }
-            (_, "textDocument/formatting" | "textDocument/documentSymbol") => {
+            (
+                _,
+                "textDocument/formatting"
+                | "textDocument/documentSymbol"
+                | "textDocument/definition"
+                | "textDocument/references",
+            ) => {
                 let Some(uri) = params["textDocument"]["uri"].as_str() else {
                     return Some(error(id, -32602, "Missing document URI"));
                 };
@@ -150,8 +159,20 @@ impl Server {
                         .filter(|_| doc.path.is_some())
                         .map_or(style, project::Project::format_style);
                     doc.format(style)
-                } else {
+                } else if method == "textDocument/documentSymbol" {
                     doc.symbols(uri, self.struct_symbols)
+                } else {
+                    let aliases = &doc.aliases;
+                    #[cfg(any(unix, windows))]
+                    let aliases = self
+                        .project
+                        .as_ref()
+                        .filter(|_| doc.path.is_some())
+                        .map_or(aliases, |p| &p.aliases);
+                    match aliases.locations(uri, method, params) {
+                        Ok(locations) => locations,
+                        Err((code, message)) => return Some(error(id, code, message)),
+                    }
                 }
             }
             _ => return Some(error(id, -32601, "Method not found")),
@@ -220,7 +241,8 @@ impl Server {
                 "Reopen the document with full text within the source limits.",
             ));
         };
-        let document = Document {
+        let mut document = Document {
+            aliases: navigation::Aliases::default(),
             version,
             text: text.to_owned(),
             #[cfg(any(unix, windows))]
@@ -232,7 +254,7 @@ impl Server {
             project.refresh(&self.open, uri, &mut self.updates);
             return None;
         }
-        let diagnostics = document.diagnostics();
+        let diagnostics = document.diagnostics(uri);
         self.open.insert(uri.to_owned(), document);
         Some(publish(uri, Some(version), diagnostics))
     }

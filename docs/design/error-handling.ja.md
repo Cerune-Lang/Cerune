@@ -65,7 +65,7 @@ decimal(text) ─┬─ Err  → 同じ PortError を持つ Err を port から�
 
 ## binding-else で数字の行だけを合計する
 
-[total.ceru](../../examples/modules/total.ceru) は、入力の書式が違う行や `i64` の範囲を超えた行を飛ばします。どちらも次の行へ進むので、必要な `Value` だけを指定できます。
+公開版 v0.13.0 の [total.ceru](../../examples/modules/total.ceru) は、入力の書式が違う行や `i64` の範囲を超えた行を飛ばします。どちらも次の行へ進むので、必要な `Value` だけを指定できます。
 
 ```ceru
 num::ParseI64::Value { value: n } = num::parse_i64(text) else {
@@ -75,6 +75,17 @@ num::ParseI64::Value { value: n } = num::parse_i64(text) else {
 sum = sum + n;
 ```
 
+v0.14.0 開発版では、同じループの中で `else:` の次の行から、一致しなかったときの処理を字下げして書けます。
+
+```ceru
+num::ParseI64::Value { value: n } = num::parse_i64(text) else:
+    print("skipped");
+    continue;
+sum = sum + n;
+```
+
+`continue;` の後で字下げを戻すと、`else` の本体が終わります。数値を読み取れた行だけが `sum = sum + n;` に進みます。どちらの書き方でも `skipped` が 2 回、その後に `7` が表示されます。
+
 ```text
 1行ごとに parse_i64 を1回呼ぶ
     ├─ Value         → n を取り出す → 合計に加える
@@ -83,7 +94,7 @@ sum = sum + n;
 
 `cerune run examples/modules/total.ceru --trace total.jsonl` を実行します。合計は `12 + (-5) = 7` です。`num::ParseI64::Value` を指す `branch` の `taken` を順に読むと、`true, false, false, true` となります。
 
-- `binding-else` は、パターンが一致したときに名前を束縛し、一致しなければ `else` に進む文です。`let` は通常の束縛と同じく省略できます。末尾には `;` を書きます。
+- `binding-else` は、パターンが一致したときに名前を束縛し、一致しなければ `else` に進む文です。先頭の `let` は省略できます。波括弧で囲む場合は `};` で閉じ、字下げで書く場合は中の文にだけ `;` を付けます。
 - 関数の本体やループなどのブロックで使えます。型名とフィールドは [`match`](sum-types.ja.md) と同じ書き方です。たとえば `o::Option::<i64>::Some { value: n }` と書けます。受け取った値はそのブロックの後続の文で読めます。
 - `else` の全経路で `return`、ループ内では `break` や `continue` も使って、後続の文を実行する前に抜けます。値の種類に応じて異なる処理をしたい場合は `match` を使います。
 - [入れ子の上限](frontend-limits.ja.md)にはパターン直後の `=` からブロックの末尾まで2段を加えます。右辺の計算が途中で停止した場合、[停止理由と位置](../../tests/support/binding_else.rs)はその演算を指します。

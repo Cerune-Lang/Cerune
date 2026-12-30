@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::io::{self, BufRead, Read, Write};
 
 const HEADER: usize = 8192;
-const MESSAGE: usize = 16 * 1024 * 1024;
+pub(super) const MESSAGE: usize = 16 * 1024 * 1024;
 
 pub(super) fn read(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
     let mut header = input.take(HEADER as u64);

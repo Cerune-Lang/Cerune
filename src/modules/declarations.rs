@@ -63,7 +63,20 @@ impl FunctionDeclaration {
 pub struct TypeAliasDeclaration {
     pub definition: ast::TypeAlias,
     pub public: bool,
+    /// Original applications including any module prefix and type arguments.
     pub uses: Vec<Span>,
+    pub(super) qualifiers: Vec<usize>,
+}
+
+impl TypeAliasDeclaration {
+    /// For each direct use, report its whole span and how many module names
+    /// precede the alias. The identifier follows those names and their :: tokens.
+    pub fn use_paths(&self) -> impl Iterator<Item = (Span, usize)> + '_ {
+        self.uses
+            .iter()
+            .copied()
+            .zip(self.qualifiers.iter().copied())
+    }
 }
 
 pub(super) fn alias_manifest(declarations: &[TypeAliasDeclaration]) -> String {

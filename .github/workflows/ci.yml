@@ -77,8 +77,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Installing Weston and Xvfb took 15 min on a slow mirror. Cargo retains its 20 min limit.
           - suite: core
-            timeout: 25
+            timeout: 35
             tests: >-
               --features sqlite --test sqlite --lib --bins --examples --test modules --test tcp_client --test borrowed_slices --test product_updates --test constants --test sums
               --test array_length --test array_iteration --test constant_array_lengths --test generic_functions
@@ -223,11 +224,14 @@ jobs:
           CERUNE_TEST_NODE: node
           CERUNE_TEST_OBJDUMP: objdump
           CERUNE_TEST_OBJCOPY: objcopy
-      - name: Exercise the isolated GUI host
+      - name: Install the Linux GUI test dependencies
         if: ${{ matrix.suite == 'core' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libxkbcommon-dev xkb-data fonts-dejavu-core weston xvfb xauth
+      - name: Exercise the isolated GUI host
+        if: ${{ matrix.suite == 'core' }}
+        run: |
           npm ci --prefix tools/gui --ignore-scripts --no-audit --no-fund
           npm test --prefix tools/gui
           export CERUNE="$PWD/target/debug/cerune"

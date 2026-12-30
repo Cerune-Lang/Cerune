@@ -242,8 +242,11 @@ const VM_FUNCTION_DISPATCH: u16 = 63;
 // Preserve the distinction between source conditions and recovery checks.
 const IR_STOP_CAPTURE: u16 = 71;
 const VM_STOP_CAPTURE: u16 = 64;
-const MAX_IR_FORMAT: u16 = IR_STOP_CAPTURE;
-const MAX_VM_FORMAT: u16 = VM_STOP_CAPTURE;
+// A field borrow addresses the original record and checks each declared field.
+const IR_FIXED_FIELD_SLICES: u16 = 72;
+const VM_FIXED_FIELD_SLICES: u16 = 65;
+const MAX_IR_FORMAT: u16 = IR_FIXED_FIELD_SLICES;
+const MAX_VM_FORMAT: u16 = VM_FIXED_FIELD_SLICES;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -921,6 +924,11 @@ enum Value {
     AddI64(Box<[Node<Value>; 2]>),
     Bool(bool),
     BorrowFixed(Binding),
+    BorrowFixedField {
+        root: Box<Binding>,
+        array: Fixed,
+        path: records::FixedPath,
+    },
     Read(nodes::Read),
 }
 
@@ -1151,15 +1159,28 @@ fn encode_expr(layout: NodeLayout, expr: &Expr) -> Result<Node<Value>, &'static 
             ty: Scalar::from_ir(&value.ty)?,
             value: Box::new(encode_value(value)?),
         },
-        ExprKind::BorrowFixed { id, name, length } => {
+        ExprKind::BorrowFixed {
+            id,
+            name,
+            length,
+            path,
+        } => {
             let Type::DynamicArray { element } = &expr.ty else {
                 return Err("expected a slice of a fixed array");
             };
-            let ty = Type::Array {
-                element: element.clone(),
-                length: *length,
-            };
-            Value::BorrowFixed(Binding::encode(*id, name, &ty)?)
+            if let Some(first) = path.first() {
+                Value::BorrowFixedField {
+                    root: Box::new(Binding::encode(*id, name, &Type::Named(first.type_id))?),
+                    array: Fixed::new(Element::from_ir(element)?, *length)?,
+                    path: records::FixedPath::encode(path),
+                }
+            } else {
+                let ty = Type::Array {
+                    element: element.clone(),
+                    length: *length,
+                };
+                Value::BorrowFixed(Binding::encode(*id, name, &ty)?)
+            }
         }
         ExprKind::ConvertNumeric {
             mode,
@@ -1647,6 +1668,30 @@ impl<'a> Decoder<'a> {
             return Err("binding reference name mismatch");
         }
         Ok((id, *mutable))
+    }
+
+    fn borrow_fixed(
+        &self,
+        root: Binding,
+        array: Fixed,
+        path: Vec<crate::ir::FixedField>,
+    ) -> Result<(Type, ExprKind), &'static str> {
+        let (id, _) = self.resolve(&root)?;
+        if self.default_scope.is_some() {
+            return Err("slice of a local binding in a field default");
+        }
+        Ok((
+            ValueType::Dynamic {
+                dynamic: array.element,
+            }
+            .ir(),
+            ExprKind::BorrowFixed {
+                id,
+                name: root.name,
+                length: array.length,
+                path,
+            },
+        ))
     }
 
     fn process_task<const N: usize>(
@@ -2245,24 +2290,17 @@ impl<'a> Decoder<'a> {
             Value::I64(n) => (I64, ExprKind::Integer(n.into())),
             Value::Bool(b) => (Type::Bool, ExprKind::Boolean(b)),
             Value::BorrowFixed(reference) => {
-                let (id, _) = self.resolve(&reference)?;
                 let ValueType::Array(array) = reference.ty else {
                     return Err("expected a fixed array binding");
                 };
-                if self.default_scope.is_some() {
-                    return Err("slice of a local binding in a field default");
+                self.borrow_fixed(reference, array, Vec::new())?
+            }
+            Value::BorrowFixedField { root, array, path } => {
+                if self.format_version < IR_FIXED_FIELD_SLICES {
+                    return Err("fixed array field borrow requires IR format 72");
                 }
-                (
-                    ValueType::Dynamic {
-                        dynamic: array.element,
-                    }
-                    .ir(),
-                    ExprKind::BorrowFixed {
-                        id,
-                        name: reference.name,
-                        length: array.length,
-                    },
-                )
+                path.check(self.records, root.ty, array)?;
+                self.borrow_fixed(*root, array, path.decode())?
             }
             Value::Read(reference) => {
                 let (binding, reference) = reference.resolve(self)?;
@@ -2374,10 +2412,21 @@ impl<'a> Decoder<'a> {
             Operation::FreeArray(arg) => StatementKind::ArrayFree {
                 value: self.dynamic(arg)?,
             },
-            Operation::While { condition, body } => StatementKind::While {
-                condition: self.typed_value(condition, Scalar::Bool)?,
-                body: self.loop_body(body, result)?,
-            },
+            Operation::While { condition, body } => {
+                // Both comparisons of a signed significand use the conversion span.
+                // attempt::check matches the initializer, loop and conversion together.
+                self.checking_failure = self.protected_return
+                    && matches!(body.as_slice(), [
+                        Node { op: Operation::If { origin: Some(attempt::Origin::Check), .. }, .. },
+                        Node { op: Operation::Assign { target, .. }, .. }
+                    ] if target.name == "$significand");
+                let condition = self.typed_value(condition, Scalar::Bool)?;
+                self.checking_failure = false;
+                StatementKind::While {
+                    condition,
+                    body: self.loop_body(body, result)?,
+                }
+            }
             Operation::For {
                 initializer,
                 condition,
@@ -2465,16 +2514,17 @@ impl<'a> Decoder<'a> {
                 if self.format_version < 5 {
                     return Err("if requires format 5");
                 }
-                let branch = attempt::Origin::decode(origin, self.format_version)?;
+                let branch = attempt::Origin::decode(origin, self.stop.is_some())?;
                 self.checking_failure = branch == crate::ir::BranchOrigin::Check
                     && else_body.is_empty()
-                    && matches!(
-                        then_body.as_slice(),
-                        [Node {
-                            op: Operation::Return(_),
-                            ..
-                        }]
-                    );
+                    && then_body.len() == 1
+                    && match &then_body[0].op {
+                        Operation::Return(_) => true,
+                        Operation::Assign { target, .. } => {
+                            self.protected_return && target.name == "$bias"
+                        }
+                        _ => false,
+                    };
                 let condition = self.typed_value(condition, Scalar::Bool)?;
                 self.checking_failure = false;
                 StatementKind::If {
@@ -3007,7 +3057,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     {
         decoder.tasks = Some(process::TaskTypes::restore(&type_definitions, &sources)?);
     }
-    if image.format_version == IR_STOP_CAPTURE {
+    if image.format_version == IR_STOP_CAPTURE || signatures.iter().any(Signature::captures_stops) {
         decoder.stop = Some(attempt::check_types(&type_definitions, &sources)?);
     }
     decoder.remaining_constant_bytes = remaining_constant_bytes;

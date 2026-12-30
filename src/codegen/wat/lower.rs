@@ -8,6 +8,15 @@ use super::ir::{Function, Instruction, Local, LoopKind, Module, Origin, Type};
 pub fn lower(program: &cerune_ir::Program) -> Module {
     let mut strings = Vec::new();
     let uses_output = super::output::uses_output(program);
+    let mut uses_fixed_field_views = false;
+    cerune_ir::visit_program(
+        program,
+        &mut |expr| {
+            uses_fixed_field_views |= matches!(&expr.kind,
+            cerune_ir::ExprKind::BorrowFixed { path, .. } if !path.is_empty());
+        },
+        &mut |_| {},
+    );
     // 固定128バイトの整形領域はprivate memoryの先頭に予約します。
     let mut static_address = if uses_output { 128 } else { 0 };
     let mut functions = Vec::new();
@@ -15,6 +24,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
         functions.push(lower_function(
             program,
             function,
+            uses_fixed_field_views,
             &mut static_address,
             &mut strings,
         ));
@@ -39,6 +49,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
         strings: &mut strings,
         static_address: &mut static_address,
         program,
+        uses_fixed_field_views,
         locations,
         next_address,
         aggregate_return_address: None,
@@ -76,6 +87,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
         uses_database,
         uses_tcp,
         uses_clock: program.first_clock_span().is_some(),
+        uses_fixed_field_views,
         uses_process,
         host_types: if uses_process || uses_database || uses_tcp {
             program.type_definitions.clone()
@@ -128,6 +140,7 @@ pub fn lower(program: &cerune_ir::Program) -> Module {
 fn lower_function(
     program: &cerune_ir::Program,
     function: &cerune_ir::FunctionDefinition,
+    uses_fixed_field_views: bool,
     static_address: &mut usize,
     strings: &mut Vec<(usize, String)>,
 ) -> Function {
@@ -243,6 +256,7 @@ fn lower_function(
         strings,
         static_address,
         program,
+        uses_fixed_field_views,
         locations,
         next_address: *next_address,
         aggregate_return_address: aggregate_return_pointer.map(Address::Indirect),
@@ -356,6 +370,7 @@ struct LoweringContext<'a> {
     strings: &'a mut Vec<(usize, String)>,
     static_address: &'a mut usize,
     program: &'a cerune_ir::Program,
+    uses_fixed_field_views: bool,
     locations: HashMap<cerune_ir::BindingId, Location>,
     next_address: usize,
     aggregate_return_address: Option<Address>,
@@ -1120,15 +1135,31 @@ impl LoweringContext<'_> {
                 }
                 Value::Scalar(ty)
             }
-            cerune_ir::ExprKind::BorrowFixed { id, length, .. } => {
-                let Location::Array {
-                    address, element, ..
-                } = &self.locations[id]
-                else {
+            cerune_ir::ExprKind::BorrowFixed {
+                id, length, path, ..
+            } => {
+                let cerune_ir::Type::DynamicArray { element } = &expr.ty else {
                     unreachable!()
                 };
-                let header = address - FIXED_VIEW_HEADER;
-                let stride = array_element_size(self.program, element) as i64;
+                let (header, data) = match &self.locations[id] {
+                    Location::Array { address, .. } => (address - FIXED_VIEW_HEADER, *address),
+                    Location::Aggregate { address, .. } => {
+                        // A record stores the preceding fields right up to the array.
+                        let data = path.iter().fold(*address, |base, field| {
+                            base + field_offset(self.program, field.type_id.0, field.field_id.0)
+                        });
+                        (self.allocate(FIXED_VIEW_HEADER), data)
+                    }
+                    Location::Scalar(_) => unreachable!(),
+                };
+                if self.uses_fixed_field_views {
+                    // Reset this word for whole arrays too, since frames can be reused.
+                    let delta = data.wrapping_sub(header + FIXED_VIEW_HEADER) as i32;
+                    instructions.push(Instruction::FrameAddress(header));
+                    instructions.push(Instruction::I32Const(delta));
+                    instructions.push(Instruction::I32Store { offset: 4 });
+                }
+                let stride = type_size(self.program, element) as i64;
                 let length = *length as i64;
                 for (offset, value) in [
                     (8, 1),
@@ -1766,16 +1797,18 @@ fn array_failure(origin: Origin) -> Instruction {
     })
 }
 
-// The WAT array reader finds the payload 64 bytes after its header. Reserve
-// those bytes in the invocation frame immediately before a borrowed fixed array.
+// Whole arrays keep the header immediately before the elements. Record
+// fields get a separate header at the borrow site.
 const FIXED_VIEW_HEADER: usize = 64;
 fn fixed_borrow_sources(body: &[cerune_ir::Statement]) -> HashSet<cerune_ir::BindingId> {
     let mut sources = HashSet::new();
     cerune_ir::visit_body(
         body,
         &mut |expr| {
-            if let cerune_ir::ExprKind::BorrowFixed { id, .. } = expr.kind {
-                sources.insert(id);
+            if let cerune_ir::ExprKind::BorrowFixed { id, path, .. } = &expr.kind
+                && path.is_empty()
+            {
+                sources.insert(*id);
             }
         },
         &mut |_| {},

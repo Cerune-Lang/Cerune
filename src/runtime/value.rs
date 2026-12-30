@@ -70,9 +70,24 @@ impl Value {
         }
     }
 
-    pub(crate) fn borrow_fixed(self) -> Result<Self> {
-        match self {
-            Self::Array { element, values } => Ok(Self::BorrowedFixed { element, values }),
+    pub(crate) fn borrow_fixed(&self, path: &[ir::FixedField]) -> Result<Self> {
+        let mut array = self;
+        for step in path {
+            let Self::Aggregate { type_id, fields } = array else {
+                return Err(Error::invalid("fixed array field requires a record"));
+            };
+            if *type_id != step.type_id {
+                return Err(Error::invalid("wrong record for fixed array field"));
+            }
+            array = fields
+                .get(step.field_id.0)
+                .ok_or_else(|| Error::invalid("unknown fixed array field"))?;
+        }
+        match array {
+            Self::Array { element, values } => Ok(Self::BorrowedFixed {
+                element: element.clone(),
+                values: values.clone(),
+            }),
             _ => Err(Error::invalid("expected a fixed array binding")),
         }
     }
@@ -434,13 +449,39 @@ mod fixed_array_tests {
     }
 
     #[test]
+    fn a_field_view_shares_only_the_selected_array() {
+        let left: Rc<[Value]> = vec![Value::Bool(false)].into();
+        let right: Rc<[Value]> = vec![Value::Bool(true)].into();
+        let pair = Value::Aggregate {
+            type_id: ir::TypeId(0),
+            fields: [&left, &right]
+                .map(|values| Value::Array {
+                    element: ir::Type::Bool,
+                    values: values.clone(),
+                })
+                .into(),
+        };
+        let field = ir::FixedField {
+            type_id: ir::TypeId(0),
+            field_id: ir::FieldId(1),
+            field_name: "right".into(),
+        };
+        let Value::BorrowedFixed { values, .. } = pair.borrow_fixed(&[field]).unwrap() else {
+            panic!()
+        };
+        assert!(Rc::ptr_eq(&values, &right));
+        assert_eq!(Rc::strong_count(&left), 2);
+        assert_eq!(Rc::strong_count(&right), 3);
+    }
+
+    #[test]
     fn a_borrow_shares_fixed_element_storage_and_an_owned_write_detaches() {
         let mut original: Rc<[Value]> = vec![Value::Bool(true)].into();
         let source = Value::Array {
             element: ir::Type::Bool,
             values: original.clone(),
         };
-        let Value::BorrowedFixed { values, .. } = source.borrow_fixed().unwrap() else {
+        let Value::BorrowedFixed { values, .. } = source.borrow_fixed(&[]).unwrap() else {
             panic!()
         };
         assert!(Rc::ptr_eq(&values, &original));

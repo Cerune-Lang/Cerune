@@ -829,12 +829,11 @@ impl Executor<'_, '_> {
                 ),
                 _ => return Err(Fault::invalid("float literal type")),
             }),
-            E::BorrowFixed { id, .. } => frame
+            E::BorrowFixed { id, path, .. } => frame
                 .get(id)
                 .ok_or_else(|| Fault::invalid("unknown fixed array binding"))?
                 .value
-                .clone()
-                .borrow_fixed()?,
+                .borrow_fixed(path)?,
             E::Variable { id, .. } => frame
                 .get(id)
                 .ok_or_else(|| Fault::invalid("read of unknown binding"))?

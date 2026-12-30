@@ -164,6 +164,7 @@ pub enum Instruction {
     BorrowFixed {
         dest: Temp,
         source: SlotId,
+        path: Vec<usize>,
         length: usize,
     },
     ArrayIndexCheck {

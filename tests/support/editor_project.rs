@@ -1,4 +1,4 @@
-use super::{run_pipe, session_for};
+use super::{definition, location, references, run_pipe, session_for};
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 
@@ -283,6 +283,92 @@ fn omitted_preferences_and_virtual_documents_preserve_the_original_spellings() {
         );
         assert_eq!(replies[3]["result"], json!([]));
     }
+}
+
+#[test]
+fn alias_navigation_follows_open_imports_and_clears_stale_locations() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_project(root);
+    fs::write(
+        root.join("Cerune.toml"),
+        format!("{MANIFEST}\n[syntax]\nlet='required'\n"),
+    )
+    .unwrap();
+    let app = uri(root, "src/app.ceru");
+    let math = uri(root, "src/math.ceru");
+    let units = uri(root, "src/units.ceru");
+    let saved = format!("pub type Mass = i64;\n{GOOD}");
+    let other = "pub type Mass = i64;";
+    fs::write(root.join("src/math.ceru"), &saved).unwrap();
+    fs::write(root.join("src/units.ceru"), other).unwrap();
+    let api = r#"pub import "units.ceru" as Mass;"#;
+    fs::write(root.join("src/api.ceru"), api).unwrap();
+    let revised = "/* 青🌙 */ pub type Mass = i64;\r\npub fn one() -> Mass { return 1; }";
+    let caller = concat!(
+        "import \"math.ceru\" as m;\r\n",
+        "import \"api.ceru\" as a;\r\n",
+        "fn main() -> void {\r\n",
+        "    /* 青🌙 */ let weight: m::Mass = m::one();\r\n",
+        "    let copy: a::Mass /* 青🌙 */ :: Mass = weight;\r\n",
+        "    print(copy);\r\n}\r\n",
+    );
+    let replies = session(
+        &mut project(root, "app"),
+        vec![
+            open(&app, APP),
+            open(&math, revised),
+            open(&units, other),
+            definition(&units, 2, 0, 9), // The entry has not imported units yet.
+            edit(&app, 2, caller),
+            definition(&app, 3, 3, 30),
+            definition(&app, 4, 4, 35),
+            references(&math, 5, 0, 19, false),
+            references(&app, 6, 3, 32, true),
+            definition(&app, 7, 3, 28), // The second colon in m::Mass.
+            references(&app, 8, 3, 33, false), // Just past Mass.
+            edit(&app, 3, &caller.replace("let copy", "copy")),
+            definition(&app, 9, 3, 30),
+            references(&math, 10, 0, 19, true),
+            edit(&app, 4, caller),
+            definition(&app, 11, 3, 30),
+            close(&app),
+            references(&math, 12, 0, 19, false),
+            open(&app, caller),
+            close(&math),
+            definition(&app, 13, 3, 30),
+            definition(&app, 14, 4, 38),
+            definition(&app, 15, 4, 17), // The first Mass names the module.
+            references(&units, 16, 0, 9, false),
+        ],
+    );
+    let result = |id: i32| {
+        let reply = replies.iter().find(|r| r["id"] == id).unwrap();
+        reply.get("result").unwrap_or_else(|| panic!("{reply}"))
+    };
+    let mass = |uri, line, start| location(uri, line, start, start + 4);
+    let declaration = mass(&math, 0, 19);
+    let local = mass(&math, 1, 16);
+    let imported = mass(&app, 3, 29);
+    for id in [2, 7, 8, 9, 10, 13, 15] {
+        assert_eq!(result(id), &Value::Null, "request {id}");
+    }
+    assert_eq!(result(3), &declaration);
+    assert_eq!(result(4), &mass(&units, 0, 9));
+    for (id, count) in [(5, 2), (6, 3)] {
+        let uses = result(id).as_array().unwrap();
+        assert_eq!(uses.len(), count, "{uses:?}");
+        assert!(uses.contains(&local) && uses.contains(&imported));
+        assert_eq!(uses.contains(&declaration), id == 6);
+    }
+    assert_eq!(result(11), &declaration);
+    assert_eq!(result(12), &json!([local]));
+    assert_eq!(result(14), &mass(&units, 0, 9));
+    assert_eq!(result(16), &json!([mass(&app, 4, 35)]));
+    assert_eq!(
+        fs::read_to_string(root.join("src/math.ceru")).unwrap(),
+        saved
+    );
 }
 
 #[test]

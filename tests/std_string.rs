@@ -5,6 +5,12 @@ use cerune_lang::{
     bytecode, codegen, ir, ir_executor, mir, mir_executor, modules, ssa_executor, vm,
 };
 
+#[path = "support/route_stop.rs"]
+mod route_stop;
+use route_stop::check_stop;
+
+#[path = "std_string/scalars.rs"]
+mod scalars;
 #[path = "support/utf8_cases.rs"]
 mod utf8_cases;
 
@@ -122,25 +128,13 @@ fn string_edits_preserve_utf8_and_identify_each_allocation_on_failure() {
     ] {
         program.string_heap_limit = strings;
         program.array_heap_limit = arrays;
-        let stop = ir_executor::run(&program).unwrap_err();
-        let failure = stop.runtime_failure().unwrap();
-        assert_eq!(failure.code.name(), "allocation-limit-exceeded");
-        assert_eq!(module.sources.slice(failure.span), Some(site));
-        assert_eq!(stop.output(), "before\n");
-
-        let mir = mir::lower(&program).unwrap();
-        let ssa = mir::ssa::construct(&mir).unwrap();
-        let mir_stop = mir_executor::run(&mir).unwrap_err();
-        let ssa_stop = ssa_executor::run(&ssa).unwrap_err();
-        let vm_stop = cerune_lang::run_bytecode(&bytecode::lower(&program).unwrap()).unwrap_err();
-        for (reason, prior) in [
-            (mir_stop.runtime_failure(), mir_stop.output()),
-            (ssa_stop.runtime_failure(), ssa_stop.output()),
-            (vm_stop.runtime_failure(), vm_stop.vm_error().output()),
-        ] {
-            assert_eq!(reason, Some(failure));
-            assert_eq!(prior, stop.output());
-        }
+        check_stop(
+            &module,
+            &program,
+            "allocation-limit-exceeded",
+            site,
+            "before\n",
+        );
     }
 }
 

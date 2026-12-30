@@ -4,7 +4,7 @@
 
 Cerune v0.13.0 のコマンドを紹介します。`cerune --version` で手元の版を確認できます。
 
-[Native build](../design/native-build.ja.md) と [Native release](../design/native-release.ja.md) が使えます。[保存・実行](../design/owned-routes.ja.md)できる形式は、v0.12.0 では IR 26・VM 21 まで、v0.13.0 では IR 71・VM 64 までです。[Lean 出力](../design/lean-verification.ja.md) は検証中です。
+[Native build](../design/native-build.ja.md) と [Native release](../design/native-release.ja.md) が使えます。[保存・実行](../design/owned-routes.ja.md)できる形式は、v0.12.0 では IR 26・VM 21 まで、v0.13.0 では IR 71・VM 64 までです。v0.14.0 開発版では、固定長配列のフィールドを借りるプログラムを IR 72・VM 65 で保存できます。[Lean 出力](../design/lean-verification.ja.md) は検証中です。
 
 `emit-lir`はNative生成のLIRを表示します。targetを明示し、`--ssa`でSSA経由も選べます。[LIRの観測・検証](../design/lir-observation.ja.md)を参照してください。`run-lir`は保留で、独立実行はHIR・MIR・SSA・Bytecodeです。
 
@@ -261,6 +261,7 @@ v0.13.0 は下の表を上から順に調べ、最初に当てはまる形式を
 
 | プログラムで使うもの | IR | VM |
 | --- | --- | --- |
+| [固定長配列のフィールドを借りる](../design/owned-routes.ja.md#固定長配列のフィールドを借りる)（開発版） | 72 | 65 |
 | [`attempt` で計算結果や配列の要素を受け取る](../design/owned-routes.ja.md#ゼロ除算を受け取って処理を続ける) | 71 | 64 |
 | [名前付き関数](../../examples/symbol_order.ceru)や[無名関数](../../examples/thresholds.ceru)を `invoke` で呼び出す | 70 | 63 |
 | [`const fn` が列挙値を扱う場合（レコードや配列に含む場合も該当）](../design/owned-routes.ja.md#届いたバイト数から残りを求める) | 69 | 62 |
@@ -300,7 +301,7 @@ v0.13.0 では、`std:runtime` の `attempt` で整数の二項演算、単項�
 
 上のコマンドの `symbol_order` をすべて `runtime_capture` に替えて、[除算の例](../../examples/runtime_capture.ceru)を実行してみましょう。どちらの形式でも `4`、`division-by-zero`、`continued` を 1 行ずつ表示します。`cerune inspect-image vm runtime_capture.vm.json` で確認すると、`format_version` は `64` です。
 
-[整数変換の例](../../examples/runtime_conversion.ceru)では `convert<u8>(value)` が `0` と `255` を受け取り、`-1` と `256` で範囲外を返します。`attempt` 内で[配列の要素を読む処理](../../examples/runtime_index.ceru)や[浮動小数点数から整数への変換](../design/owned-routes.ja.md#浮動小数点数から整数へ変換する)も保存できます。[範囲を借りる例](../../examples/runtime_slice.ceru)、[添字への代入](../../examples/runtime_assignment.ceru)、[`f32` への変換を含む例](../../examples/runtime_float.ceru)は `cerune run` でソースから実行してください。
+[整数変換の例](../../examples/runtime_conversion.ceru)では `convert<u8>(value)` が `0` と `255` を受け取り、`-1` と `256` で範囲外を返します。`attempt` 内で[配列の要素を読む処理](../../examples/runtime_index.ceru)や[浮動小数点数から整数への変換](../design/owned-routes.ja.md#浮動小数点数から整数へ変換する)も保存できます。v0.14.0 開発版では、[`f32` への変換を含む例](../design/owned-routes.ja.md#精度を保てる数だけを変換する)を最後まで保存して実行できます。[範囲を借りる例](../../examples/runtime_slice.ceru)と[添字への代入](../../examples/runtime_assignment.ceru)は `cerune run` でソースから実行してください。
 
 `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json` で送信長の例を保存します。`cerune inspect-image vm packet.vm.json` を実行すると、`format_version` の行に `58` と表示されます。
 
@@ -312,7 +313,7 @@ IR 46・VM 40 で保存を試みたとき、関数の総数や番号が上限を
 
 短いソースでも、補助関数が増えると IR 60・VM 53 を使うことがあります。例えば IR 43・VM 37 に収まる操作でも、関数が2,049個になると切り替わります。[関数の数と番号の上限](../design/owned-routes.ja.md#関数や番号が増えた場合)を参照してください。
 
-IR 47〜54・56〜71 と VM 41〜64 の JSON は最大 8 MiB です。上限を超えた経路だけ、IR 60 なら IR 61、VM 53 なら VM 54 で保存を試みます。どちらも[項目名を一度だけ書いて容量を節約します](../design/owned-routes.ja.md#ir-60-または-vm-53-で-8-mib-を超える場合)。それでも上限を超えると、`image too large` と表示してビルドを止めます。再実行にはその形式を読み込める版を使います。
+IR 47〜54・56〜72 と VM 41〜65 の JSON は最大 8 MiB です。上限を超えた経路だけ、IR 60 なら IR 61、VM 53 なら VM 54 で保存を試みます。どちらも[項目名を一度だけ書いて容量を節約します](../design/owned-routes.ja.md#ir-60-または-vm-53-で-8-mib-を超える場合)。それでも上限を超えると、`image too large` と表示してビルドを止めます。再実行にはその形式を読み込める版を使います。
 
 ファイル単体が大きすぎる場合、`source too large` の後に、最初に上限を超えたファイルの番号、名前、実際のバイト数と上限が表示されます。合計が大きすぎる場合は、対象の種類と合計も表示されます。例えば `bundled modules total 65537 bytes (limit 65536)` は、標準モジュールの合計が上限を 1 バイト超えたことを示します。
 
@@ -320,7 +321,7 @@ IR 47〜54・56〜71 と VM 41〜64 の JSON は最大 8 MiB です。上限を�
 
 [子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。
 
-IR 48・51〜54・56〜57・59〜71 と VM 42・45〜50・52〜64 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
+IR 48・51〜54・56〜57・59〜72 と VM 42・45〜50・52〜65 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
 
 ## 標準入力からソースを実行する
 
@@ -356,7 +357,7 @@ cerune run-vm --source-stdin --diagnostic-format runtime-v1 < example.ceru
 | --- | --- |
 | `--let preserve` / `show` / `hide` | 宣言の接頭辞をそのまま残す／付ける／省く |
 | `--infer preserve` / `show` / `hide` | 型推論のキーワードをそのまま残す／付ける／省く。明記した型や変数名の `infer` はそのまま |
-| `--blocks preserve` / `braces` / `indent` | ブロックごとの書き方を保つ／波括弧にそろえる／空でない名前付き関数・条件分岐・ループの本体を `:` と字下げで書く。クロージャの本体には波括弧を使う |
+| `--blocks preserve` / `braces` / `indent` | ブロックごとの書き方を保つ／波括弧にそろえる／`:` と字下げで書く。名前付き関数、`if` 文の各分岐、ループ、`binding-else` の `else` 節のうち、文を含む本体が対象。クロージャの本体には波括弧を使う |
 | `--conditions preserve` / `parenthesized` / `bare` | `if`、`else if`、`while` の条件全体を囲む丸括弧を元のままにする／付ける／省けるものを外す。文と式の両方の `if` に適用する |
 | `--check` | 整形済みなら終了0、差分があれば終了1。差分は空白と改行も含む |
 | `--write` / `-o <file>` | 入力を置換／指定先へ保存。出力方法は `--check` を含めて一つ選ぶ |
@@ -381,13 +382,16 @@ cerune fmt examples/formatting/blocks.ceru --blocks braces --conditions parenthe
 | `"required"` | `let` の不足は束縛の先頭、`infer` の不足は `:` を示す | 必要な語を補う |
 | `"forbidden"` | 省く語の位置を示す | その語を取り除く |
 
+以前の開発版で `blocks = "indent"` を指定していたプロジェクトでは、更新後に `binding-else` の `else {` も診断の対象になります。`Cerune.toml` がある場所で、診断されたファイルに合わせて `src/main.ceru` を置き換えてください。[字下げへの変換例](../design/formatting.ja.md#波括弧と字下げを変換する)では `else:` の後に続く文を確認できます。
+
 ```sh
 cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read .
 cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --write
 cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --check
+cerune project check --manifest Cerune.toml --allow-read .
 ```
 
-上から順に表示、保存、再検査です。対象はマニフェストのあるディレクトリから `/` 区切りで指定する、自分のソースディレクトリ内の1ファイルです。依存パッケージを整えるには、そのパッケージのマニフェストを指定します。保存時は通常ファイルを選び、元の内容とファイルの識別情報を再確認してから、同じディレクトリに準備したファイルで置き換えます。
+上から順に整形案を表示し、保存し、整形結果を確認してから、プロジェクトを検査します。`project fmt` の対象はマニフェストのあるディレクトリから `/` 区切りで指定する、自分のソースディレクトリ内の1ファイルです。依存パッケージを整えるには、そのパッケージのマニフェストを指定します。保存時は通常ファイルを選び、元の内容とファイルの識別情報を再確認してから、同じディレクトリに準備したファイルで置き換えます。
 
 [実行例](../../examples/formatting/README.md)と[設計](../design/formatting.ja.md)に意味と出自の検証を記載しています。
 
@@ -446,10 +450,15 @@ cerune emit-sources examples/modules/main.ceru -o sources.json
 | --- | --- |
 | 開く・編集する | 構文や型の最初の誤り。修正するとその版の診断一覧が空になります。 |
 | 文書内のシンボルを表示する | 編集中の文書に書いた関数の名前と位置。開発版ではレコード、列挙型、型の別名も宣言した順に並びます。 |
+| 型の別名の定義へ移動・参照を検索（開発版） | カーソルがある型名の宣言や、その別名を直接使う箇所を表示します。 |
 | 文書を整形する | `cerune lsp` は宣言、ブロック、条件の表記を保ちます。`project lsp` はプロジェクトのソースディレクトリ内で [`[syntax]` の 4 項目](../design/formatting.ja.md#プロジェクトでの表記の検査)に沿った編集案を返します。編集案の適用と保存はエディタで行います。 |
 | 閉じる | 保存していた本文を解放し、診断を消します。 |
 
 たとえば `print("青🌙");print(missing);` の診断は `missing` に付きます。先頭を 0 として UTF-16 で 19 から 26 の手前までです。古い版が遅れて届いた場合は新しい版を維持します。
+
+[荷物の例](../../examples/parcel_types.ceru)で `count_heavy` の引数 `Batch<Mass>` を見てみましょう。`Batch` で「定義へ移動」を選ぶと `type Batch<T> = [T];`、`Mass` なら `type Mass = i64;` の名前に移動します。`Batch` の「参照を検索」では、引数と `selected` の宣言に付けた `Batch` が見つかります。定義も一覧に含めると合計 3 件になります。
+
+`project lsp` では、登録した入口から読み込むファイルのうち、エディタで開いたソースを移動先に使います。たとえば `units::Mass` を調べるときは、呼出し側と宣言元を開いてください。サーバーは検査に成功した本文から位置を求めます。編集中にエラーが出ると参照一覧を消し、直すと新しい位置を返します。
 
 単一の文書には `cerune lsp` を使います。エディタから届いた本文と同梱の標準モジュールを検査します。複数ファイルにまたがる呼出しを調べるには、起動時に登録名とソースを読む範囲を指定します。[カウンタの例](../../examples/project/Cerune.toml)のディレクトリで、次のコマンドをエディタに設定してください。
 

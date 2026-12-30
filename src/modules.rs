@@ -462,6 +462,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
         include_str!("standard/string_order.ceru"),
     ),
     (
+        "std:string::scalars",
+        include_str!("standard/string_scalars.ceru"),
+    ),
+    (
         "std:string::split",
         include_str!("standard/string_split.ceru"),
     ),

@@ -5,13 +5,28 @@ use super::ir::{Instruction, Origin};
 use crate::runtime::FailureCode;
 use std::fmt::Write;
 
-pub(super) fn support(limit: u64, start: usize, owns_cursor: bool) -> String {
+pub(super) fn support(
+    limit: u64,
+    start: usize,
+    owns_cursor: bool,
+    fixed_field_views: bool,
+) -> String {
     let cursor = if owns_cursor {
         format!("  (global $cerune_heap_end (mut i64) (i64.const {start}))\n")
     } else {
         String::new()
     };
-    cursor + &SOURCE.replace("@LIMIT@", &limit.to_string())
+    // Live heap arrays have a zero free flag at +4. Only a fixed field view
+    // needs to adjust the data address away from the end of its header.
+    let data = if fixed_field_views {
+        "(i32.add (i32.add (local.get $p) (i32.const 64)) (i32.load offset=4 (local.get $p)))"
+    } else {
+        "(i32.add (local.get $p) (i32.const 64))"
+    };
+    cursor
+        + &SOURCE
+            .replace("@LIMIT@", &limit.to_string())
+            .replace("@DATA@", data)
 }
 
 pub(super) fn checked(
@@ -177,7 +192,7 @@ const SOURCE: &str = r#"
     (if (result i64) (i32.eqz (local.get $p))
       (then (i64.const 0)) (else (i64.load offset=56 (local.get $p)))))
   (func $cerune_array_element_address (param $p i32) (param $index i64) (result i32)
-    (i32.add (i32.add (local.get $p) (i32.const 64))
+    (i32.add @DATA@
       (i32.wrap_i64 (i64.mul (local.get $index) (i64.load offset=40 (local.get $p))))))
   (func $cerune_array_open_slot (param $p i32)
     (if (i64.ge_u (call $cerune_array_length (local.get $p)) (call $cerune_array_capacity (local.get $p))) (then unreachable))

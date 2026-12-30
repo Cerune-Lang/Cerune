@@ -129,6 +129,7 @@ pub enum InstructionOrigin {
 pub enum InstructionKind {
     BorrowFixed {
         slot: usize,
+        path: Vec<ir::FixedField>,
         element: Type,
         length: usize,
     },
@@ -1201,13 +1202,16 @@ impl Compiler {
                 }
             },
 
-            ExprKind::BorrowFixed { id, length, .. } => {
+            ExprKind::BorrowFixed {
+                id, path, length, ..
+            } => {
                 let ir::Type::DynamicArray { element } = &expr.ty else {
                     unreachable!()
                 };
                 self.emit_source(
                     InstructionKind::BorrowFixed {
                         slot: self.slot_map[id],
+                        path: path.clone(),
                         element: (**element).clone().into(),
                         length: *length,
                     },
@@ -1546,8 +1550,14 @@ fn format_instruction(
     output: &mut String,
 ) {
     match instruction {
-        InstructionKind::BorrowFixed { slot, length, .. } => {
-            writeln!(output, "array.borrow-fixed {slot} {length}").unwrap();
+        InstructionKind::BorrowFixed {
+            slot, path, length, ..
+        } => {
+            write!(output, "array.borrow-fixed {slot}").unwrap();
+            for field in path {
+                write!(output, ".{}", field.field_name).unwrap();
+            }
+            writeln!(output, " {length}").unwrap();
         }
         InstructionKind::ArrayCapacity { element } => {
             writeln!(output, "array.capacity {}", type_name(element, program)).unwrap();

@@ -76,6 +76,16 @@ fn main() -> void:
 
 `--blocks preserve` は、字下げと波括弧を同じファイルで使っているときも各ブロックの書き方を保ちます。[変換できる本体と入れ子の例](syntax-profile.ja.md#波括弧と字下げを選ぶ)では、`else` がどちらの `if` に対応するかを確かめられます。
 
+v0.14.0 開発版で、[数字の行だけを合計する例](error-handling.ja.md#binding-else-で数字の行だけを合計する)の `binding-else` を変換してみましょう。保存先には新しいファイル名を使います。
+
+```sh
+cerune fmt examples/modules/total.ceru --blocks indent -o total-indented.ceru
+cerune run total-indented.ceru
+cerune fmt total-indented.ceru --blocks braces
+```
+
+`--blocks indent` は `else {` を `else:` に変え、末尾の `};` を取り除きます。パターンの `{ value: n } =` と `continue;` はそのままです。実行すると `skipped` が 2 回、続いて `7` が表示されます。最後のコマンドは `else {` と `};` を復元した結果を表示します。
+
 ## 条件の丸括弧を変換する
 
 上の `show.ceru` で、文の `if` と値を選ぶ `if` の両方を変換してみます。保存先には新しいファイル名を使います。

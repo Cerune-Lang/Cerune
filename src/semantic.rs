@@ -2510,7 +2510,13 @@ fn check_slice_argument(
     };
     let ast::BorrowedSlice { source, bounds } = slice.as_ref();
     let (array_type, _) = borrow_array(model, bindings, source, argument.span)?;
-    if !matches!(source.kind, ExprKind::Variable(_)) && matches!(array_type, Type::Array { .. }) {
+    // A field chain has one stable address in the named binding. An index
+    // would need a checked evaluation before borrowing the selected row.
+    let mut root = source;
+    while let ExprKind::FieldAccess { base, .. } = &root.kind {
+        root = base;
+    }
+    if !matches!(root.kind, ExprKind::Variable(_)) && matches!(array_type, Type::Array { .. }) {
         return Err(Diagnostic::new(
             "bind the fixed array field or element to a local before borrowing it as a slice",
             source.span,

@@ -41,6 +41,7 @@ fn generated(step: &Step, ty: usize, count: usize) -> bool {
 
 #[derive(Default)]
 pub(super) struct Checked {
+    // Branches whose exact destinations have been verified, including precision loops.
     checks: HashSet<usize>,
     // No unrelated branch may bypass part of a check or call adaptation.
     interior: HashSet<usize>,
@@ -119,6 +120,9 @@ pub(super) fn inspect(
             }
         }
         match step.op {
+            Op::Store(id) if active && body.slots.get(id).is_some_and(|s| s.name == "$choice") => {
+                choice(body, pc, id)?;
+            }
             Op::CaptureCheck(to) if !checked.checks.contains(&pc) => {
                 if !active || !decision(body, pc, to) {
                     return Err("unexpected VM stop check");
@@ -134,9 +138,12 @@ pub(super) fn inspect(
         }
     }
     for (pc, step) in steps.iter().enumerate() {
+        if checked.checks.contains(&pc) {
+            continue;
+        }
         let target = match step.op {
             Op::Jump(to) if !logical[pc].helper => to,
-            Op::CaptureCheck(to) if !checked.checks.contains(&pc) => to,
+            Op::CaptureCheck(to) => to,
             Op::JumpIfFalse(to) | Op::For(to) | Op::Break(to) | Op::Continue(to) => to,
             _ => continue,
         };
@@ -354,6 +361,60 @@ fn forward(
     checked.checks.insert(test);
     checked.interior.extend(pc + 1..end);
     checked.returns.insert(end - 1);
+    Ok(())
+}
+
+// After any checks for the condition, an if expression initializes its
+// result slot. Both arms have to store their answer in that same slot.
+fn choice(body: &Body, pc: usize, id: usize) -> Result<(), &'static str> {
+    let steps = &body.instructions;
+    let slot = body.slots.get(id).ok_or("missing VM choice slot")?;
+    let span = site(&steps[pc])?;
+    let zero = pc.checked_sub(1).ok_or("missing VM choice initializer")?;
+    if !slot.mutable
+        || slot.borrowed
+        || site(&steps[zero])? != span
+        || !matches!(
+            &steps[zero].op,
+            Op::Bool(false)
+                | Op::I64(0)
+                | Op::F32Bits(0)
+                | Op::F64Bits(0)
+                | Op::Integer(crate::ir::image::Integer { value: 0, .. })
+        )
+    {
+        return Err("invalid VM choice initializer");
+    }
+
+    // A second slot declaration cannot appear inside the condition.
+    let (branch, test) = steps
+        .iter()
+        .enumerate()
+        .skip(pc + 1)
+        .take_while(|(_, s)| !matches!(s.op, Op::Store(_)))
+        .find(|(_, s)| s.if_condition.is_some())
+        .ok_or("missing VM choice condition")?;
+    let Op::JumpIfFalse(other) = test.op else {
+        return Err("invalid VM choice condition");
+    };
+    span.check_selection(site(test)?, true)?;
+    if other < branch + 3 || other >= steps.len() {
+        return Err("invalid VM choice arm");
+    }
+    let jump = &steps[other - 1];
+    let Op::Jump(join) = jump.op else {
+        return Err("missing VM choice join");
+    };
+    if join <= other
+        || join >= steps.len()
+        || site(jump)? != span
+        || ![other - 2, join - 1].into_iter().all(|i| {
+            matches!(steps[i].op, Op::Assign(dest) if dest == id)
+                && site(&steps[i]).is_ok_and(|s| span.contains(s) && site(&steps[i - 1]) == Ok(s))
+        })
+    {
+        return Err("invalid VM choice assignment");
+    }
     Ok(())
 }
 

@@ -761,11 +761,26 @@ fn emit_instruction(
         Instruction::BorrowFixed {
             dest,
             source,
+            path,
             length,
         } => {
             let id = dest.0;
-            let backing = &slot_by_id(slots, *source).name;
-            writeln!(output, "  %view.meta.{id} = insertvalue %cerune.array.owner {{ ptr null, i64 1, i64 0, i64 {length}, i64 {length} }}, ptr %cerune_{backing}, 0").unwrap();
+            let backing = slot_by_id(slots, *source);
+            let mut data = format!("%cerune_{}", backing.name);
+            if !path.is_empty() {
+                write!(
+                    output,
+                    "  %view.data.{id} = getelementptr {}, ptr {data}, i32 0",
+                    type_name(&backing.ty, module)
+                )
+                .unwrap();
+                for field in path {
+                    write!(output, ", i32 {field}").unwrap();
+                }
+                writeln!(output).unwrap();
+                data = format!("%view.data.{id}");
+            }
+            writeln!(output, "  %view.meta.{id} = insertvalue %cerune.array.owner {{ ptr null, i64 1, i64 0, i64 {length}, i64 {length} }}, ptr {data}, 0").unwrap();
             writeln!(
                 output,
                 "  store %cerune.array.owner %view.meta.{id}, ptr %view.owner.{id}"

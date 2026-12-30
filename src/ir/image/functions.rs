@@ -226,6 +226,10 @@ impl Signature {
         self.parameters.iter().map(|p| p.binding.name.as_str())
     }
 
+    pub(super) fn captures_stops(&self) -> bool {
+        self.helper == Some(owners::Helper::StopCapture)
+    }
+
     pub(super) fn source_closure(&self) -> bool {
         self.helper.is_none() && !self.is_const
     }
@@ -428,9 +432,9 @@ impl Decoder<'_> {
         {
             return Err("missing final return");
         }
-        self.protected_return = signature.helper == Some(owners::Helper::StopCapture)
+        self.protected_return = signature.captures_stops()
             || signature.parameter_names().last() == Some("$capture_failures");
-        if self.protected_return && self.format_version != IR_STOP_CAPTURE {
+        if self.protected_return && self.stop.is_none() {
             return Err("protected return requires IR format 71");
         }
         self.in_function = true;

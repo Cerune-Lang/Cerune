@@ -10,12 +10,18 @@ fn run(w: &Workspace, path: &str, grant: &str, options: &[&str]) -> Output {
 fn all_project_syntax_profiles_preserve_call_order() {
     use cerune_lang::{format::format_with_style, ir_executor, project::read_targets};
 
-    const SOURCE: &str = r#"fn record(n: i64) -> i64 { print(n); return n; }
+    const SOURCE: &str = r#"enum Check { Keep { n: i64 }, Skip }
+fn record(n: i64) -> i64 { print(n); return n; }
 fn main() -> void:
     let a: = record(1);
     b: infer = (a + 1).record();
     if a < b && (a.record() == 1):
-        print(if (b > a) { a + b } else { 0 });"#;
+        Check::Keep { n: amount } = Check::Keep { n: b } else { return; };
+        print(if (b > a) { a + amount } else { 0 });
+    Check::Keep { n: other } = Check::Skip {} else:
+        print(4);
+        return;
+    print(other);"#;
     let w = project();
     let base = include_str!("../../examples/project/Cerune.toml");
     let words = ["optional", "required", "forbidden"];
@@ -43,11 +49,22 @@ fn main() -> void:
                         "{rules}"
                     );
                     assert_eq!(text.contains("if (b > a)"), conditions != "bare", "{rules}");
+                    assert_eq!(
+                        text.contains("let Check::Keep"),
+                        prefix == "required",
+                        "{rules}"
+                    );
+                    for (first, expected) in [
+                        ("n: b } else:", blocks == "indent"),
+                        ("Skip {} else:", blocks != "braces"),
+                    ] {
+                        assert_eq!(text.contains(first), expected, "{rules}\n{text}");
+                    }
 
                     w.put("src/main.ceru", &text);
                     let app = list.load_application(&path, &w.0, "count").unwrap();
                     let output = ir_executor::run(&app.to_ir().unwrap()).unwrap();
-                    assert_eq!(output, "1\n2\n1\n3\n", "{rules}");
+                    assert_eq!(output, "1\n2\n1\n3\n4\n", "{rules}");
                 }
             }
         }

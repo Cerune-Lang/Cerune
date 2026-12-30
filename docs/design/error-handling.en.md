@@ -65,7 +65,7 @@ In the [eight consecutive reads](../../tests/support/generic_cases.rs), a three-
 
 ## Sum numeric rows with binding-else
 
-[total.ceru](../../examples/modules/total.ceru) skips rows with an invalid format or a number outside the `i64` range. Both cases move to the next row. The pattern can name just the variant we need.
+In the v0.13.0 release, [total.ceru](../../examples/modules/total.ceru) skips rows with an invalid format or a number outside the `i64` range. Both cases move to the next row. The pattern can name just the variant we need.
 
 ```ceru
 num::ParseI64::Value { value: n } = num::parse_i64(text) else {
@@ -75,6 +75,17 @@ num::ParseI64::Value { value: n } = num::parse_i64(text) else {
 sum = sum + n;
 ```
 
+In the same loop on the v0.14.0 development build, you can end the line with `else:` and indent the statements that handle a mismatch.
+
+```ceru
+num::ParseI64::Value { value: n } = num::parse_i64(text) else:
+    print("skipped");
+    continue;
+sum = sum + n;
+```
+
+Returning to the original indentation after `continue;` ends the `else` body. Only numeric rows reach `sum = sum + n;`. Both spellings print `skipped` twice, followed by `7`.
+
 ```text
 Call parse_i64 once per row
     ├─ Value        → bind n → add it to the total
@@ -83,7 +94,7 @@ Call parse_i64 once per row
 
 Run `cerune run examples/modules/total.ceru --trace total.jsonl`. The total is `12 + (-5) = 7`. Read the `taken` fields of the `branch` events pointing to `num::ParseI64::Value` in order. They read `true, false, false, true`.
 
-- A `binding-else` statement binds names on a match and takes the `else` branch otherwise. As with ordinary bindings, the `let` prefix is optional. End the statement with `;`.
+- A `binding-else` statement binds names on a match and takes the `else` branch otherwise. The `let` prefix is optional. Close the braced form with `};`. In the indented form, only the statements inside the body take semicolons.
 - Use a block such as a function or loop body. The type and field names follow the [`match` rules](sum-types.en.md). For example, `o::Option::<i64>::Some { value: n }` makes the value available as an immutable binding for the remaining statements of the block.
 - Every path through `else` must exit with `return` or, inside a loop, `break` or `continue`. Use `match` when the other variants need different actions.
 - Count two levels toward the [nesting limit](frontend-limits.en.md) from the `=` following the pattern to the end of the block. A stop while evaluating the initializer [reports the original operation](../../tests/support/binding_else.rs).

@@ -93,13 +93,13 @@ struct Frame<'a> {
     slots: Vec<Option<Value>>,
 }
 impl semantics::Frame<Operand> for Frame<'_> {
-    fn get(&self, id: Operand) -> Result<Value> {
+    fn get_ref(&self, id: Operand) -> Result<&Value> {
         let value = match id {
             Operand::Value(v) => self.values.get(v.0),
             Operand::Slot(id) => self.slots.get(id.0),
         };
         value
-            .and_then(Clone::clone)
+            .and_then(Option::as_ref)
             .ok_or_else(|| Fault::invalid("uninitialized SSA value/slot"))
     }
     fn store_root(&mut self, id: Operand) -> Result<&mut Value> {

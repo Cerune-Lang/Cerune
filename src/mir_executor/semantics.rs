@@ -124,7 +124,10 @@ impl Trace {
     }
 }
 pub(crate) trait Frame<R: Copy> {
-    fn get(&self, id: R) -> Result<Value>;
+    fn get_ref(&self, id: R) -> Result<&Value>;
+    fn get(&self, id: R) -> Result<Value> {
+        self.get_ref(id).cloned()
+    }
     fn store_root(&mut self, id: R) -> Result<&mut Value>;
     fn set(&mut self, id: R, value: Value) -> Result<()>;
     fn ty(&self, id: R) -> Result<&ir::Type>;
@@ -712,7 +715,7 @@ fn operation<'a, R: Copy>(
             array_get(base, index)?
         }
         O::Call { .. } => return Err(Fault::invalid("call reached scalar semantics")),
-        O::BorrowFixed(v) => frame.get(*v)?.borrow_fixed()?,
+        O::BorrowFixed { source, path } => frame.get_ref(*source)?.borrow_fixed(path)?,
         O::ArrayCapacity(v) => Value::Number(Number::Integer(
             dynamic(frame.get(*v)?)?.capacity() as i128,
             IntegerType::I64,

@@ -94,11 +94,28 @@ fn meaning(tokens: &[Token], syntax: &parser::SourceSyntax) -> Vec<K> {
         .map(|t| t.kind.clone())
         .collect()
 }
-fn angle_tokens(tokens: Vec<Token>, angles: &[crate::source::Span]) -> Vec<Token> {
-    let starts: BTreeSet<_> = angles.iter().map(|s| s.start()).collect();
+// Compare both spellings with a semicolon after each binding-else. Only
+// the formatter sees this token. Several dedents can share a position, so
+// pair them in closing order, after moving past trailing body comments.
+fn normalized_tokens(tokens: Vec<Token>, syntax: &parser::SourceSyntax) -> Vec<Token> {
+    let starts: BTreeSet<_> = syntax.type_angles.iter().map(|s| s.start()).collect();
+    let mut closes = syntax.blocks.iter().filter(|b| b.indented);
     let mut result = Vec::with_capacity(tokens.len());
     for token in tokens {
-        if matches!(token.kind, K::ShiftRight | K::GreaterEqual)
+        if token.span.start() == token.span.end()
+            && matches!(token.kind, K::Dedent | K::RightBrace)
+            && closes
+                .next()
+                .expect("parser pairs each dedent")
+                .binding_else
+        {
+            let span = token.span;
+            result.push(token);
+            result.push(Token {
+                kind: K::Semicolon,
+                span,
+            });
+        } else if matches!(token.kind, K::ShiftRight | K::GreaterEqual)
             && starts.contains(&token.span.start())
         {
             let span = token.span;
@@ -193,11 +210,11 @@ fn keep_body_comments(
     Ok(())
 }
 
-fn format_tokens(source: &str, tokens: Vec<Token>, style: Style) -> Result<String, Diagnostic> {
+fn format_tokens(source: &str, mut tokens: Vec<Token>, style: Style) -> Result<String, Diagnostic> {
     let (_, syntax) = parser::parse_module_with_syntax(tokens.clone())?;
-    let mut tokens = angle_tokens(tokens, &syntax.type_angles);
     choose_blocks(&mut tokens, &syntax.blocks, style.blocks);
     keep_body_comments(source, &mut tokens, &syntax.blocks)?;
+    let tokens = normalized_tokens(tokens, &syntax);
     let written = prefixes(&syntax.bindings);
     let mut removed = BTreeSet::new();
     if style.let_prefix == LetStyle::Hide {
@@ -238,7 +255,11 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: Style) -> Result<Strin
         if token.kind == K::Eof {
             break;
         }
-        if removed.contains(&token.span.start()) {
+        // A binding-else ends at the dedent. Consume the gap before the
+        // semicolon too, since it can contain a comment after the brace.
+        if removed.contains(&token.span.start())
+            || (token.kind == K::Semicolon && writer.previous == Some(K::Dedent))
+        {
             continue;
         }
         if wrap_start.contains(&token.span.start()) {
@@ -260,6 +281,7 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: Style) -> Result<Strin
                 K::Dedent => "",
                 K::LeftBrace => "{",
                 K::RightBrace => "}",
+                K::Semicolon => ";",
                 _ => &source[token.span.start()..end],
             },
             if close { Some(&K::RightParen) } else { next },
@@ -287,7 +309,7 @@ fn format_tokens(source: &str, tokens: Vec<Token>, style: Style) -> Result<Strin
     let after = lexer::lex(&output).map_err(internal_error)?;
     let (_, after_syntax) =
         parser::parse_module_with_syntax(after.clone()).map_err(internal_error)?;
-    let after = angle_tokens(after, &after_syntax.type_angles);
+    let after = normalized_tokens(after, &after_syntax);
     if meaning(&tokens, &syntax) != meaning(&after, &after_syntax) {
         return Err(Diagnostic::without_span(
             "formatter changed the source token meaning",

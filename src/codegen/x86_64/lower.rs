@@ -777,15 +777,21 @@ impl Lowerer<'_> {
                     label,
                 });
             }
-            Op::BorrowFixed(source) => {
-                let hir::Type::Array { element, length } = self.ty(*source) else {
+            Op::BorrowFixed { source, path } => {
+                let mut slot = self.slots[source.0];
+                let mut storage = self.ty(*source);
+                for field in path {
+                    slot += field_slot(self.program, field.type_id.0, field.field_id.0);
+                    storage = &self.program.types[field.type_id.0].fields[field.field_id.0].2;
+                }
+                let hir::Type::Array { element, length } = storage else {
                     unreachable!()
                 };
                 let length = *length as i64;
                 let stride = (8 * slots_for(self.program, element)) as i64;
                 self.next_slot += 7;
                 let header = slot_offset(self.next_slot - 1);
-                self.push(Instruction::LoadStackAddress(self.offset(*source)));
+                self.push(Instruction::LoadStackAddress(slot_offset(slot)));
                 self.push(Instruction::StoreI64ToStack(header));
                 // data, length, references, logical bytes, initialized length, stride, capacity
                 for (offset, value) in [

@@ -15,7 +15,7 @@
 | [v0.11.0](../distribution/v0.11.0-notes.ja.md) | GPU 向けコード生成・並列計算・最適化 | Cerune の式から生成した GPU 命令をたどる。CPU の計算や最適化前の結果と比べ、数値誤差を示す。 |
 | [v0.12.0](../distribution/v0.12.0-notes.ja.md) 公開済み | 開発ツール・標準ライブラリ・言語機能 | 公開キットで[7プロジェクトの9項目](ecosystem.ja.md)が Windows と Linux で通った。[CI の所要時間](ci.ja.md)も導入前後で比較した。 |
 | [v0.13.0](../distribution/v0.13.0-notes.ja.md) | 表記の設定、標準 API、実行前の検査と配布 | [`let` と `infer`](syntax-profile.ja.md) を選び、[時刻表の検索](standard-library.ja.md#時刻表から一致する行を集める)を試す。[IR・VM の配布物](owned-routes.ja.md#保存したプログラムを配布する)を受取側で検査する。 |
-| v0.14.0 開発中 | 字下げと条件の丸括弧、型の別名、値から始める関数呼出し、配列の変換と検索、整数の桁揃え | [空席を探す例](../../examples/formatting/blocks.ceru)で `fmt --blocks` と `--conditions` を組み合わせる。[荷物の合計](collection-transform.ja.md)をループと `map`・`fold` で比べ、[パケットの番号](../../examples/packet_log.ceru)を 4 桁で表示する。 |
+| v0.14.0 開発中 | 字下げと条件の丸括弧、型の別名、値から始める関数呼出し、配列の変換と検索、整数の桁揃え、文字列の走査 | [空席を探す例](../../examples/formatting/blocks.ceru)で `fmt --blocks` と `--conditions` を組み合わせる。[荷物の合計](collection-transform.ja.md)をループと `map`・`fold` で比べ、[パケットの番号](../../examples/packet_log.ceru)を 4 桁で表示する。[店名の中の月](../../examples/scalar_positions.ceru)をバイト位置から読む。 |
 | 続く 0.x | 型と標準 API、実行環境、配布の安定化 | [開発の順序](#開発の順序と完了の目安)に沿って試験と生成先を整え、[保存したアプリの検証結果](#保存したアプリで確かめたこと)を使って[旧版からの移行](v1-readiness.ja.md)を試す。 |
 | v1.0.0 目標 | 言語仕様・公開 API・互換性・信頼性 | [全 Issue の判断](issue-triage.ja.md)と実機試験を揃え、互換性を約束する範囲を公開する。正式タグと公開にはプロジェクト責任者の明示的な承認が必要。 |
 

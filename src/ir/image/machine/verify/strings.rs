@@ -119,6 +119,10 @@ pub(super) fn step(
         Op::BorrowFixed { slot, array } => {
             state.borrow_fixed(slot, ValueType::Array(array).managed(layouts))?
         }
+        Op::BorrowFixedField { slot, .. } => {
+            let owner = b.slots.get(slot).ok_or("unknown VM fixed field owner")?;
+            state.borrow_fixed(slot, owner.ty.managed(layouts))?;
+        }
         Op::String(_) => state.literal(),
         Op::Load(s) | Op::Borrow(s) | Op::Store(s) | Op::Assign(s) => {
             let slot = b.slots.get(s).ok_or("invalid VM slot")?;

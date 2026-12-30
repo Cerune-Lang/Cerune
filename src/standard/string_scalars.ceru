@@ -1,0 +1,51 @@
+// start..end is the byte range of one Unicode scalar in the original string.
+pub type Scalar { value: u32, start: i64, end: i64 }
+
+pub enum Read {
+    Value { scalar: Scalar },
+    End,
+    Inside,
+    OutOfBounds
+}
+
+// A string already contains valid UTF-8. Both callers supply a leading byte.
+// Keep the payload bits of that byte, then take six bits per continuation.
+fn decode(text: string, start: i64, lead: u8) -> Scalar {
+    mut value: u32 = u32(lead);
+    mut end: i64 = start + 1;
+    if lead >= 240u8 {
+        value = value & 7u32;
+        end = start + 4;
+    } else if lead >= 224u8 {
+        value = value & 15u32;
+        end = start + 3;
+    } else if lead >= 192u8 {
+        value = value & 31u32;
+        end = start + 2;
+    }
+    for (mut i: i64 = start + 1; i < end; i = i + 1) {
+        value = value * 64u32 + u32(text[i] & 63u8);
+    }
+    return Scalar { value: value, start: start, end: end };
+}
+
+pub fn next(text: string, offset: i64) -> Read {
+    size: i64 = byte_len(text);
+    if offset < 0 || offset > size { return Read::OutOfBounds {}; }
+    if offset == size { return Read::End {}; }
+    lead: u8 = text[offset];
+    if lead >= 128u8 && lead < 192u8 { return Read::Inside {}; }
+    return Read::Value { scalar: decode(text, offset, lead) };
+}
+
+pub fn fold<A>(text: string, initial: A, step: fn(A, Scalar) -> A) -> A {
+    size: i64 = byte_len(text);
+    mut state: A = initial;
+    mut start: i64 = 0;
+    while start < size {
+        item: Scalar = decode(text, start, text[start]);
+        state = invoke(step, state, item);
+        start = item.end;
+    }
+    return state;
+}

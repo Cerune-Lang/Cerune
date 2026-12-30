@@ -6,7 +6,7 @@ Cerune v0.13.0 の式と文を解説します。開発版の例にはその旨�
 
 ## 文法
 
-`let` は通常の宣言、タプルの分解、`for` の初期化、配列を反復するときの宣言と、列挙型の値を取り出す `binding-else` で省略できます。`let mut total: infer = 0;` と `mut total: infer = 0;` は同じ意味です。変数名の後には `:` を書きます。定数・引数・フィールド・`for` の更新節はそれぞれの文法に従います。`let: i64 = 1;` のように `let` を変数名として使うこともできます。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
+`let` は通常の宣言、タプルの分解、`for` の初期化、配列を反復するときの宣言と、列挙型の値を取り出す `binding-else` で省略できます。`let mut total: infer = 0;` と `mut total: infer = 0;` は同じ意味です。通常の宣言では変数名の後に `:` を書きます。定数・引数・フィールド・`for` の更新節はそれぞれの文法に従います。`let: i64 = 1;` のように `let` を変数名として使うこともできます。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
 
 [構文プロファイル](../design/syntax-profile.ja.md)の `[syntax]` で、プロジェクトで使う `let` と `infer` の表記を個別に選べます。v0.14.0 開発版では、ブロックの書き方を `blocks` で、`if`、`else if`、`while` の[条件全体を丸括弧で囲むかどうか](../design/syntax-profile.ja.md#条件全体を丸括弧で囲むか選ぶ)を `conditions` で選べます。例えば `if n > 0` と `if (n > 0)` は同じ条件です。
 
@@ -94,10 +94,12 @@ for_each_statement :=
     "for" "(" ("let"? IDENT ":" type_spec? ",")?
     "let"? "mut"? IDENT ":" type_spec? "in" (expression | borrowed_slice) ")" body
 
-block       := "{" (statement | binding_else)* "}"
-body        := block | ":" INDENT (statement | binding_else)+ DEDENT
+block         := "{" (statement | binding_else)* "}"
+indented_body := ":" INDENT (statement | binding_else)+ DEDENT
+body          := block | indented_body
 
-binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else" block ";"
+binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression
+                "else" (block ";" | indented_body)
 
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
              | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
@@ -247,6 +249,8 @@ print(saved == "\u{3053}んにちは"); // true
 `==` と `!=` は、途中の NUL を含めて文字列全体の UTF-8 バイト列をそのまま比べます。大文字と小文字や、Unicode の正規化形式が異なる `"é"` と `"e\u{301}"` を区別します。たとえば `"a\0b" != "a"` は `true` です。
 
 `byte_len(text)` は UTF-8 のバイト数、`std:string` の `scalar_count(text)` は Unicode スカラー値の個数を `i64` で返します。`"桜"` は3バイトで1個、`"e\u{301}"` は3バイトで2個です。NUL、CR、LF もそれぞれ1個と数えます。`text[i]` は、先頭を 0 とする `i64` の添字で UTF-8 の1バイトを `u8` として読みます。`"桜"[1]` は `161u8` です。負の添字と `byte_len(text)` 以上の添字では、その添字式の位置で `integer-conversion-out-of-range` により停止します。範囲外を値で受け取るには `str::try_byte_at` を使います。数値への変換には `std:num` や `std:num::float` の関数を明示的に呼びます。
+
+v0.14.0 開発版では、[`std:string::scalars`](../design/standard-library.ja.md#utf-8-の位置から一つ読む) の `next` が指定した位置から Unicode スカラー値を一つ読み、`fold` が先頭から順に集計します。`next("桜", 0)` で得る `Scalar` の範囲は `0..3`、位置 1 から読んだ結果は `Read::Inside` です。
 
 `print`は文字列の内容をそのまま出力し、末尾にLFを加えます。一方、Cerune IRとbytecodeのテキスト表示は、改行や制御文字をエスケープします。値として解釈された内容と、元の引用符付き表記のUTF-8バイト範囲（Span）を区別して保持します。
 
@@ -467,7 +471,13 @@ v0.14.0 から `array_empty` は組込み関数の名前です。以前のコー
 
 `scan::read_le(borrow data, offset, width)` は借りた範囲から下位バイト順に 1〜8 バイトを読みます。位置と幅は `i64` です。幅が不正、位置が負、または入力が足りないときは `Option<u64>` の `None` が返ります。[整数と固定長配列の変換例](../design/standard-modules.ja.md)で書込みも確認できます。
 
-`--array-heap-limit <bytes>`は配列要素領域の予算で、既定64 MiB、文字列予算とは独立です。コピーは新旧の領域が同時に必要になります。表示・長さ・比較のためだけにコピーはしません。`array_reserve(a, n)` で容量を予約できます。関数には `borrow a[start .. end]` で範囲を貸します。動的配列のフィールドは [`borrow packet.body.bytes`](../../examples/dynamic_arrays/field_slice.ceru) や [`borrow rows[i].values`](../../examples/dynamic_arrays/indexed_slice.ceru) で直接読めます。添字と範囲の両端は[左から一度ずつ評価](../design/slice-parameters.ja.md)します。呼出し後も値を保持する場合は `array_copy` でコピーします。`const` 内の動的配列は未対応です。[実行例](../../examples/dynamic_arrays/README.md)と[所有・生成過程の設計](../design/owned-arrays.ja.md)を参照してください。
+配列に確保できる要素の合計サイズを `--array-heap-limit <bytes>` で指定します。既定は 64 MiB です。文字列の上限は `--string-heap-limit` で設定します。コピー中は元の配列と新しい配列の両方が必要です。表示・長さの取得・比較は元の要素をそのまま読みます。`array_reserve(a, n)` で追加に備えて容量を予約できます。
+
+関数には `borrow a[start .. end]` で範囲を貸します。動的配列のフィールドは [`borrow packet.body.bytes`](../../examples/dynamic_arrays/field_slice.ceru) や [`borrow rows[i].values`](../../examples/dynamic_arrays/indexed_slice.ceru) で直接読めます。添字と範囲の両端は[左から一度ずつ評価](../design/slice-parameters.ja.md)します。呼出し後も値を保持する場合は `array_copy` でコピーします。
+
+v0.14.0 開発版では、変数からフィールド名をたどって固定長配列も関数に貸せます。[`borrow graph.edges[0 .. graph.length]`](../../examples/dynamic_arrays/borrowed_fields.ceru) なら、3 枠のうち登録中の 2 件だけを検索できます。v0.13.0 では `edges: = graph.edges;` と取り出し、`borrow edges[0 .. graph.length]` と書きます。
+
+`const` 内の動的配列は未対応です。[実行例](../../examples/dynamic_arrays/README.md)と[所有・生成過程の設計](../design/owned-arrays.ja.md)を参照してください。
 
 ## 固定長配列
 
@@ -628,7 +638,9 @@ fn main() -> void {
 
 `n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と実行例](../design/error-handling.ja.md)
 
-ブロック内で `binding-else` を使うと、指定した種類の値からフィールドを取り出せます。たとえば `num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` は、数値を読めた行に限って後続の文で `n` を使えます。先頭の `let` は任意です。種類が違うときは `else` の全経路で `return`、ループ内では `break` や `continue` で抜けます。[実行例と分岐の記録](../design/error-handling.ja.md)
+ブロック内で `binding-else` を使うと、指定した種類の値からフィールドを取り出せます。たとえば `num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` は、数値を読めた行に限って後続の文で `n` を使えます。先頭の `let` は任意です。種類が違うときは `else` の全経路で `return`、ループ内では `break` や `continue` で抜けます。
+
+パターンの直後には `=` を書きます。公開版 v0.13.0 では `else { continue; };` のように `};` で閉じます。v0.14.0 開発版では `else:` の次の行から `continue;` などを字下げして書くこともできます。字下げを戻した位置で宣言が終わり、外側の `;` は省きます。[実行例と分岐の記録](../design/error-handling.ja.md#binding-else-で数字の行だけを合計する)
 
 | 書き方 | 読み方 |
 | --- | --- |
@@ -1053,9 +1065,9 @@ Cerune IRでは、最初の初期化と再代入を別の文として保持し�
 
 ## 条件分岐、繰り返し、ブロックスコープ
 
-名前付き関数（`const fn` を含む）の本体、`if` 文の各分岐、`while` と `for` の本体では、波括弧の代わりに行末の `:` と字下げを使えます。最初の文を見出しより深く、続く文を同じ数の空白でそろえます。文末の `;` は残します。空行とコメントだけの行は飛ばして、次の文の位置で字下げを判定します。文法の `INDENT` は最初の文の字下げ、`DEDENT` は外側に戻る位置を表します。
+v0.14.0 開発版では、名前付き関数（`const fn` を含む）、`if` 文の各分岐、`while` と `for`、`binding-else` の `else` 節で、本体を行末の `:` と字下げで書けます。最初の文を見出しより深く、続く文を同じ数の空白でそろえます。本体の中の `return;` や `continue;` などには `;` を付けます。空行とコメントだけの行は飛ばして、次の文の位置で字下げを判定します。文法の `INDENT` は最初の文の字下げ、`DEDENT` は外側に戻る位置を表します。
 
-空の本体には `{}` を使います。クロージャの本体、値を返す `if` 式、`match` の各腕、`binding-else` の `else` 節には波括弧を使います。[バスの空席を探す例](../../examples/formatting/blocks.ceru)と[書き換え方](cli.ja.md#ソース整形)を参照してください。
+空の本体には `{}` を使います。クロージャの本体、値を返す `if` 式、`match` の各腕には波括弧を使います。[バスの空席を探す例](../../examples/formatting/blocks.ceru)と[書き換え方](cli.ja.md#ソース整形)を参照してください。
 
 **実行する文を選ぶとき**は `if` 文を使います。条件は `bool` で、最後の `else` は省略できます。`else if` を続けると、上から順に条件を評価し、最初に真になった分岐の文を実行します。`else if` は `else` の中に `if` を書いた場合と同じく、入れ子の深さに数えます。
 

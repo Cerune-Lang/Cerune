@@ -39,7 +39,7 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 | `math`, `collections` | `sum` adds in order using the element type and stops on integer overflow. An out-of-range `get` returns `None`. Pass ascending integers to `lower_bound`. [Example](../../examples/sample_window.ceru) |
 | `collections::transform` | The [parcel examples](collection-transform.en.md) use `map` to weigh each batch and `fold` to total the weights. `filter` lists the weights over the limit. `any` checks whether at least one parcel exceeds it and `all` checks whether every parcel does. |
 | `collections::select`, `string::edit` | To [find timetable rows containing `港`](#selecting-matching-timetable-rows), test each row with `contains` and collect its index with `positions_if`. |
-| `bytes`, `string`, `string::split`, `path` | `bytes::find` returns a [byte offset from the start of the borrowed slice](error-handling.en.md). Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
+| `bytes`, `string`, `string::scalars`, `string::split`, `path` | `bytes::find` returns a [byte offset from the start of the borrowed slice](error-handling.en.md). Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
 | `bytes::read_le`, `encode_u16_le`, `encode_u32_le`, `encode_u64_le` | Short reads return `None`. Encoders return fixed arrays. [Read ELF fields and write a file](../../examples/files/README.en.md) |
 | `num`, `num::float`, `option`, `result`, `runtime`, `test` | Inspect return values for invalid syntax, range errors, missing values and numerical error. [Propagate a failure](error-handling.en.md) to the caller. Updates completed before a failure in an expression supported by [attempt](runtime-diagnostics.en.md) remain visible. |
 | `random`, `time` | Feed the previous result to `next_u31`. For [repeatable timing tests](../../experiments/timing/README.md), supply the same sequence of nanoseconds to `monotonic_ns`. |
@@ -128,6 +128,26 @@ When space is available, `plan_push` compares `len` with the number of slots fro
 Keep using the same range of the same array. A `Cursor` records the front index, item count and capacity. A different slice of the same length also passes the capacity check. After a successful read or write, advance to `next` and plan the next operation from that cursor. If you abandon an operation and try again later, discard the old `Ready` and plan again from the current cursor.
 
 Reading or writing an item by value also costs time and space to copy any dynamic arrays it contains. A removed item stays in its slot until you overwrite it or release the array. In this example a read or write copies one `i64` index. The `deliver` function borrows the payload from `packets` to read its length.
+
+## Reading one scalar at a byte offset
+
+In a v0.14.0 development build, `import "std:string::scalars" as s;` gives you [`next` and `fold`](../../src/standard/string_scalars.ceru). In the [shop name example](../../examples/scalar_positions.ceru), count bytes from zero in `"港のCafe\u{301}🌙"`.
+
+| Starting byte offset | Result of `s::next` | What it means |
+| --- | --- | --- |
+| 9 | `Value` | `e` occupies `9..10` and the accent that follows occupies `10..12`. |
+| 12 | `Value` | 🌙 has value `127769u32` (U+1F319) and occupies `12..16`. |
+| 13, 14, 15 | `Inside` | This byte lies inside the four-byte encoding of 🌙. |
+| 16 | `End` | The string ends here. An empty string ends at offset 0. |
+| −1, 17 | `OutOfBounds` | The offset is negative or exceeds the byte length. |
+
+The `scalar` field of `Value` holds a Unicode scalar value (`value: u32`), its starting byte offset (`start: i64`) and the first offset after it (`end: i64`). Resume at `end` to read the next scalar. This works well for a search that can stop early. Pass `start` and `end` to `slice` from `std:string` to extract the match.
+
+To compute a total, use `s::fold(text, initial, fn step)`. It passes the running result and the next `Scalar` to `step` once per scalar in source order. An empty string returns `initial`. If `step` stops execution, you can inspect the failing expression and all output up to that point.
+
+The shop name takes 16 bytes and contains eight scalars. The `e` and its accent look like one letter, and the reader preserves both scalars as written. One call to `next` examines at most four bytes. `fold` makes a single pass. Both read directly from the string without building an array or a substring. The usual rules for memory use and call depth apply to copying the accumulator and running `step`.
+
+See [Unicode chapter 3, section 3.9, D76](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/) for the definition of a scalar value and [RFC 3629 section 3](https://www.rfc-editor.org/rfc/rfc3629#section-3) for the byte encodings.
 
 ## Splitting text
 

@@ -2,7 +2,7 @@
 use super::{ProjectInput, ProjectSources, TargetList};
 use crate::{
     diagnostic::Diagnostic,
-    modules::{ProjectChecker, ProjectRoot},
+    modules::{Compilation, ProjectChecker, ProjectRoot},
     source::SourceMap,
 };
 use std::{
@@ -62,6 +62,19 @@ impl TargetList {
         name: &str,
         revisions: &BTreeMap<PathBuf, &str>,
     ) -> Result<(SourceMap, Option<Diagnostic>), String> {
+        self.diagnose_target_with(manifest, grant, name, revisions, |_| {})
+    }
+
+    /// Run the same check and let an editor inspect the resolved names on success.
+    /// The visitor borrows the exact compilation checked against these revisions.
+    pub fn diagnose_target_with(
+        &self,
+        manifest: &Path,
+        grant: &Path,
+        name: &str,
+        revisions: &BTreeMap<PathBuf, &str>,
+        inspect: impl FnOnce(&Compilation),
+    ) -> Result<(SourceMap, Option<Diagnostic>), String> {
         let target = self
             .targets
             .get(name)
@@ -77,7 +90,10 @@ impl TargetList {
         };
         Ok(
             match ProjectChecker::new(&input).analyze_root(Path::new(&target.entry), root, None) {
-                Ok(unit) => (unit.sources, None),
+                Ok(unit) => {
+                    inspect(&unit);
+                    (unit.sources, None)
+                }
                 Err(error) => (error.sources, Some(error.diagnostic)),
             },
         )

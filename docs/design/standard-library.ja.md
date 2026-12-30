@@ -39,7 +39,7 @@ cargo test --locked --lib modules::compatibility
 | `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
 | `collections::transform` | [荷物の例](collection-transform.ja.md)では、`map` で各組の重さを求め、`fold` で合計します。`filter` は上限を超えた重さを並べます。`any` で上限を超える荷物があるか、`all` ですべてが超えるかを調べます。 |
 | `collections::select`、`string::edit` | [時刻表から「港」を含む行を探す](#時刻表から一致する行を集める)ときは、`contains` で各行を調べ、`positions_if` で添字を集めます。 |
-| `bytes`、`string`、`string::split`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
+| `bytes`、`string`、`string::scalars`、`string::split`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
 | `bytes::read_le` と `encode_u16_le`・`encode_u32_le`・`encode_u64_le` | 読取りは範囲不足で `None`。書き出す値は固定長配列。[ELF の読取りとファイルへの保存](../../examples/files/README.md) |
 | `num`、`num::float`、`option`、`result`、`runtime`、`test` | 数値の形式と範囲、値の不在、計算の誤差を戻り値で調べます。[失敗の扱い](error-handling.ja.md)に従って呼出し元へ返せます。[attempt](runtime-diagnostics.ja.md) の対象式で停止前に確定した変更は残ります。 |
 | `random`、`time` | `next_u31` には前の結果を渡します。[経過時間の比較](../../experiments/timing/README.md)では `monotonic_ns` に同じナノ秒列を用意します。 |
@@ -128,6 +128,26 @@ v0.13.0 では、上の 3 例を IR と VM の両形式で保存できます。�
 呼び出し側は、同じ配列の同じ範囲を使い続けます。`Cursor` が記録するのは先頭の位置、件数、容量です。同じ長さの別の範囲を渡しても容量の検査を通ります。読み書きが成功したら `next` に進み、次の操作では新しい位置を求めます。途中で見送った操作をやり直すときも、古い `Ready` を破棄して現在の `Cursor` から計算し直します。
 
 要素を値で読み書きすると、要素に含まれる動的配列のコピーにも時間と領域を使います。取り出した値は、その位置を上書きするか配列を解放するまで配列に残ります。この例では、待ち行列の読み書きでコピーする要素は添字 1 件分の `i64` です。`deliver` はパケットの本文を `packets` から借りて長さを調べます。
+
+## UTF-8 の位置から一つ読む
+
+v0.14.0 開発版では `import "std:string::scalars" as s;` と書くと、[`next` と `fold`](../../src/standard/string_scalars.ceru) を使えます。[店名から月の印を探す例](../../examples/scalar_positions.ceru)で、`"港のCafe\u{301}🌙"` の先頭を 0 として数えてみましょう。
+
+| 読み始めるバイト位置 | `s::next` の結果 | 読み方 |
+| --- | --- | --- |
+| 9 | `Value` | `e` は `9..10`、次のアクセント記号は `10..12` を使います。 |
+| 12 | `Value` | 🌙 の値は `127769u32`（U+1F319）、範囲は `12..16` です。 |
+| 13、14、15 | `Inside` | 🌙 を表す 4 バイトの途中です。 |
+| 16 | `End` | 文字列の末尾です。空文字列では位置 0 が末尾です。 |
+| −1、17 | `OutOfBounds` | 位置が負か、文字列のバイト数を超えています。 |
+
+`Value` の `scalar` には、Unicode スカラー値 `value: u32` と、元の文字列での開始位置 `start: i64`、直後の位置 `end: i64` が入ります。次の値を読むには `end` から進みます。途中で検索を終えたいときは、この進め方が便利です。`std:string` の `slice` に `start` と `end` を渡すと、見つけた部分だけを取り出せます。
+
+全体を集計するには `s::fold(text, initial, fn step)` を使います。先頭から順に、直前の集計値と次の `Scalar` を `step` に 1 回ずつ渡します。空文字列では `initial` が答えです。途中で `step` が停止した場合は、その位置と停止までの出力を確認できます。
+
+この店名は 16 バイトで、スカラー値は 8 個です。`e` とアクセント記号が一つに見えても、入力どおりの 2 個を読みます。1 回の `next` が読む範囲は最大 4 バイトです。`fold` は文字列を先頭から 1 回たどります。どちらも読み取り用に配列や部分文字列を作らずに進めます。集計値のコピーや `step` の中で作る値には通常のメモリと呼出し深さの規則が適用されます。
+
+スカラー値の定義は [Unicode 第 3 章 3.9 D76](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/)、バイト列への対応は [RFC 3629 第 3 節](https://www.rfc-editor.org/rfc/rfc3629#section-3) にあります。
 
 ## 文字列を区切る
 

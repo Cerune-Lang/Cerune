@@ -2291,14 +2291,63 @@ fn borrowed_fixed_arguments_use_the_original_storage_and_copy_explicitly() {
 }
 
 #[test]
+fn borrowed_fixed_fields_search_only_the_supplied_edges_without_allocating() {
+    let source = include_str!("../examples/dynamic_arrays/borrowed_fields.ceru");
+    assert_eq!(
+        compare(source, 0).unwrap(),
+        "Some{value: 1}\nSome{value: 1}\nNone{}\nSome{value: 2}\n"
+    );
+}
+
+#[test]
+fn borrowed_fixed_fields_follow_the_owner_across_repeated_calls() {
+    let source = r#"
+        type Pair { left: [i64;2], right: [i64;2] }
+        type Frame { before: i64, pair: Pair, after: i64 }
+        fn show(borrow a:[i64], borrow b:[i64]) -> void {
+            print((array_len(a), a[0], array_len(b), b[0], b[1]));
+        }
+        mut g: = Frame { before: 7, pair: Pair { left: [10,11], right: [20,21] }, after: 8 };
+        fixed: [i64;2] = [30,31];
+        data: [i64] = array_copy([40,41]);
+        for (mut i:i64=0; i<2; i=i+1) {
+            show(borrow g.pair.left[1 .. 2], borrow g.pair.right);
+            show(borrow fixed[1 .. 2], borrow data);
+            print((g.before, g.after));
+            g = Frame { ..g, pair: Pair { left: g.pair.right, right: g.pair.left } };
+        }
+        show(borrow data[1 .. 2], borrow fixed);
+    "#;
+    // Only data needs heap space. Each call to show reads the current pair of slices.
+    assert_eq!(
+        compare(source, 16).unwrap(),
+        "(1, 11, 2, 20, 21)\n(1, 31, 2, 40, 41)\n(7, 8)\n\
+         (1, 21, 2, 10, 11)\n(1, 31, 2, 40, 41)\n(7, 8)\n\
+         (1, 41, 2, 30, 31)\n"
+    );
+}
+
+#[test]
 fn borrowed_fixed_ranges_stop_at_the_selected_source_span() {
-    let prefix = "fn show(i:i64)->i64{print(i);return i;} fn at(borrow a:[i64],i:i64)->i64{return a[i];} a:[i64;3]=[1,2,3];";
+    let prefix = r#"
+        type Pair { left:[i64;2], right:[i64;2] }
+        fn show(i:i64)->i64{print(i);return i;}
+        fn at(borrow a:[i64],i:i64)->i64{return a[i];}
+        a:[i64;3]=[1,2,3];
+        g:Pair=Pair{left:[10,11],right:[20,21]};
+    "#;
     for (call, code, prior, site) in [
         (
             "at(borrow a[show(1) .. show(4)],show(0))",
             "array-range-out-of-bounds",
             "1\n4\n",
             "borrow a[show(1) .. show(4)]",
+        ),
+        (
+            "at(borrow g.left[show(1) .. show(3)],show(0))",
+            "array-range-out-of-bounds",
+            "1\n3\n",
+            "borrow g.left[show(1) .. show(3)]",
         ),
         (
             "at(borrow a[1 .. 1],show(0))",

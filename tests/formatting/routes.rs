@@ -58,12 +58,22 @@ fn above_limit(reading: Reading) -> bool {
     return reading > 18;
 }
 
+fn report(found: opt::Option<i64>) -> void {
+    opt::Option::<i64>::Some { value: slot } = found else {
+        print("clear");
+        return;
+    };
+    print(slot);
+}
+
 let readings: = [17, 19, 23, 20, 26];
 print(first_alert(borrow readings));
 found: infer = items::position_if(borrow readings, fn above_limit);
 print(found);
+report(found);
+report(items::position_if(borrow readings[0 .. 1], fn above_limit));
 "#;
-const ALERT_TRACE: &str = "17\n19\nSome{value: 1}\n17\n19\nSome{value: 1}\n";
+const ALERT_TRACE: &str = "17\n19\nSome{value: 1}\n17\n19\nSome{value: 1}\n1\n17\nclear\n";
 
 pub(super) fn cases() -> Vec<(ir::Program, &'static str)> {
     let inferred = include_str!("../../examples/formatting/infer.ceru");
@@ -117,6 +127,11 @@ pub(super) fn cases() -> Vec<(ir::Program, &'static str)> {
                     "if reading > 18:"
                 };
                 assert!(text.contains(branch), "{text}");
+                assert_eq!(
+                    text.contains("found else:"),
+                    blocks == BlockStyle::Indent,
+                    "{text}"
+                );
             }
             assert_eq!(format_with_style(&text, style).unwrap(), text);
             programs.push((hir(&text), expected));

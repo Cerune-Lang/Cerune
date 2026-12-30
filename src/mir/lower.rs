@@ -505,7 +505,10 @@ impl<'a> Builder<'a> {
             E::String(v) => Operation::Literal(Literal::String(v.clone())),
             E::Integer(v) => Operation::Literal(Literal::Integer(*v)),
             E::Float { text } => Operation::Literal(Literal::Float(text.clone())),
-            E::BorrowFixed { id, .. } => Operation::BorrowFixed(self.lookup(*id, o)?),
+            E::BorrowFixed { id, path, .. } => Operation::BorrowFixed {
+                source: self.lookup(*id, o)?,
+                path: path.clone(),
+            },
             E::Variable { id, .. } => Operation::Copy(self.lookup(*id, o)?),
             E::Constant { value, .. } => Operation::Copy(self.expr(value)?),
             E::Unary { op, value } => Operation::Unary {

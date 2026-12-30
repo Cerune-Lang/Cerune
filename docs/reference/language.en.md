@@ -6,7 +6,7 @@ This guide covers expressions and statements in Cerune v0.13.0. Examples that re
 
 ## Grammar
 
-`let` is optional on ordinary bindings, tuple destructuring, `for` initializers, array-iteration bindings and `binding-else`. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. A variable name requires a following colon. Constants, parameters, fields and `for` updates have their own syntax. You can also use `let` as a variable name, as in `let: i64 = 1;`. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
+`let` is optional on ordinary bindings, tuple destructuring, `for` initializers, array-iteration bindings and `binding-else`. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. In an ordinary binding, write a colon after the variable name. Constants, parameters, fields and `for` updates have their own syntax. You can also use `let` as a variable name, as in `let: i64 = 1;`. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
 
 A [Syntax Profile](../design/syntax-profile.en.md) lets a project choose the spellings of `let` and `infer` independently in `[syntax]`. The v0.14.0 development compiler adds `blocks` for block style and `conditions` for [parentheses around the whole condition](../design/syntax-profile.en.md#choosing-parentheses-around-conditions) in `if`, `else if` and `while`. For example, `if n > 0` and `if (n > 0)` test the same condition.
 
@@ -94,10 +94,12 @@ for_each_statement :=
     "for" "(" ("let"? IDENT ":" type_spec? ",")?
     "let"? "mut"? IDENT ":" type_spec? "in" (expression | borrowed_slice) ")" body
 
-block       := "{" (statement | binding_else)* "}"
-body        := block | ":" INDENT (statement | binding_else)+ DEDENT
+block         := "{" (statement | binding_else)* "}"
+indented_body := ":" INDENT (statement | binding_else)+ DEDENT
+body          := block | indented_body
 
-binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression "else" block ";"
+binding_else := "let"? variant_path "{" pattern_fields? "}" "=" expression
+                "else" (block ";" | indented_body)
 
 binding     := "let"? "mut"? IDENT ":" type_spec? "=" expression ";"
              | "let"? "mut"? IDENT ":" type_ref "=" expression "?" ";"
@@ -247,6 +249,8 @@ Supported escapes inside strings are:
 `==` and `!=` compare the entire UTF-8 byte sequence, including embedded NULs. They distinguish upper and lower case, as well as different Unicode normalization forms such as `"é"` and `"e\u{301}"`. For example, `"a\0b" != "a"` is `true`.
 
 `byte_len(text)` counts UTF-8 bytes. `scalar_count(text)` in `std:string` counts Unicode scalar values and returns an `i64`. `"桜"` occupies three bytes and counts as one scalar, while `"e\u{301}"` occupies three bytes and counts as two. NUL, CR and LF each count as one. `text[i]` reads one UTF-8 byte as `u8` at a zero-based `i64` offset. For example, `"桜"[1]` is `161u8`. A negative index or one at or beyond `byte_len(text)` stops with `integer-conversion-out-of-range` at the subscript expression. Use `str::try_byte_at` to handle an out-of-range index as a value. To convert a string to a number, call a parsing function from `std:num` or `std:num::float` explicitly.
+
+In the v0.14.0 development build, use `next` in [`std:string::scalars`](../design/standard-library.en.md#reading-one-scalar-at-a-byte-offset) to read one Unicode scalar or `fold` to process the string from left to right. The `Scalar` returned through `next("桜", 0)` spans `0..3`. Offset 1 yields `Read::Inside`.
 
 `print` writes the contents unchanged and appends LF. In contrast, textual Cerune IR and bytecode escape line breaks and control characters. Decoded values are kept distinct from the UTF-8 byte range (Span) of the original quoted spelling.
 
@@ -467,7 +471,13 @@ Import `"std:bytes" as scan` to search a borrowed byte range. `scan::find(borrow
 
 `scan::read_le(borrow data, offset, width)` reads 1 to 8 bytes in little-endian order within the borrowed range. The offset and width are `i64`. An invalid width, negative offset or short input returns `None` in `Option<u64>`. See [conversions between integers and fixed arrays](../design/standard-modules.en.md).
 
-`--array-heap-limit <bytes>` limits logical element storage, defaulting to 64 MiB independently of strings. Copies require old and new storage simultaneously. Display, length, and equality do not copy solely to read. Use `array_reserve(a, n)` to reserve slots and `borrow a[start .. end]` to pass a range to a borrowed parameter. Pass a dynamic array field directly with [`borrow packet.body.bytes`](../../examples/dynamic_arrays/field_slice.ceru) or [`borrow rows[i].values`](../../examples/dynamic_arrays/indexed_slice.ceru). Indices and range bounds are [evaluated once, left to right](../design/slice-parameters.en.md). Use `array_copy` to keep the elements after the call. Dynamic arrays in `const` remain unsupported. See [examples](../../examples/dynamic_arrays/README.en.md) and [ownership and generation design](../design/owned-arrays.en.md).
+Set `--array-heap-limit <bytes>` to limit the combined size of live array elements. It defaults to 64 MiB. Use `--string-heap-limit` for strings. A copy needs room for both the original and the new array. Display, length and equality read the original elements directly. Use `array_reserve(a, n)` to reserve space.
+
+Pass a range to a function with `borrow a[start .. end]`. You can lend a dynamic array field directly with [`borrow packet.body.bytes`](../../examples/dynamic_arrays/field_slice.ceru) or [`borrow rows[i].values`](../../examples/dynamic_arrays/indexed_slice.ceru). Indices and range bounds are [evaluated once, left to right](../design/slice-parameters.en.md). Use `array_copy` to keep the elements after the call.
+
+The v0.14.0 development build also accepts a fixed array reached by following field names from a variable. For example, [`borrow graph.edges[0 .. graph.length]`](../../examples/dynamic_arrays/borrowed_fields.ceru) lets a search inspect only the two active entries in three slots. In v0.13.0, bind `edges: = graph.edges;` first and pass `borrow edges[0 .. graph.length]`.
+
+Dynamic arrays in `const` remain unsupported. See the [examples](../../examples/dynamic_arrays/README.en.md) and [ownership and code generation](../design/owned-arrays.en.md).
 
 ## Fixed arrays
 
@@ -628,7 +638,9 @@ Both operations first check that `capacity` matches the current slice length and
 
 In `n: i64 = decimal(text)?;`, `Ok` binds the value to `n` and `Err` returns immediately from the function. The corresponding variants of `Option` are `Some` and `None`. [Declarations ending in `?` and an example](../design/error-handling.en.md)
 
-Inside a block, `binding-else` selects one variant. For example, in a loop, `num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` makes `n` available to the following statements when parsing succeeds. The prefix `let` is optional. Every path through `else` must exit with `return` or, inside a loop, `break` or `continue`. [Example and branch trace](../design/error-handling.en.md)
+Inside a block, `binding-else` selects one variant. For example, in a loop, `num::ParseI64::Value { value: n } = num::parse_i64(text) else { continue; };` makes `n` available to the following statements when parsing succeeds. The prefix `let` is optional. Every path through `else` must exit with `return` or, inside a loop, `break` or `continue`.
+
+Write `=` directly after the pattern. In v0.13.0, close the binding with `};` as in `else { continue; };`. The v0.14.0 development build also accepts `else:` followed by indented statements such as `continue;` on the following lines. Returning to the enclosing indentation ends the binding, with no extra semicolon. [Example and branch trace](../design/error-handling.en.md#sum-numeric-rows-with-binding-else)
 
 | Spelling | Meaning |
 | --- | --- |
@@ -1053,9 +1065,9 @@ Cerune IR preserves initialization and reassignment as different statements. Byt
 
 ## Conditionals, loops, and block scope
 
-Named functions (including `const fn`), branches of an `if` statement, `while` and `for` can use a trailing colon and indentation. Indent the first statement further than the header and align the remaining statements with it using spaces. Keep semicolons. Blank lines and comment-only lines do not set the indentation. In the grammar, `INDENT` marks the first indented statement and `DEDENT` marks the return to the enclosing level.
+In the v0.14.0 development build, named functions (including `const fn`), branches of an `if` statement, `while` and `for` loops, and the `else` clause of a `binding-else` can use a trailing colon and indentation. Indent the first statement further than the header and align the remaining statements with it using spaces. Keep semicolons on statements such as `return;` and `continue;` inside the body. Blank lines and comment-only lines do not set the indentation. In the grammar, `INDENT` marks the first indented statement and `DEDENT` marks the return to the enclosing level.
 
-Use `{}` for an empty body and braces for closure bodies, value-producing `if` expressions, `match` arms and the `else` clause of a `binding-else`. See [the bus example](../../examples/formatting/blocks.ceru) and [how to change the spelling](cli.en.md#source-formatting).
+Use `{}` for an empty body and braces for closure bodies, value-producing `if` expressions and `match` arms. See [the bus example](../../examples/formatting/blocks.ceru) and [how to change the spelling](cli.en.md#source-formatting).
 
 **To choose which statements to run**, use an `if` statement. The condition must be `bool`. The final `else` is optional. An `else if` chain checks conditions in order and executes the first matching branch. Each `else if` counts toward the nesting limit just like an `if` inside an `else` block.
 

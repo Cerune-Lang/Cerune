@@ -7,6 +7,8 @@ use crate::{
     source::Span,
 };
 
+mod precision;
+
 fn binary(op: &Op) -> Option<(BinaryOp, Scalar)> {
     Some(match *op {
         Op::Add(ty) => (BinaryOp::Add, ty),
@@ -149,6 +151,85 @@ fn unsupported(op: &Op) -> bool {
     )
 }
 
+struct Guard<'a> {
+    body: &'a Body,
+    target: usize,
+    node: usize,
+    stop: usize,
+    output: usize,
+}
+
+impl Guard<'_> {
+    // On failure return Err(Stop), otherwise branch to the next instruction.
+    // The record verifier also checks the zero payload and Stop's source range.
+    fn failure(
+        &self,
+        test: usize,
+        reason: crate::runtime::FailureCode,
+        checked: &mut Checked,
+    ) -> Result<usize, &'static str> {
+        let steps = &self.body.instructions;
+        let end = test + 11;
+        if end > self.target
+            || !matches!(steps[test].op,Op::CaptureCheck(to) if to==end)
+            || !matches!(steps[test + 1].op, Op::I64(1))
+            || !matches!(&steps[test+3].op,Op::String(s) if s==reason.name())
+            || !matches!(steps[test+4].op,Op::Integer(i) if i.ty==Scalar::Integer(IntegerType::U64)&&i.value==self.node as i128)
+            || !generated(&steps[test + 8], self.stop, 5)
+            || !generated(&steps[test + 9], self.output, 3)
+            || !matches!(steps[test + 10].op, Op::Return(true))
+        {
+            return Err("invalid VM stop return");
+        }
+        checked.checks.insert(test);
+        checked.constructors.extend([test + 8, test + 9]);
+        checked.returns.insert(test + 10);
+        Ok(end)
+    }
+}
+
+fn conversion_mode(
+    steps: &[Step],
+    mut start: usize,
+    flag: usize,
+    checked: &mut Checked,
+) -> Result<(usize, usize), &'static str> {
+    start = start.checked_sub(2).ok_or("missing VM conversion mode")?;
+    let Op::CaptureCheck(to) = steps[start + 1].op else {
+        return Err("missing VM conversion mode branch");
+    };
+    if !matches!(steps[start].op, Op::Load(i) if i == flag) {
+        return Err("invalid VM conversion mode");
+    }
+    checked.checks.insert(start + 1);
+    Ok((start, to))
+}
+
+fn check_gap(steps: &[Step]) -> Result<(), &'static str> {
+    if steps.iter().any(|s| {
+        matches!(
+            s.op,
+            Op::Call { .. }
+                | Op::Jump(_)
+                | Op::JumpIfFalse(_)
+                | Op::CaptureCheck(_)
+                | Op::AndThen(_)
+                | Op::OrElse(_)
+                | Op::For(_)
+                | Op::Break(_)
+                | Op::Continue(_)
+                | Op::Return(_)
+                | Op::Print(_)
+                | Op::Write { .. }
+                | Op::Flush
+                | Op::Assign(_)
+        )
+    }) {
+        return Err("control transfer between VM check and operation");
+    }
+    Ok(())
+}
+
 pub(super) fn inspect(
     body: &Body,
     mode: Option<usize>,
@@ -185,6 +266,43 @@ pub(super) fn inspect(
             .filter(|&i| i >= pc + 11)
             .ok_or("missing VM guarded instruction")?;
         let span = site(&steps[target])?;
+        let guard = Guard {
+            body,
+            target,
+            node,
+            stop,
+            output,
+        };
+        if let Op::ConvertNumeric {
+            from,
+            to: to @ (Scalar::F32 | Scalar::F64),
+            mode: crate::types::ConversionMode::Exact,
+        } = steps[target].op
+        {
+            let first = target - 1;
+            let x = operand(body, first, from)?;
+            let mut group = guard.precision(pc, &x, to, checked, &mut verified)?;
+            if let Some(flag) = mode {
+                let (start, exit) = conversion_mode(steps, group.start, flag, checked)?;
+                if exit != group.end {
+                    return Err("invalid VM conversion guard exit");
+                }
+                group.start = start;
+            }
+            if group.end > first
+                || !same(&steps[group.clone()], span)
+                || !same(&steps[first..target], span)
+                || !verified.insert(target)
+            {
+                return Err("invalid VM precision check origin");
+            }
+            checked.interior.extend(group.start + 1..=target);
+            for position in &mut logical[group.clone()] {
+                position.default_before = None;
+            }
+            check_gap(&steps[group.end..first])?;
+            continue;
+        }
         let (first, checks) = match &steps[target].op {
             Op::ConvertInteger {
                 from,
@@ -255,16 +373,8 @@ pub(super) fn inspect(
                     .find(|&i| matches!(steps[i].op, Op::CaptureCheck(_)))
                     .ok_or("missing VM arithmetic check")?;
             }
-            let end = test + 11;
-            if end > first
-                || !matches!(steps[test].op,Op::CaptureCheck(to) if to==end)
-                || !matches!(steps[test + 1].op, Op::I64(1))
-                || !matches!(&steps[test+3].op,Op::String(s) if s==reason.name())
-                || !matches!(steps[test+4].op,Op::Integer(i) if i.ty==Scalar::Integer(IntegerType::U64)&&i.value==n.value)
-                || !generated(&steps[test + 8], stop, 5)
-                || !generated(&steps[test + 9], output, 3)
-                || !matches!(steps[test + 10].op, Op::Return(true))
-            {
+            let end = guard.failure(test, reason, checked)?;
+            if end > first {
                 return Err("invalid VM stop return");
             }
             let mut start = predicate(
@@ -278,15 +388,9 @@ pub(super) fn inspect(
                 && grouped
                 && previous.is_none()
             {
-                start = start.checked_sub(2).ok_or("missing VM conversion mode")?;
-                let Op::CaptureCheck(to) = steps[start + 1].op else {
-                    return Err("missing VM conversion mode branch");
-                };
-                if !matches!(steps[start].op, Op::Load(i) if i == flag) {
-                    return Err("invalid VM conversion mode");
-                }
-                group_exit = Some(to);
-                checked.checks.insert(start + 1);
+                let (begin, exit) = conversion_mode(steps, start, flag, checked)?;
+                start = begin;
+                group_exit = Some(exit);
             } else if let Some(flag) = mode
                 && !grouped
             {
@@ -309,36 +413,13 @@ pub(super) fn inspect(
                 p.default_before = None;
                 verified.insert(i);
             }
-            checked.checks.insert(test);
-            checked.constructors.extend([test + 8, test + 9]);
-            checked.returns.insert(test + 10);
             previous = Some(end);
         }
         let last = previous.ok_or("missing VM arithmetic check")?;
         if group_exit.is_some_and(|to| to != last) {
             return Err("invalid VM conversion guard exit");
         }
-        if steps[last..first].iter().any(|s| {
-            matches!(
-                s.op,
-                Op::Call { .. }
-                    | Op::Jump(_)
-                    | Op::JumpIfFalse(_)
-                    | Op::CaptureCheck(_)
-                    | Op::AndThen(_)
-                    | Op::OrElse(_)
-                    | Op::For(_)
-                    | Op::Break(_)
-                    | Op::Continue(_)
-                    | Op::Return(_)
-                    | Op::Print(_)
-                    | Op::Write { .. }
-                    | Op::Flush
-                    | Op::Assign(_)
-            )
-        }) {
-            return Err("control transfer between VM check and operation");
-        }
+        check_gap(&steps[last..first])?;
     }
     if steps
         .iter()

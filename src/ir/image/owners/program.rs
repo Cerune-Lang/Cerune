@@ -406,9 +406,19 @@ impl Frame<'_> {
                     state.project(self.managed(&e.ty))?;
                 }
             }
-            E::BorrowFixed { id, length, .. } => {
-                let fixed = Fixed::new(ValueType::from_ir(&e.ty)?.element()?, *length)?;
-                state.borrow_fixed(id.0, ValueType::Array(fixed).managed(self.layouts))?;
+            E::BorrowFixed {
+                id, length, path, ..
+            } => {
+                let owner = match path.first() {
+                    Some(first) => ValueType::Record {
+                        record: first.type_id.0,
+                    },
+                    None => ValueType::Array(Fixed::new(
+                        ValueType::from_ir(&e.ty)?.element()?,
+                        *length,
+                    )?),
+                };
+                state.borrow_fixed(id.0, owner.managed(self.layouts))?;
             }
             // A checked constant holds only static literals, even when an
             // initializer used concat. Ownership lowering borrows the whole

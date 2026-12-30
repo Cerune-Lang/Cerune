@@ -8,6 +8,8 @@ mod concat_cases;
 mod crash_dialogs;
 #[path = "support/process.rs"]
 mod process;
+#[path = "support/scalar_cases.rs"]
+mod scalar_cases;
 #[path = "support/utf8_cases.rs"]
 mod utf8_cases;
 use std::{
@@ -123,6 +125,8 @@ print(s::validate_utf8_offset(block));"#, 64, Some("水\0A\r\n\n\n01234567A\0BCD
             (utf8_cases::JOIN.0, 21, None, Some("215")),
             (utf8_cases::EDIT.0, 14, Some(utf8_cases::EDIT.1), Some("112")),
             (utf8_cases::EDIT.0, 14, None, Some("111")),
+            (scalar_cases::WALK.0, 0, Some(scalar_cases::WALK.1), Some("0")),
+            (scalar_cases::STOP, 0, None, Some("0")),
         ]).enumerate() {
         let source_path = w.0.join("source.ceru");
         fs::write(&source_path, source).unwrap();
@@ -137,6 +141,10 @@ print(s::validate_utf8_offset(block));"#, 64, Some("水\0A\r\n\n\n01234567A\0BCD
         if (source == utf8_cases::JOIN.0 || source == utf8_cases::EDIT.0) && expected.is_none() {
             assert_eq!(vm.stdout, b"before\n");
             assert!(vm.stderr.starts_with(b"cerune: runtime-v1 code=allocation-limit-exceeded "));
+        }
+        if source == scalar_cases::STOP {
+            let record = std::str::from_utf8(&vm.stderr).unwrap().trim_end();
+            scalar_cases::check_stop(&vm.stdout, record.strip_prefix("cerune: ").unwrap());
         }
         if source == utf8_cases::FIXED.0 && expected.is_none() {
             let (prior, _) = utf8_cases::FIXED.1.split_once("Ok{text: \"A🚀\"}").unwrap();

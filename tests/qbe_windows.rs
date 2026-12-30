@@ -44,6 +44,9 @@ mod process;
 #[path = "support/runtime_cases.rs"]
 mod runtime_cases;
 #[cfg(windows)]
+#[path = "support/scalar_cases.rs"]
+mod scalar_cases;
+#[cfg(windows)]
 #[allow(dead_code)]
 #[path = "support/string_cases.rs"]
 mod string_cases;
@@ -273,13 +276,20 @@ mod execution {
             (r#"fn value()->string{v:string=concat("a","b");return v;} for(mut i:i64=0;i<1000;i=i+1){s:string=value();if i<999{continue;}print(s);} print(concat("",""));"#, 2, Some("ab\n\n")),
             (r#"print("before"); mut s:string=concat("a","b"); saved:string=s; s=concat(s,"c"); print("bad");"#, 4, None),
             (r#"fn right()->string{print("bad");return "";} print("before");print(concat(concat("a","b"),right()));"#, 1, None),
+            (scalar_cases::WALK.0, 0, Some(scalar_cases::WALK.1)),
+            (scalar_cases::STOP, 0, None),
         ].into_iter().enumerate() {
             let mut program = compile_to_ir(source).unwrap();
             program.string_heap_limit = limit;
-            if source == utf8_cases::RANGE.0 {
+            if [utf8_cases::RANGE.0, scalar_cases::WALK.0, scalar_cases::STOP].contains(&source) {
                 program.array_heap_limit = 0;
             }
-            assert_eq!(ir_executor::run(&program).is_ok(), expected.is_some());
+            let result = ir_executor::run(&program);
+            assert_eq!(result.is_ok(), expected.is_some());
+            if source == scalar_cases::STOP {
+                let error = result.unwrap_err();
+                scalar_cases::check_stop(error.output().as_bytes(), &error.runtime_failure().unwrap().record());
+            }
             h.compare(&format!("heap-{index}"), &program, expected);
         }
         for entry in [

@@ -17,6 +17,7 @@ pub struct Module {
     pub uses_database: bool,
     pub uses_tcp: bool,
     pub uses_clock: bool,
+    pub uses_fixed_field_views: bool,
     pub uses_process: bool,
     pub host_types: Vec<crate::ir::TypeDefinition>,
     pub call_limit: Option<std::num::NonZeroU32>,

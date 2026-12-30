@@ -4,7 +4,7 @@
 
 This guide covers the Cerune v0.13.0 CLI. Run `cerune --version` to check the installed version.
 
-[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. Cerune v0.12.0 can [save and run images](../design/owned-routes.en.md) through IR 26 and VM 21. Version 0.13.0 extends support through IR 71 and VM 64. [Lean output](../design/lean-verification.en.md) remains experimental.
+[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. Cerune v0.12.0 can [save and run images](../design/owned-routes.en.md) through IR 26 and VM 21. Version 0.13.0 extends support through IR 71 and VM 64. The v0.14.0 development build saves programs that borrow fixed array fields in IR 72 and VM 65. [Lean output](../design/lean-verification.en.md) remains experimental.
 
 `emit-lir` displays Native LIR with an explicit target and optional `--ssa`. See [LIR observation and validation](../design/lir-observation.en.md). `run-lir` is deferred; independent execution covers HIR, MIR, SSA, and Bytecode.
 
@@ -261,6 +261,7 @@ Cerune v0.13.0 uses the first matching row from the top. A `const fn` builds an 
 
 | Feature | IR | VM |
 | --- | --- | --- |
+| [Borrow a fixed array field](../design/owned-routes.en.md#borrow-a-fixed-array-field) (development build) | 72 | 65 |
 | [Use `attempt` to read a calculation result or an array element](../design/owned-routes.en.md#recover-from-division-by-zero-and-continue) | 71 | 64 |
 | Call a [named function](../../examples/symbol_order.ceru) or an [anonymous function](../../examples/thresholds.ceru) with `invoke` | 70 | 63 |
 | [A `const fn` uses an enum, including one in an array or record](../design/owned-routes.en.md#count-the-missing-bytes-in-a-packet) | 69 | 62 |
@@ -300,7 +301,7 @@ Cerune v0.13.0 saves programs that use `attempt` from `std:runtime` with binary 
 
 Replace every `symbol_order` in the commands above with `runtime_capture` to try the [division example](../../examples/runtime_capture.ceru). Both formats print `4`, `division-by-zero` and `continued`, each on its own line. Run `cerune inspect-image vm runtime_capture.vm.json` to see `64` in the `format_version` row.
 
-In the [integer conversion example](../../examples/runtime_conversion.ceru), `convert<u8>(value)` accepts `0` and `255` and reports `-1` and `256` as out of range. You can also save [array reads](../../examples/runtime_index.ceru) and [floating-point to integer conversions](../design/owned-routes.en.md#convert-floating-point-values-to-integers) inside `attempt`. Use `cerune run` from source for the examples that [borrow a slice](../../examples/runtime_slice.ceru), [assign to an index](../../examples/runtime_assignment.ceru) or [convert to `f32`](../../examples/runtime_float.ceru).
+In the [integer conversion example](../../examples/runtime_conversion.ceru), `convert<u8>(value)` accepts `0` and `255` and reports `-1` and `256` as out of range. You can also save [array reads](../../examples/runtime_index.ceru) and [floating-point to integer conversions](../design/owned-routes.en.md#convert-floating-point-values-to-integers) inside `attempt`. With the v0.14.0 development build, you can save and replay [the full example with conversions to `f32`](../design/owned-routes.en.md#which-values-keep-their-precision). Use `cerune run` from source for the examples that [borrow a slice](../../examples/runtime_slice.ceru) or [assign to an index](../../examples/runtime_assignment.ceru).
 
 Save the packet example with `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json`. Run `cerune inspect-image vm packet.vm.json` and look for `58` in the `format_version` row.
 
@@ -312,7 +313,7 @@ When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds t
 
 Generated helpers can trigger IR 60 and VM 53 even for small sources. For example, a program using operations supported by IR 43 and VM 37 switches at 2,049 functions. See [function and ID limits](../design/owned-routes.en.md#when-function-counts-or-ids-grow).
 
-IR 47–54, 56–71 and VM 41–64 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a compiler that reads the selected format for replay.
+IR 47–54, 56–72 and VM 41–65 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
@@ -320,7 +321,7 @@ To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved
 
 To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
 
-Formats IR 48, 51–54, 56–57, 59–71 and VM 42, 45–50, 52–64 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
+Formats IR 48, 51–54, 56–57, 59–72 and VM 42, 45–50, 52–65 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
 
 ## Run source from standard input
 
@@ -356,7 +357,7 @@ Standalone `cerune fmt <file>` reads one file's syntax and prints the result to 
 | --- | --- |
 | `--let preserve` / `show` / `hide` | Keep, insert or omit the declaration prefix |
 | `--infer preserve` / `show` / `hide` | Keep, insert or omit the inference keyword. Explicit types and identifiers named `infer` stay intact |
-| `--blocks preserve` / `braces` / `indent` | Keep each block’s spelling, use braces, or indent nonempty named function bodies, statement branches and loops after `:`. Closure bodies keep their braces. |
+| `--blocks preserve` / `braces` / `indent` | Keep each block’s spelling, use braces, or indent after `:`. Applies to nonempty bodies of named functions, `if` statement branches, loops and the `else` clause of a `binding-else`. Closure bodies keep their braces. |
 | `--conditions preserve` / `parenthesized` / `bare` | Keep, add or remove optional parentheses around the whole condition of `if`, `else if` and `while`. Applies to both `if` statements and `if` expressions. |
 | `--check` | Exit 0 for formatted input, 1 for differences including spaces and line endings |
 | `--write` / `-o <file>` | Replace the input or save to a named file. Choose one output action, including `--check` |
@@ -381,13 +382,16 @@ Both `blocks` and `conditions` default to `"either"`. With this setting, `projec
 | `"required"` | Mark the binding start for a missing `let` or the colon for a missing `infer` | Supply the required word |
 | `"forbidden"` | Point to the word to omit | Remove the word |
 
+If your project used `blocks = "indent"` with an earlier development build, the updated compiler also flags `else {` in a `binding-else`. Run the commands below from the directory containing `Cerune.toml`. Replace `src/main.ceru` with the path named in the diagnostic. See [how the formatter changes the body after `else:`](../design/formatting.en.md#converting-braces-and-indentation).
+
 ```sh
 cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read .
 cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --write
 cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read . --check
+cerune project check --manifest Cerune.toml --allow-read .
 ```
 
-These commands preview, apply and check an edit to one file under the project's source roots. Use slash-separated paths relative to the manifest directory. Select a dependency's own manifest to edit its sources. Writing requires a regular file. The formatter checks the original identity and contents again before replacing the file with a prepared sibling.
+The first three commands preview, apply and check an edit to one file under the project's source roots. The last command checks the project. Use slash-separated paths relative to the manifest directory. Select a dependency's own manifest to edit its sources. Writing requires a regular file. The formatter checks the original identity and contents again before replacing the file with a prepared sibling.
 
 See the [example](../../examples/formatting/README.en.md) and [design](../design/formatting.en.md) for semantic and origin checks.
 
@@ -446,10 +450,15 @@ Configure an [LSP 3.17](https://microsoft.github.io/language-server-protocol/spe
 | --- | --- |
 | Open or change | The first syntax or type error, or an empty list for a corrected revision. |
 | Show document symbols | Names and locations of functions declared in the open document. The development compiler also lists records, enums and type aliases in declaration order. |
+| Go to Definition or Find References on a type alias (development build) | Jump to the declaration or list the places that use the alias directly. |
 | Format document | `cerune lsp` preserves the spelling of declarations, blocks and conditions. For files in the project’s source directories, `project lsp` suggests edits using [all four `[syntax]` settings](../design/formatting.en.md#checking-project-spelling). The editor applies and saves the edits. |
 | Close | Release the text and clear the diagnostics. |
 
 For example, in `print("青🌙");print(missing);` the underline covers `missing`, from offset 19 up to but excluding 26 in zero-based UTF-16 units. A late notification carrying an older revision leaves the newer text in place.
+
+Open the [parcel example](../../examples/parcel_types.ceru) and look at `Batch<Mass>` in the parameters of `count_heavy`. Use Go to Definition on `Batch` to reach the name in `type Batch<T> = [T];` or on `Mass` to reach `type Mass = i64;`. Find References on `Batch` locates the parameter and the annotation on `selected`. Including the declaration gives three locations.
+
+With `project lsp`, navigation covers open source files reached from the registered entry point. To look up `units::Mass`, open both the caller and the declaring file. The server uses the text that passed the latest check. An error clears the locations until the corrected text passes.
 
 Use `cerune lsp` to check the supplied text with bundled standard modules. To follow imports, choose an existing target and its source directory when launching the server. From [the counter project](../../examples/project/Cerune.toml), use this command in your editor.
 
