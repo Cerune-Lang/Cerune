@@ -573,6 +573,41 @@ Use `in borrow values` or `in borrow values[start..end]` to read the source arra
 
 For ordinary iteration, Cerune IR exposes the snapshot, length, and cursor as internal `$for_in_*` bindings and an existing `for`. Subject/body source locations are retained; generated control expressions point to the header. See the [design](../design/array-iteration.en.md) and [aggregation/search example](../../examples/array_iteration.ceru).
 
+### Using an array as a queue
+
+In development builds, [`std:collections::fifo`](../../src/standard/collections_fifo.ceru) lets you store values in a fixed or dynamic array and retrieve them in arrival order. This example uses the two elements in `slots[1..3]`.
+
+```cerune
+import "std:collections::fifo" as fifo;
+
+fn main() -> void {
+    mut slots: [i64; 4] = [99, 0, 0, 99];
+    mut q: = fifo::start(borrow slots[1..3]);
+
+    fifo::Push::Ready { index: put, next: added } =
+        fifo::plan_push(borrow slots[1..3], q) else { return; };
+    slots[1 + put] = 7;
+    q = added;
+
+    fifo::Pop::Ready { index: take, next: removed } =
+        fifo::plan_pop(borrow slots[1..3], q) else { return; };
+    value: = slots[1 + take];
+    q = removed;
+    print(value); // 7
+    print(q.len); // 0
+}
+```
+
+The `index` in `Ready` counts from zero at the start of the supplied slice. Both `put` and `take` are zero here, so the example writes and reads `slots[1]` in the original array. Pass the same slice and the current `q` on each call. Assign `next` to `q` after the read or write succeeds.
+
+| Function | Result |
+| --- | --- |
+| `start<T>(borrow slots: [T]) -> Cursor` | `head` (front index) and `len` (item count) start at zero. `capacity` is the length of the supplied slice. All three fields are `i64` |
+| `plan_push<T>(borrow slots: [T], c: Cursor) -> Push` | `Push::Ready` gives the slot to write (`index`) and the cursor after insertion (`next`). A full queue gives `Push::Full` |
+| `plan_pop<T>(borrow slots: [T], c: Cursor) -> Pop` | `Pop::Ready` gives the oldest item's slot (`index`) and the cursor after removal (`next`). An empty queue gives `Pop::Empty` |
+
+Both operations first check that `capacity` matches the current slice length and `0 ≤ len ≤ capacity`. A positive capacity requires `0 ≤ head < capacity`. A zero capacity requires `head = 0`. A failed check gives `Push::Invalid` or `Pop::Invalid`. For a zero-length slice, `start` sets all three fields to zero. A push then returns `Push::Full` and a pop returns `Pop::Empty`.
+
 ## Sum types and match
 
 In `n: i64 = decimal(text)?;`, `Ok` binds the value to `n` and `Err` returns immediately from the function. The corresponding variants of `Option` are `Some` and `None`. [Declarations ending in `?` and an example](../design/error-handling.en.md)
