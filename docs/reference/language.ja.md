@@ -248,6 +248,8 @@ print(saved == "\u{3053}んにちは"); // true
 
 `byte_len(text)` は UTF-8 のバイト数、`std:string` の `scalar_count(text)` は Unicode スカラー値の個数を `i64` で返します。`"桜"` は3バイトで1個、`"e\u{301}"` は3バイトで2個です。NUL、CR、LF もそれぞれ1個と数えます。`text[i]` は、先頭を 0 とする `i64` の添字で UTF-8 の1バイトを `u8` として読みます。`"桜"[1]` は `161u8` です。負の添字と `byte_len(text)` 以上の添字では、その添字式の位置で `integer-conversion-out-of-range` により停止します。範囲外を値で受け取るには `str::try_byte_at` を使います。数値への変換には `std:num` や `std:num::float` の関数を明示的に呼びます。
 
+v0.14.0 開発版では、[`std:string::scalars`](../design/standard-library.ja.md#utf-8-の位置から一つ読む) の `next` が指定した位置から Unicode スカラー値を一つ読み、`fold` が先頭から順に集計します。`next("桜", 0)` で得る `Scalar` の範囲は `0..3`、位置 1 から読んだ結果は `Read::Inside` です。
+
 `print`は文字列の内容をそのまま出力し、末尾にLFを加えます。一方、Cerune IRとbytecodeのテキスト表示は、改行や制御文字をエスケープします。値として解釈された内容と、元の引用符付き表記のUTF-8バイト範囲（Span）を区別して保持します。
 
 文字列は全出力経路に対応します。LLVMとQBEでは[CLIのターゲット指定](cli.ja.md#llvmのターゲット指定)が必要で、省略するとlowering前にソース位置付きで診断します。使われない型定義・関数・分岐に含まれる文字列も対象です。直接アセンブリはWindows x64とLinux x86-64に対応し、ネイティブオブジェクトではターゲットの明示が必須です。WATはWebAssemblyのホスト出力契約を使います。

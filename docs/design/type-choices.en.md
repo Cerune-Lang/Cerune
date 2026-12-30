@@ -71,13 +71,19 @@ Run `cerune run tree.ceru`. The box at index 2 holds 500 g at index 0 and 550 g 
 - With `Pair { left: Load, right: Load }`, each child contains another complete `Load`. The type checker reports `infinite size`. A design for recursive types needs to specify how to store a child ID or reference and when to release the child.
 - Today [`borrow`](slice-parameters.en.md) allows reading an array during a call. Storing general references would require rules for updates through two references to one parcel, use after removal, and relocation when the array grows.
 
+## Select the moon emoji in an editor
+
+In the development build, the [moon example](../../examples/scalar_positions.ceru) uses `next` from [`std:string::scalars`](standard-library.en.md) to walk through `"港のCafe\u{301}🌙"`. The first character `港` occupies three bytes, starting with 230. For the moon, `Scalar.start` is 12 and `Scalar.end` is 16. Pass these offsets to `std:string::slice` to extract the four UTF-8 bytes that make up `🌙`.
+
+An editor using zero-based UTF-16 columns selects the same emoji from column 7 up to but excluding column 9. The `e` and the combining mark `\u{301}` each take one code unit, and `🌙` takes two. Counting the whole line with `fold` gives eight Unicode scalar values.
+
 ## When to consider adding a type
 
 These examples compare proposals in [#763](https://github.com/Cerune-Lang/Cerune/issues/763). The last column lists open questions and checks to make before choosing a design.
 
 | Candidate | What works today | Rules or tests to consider |
 | --- | --- | --- |
-| `char` | With [`std:string`](../../src/standard/string.ceru), “港” is one Unicode scalar and three UTF-8 bytes. The first byte is 230. | To explore [string APIs in #675](https://github.com/Cerune-Lang/Cerune/issues/675), try a function returning the next scalar and byte offset. A dedicated type would check for surrogates and values above `U+10FFFF` at construction. |
+| `char` ([related proposal #675](https://github.com/Cerune-Lang/Cerune/issues/675)) | Use `next` to read one scalar at a time from a `string`. You can also construct a `Scalar` by hand and put the surrogate `55296` (`U+D800`) in `value`. | If a function needs a valid scalar even when the caller starts from an integer, try a conversion to `char` that rejects surrogates and values above `U+10FFFF`. |
 | `unit` and `never` | A `-> void` function can return without a value. With `enum Saved { Done }`, pass `Saved::Done {}` to signal success. | A unit type has one value, such as the empty tuple. A never type has no values and can mark a call that never returns. Specify how to check branches and return paths. |
 | Traits, interfaces and constraints | [Numeric constraints](generic-functions.en.md) include `Integer`, `Float` and `Number`. [Sorting by name](../../examples/symbol_order.ceru) takes a comparison function. | When equality and hashing must go together, test how to choose an implementation, report ambiguous choices and measure the cost of choosing at runtime. |
 | `i128`, `u128` and arbitrary precision integers (BigInt) | Adding one to the largest `u64` stops on overflow. Two `u64` fields can hold the high and low halves of 128 bits. | Check carries, signed arithmetic, conversions and calls to external code. For growing integers, specify allocation limits and what survives an allocation failure. |

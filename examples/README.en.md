@@ -267,6 +267,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [line_sizes.ceru](line_sizes.ceru) | Find CRLF and return byte counts on each side |
 | [first_alert.ceru](first_alert.ceru) | Find the first reading above a threshold, counting from the start of the borrowed slice |
 | [matching_rows.ceru](matching_rows.ceru) | Collect the indices of timetable rows containing `港` and print those rows in order |
+| [scalar_positions.ceru](scalar_positions.ceru) | `std:string::scalars` in the v0.14.0 development build. Read a café name from the start with `next` and slice out 🌙 by its byte range. Pass a function to `fold` to count Unicode scalar values in the full name |
 | [parcel_types.ceru](parcel_types.ceru) | Use [type aliases](../docs/design/type-aliases.en.md), count parcels heavier than 500 g in a loop and collect their weights with the same test |
 | [parcel_limits.ceru](parcel_limits.ceru) | Ask which parcels, any or all, using one predicate with [`filter`, `any` and `all`](../docs/design/collection-transform.en.md) |
 | [symbol_lookup.ceru](symbol_lookup.ceru) | [Compare a string with a record](../docs/design/ordered-lookup.en.md) in a name index and read every line that defines the name |
@@ -372,6 +373,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
 | `matching_rows.ceru` | `[1, 3, 4] → -港 08:30 → +港 08:45 → +空港 09:30 → [1, 2] → []` |
+| `scalar_positions.ceru` | `(12, 16) → Some{value: "🌙"} → 8`. The byte range for 🌙 starts at 12 and ends just before 16. The `e` and combining accent `\u{301}` count as two scalar values |
 | `parcel_types.ceru` | `3 → [550, 700, 550] → 3`. The count matches the array length |
 | `parcel_limits.ceru` | `[550, 700, 550] → true → false`. The test excludes exactly 500 g |
 | `symbol_lookup.ceru` | `(3, 5) → 3 → 10 → (3, 3)`. `size` occurs on lines 3 and 10, with no match for `remove` |

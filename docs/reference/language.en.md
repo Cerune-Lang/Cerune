@@ -248,6 +248,8 @@ Supported escapes inside strings are:
 
 `byte_len(text)` counts UTF-8 bytes. `scalar_count(text)` in `std:string` counts Unicode scalar values and returns an `i64`. `"桜"` occupies three bytes and counts as one scalar, while `"e\u{301}"` occupies three bytes and counts as two. NUL, CR and LF each count as one. `text[i]` reads one UTF-8 byte as `u8` at a zero-based `i64` offset. For example, `"桜"[1]` is `161u8`. A negative index or one at or beyond `byte_len(text)` stops with `integer-conversion-out-of-range` at the subscript expression. Use `str::try_byte_at` to handle an out-of-range index as a value. To convert a string to a number, call a parsing function from `std:num` or `std:num::float` explicitly.
 
+In the v0.14.0 development build, use `next` in [`std:string::scalars`](../design/standard-library.en.md#reading-one-scalar-at-a-byte-offset) to read one Unicode scalar or `fold` to process the string from left to right. The `Scalar` returned through `next("桜", 0)` spans `0..3`. Offset 1 yields `Read::Inside`.
+
 `print` writes the contents unchanged and appends LF. In contrast, textual Cerune IR and bytecode escape line breaks and control characters. Decoded values are kept distinct from the UTF-8 byte range (Span) of the original quoted spelling.
 
 Strings are supported by every output route. LLVM and QBE require [CLI target selection](cli.en.md#llvm-target-selection); omitting it produces a source-located diagnostic before lowering, including strings in unused types, functions, and branches. Direct assembly supports Windows x64 and Linux x86-64; native objects require an explicit target. WAT uses the WebAssembly output host contract.
