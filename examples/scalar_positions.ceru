@@ -3,22 +3,18 @@ import "std:string" as str;
 
 const MOON: u32 = 127769; // 🌙 (U+1F319)
 
-fn count(total: i64, item: s::Scalar) -> i64 {
+fn count(total: i64, item: s::Scalar) -> i64:
     return total + 1;
-}
 
 label: = "港のCafe\u{301}🌙";
 mut offset: i64 = 0;
-while offset < byte_len(label) {
-    s::Read::Value { scalar: item } = s::next(label, offset) else {
+while offset < byte_len(label):
+    s::Read::Value { scalar: item } = s::next(label, offset) else:
         break;
-    };
-    if item.value == MOON {
+    if item.value == MOON:
         print((item.start, item.end));
         print(str::slice(label, item.start, item.end));
         break;
-    }
     offset = item.end;
-}
 
 print(s::fold(label, 0, fn count));

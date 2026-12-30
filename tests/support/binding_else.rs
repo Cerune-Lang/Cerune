@@ -6,6 +6,25 @@ use cerune_lang::{
 #[test]
 fn one_call_and_one_branch_per_row() {
     let src = include_str!("../../examples/modules/total.ceru");
+    let indented = indent_blocks(src);
+    assert!(indented.contains("num::parse_i64(text) else:"));
+    for source in [src, &indented] {
+        check_calls_and_branches(source);
+    }
+}
+
+fn indent_blocks(src: &str) -> String {
+    format::format_with_style(
+        src,
+        format::Style {
+            blocks: format::BlockStyle::Indent,
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+
+fn check_calls_and_branches(src: &str) {
     let expected = "skipped\nskipped\n7\n";
     let ir = compile_to_ir(src).unwrap();
     for limit in [0, 2, 4096] {
@@ -132,11 +151,19 @@ fn an_evaluation_stop_does_not_enter_the_fallback() {
             return n;
         }
         print(f(0));"#;
+    let indented = indent_blocks(src);
+    for source in [src, &indented] {
+        check_evaluation_stop(source);
+    }
+}
+
+fn check_evaluation_stop(src: &str) {
     let ir = compile_to_ir(src).unwrap();
     let err = ir_executor::run(&ir).unwrap_err();
     let reason = err.runtime_failure().unwrap();
     assert_eq!(reason.code.name(), "division-by-zero");
-    assert_eq!(err.origin().unwrap().span.start(), src.find("1/i").unwrap());
+    let span = err.origin().unwrap().span;
+    assert_eq!(src[span.start()..span.end()].replace(' ', ""), "1/i");
     assert_eq!(err.output(), "before\n");
     let code = bytecode::lower(&ir).unwrap();
     let vm = run_bytecode(&code).unwrap_err();
