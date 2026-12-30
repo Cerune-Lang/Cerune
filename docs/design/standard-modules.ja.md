@@ -10,7 +10,7 @@
 | --- | --- |
 | 行入力・起動引数 | `std:io`・`std:env` |
 | [数値の範囲・数学定数・固定単位・ASCII](../reference/language.ja.md#標準モジュールの定数) | `std:num::limits`・`std:num::float::limits`・`std:math::constants`・`std:time::units`・`std:bytes::units`・`std:ascii` |
-| 数値・文字列・バイト列 | `std:num`・`std:num::range`・`std:num::float`・[`std:num::format`](standard-library.ja.md#整数を文字列にする)・`std:string`・`std:string::order`・`std:string::split`・`std:string::edit`・`std:bytes` |
+| 数値・文字列・バイト列 | `std:num`・`std:num::range`・`std:num::float`・[`std:num::format`](standard-library.ja.md#整数を文字列にする)・`std:string`・`std:string::order`・[`std:string::scalars`](standard-library.ja.md#utf-8-の位置から一つ読む)・`std:string::split`・`std:string::edit`・`std:bytes` |
 | 配列・数値計算・疑似乱数 | `std:collections`・[`std:collections::fifo`](standard-library.ja.md#配列の空いた位置を順に使う)・`std:collections::ordered`・`std:collections::search`・`std:collections::select`・`std:collections::sort`・[`std:collections::transform`](collection-transform.ja.md)・`std:math`・`std:random` |
 | パスの文字列操作 | `std:path` |
 | 値と失敗の扱い | `std:option`・`std:result`・`std:runtime` |
@@ -101,6 +101,7 @@ print(b::encode_u16_le(4660));                // [52, 18]
 - `string::slice(text, start, end)` は開始位置を含み終了位置を除く文字列を `Option<string>` で返します。負の位置、逆順、長さ超過、文字の途中なら `None` です。有効な同じ位置なら空文字列、全体なら元の値を返します。ほかの範囲は必要なバイトだけを一時配列へコピーします。配列や文字列の容量不足では通常どおり停止します。
 - [`string::find_in` と `range_equals`](../../examples/string_range.ceru) は、元の文字列にある区切りの位置を使って項目を探します。`valid_range` で両端の位置を確認できます。
 - [名前順にシンボルを読む例](../../examples/symbol_order.ceru)では、`std:string::order` で名前を比べ、`std:collections::sort` で添字を並べます。同名のシンボルはソースに現れた順に読めます。
+- [店名から月の印を探す例](../../examples/scalar_positions.ceru)で、v0.14.0 開発版の `std:string::scalars` を試せます。`next` が返した範囲を使い、`🌙` の 4 バイトを読み取ります。
 - [`std:string::split`](../../examples/split_fields.ceru) の `once` で最初の区切りの前後を取り出し、`range` で次の区切りの先頭と直後のバイト位置を調べます。
 - v0.13.0 の [`std:num::float`](float-parsing.ja.md) では `parse_f32_in` と `parse_f64_in` で、区切りの間にある数値を元の文字列から直接読めます。
 - [`string::join(borrow parts, separator)`](../../examples/string_join.ceru) は、借りた範囲の文字列を順につなぎます。区切り文字を `""` にすると、各要素の UTF-8 のバイトがそのまま続きます。

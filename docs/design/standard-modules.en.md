@@ -10,7 +10,7 @@ The compiler recognizes these exact import names.
 | --- | --- |
 | Lines and arguments | `std:io`, `std:env` |
 | [Numeric limits, math constants, fixed units and ASCII](../reference/language.en.md#standard-module-constants) | `std:num::limits`, `std:num::float::limits`, `std:math::constants`, `std:time::units`, `std:bytes::units`, `std:ascii` |
-| Numbers, strings and bytes | `std:num`, `std:num::range`, `std:num::float`, [`std:num::format`](standard-library.en.md#formatting-integers), `std:string`, `std:string::order`, `std:string::split`, `std:string::edit`, `std:bytes` |
+| Numbers, strings and bytes | `std:num`, `std:num::range`, `std:num::float`, [`std:num::format`](standard-library.en.md#formatting-integers), `std:string`, `std:string::order`, [`std:string::scalars`](standard-library.en.md#reading-one-scalar-at-a-byte-offset), `std:string::split`, `std:string::edit`, `std:bytes` |
 | Collections, math and pseudorandom sequences | `std:collections`, [`std:collections::fifo`](standard-library.en.md#reusing-slots-in-a-queue), `std:collections::ordered`, `std:collections::search`, `std:collections::select`, `std:collections::sort`, [`std:collections::transform`](collection-transform.en.md), `std:math`, `std:random` |
 | Path strings | `std:path` |
 | Values and failures | `std:option`, `std:result`, `std:runtime` |
@@ -101,6 +101,7 @@ In the [record example](../../examples/path_record.ceru), NUL follows `src/星.c
 - `string::slice(text, start, end)` returns a half-open range as `Option<string>`. Negative, reversed, out-of-range or mid-scalar offsets give `None`. Equal valid positions give the empty string and the full range returns the original value. Other valid ranges copy just the requested bytes to a temporary array. Array and string allocation limits still apply.
 - [`string::find_in` and `range_equals`](../../examples/string_range.ceru) search and compare fields using offsets into the original string. Use `valid_range` to check both positions.
 - [Read symbols in name order](../../examples/symbol_order.ceru) with `std:string::order` for comparisons and `std:collections::sort` for indices. Equal names retain their source order.
+- In the v0.14.0 development build, [find the moon in a shop name](../../examples/scalar_positions.ceru). Use the range from `next` in `std:string::scalars` to extract the four bytes of `🌙`.
 - [`std:string::split`](../../examples/split_fields.ceru) provides `once` to take the text on each side of the first separator and `range` to locate the next separator by byte offset.
 - In Cerune v0.13.0, [`std:num::float`](float-parsing.en.md) provides `parse_f32_in` and `parse_f64_in` to read a numeric field directly from the original string.
 - [`string::join(borrow parts, separator)`](../../examples/string_join.ceru) joins strings in the borrowed range in order. Pass `""` to place each element’s UTF-8 bytes directly after the previous element.

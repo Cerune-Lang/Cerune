@@ -24,6 +24,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Check a value | `test` | [Check a midpoint](../../examples/modules/checks.ceru) and report a missed tolerance. |
 | Call C functions | `ffi` | Select a [registration](c-ffi.en.md) by name and inspect status, progress and cleanup. |
 | Keep equal names in source order | `string::order`, `collections::sort` | [Sort indices by name](../../examples/symbol_order.ceru) and read line numbers from the original array. |
+| Find a symbol in a shop name | `string::scalars` | Find the byte offsets before and after [the moon](../../examples/scalar_positions.ceru) and read the matching bytes from the original text. |
 | Deliver in arrival order | `collections::fifo` | Reuse [two slots](../../examples/packet_fifo.ceru). When both are full, deliver the oldest packet and retry. |
 | Split text | `string::split` | [Count bytes per field](../../examples/split_fields.ceru), including empty fields between adjacent separators and after a trailing separator. |
 | Select rows and edit text | `collections::select`, `string::edit` | Keep [matching row indices](../../examples/matching_rows.ceru) and clear the selection when the query is empty. |

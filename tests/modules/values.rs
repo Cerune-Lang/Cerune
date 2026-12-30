@@ -259,6 +259,13 @@ fn byte_field_failure_keeps_the_next_read_and_original_array() {
 }
 
 #[test]
+fn scalar_positions_keep_byte_offsets_in_both_saved_images() {
+    let source = include_str!("../../examples/scalar_positions.ceru");
+    let module = modules::from_source(source).unwrap();
+    super::route_checks::check_saved(&module, "(12, 16)\nSome{value: \"🌙\"}\n8\n", 8);
+}
+
+#[test]
 fn string_range_example_reports_absolute_field_offsets() {
     check(
         include_str!("../../examples/string_range.ceru"),
