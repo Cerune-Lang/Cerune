@@ -128,6 +128,96 @@ fn standalone_release_preserves_the_inspected_bytes_and_limits_after_transfer() 
     }
 }
 
+fn release_example(route: &str, source: &str, depth: &str) -> tempfile::TempDir {
+    let sender = tempfile::tempdir().unwrap();
+    let dir = sender.path();
+    fs::write(dir.join("main.ceru"), source).unwrap();
+    let mut args = vec![
+        "build",
+        route,
+        "main.ceru",
+        "--include-sources",
+        "-o",
+        "image",
+    ];
+    args.extend(["--call-depth-limit", depth]);
+    run(dir, &args);
+    package(dir, route);
+    transfer(sender, route)
+}
+
+#[test]
+fn packaged_attempt_recovers_from_division_but_stops_at_the_saved_depth_limit() {
+    let source = include_str!("../../examples/runtime_conditions.ceru");
+    for (depth, code, stdout) in [
+        (2, 1, "0\n"),
+        (3, 0, "0\n8\n4\n2\n8\n4\ndivision-by-zero\ncontinued\n"),
+    ] {
+        let limit = depth.to_string();
+        let original = tempfile::tempdir().unwrap();
+        fs::write(original.path().join("main.ceru"), source).unwrap();
+        let flags = ["--diagnostic-format", "runtime-v1", "--trace", "events"];
+        let mut args = vec!["run", "main.ceru", "--call-depth-limit", &limit];
+        args.extend(flags);
+        let direct = pipe(original.path(), &args, b"");
+        assert_eq!(direct.status.code(), Some(code));
+        assert_eq!(direct.stdout, stdout.as_bytes());
+        if depth == 2 {
+            assert!(
+                String::from_utf8_lossy(&direct.stderr)
+                    .contains("call-v1 reason=depth-limit limit=2")
+            );
+        }
+        let events = fs::read(original.path().join("events")).unwrap();
+        drop(original);
+
+        for route in ["ir", "vm"] {
+            let kit = release_example(route, source, &limit);
+            let dir = kit.path();
+            let report = run(dir, &["inspect-release", route, "app", "--json"]);
+            let report: Value = serde_json::from_slice(&report).unwrap();
+            assert_eq!(
+                report["release"]["image"]["limits"]["call_depth_limit"],
+                depth
+            );
+
+            let image = format!("app/program.{route}.json");
+            let mut args = vec!["run-image", route, &image];
+            args.extend(flags);
+            let replay = pipe(dir, &args, b"");
+            assert_eq!(replay.status, direct.status);
+            assert_eq!(replay.stdout, direct.stdout);
+            assert_eq!(replay.stderr, direct.stderr);
+            assert_eq!(fs::read(dir.join("events")).unwrap(), events);
+        }
+    }
+}
+
+#[test]
+fn a_changed_index_stop_is_rejected_on_receipt_and_before_repackaging() {
+    let source = include_str!("../../examples/runtime_index.ceru");
+    for (route, reason) in [
+        ("ir", "Stop does not match the guarded operation"),
+        ("vm", "invalid VM stop return"),
+    ] {
+        let kit = release_example(route, source, "4");
+        let dir = kit.path();
+        let image = format!("app/program.{route}.json");
+        let original = fs::read_to_string(dir.join(&image)).unwrap();
+        let changed = original.replacen(
+            r#""array-index-out-of-bounds""#,
+            r#""array-range-out-of-bounds""#,
+            1,
+        );
+        assert!(changed != original);
+        fs::write(dir.join(&image), changed).unwrap();
+        fail(dir, &["inspect-release", route, "app", "--json"], reason);
+        let repack = ["release", route, &image, "--include-sources", "-o", "copy"];
+        fail(dir, &repack, reason);
+        assert!(!dir.join("copy").exists());
+    }
+}
+
 #[test]
 fn kit_images_keep_their_original_versions_output_and_stop_position() {
     for (route, version, bytes) in [
