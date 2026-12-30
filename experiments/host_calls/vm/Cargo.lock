@@ -94,6 +94,7 @@ version = "0.13.0"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
+ "find-msvc-tools",
  "flate2",
  "goblin",
  "libc",

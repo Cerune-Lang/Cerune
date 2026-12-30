@@ -218,6 +218,7 @@ dependencies = [
  "cap-fs-ext",
  "cap-std",
  "cerune-gpu",
+ "find-msvc-tools",
  "flate2",
  "goblin",
  "httparse",
