@@ -68,6 +68,10 @@ The required checks on `master` are `rust`, `ci-gate` and `Dependency Review`. [
 
 GUI checks exercise the browser host, Weston and X11 on Linux, pixel buffers on Windows and a hidden AppKit window on macOS. The [archive checks](../distribution/compiler/README.en.md) replay Studio using the extracted GUI.
 
+On Windows, `ssa-replay` replays the [seven GUI examples](../../tools/gui/native/tests/replay.rs) after the SSA examples. Both use the same SQLite-enabled `cerune.exe`. The GUI host tests still build at optimization level 0. The tests replay the same actions on HIR, HIR with observation, MIR, SSA, VM and Native, then compare pixels and recorded events. Clang links the Native programs.
+
+In [PR #765](https://github.com/Cerune-Lang/Cerune/pull/765), `core` took about 12 minutes to reach the GUI replay tests and hit its 15-minute limit during replay. In the same run, `ssa-replay` took 5 minutes and 33 seconds. After moving the tests, look up each example in `windows-gui.log` in the `windows-ssa-replay-observations` artifact. `GUI replay` marks the start and `GUI elapsed` reports how long the comparisons took.
+
 ## Check the SSA replay time for each example
 
 `ssa-replay` compares up to four [runnable examples](../../tests/ssa_executor.rs) at once. Rust’s estimate of available parallelism limits the worker count. If the estimate is unavailable, the test uses one worker. Each worker compares HIR, MIR, SSA and VM results in that order for a single example.

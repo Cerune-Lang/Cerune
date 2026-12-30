@@ -68,6 +68,10 @@ node --test scripts/check-ci-gate.test.cjs scripts/check-ci-macos-coverage.test.
 
 GUI の変更は Linux のブラウザ用ホスト・Weston・X11、Windows の画素バッファ、macOS の非表示の AppKit ウィンドウで確認します。[アーカイブの試験](../distribution/compiler/README.md)では、展開した GUI で Studio の操作を再生します。
 
+Windows では `ssa-replay` が SSA の作例に続いて [GUI の 7 作例](../../tools/gui/native/tests/replay.rs)を再生します。両方に SQLite を有効にした同じ `cerune.exe` を使い、GUI ホストは従来どおり最適化レベル 0 でテストします。操作記録と画素を HIR、観測ありの HIR、MIR、SSA、VM、Native で照合します。Native のリンクには Clang を使います。
+
+[PR #765](https://github.com/Cerune-Lang/Cerune/pull/765) では、`core` の開始から GUI の再生試験までに約 12 分かかり、再生中にジョブの上限 15 分に達しました。同じ実行で `ssa-replay` は 5 分 33 秒でした。試験の担当を移した後は、成果物 `windows-ssa-replay-observations` の `windows-gui.log` で作例名を探します。`GUI replay` が開始、`GUI elapsed` が各作例の照合を終えるまでの時間です。
+
 ## SSA の作例ごとの実行時間を調べる
 
 `ssa-replay` では [実行できる作例](../../tests/ssa_executor.rs) を並行して比較します。同時に扱う件数は Rust が見積もった並列数と 4 のうち小さい方です。見積もりが得られないときは 1 件ずつ処理します。各作例の中では HIR・MIR・SSA・VM の順に実行結果を照合します。

@@ -108,6 +108,8 @@ fn replay_the_same_actions_and_compare_the_pixels() {
         ("ink", "520x590", &["ink", "single"][..]),
         ("orbit", "420x550", &["orbit-native"][..]),
     ] {
+        let start = std::time::Instant::now();
+        eprintln!("GUI replay: {source}");
         let mut reference = None;
         let mut selection = None;
         let mut actions = None;
@@ -290,6 +292,7 @@ fn replay_the_same_actions_and_compare_the_pixels() {
                 "{source} {index}"
             );
         }
+        eprintln!("GUI elapsed: {source} {:?}", start.elapsed());
     }
 }
 
