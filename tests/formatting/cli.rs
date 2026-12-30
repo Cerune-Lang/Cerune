@@ -193,3 +193,63 @@ fn formatter_refuses_replacing_symlinks_and_retains_file_permissions() {
         mode
     );
 }
+
+#[test]
+fn formatter_cli_combines_infer_and_let_and_validates_before_saving() {
+    let w = Workspace::new();
+    let source = "let infer: = 2;\ny: infer = infer;\nprint(y);\n";
+    let input = w.put("infer.ceru", source);
+    let saved = w.put("other.ceru", "keep");
+    for args in [
+        &["--write", "--infer"][..],
+        &["--write", "--infer", "bad"],
+        &[
+            "-o",
+            saved.to_str().unwrap(),
+            "--infer",
+            "show",
+            "--infer",
+            "hide",
+        ],
+    ] {
+        let result = w.cli("fmt", &input, args);
+        assert!(!result.status.success(), "{args:?}");
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("--infer"));
+        assert_eq!(fs::read_to_string(&input).unwrap(), source);
+        assert_eq!(fs::read_to_string(&saved).unwrap(), "keep");
+    }
+
+    for (args, expected) in [
+        (&["--infer", "preserve"][..], source),
+        (
+            &["--infer", "show"],
+            "let infer: infer = 2;\ny: infer = infer;\nprint(y);\n",
+        ),
+        (
+            &["--infer", "show", "--let", "hide"],
+            "infer: infer = 2;\ny: infer = infer;\nprint(y);\n",
+        ),
+    ] {
+        let result = w.cli("fmt", &input, args);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, expected.as_bytes());
+        assert_eq!(fs::read_to_string(&input).unwrap(), source);
+    }
+
+    let check = ["--infer", "hide", "--check", "--let", "show"];
+    assert_eq!(w.cli("fmt", &input, &check).status.code(), Some(1));
+    assert_eq!(fs::read_to_string(&input).unwrap(), source);
+    let write = w.cli(
+        "fmt",
+        &input,
+        &["--let", "show", "--infer", "hide", "--write"],
+    );
+    assert!(write.status.success(), "{write:?}");
+    assert_eq!(
+        fs::read_to_string(&input).unwrap(),
+        "let infer: = 2;\nlet y: = infer;\nprint(y);\n"
+    );
+    assert!(w.cli("fmt", &input, &check).status.success());
+    assert_eq!(w.cli("run", &input, &[]).stdout, b"2\n");
+}

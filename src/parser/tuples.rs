@@ -114,8 +114,7 @@ impl Parser {
                     .into(),
             ));
         }
-        self.expect_simple(TokenKind::Colon)?;
-        let type_spec = self.parse_type_spec()?;
+        let type_spec = self.parse_type_spec(&[TokenKind::Equal])?;
         self.expect_simple(TokenKind::Equal)?;
         let value = self.parse_expression()?;
         let operator = self.propagation_operator(&type_spec)?;

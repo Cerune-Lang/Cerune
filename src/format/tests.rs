@@ -550,3 +550,103 @@ fn tuple_bindings_keep_their_prefix_distinct_from_a_call_named_let() {
         )), "{text}");
     }
 }
+
+#[test]
+fn let_and_infer_choices_preserve_names_patterns_and_execution() {
+    let source = r#"
+        enum Choice { Value { n: i64 }, Empty }
+        fn unwrap(item: Choice) -> i64 {
+            let Choice::Value{n:infer}=item else {return 0;};
+            return infer;
+        }
+        mut infer:infer=1;
+        infer=infer+1;
+        let (x,y):=(infer,3);
+        for(let mut i:=0;i<1;i=i+1){print(i);}
+        for(index:,let value:infer in [x,y]){print(index+value);}
+        let shown:i64=unwrap(Choice::Value{n:infer});
+        print(shown);
+        print("infer");
+    "#;
+    let mut sources = crate::source::SourceMap::new();
+    sources.add("other.ceru", "");
+    let id = sources.add("styles.ceru", source);
+    let file = sources.get(id).unwrap();
+    for let_prefix in STYLES {
+        for infer in STYLES {
+            let style = Style { let_prefix, infer };
+            let text = format_with_style(source, style).unwrap();
+            assert_eq!(format_source_with_style(file, style).unwrap(), text);
+            assert_eq!(format_with_style(&text, style).unwrap(), text);
+            if infer == LetStyle::Preserve {
+                assert_eq!(format(source, let_prefix).unwrap(), text);
+                assert_eq!(format_source(file, let_prefix).unwrap(), text);
+            }
+            let add_let = if let_prefix == LetStyle::Show {
+                "let "
+            } else {
+                ""
+            };
+            let keep_let = if let_prefix == LetStyle::Hide {
+                ""
+            } else {
+                "let "
+            };
+            let add_infer = if infer == LetStyle::Show {
+                " infer"
+            } else {
+                ""
+            };
+            let keep_infer = if infer == LetStyle::Hide {
+                ""
+            } else {
+                " infer"
+            };
+            for expected in [
+                format!("    {keep_let}Choice::Value {{ n: infer }} = item else {{"),
+                format!("{add_let}mut infer:{keep_infer} = 1;"),
+                format!("{keep_let}(x, y):{add_infer} = (infer, 3);"),
+                format!("for ({keep_let}mut i:{add_infer} = 0; i < 1; i = i + 1) {{"),
+                format!(
+                    "for ({add_let}index:{add_infer}, {keep_let}value:{keep_infer} in [x, y]) {{"
+                ),
+                format!("{keep_let}shown: i64 = unwrap(Choice::Value {{ n: infer }});"),
+            ] {
+                assert!(
+                    text.lines().any(|line| line == expected),
+                    "{style:?} {expected}\n{text}"
+                );
+            }
+            assert_eq!(crate::run_ir(&text).unwrap(), "0\n2\n4\n2\ninfer\n");
+        }
+    }
+}
+
+#[test]
+fn adding_and_removing_infer_preserves_comments_around_the_type() {
+    let source = "let x:// before initializer\r\n=1;let y:/* before */infer/* after */=x;\
+                  for(i:/* index */,v:// element\r\nin [x,y]){print(i+v);}";
+    for (infer, expected) in [
+        (
+            LetStyle::Show,
+            "let x: infer // before initializer\n= 1;\n\
+            let y: /* before */ infer /* after */ = x;\n\
+            for (i: infer /* index */, v: infer // element\nin [x, y]) {\n    print(i + v);\n}\n",
+        ),
+        (
+            LetStyle::Hide,
+            "let x: // before initializer\n= 1;\n\
+            let y: /* before */ /* after */ = x;\n\
+            for (i: /* index */, v: // element\nin [x, y]) {\n    print(i + v);\n}\n",
+        ),
+    ] {
+        let style = Style {
+            infer,
+            ..Style::default()
+        };
+        let output = format_with_style(source, style).unwrap();
+        assert_eq!(output, expected);
+        assert_eq!(format_with_style(&output, style).unwrap(), output);
+        assert_eq!(crate::run_ir(&output).unwrap(), "1\n2\n");
+    }
+}
