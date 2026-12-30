@@ -17,7 +17,20 @@ cerune backends --json
 cerune emit-qbe examples/hello.ceru --target x86_64-unknown-linux-gnu -o hello.ssa
 ```
 
-In `cerune-backends-v1`, `implemented` reports whether this build includes the generator and `can_emit` reports command availability. Generation checks the actual input and target. The list reads compiled data only. Each `ci_version` is an example from CI. For `link` and `run`, `unchecked` means the local toolchain still needs testing and `not-applicable` marks a step that the format can skip.
+In `cerune-backends-v1`, `implemented` reports whether this build includes the generator and `can_emit` reports command availability. Generation checks the actual input and target. The list reads compiled data only.
+
+The tools appear in the order you would use them after emission. Each tool's role appears in parentheses in the text output and in `tools[].role` in JSON. Each `ci_version` is an example from CI.
+
+| Generator | Tool | `role` | Step |
+| --- | --- | --- | --- |
+| C | `cc` | `compile/link` | Compile C source and link an executable |
+| LLVM | `clang` | `compile/link` | Compile LLVM IR and link an executable |
+| QBE | `qbe` | `lower` | Translate QBE IL to assembly |
+| QBE | `clang` | `assemble/link` | Assemble the generated code and link an executable |
+| WAT | `wat2wasm` | `assemble` | Convert WebAssembly text to binary |
+| WAT | `node` | `run` | Run the WebAssembly module through a JavaScript host |
+
+For `link` and `run`, `unchecked` means the step still needs testing on your machine. The WAT example lists `link` as `not-applicable` because the host loads the converted module directly.
 
 See [how to select generators](../design/architecture.en.md#selecting-code-generators) and [how to obtain QBE](../../.github/vendor/qbe/README.en.md).
 
@@ -157,6 +170,8 @@ cerune project build native <name> --manifest <path> [--profile <name>] [--sourc
 cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune build (ir|vm) --source-stdin --include-sources --stdout [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune inspect-image (ir|vm) (<file>|--image-stdin) [--json]
+cerune release (ir|vm) <image-file> --include-sources -o <new-directory> [--manifest <path> --target <app>]
+cerune inspect-release (ir|vm) <directory> [--manifest <path> --target <app>] [--release-sha256 <digest>] [--json]
 cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--clock-samples-ns <0,...>] [--trace <new-file>] [--diagnostic-format runtime-v1] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
@@ -203,6 +218,8 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 ## Run a saved program
 
 The development command `inspect-image` validates the file and lists [bundled sources and operations](../design/owned-routes.en.md#inspect-instructions-and-sources-before-running) without starting the program. Output uses tabs by default. Pass `--json` for `cerune-image-inspection-v1` or `--image-stdin` to read the image from a pipe or redirected file. An invalid format or reference yields a diagnostic on stderr and exit code 1.
+
+In development builds, `release ir` and `release vm` write the source-bearing image and its inventory into a new directory. Use `inspect-release` to verify the files. See [Packaging and inspecting a release](../design/owned-routes.en.md#distribute-a-saved-program-development) for commands.
 
 Build the [sum example](../../experiments/images/triangular.ceru) with `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json`. Running `cerune run-image vm sum.vm.json` prints 0 and 55. Substitute `ir` for `vm` in both commands to try IR. **The file includes the full source text.** This feature covers [small calculations](../design/owned-routes.en.md) using integers, floating-point numbers, Booleans, string concatenation, fixed and dynamic arrays of up to eight dimensions, [record copies and updates](../../examples/packet_counter.ceru), [field defaults](../../examples/product_update_order.ceru) and [enums with guarded matches](../../examples/match_guards.ceru).
 

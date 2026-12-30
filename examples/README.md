@@ -84,6 +84,20 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 
 `cargo run --quiet -- run examples/deterministic_seed.ceru`で実行できます。seedはソース内の固定値で、CLI引数の取得やOS乱数は使いません。[引数対応の設計](../docs/design/dogfooding-inputs.ja.md)の基準例です。
 
+## 意図が伝わるプログラムを書く
+
+開発版の[時刻表の検索](matching_rows.ceru)で、検索欄を消すと全行を選ぶように変えるには、どこを直すでしょうか。次に読む人がその場所を見つけられるように、名前やコメント、関数の役割を考えます。
+
+| 読む人の疑問 | 書き方の例 |
+| --- | --- |
+| 元の行をどう探すか | `lines: [string; 5]` は行の本文、`rows: [i64]` は表示する行の添字です。部分配列で検索したときは、元の配列での開始位置に `first_row` と名前を付けると、`first_row + row` で元の行を選ぶ理由が伝わります。 |
+| 空欄のときの動作は誰が決めるか | `matching_rows` は冒頭で空の検索語に `[]` を返します。直前のコメントは「検索欄を消すと強調表示も消す」という理由を伝えます。`contains` は空の検索語に `true` を返すので、この分岐とコメントを外すと見出しを含む全行を選べます。 |
+| どこまで共通化できるか | 文字列の照合は `contains` に任せます。一致した行の添字をすべて集めるなら `std:collections::select` の `positions_if`、[最初の 1 件](first_alert.ceru)で探索を終えるなら `std:collections::search` の `position_if` を選びます。 |
+| 数字の意味をどう示すか | [`trim_ascii` の空白判定](../src/standard/string_edit.ceru)は、バイト値の 32 を [`ascii::SPACE`](../src/standard/ascii.ceru) と書きます。空白の種類は定数名から、単位は引数 `byte: u8` から読めます。 |
+| 失敗したらどうするか | [`replace_all`](../docs/design/standard-library.ja.md#時刻表から一致する行を集める開発版) に空の検索語を渡すと `Err` の中に `EmptyNeedle` が入ります。[入力の誤りを扱う例](lookup_field.ceru)のように、`match` で結果ごとに表示する内容や次の操作を決めます。 |
+
+表記は[構文プロファイル](../docs/design/syntax-profile.ja.md)に合わせ、[整形](../docs/design/formatting.ja.md)後も「港」で `[1, 3, 4]`、空欄で `[]`（変更後は `[0, 1, 2, 3, 4]`）になるか確かめます。実装を変えるときは[判定の順と止まる式](../tests/modules/stable_order.rs)を確認し、[同じ 64 行](../experiments/timing/README.md#港を含む行の添字を集める)で時間と配列の使用量を比べます。
+
 ## 型から探す
 
 数値範囲と用途を型ごとにまとめます。`infer`は値の型ではなく型推論の指定、`void`は値を返さない関数の戻り方です。[floating_point.ceru](floating_point.ceru)と[functions.ceru](functions.ceru)で確認できます。
@@ -144,6 +158,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 [string_range.ceru](string_range.ceru) は、`海|print|printf|星|print` から `print` に一致する項目の開始位置 `4` と `21` を出力します。
 
 [string_join.ceru](string_join.ceru) は、駅名の配列から「品川・川崎」を作ります。空の項目があるときも区切り文字の数を確認できます。
+
+開発版で `cargo run -- run examples/matching_rows.ceru` を実行すると、`std:string::edit` の `contains` で「港」を含む行を調べ、`std:collections::select` の `positions_if` で添字を集めます。範囲を `lines[2 .. 5]` に絞ると、元の添字 3 と 4 は範囲内の 1 と 2 になります。[行の選択と、`trim_ascii` や `replace_all` を使った文字列の編集](../docs/design/standard-library.ja.md#時刻表から一致する行を集める開発版)も参照してください。
 
 開発版で `cargo run -- run examples/symbol_order.ceru` を実行すると、[`std:string::order`](../docs/reference/language.ja.md#文字列の順序を調べる) で名前を比べ、[`std:collections::sort`](../docs/reference/language.ja.md#元の配列を保ったまま添字を並べる) で添字を名前順に並べる例を試せます。二つの `add` はソースに現れた順に 7 行目、12 行目と表示されます。
 
@@ -246,6 +262,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [split_fields.ceru](split_fields.ceru) | 開発版で `tags=海::🌙::::A::` から名前と各項目のバイト数を取り出す。途中と末尾の空欄も数える |
 | [line_sizes.ceru](line_sizes.ceru) | 開発版で CRLF を検索し、改行の前後のバイト数を組にして返す |
 | [first_alert.ceru](first_alert.ceru) | 開発版で基準値を超える最初の測定値を探し、借りた範囲の先頭から数えた位置を返す |
+| [matching_rows.ceru](matching_rows.ceru) | 時刻表から「港」を含む行の添字を集め、元の行を順に表示する（開発版） |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | 同じ分に届いた荷物を二分探索でまとめて探し、重さを合計する（開発版） |
 | [symbol_order.ceru](symbol_order.ceru) | 名前順に添字をたどり、同じ名前の行番号を出現順に表示する（開発版） |
 | [packet_fifo.ceru](packet_fifo.ceru) | 送信待ちの 2 枠が埋まったら、先頭を届けてから同じパケットを再登録する（開発版） |
@@ -345,6 +362,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
+| `matching_rows.ceru` | `[1, 3, 4] → -港 08:30 → +港 08:45 → +空港 09:30 → [1, 2] → []` |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `packet_fifo.ceru` | `("full", 9) → (7, 2) → (8, 1) → (9, 3)` |

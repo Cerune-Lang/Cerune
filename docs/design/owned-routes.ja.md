@@ -9,7 +9,7 @@ Ceruneが完成成果物と実行契約を定義する経路はIR・VM・Native�
 実行方式や暗黙の最適化を選ぶ操作ではありません。
 
 現行実装には`run`／`run-ir`、`run-mir`、`run-vm`、各`emit-*`と、[観測bundleを保存する`observe`](observation-bundle.ja.md)があります。
-[Native build](native-build.ja.md) と [Native release](native-release.ja.md) を利用できます。v0.12.0 では数値・真偽値・文字列・配列（最大8次元）・`type`・`enum`を扱う小さなプログラムを IR または VM 命令で保存し、読み戻して実行できます。IR・VM の配布は今後の課題です。[Lean と K への出力](lean-k-verification.ja.md)は研究段階です。
+[Native build](native-build.ja.md) と [Native release](native-release.ja.md) を利用できます。v0.12.0 では数値・真偽値・文字列・配列（最大8次元）・`type`・`enum`を扱う小さなプログラムを IR または VM 命令で保存し、読み戻して実行できます。開発版では[配布と受取時の検査](#保存したプログラムを配布する開発版)も利用できます。[Lean と K への出力](lean-k-verification.ja.md)は研究段階です。
 以下の図の破線は計画を示します。言語機能の対応状況は経路ごとに別途管理します。
 動的配列はIR・MIR・VM・C・LLVM・QBE・WAT・Windows/Linux ASM・自前Objectで対応済みです。[IR段階設計](ir-stages.ja.md)のMIR生成・独立実行は実装済みです。これは新しいbuild／releaseの配布routeを確定するものではありません。
 
@@ -23,10 +23,10 @@ Ceruneが完成成果物と実行契約を定義する経路はIR・VM・Native�
 | `emit-*`／`observe` | 実装済み。表現を生成・保存。observe自身は実行しない |
 | `show` | [#730](https://github.com/Cerune-Lang/Cerune/issues/730) の提案。型や評価順、どの条件で停止するかを読みやすい表記で示す |
 | `run --via` | [#731](https://github.com/Cerune-Lang/Cerune/issues/731) の提案。外部ツールで生成物を実行し、失敗した段階や言語上の停止を報告 |
-| バックエンドの登録 | [#732](https://github.com/Cerune-Lang/Cerune/issues/732) の提案。追加した生成先、利用できる操作、必要なツールを一覧で確認 |
+| `backends`（開発版） | [#732](https://github.com/Cerune-Lang/Cerune/issues/732) で追加。組み込んだ生成先、出力形式、対象環境、外部ツールの用途を確認 |
 | `build native` | 実装済み。明示target・Clangで実行ファイルと生成・リンク記録を構築 |
 | `release native` | 実装済み。成功済みbuildを直接runtime要求・SHA-256とともに配布ディレクトリへ保存 |
-| IR/VM の `build`、`inspect-image`（開発版）、`run-image` | 単一ファイルと登録アプリで、数値・真偽値・文字列・配列（最大8次元）・`type`・`enum` に対応。開発版は[タプル](#タプルを保存して実行する)、[関数値の呼出し](#関数を値として渡して呼び出す)、[`attempt` によるゼロ除算からの回復](#ゼロ除算を受け取って処理を続ける)も扱える。配布時に含めるソースと対応版は [#729](https://github.com/Cerune-Lang/Cerune/issues/729) で検討 |
+| IR/VM の `build`、`inspect-image`（開発版）、`run-image` | 単一ファイルと登録アプリで、数値・真偽値・文字列・配列（最大8次元）・`type`・`enum` に対応。開発版は[タプル](#タプルを保存して実行する)、[関数値の呼出し](#関数を値として渡して呼び出す)、[`attempt` によるゼロ除算からの回復](#ゼロ除算を受け取って処理を続ける)も扱える。[配布と受取時の検査](#保存したプログラムを配布する開発版) |
 
 ownedかどうかは外部ツールの有無ではなく、成立条件・成果物・互換性・失敗・実行をCeruneがどこまで管理するかで判断します。**owned・実装済み・この環境で利用可能・指定targetへbuild可能・ここで実行可能は別の状態です。** routeと成果物種別も分けます。
 
@@ -43,12 +43,12 @@ flowchart LR
         IR --> R["IR Executor<br/>run / run-ir"]
         IR --> IB["build ir → IR Image"]
         IB --> IL["検証・load → IR Executor"]
-        IB -.-> IP["release ir → 配布構成"]
+        IB --> IP["release ir → 配布構成"]
         IR --> BC["Bytecode"]
         BC --> VM["VM<br/>run-vm"]
         BC --> VB["build vm → Bytecode Image"]
         VB --> VL["検証・load → VM"]
-        VB -.-> VP["release vm → 配布構成"]
+        VB --> VP["release vm → 配布構成"]
         IR --> MIR["非SSA MIR"]
         MIR --> RMIR["MIR Executor<br/>run-mir"]
         MIR --> X["x86-64 LIR<br/>命令選択・配置・呼出規約"]
@@ -83,7 +83,7 @@ flowchart LR
 | `build ir` / `build vm` | 形式と実行規則の版、入口、命令、資源上限、ソース位置と本文を新規 JSON ファイルに保存 |
 | `build native` | 明示target・Clangで実行ファイルを構築し、生成過程とリンク記録を保存。[契約](native-build.ja.md) |
 | `release native` | 成功済みbuild、直接runtime要求、SHA-256、実行案内を保存。システムライブラリは対象環境へ要求 |
-| IR/VMの`release`（計画） | 各Imageとruntime・互換条件を配布可能に構成 |
+| `release ir`・`release vm`（開発版） | 保存ファイル、目録、SHA-256 を出力。`inspect-release` で照合 |
 
 `emit-ir` と `emit-bytecode` で保存する `.ceir` と `.cebc` は、命令を人が調べるためのテキストです。`run-image` には上記の JSON を指定します。
 
@@ -91,6 +91,26 @@ IR・VM成果物の実行には互換ランタイムが必要です。releaseに
 Native初版の完成成果物は**実行ファイル**です。明示したClang driverでリンクし、対象OSのシステムruntimeを要求します。ライブラリ成果物、別リンカ、自作リンカは今回含みません。
 
 ## 外部ツールの起動と検証
+
+[`cerune backends --json`](../reference/cli.ja.md) の `can_emit` は、このコンパイラがその形式を生成できるかを示します。`link` と `run` の `unchecked` は、利用者が実際のツールと実行環境で確認する項目です。例えば次の4行で、生成後のどの段階が成功したかを確かめられます。
+
+```cerune
+import "std:env" as env;
+print(7);
+count: i64 = env::arg_count();
+print(42 / count);
+```
+
+Windows x64 では、検索パスを空にしても通常のビルドで C・LLVM・QBE・WAT の4形式を生成できました。その後、外部ツールを明示して次の結果を得ました。
+
+| 操作 | 観測した結果 |
+| --- | --- |
+| 存在しないパスのツールを指定 | 起動時に `ENOENT`。プロセスの終了値はありません。 |
+| C・LLVM・QBE のオブジェクトをリンクするときに未定義のシンボルを要求 | LLD が終了値 1 を返し、実行ファイルの生成前に停止。 |
+| 通常の設定でリンクし、WAT は WebAssembly に変換してから、引数 `x` で各プログラムを実行 | VM と4形式が順に `7`、`42` を表示して終了。 |
+| 引数を省いて再実行 | 全経路で `7` の後に `division-by-zero`。LF の原文で NodeId 20、バイト範囲 `72..82`。 |
+
+Clang と LLD は 22.1.8、QBE は 1.3、WABT は 1.0.39、Node.js は 26.8.1 を使いました。異常終了の数値や診断末尾の改行は実行環境によって変わるため、試験では停止前の出力、理由、位置を照合し、終了値も記録します。
 
 C・LLVM・QBE・WAT は現在 emit-only です。利用者が生成物を外部ツールに渡して実行します。Cerune の開発時には、**生成物の実行結果が IR の意味を保つか**を試験します。[#731](https://github.com/Cerune-Lang/Cerune/issues/731) では、対応環境・成果物・起動方法・失敗の扱いを定めた経路に `run --via` を追加する案を検討しています。
 
@@ -174,7 +194,7 @@ cerune inspect-image vm sum.vm.json --json
 | [文字列を扱う定数関数](#パケット名の配列を読み戻す) | `string` や `[string; 2]` を引数や戻り値に使える。関数内では `concat` で文字列をつなぎ、`byte_len` でバイト数を求められる |
 | [レコードを扱う定数関数](#気温を記録したパケットを読み戻す) | `type` で宣言したレコードを受け取り、フィールドを読んで、新しいレコードを返せる |
 | [関数値の呼出し](#関数を値として渡して呼び出す) | `invoke` で呼ぶ関数型ごとに候補は 1〜16 個。名前付き関数と無名関数の両方で、値を返す呼出しと `void` に対応。無名関数は数値・真偽値・文字列を取り込める。引数と戻り値には数値・真偽値・文字列・タプル・レコード・列挙値を使える |
-| [`attempt` で計算結果を受け取る](#ゼロ除算を受け取って処理を続ける) | 開発版では整数の二項演算、単項の負号、真偽値の式を使える。関数内の条件分岐やループで計算が失敗したときも、呼出し側で理由と式の位置を調べられる |
+| [`attempt` で計算結果を受け取る](#ゼロ除算を受け取って処理を続ける) | 開発版では整数演算、真偽値の式、配列の要素の読取り、浮動小数点数から整数への変換などを扱える。関数内の条件分岐やループで計算が失敗したときも、呼出し側で理由と式の位置を調べられる |
 | 未対応の例 | 列挙値の二次元配列 `[[string; 1]; 1]` に `concat` の結果を入れる例。[#733](https://github.com/Cerune-Lang/Cerune/issues/733) の通信・DB・外部 C 関数 |
 | 標準モジュール | [`std:option` の例](../../experiments/images/optional_byte.ceru)で型の宣言と利用箇所をたどれる。保存できる範囲は読み込んだ全関数の命令で決まる |
 
@@ -849,7 +869,7 @@ v0.12.0 で書き出せるのは IR 26・VM 21 までです。IR 27・VM 22 以�
 | [`type` で宣言したレコードを `const fn` の引数、戻り値または関数内の式に使う](#気温を記録したパケットを読み戻す)（開発版） | 68 | 61 |
 | [`const fn` が列挙値を扱う場合（レコードや配列に含む場合も該当）](#届いたバイト数から残りを求める)（開発版） | 69 | 62 |
 | [`invoke` で関数を呼ぶ](#関数を値として渡して呼び出す)（開発版） | 70 | 63 |
-| [`attempt` で整数や真偽値の計算結果を受け取る](#ゼロ除算を受け取って処理を続ける)（開発版） | 71 | 64 |
+| [`attempt` で計算結果や配列の要素を受け取る](#ゼロ除算を受け取って処理を続ける)（開発版） | 71 | 64 |
 
 複数の行に当てはまる場合は、一番下の該当行を使います。同じ `for` でも、更新式が `i = i + 1` なら IR 10・VM 5、`i = i - 1` なら IR 11・VM 6 が必要です。読み込む側にもその形式への対応が必要です。 形式は各ファイルに残る内容で決まります。たとえば、使われないフィールドの既定値だけがレコード配列を含む場合、IR は式を残すため 26、VM は既定値の宣言位置だけを残すため 18 です。
 
@@ -1201,6 +1221,8 @@ cerune run-image vm thresholds.vm.json
 
 `limit` と測定値はどちらも `i64` です。読み込むときは、取り込んだ値を宣言順に取り出し、その後ろに呼出し時の引数を並べるところまで確かめます。[標準ライブラリで検索する例](../../examples/first_alert.ceru)では、取り込みの宣言はアプリにあり、`invoke` は標準モジュールにあります。[両形式の試験](../../src/ir/image/tests/captured_dispatch.rs)では、宣言位置や値の順序、文字列の解放処理を変えたデータが実行前に検出されることも確認します。
 
+[ループと判定関数で同じ値を探す試験](../../tests/support/generic_callbacks.rs)では、最初に `17` と `19` を調べ、条件を満たした添字 `1` で止まります。保存した IR・VM でも、調べた要素とその順序、判定関数の呼出し回数を通常実行と照合します。
+
 #### 実行中に呼ぶ関数を選ぶ
 
 [偶数と正の数を数える例](../../examples/count_matching.ceru)は、同じ配列を 2 回調べます。1 回目は `even` で偶数を 4 個、2 回目は `positive` で正の数を 2 個見つけます。保存したプログラムでも `choose` を実行してから、選んだ関数だけを各要素に適用します。
@@ -1215,7 +1237,7 @@ VM の保存時は、入口や関数ごとに、引数・局所変数・計算�
 
 [除算の例](../../examples/runtime_capture.ceru)では、`rt::attempt::<i64>(divide(8, 0))` が `Err` に停止理由と `divide` 内の式 `n / d` の位置を入れて返します。`match` で理由を表示した後も処理を続けられます。同じ `divide(8, 0)` を直接呼ぶと、`n / d` で実行が止まります。
 
-開発版では、この節の 4 例を IR 71・VM 64 で保存できます。まず、除算とループの 2 例をリポジトリの先頭で試してみましょう。出力先には新しい名前を指定してください。
+開発版で `attempt` を保存するときの形式は IR 71・VM 64 です。まず、除算とループの 2 例をリポジトリの先頭で試してみましょう。出力先には新しい名前を指定してください。
 
 ```sh
 cerune build ir examples/runtime_capture.ceru --include-sources --call-depth-limit 1 -o capture.ir.json
@@ -1239,9 +1261,29 @@ cerune run-image vm conditions.vm.json --trace conditions.jsonl
 
 `n` が `i64` のとき、単項の負号を使う `rt::attempt::<i64>(-n)` も保存できます。[整数変換の例](../../examples/runtime_conversion.ceru)は `-1`、`0`、`255`、`256` の順に `u8` への変換を試します。最初と最後の値で `integer-conversion-out-of-range` を受け取り、処理を続けて `continued` を表示します。
 
-現在の開発版で `attempt` の中に[配列の操作](../../examples/runtime_index.ceru)や[検査付きの浮動小数点変換](../../examples/runtime_float.ceru)を含む場合は、`cerune run` でソースから実行してください。
+#### 添字で配列の要素を読む
 
-4 例とも `ir` と `vm` を入れ替えて試せます。読込みには [IR 71・VM 64 に対応する開発版](https://github.com/Cerune-Lang/Cerune/issues/734)を使ってください。たとえば、`invoke` を使うシンボル表の例は従来の IR 70・VM 63 のまま読み込めます。
+[添字の例](../../examples/runtime_index.ceru)は、固定長配列 `fixed` の 2 要素を動的配列 `values` にコピーします。`fixed[-1]` と `values[array_len(values)]` はどちらも `array-index-out-of-bounds` を返し、その間に `values[1]` から `20` を読みます。続けて `values[1] = 30` を実行すると、`[10, 30]`、`[10, 20]` の順に表示されます。
+
+この例の `attempt` は既存の配列を借りて添字を一度だけ求めます。[読込み試験](../../src/ir/image/tests/runtime_guards_ir.rs)では、検査と読取りで同じ配列と添字を使うことを確かめます。要素数を確保済みの容量に替えたり、停止理由や式の番号を変えたりしたデータは、IR と VM のどちらも実行前に拒否します。
+
+#### 浮動小数点数から整数へ変換する
+
+開発版は `attempt` 内で `f32` や `f64` から整数へ変換する処理を保存できます。[変換の試験](../../src/ir/image/tests/runtime_attempt/float.rs)では、`convert<u8>(42.5)` は `conversion-inexact`、`round<u8>(255.5)` は `conversion-out-of-range`、`saturating_round<u8>(255.5)` は `255` を返します。読込み時に、入力の型に合う上下限と丸め方も照合します。
+
+保存できる例はコマンドの `ir` と `vm` を入れ替えて試せます。読込みには IR 71・VM 64 に対応する開発版を使ってください。従来の IR 70・VM 63 で保存した [`invoke` を使うシンボル表](../../examples/symbol_order.ceru)も読み込めます。
+
+#### 保存に向けて残る検査
+
+次の例全体は `cerune run` でソースから試せます。[#734](https://github.com/Cerune-Lang/Cerune/issues/734) では、まず借用と代入に共通する処理を調べます。コンパイラが作る補助関数は、停止理由の文字列を保持し、一時変数から `Stop` と `Result` を組み立てます。読込み時に、失敗した式の位置と、戻り値を作ってから一時変数を解放する順序を確かめる必要があります。
+
+| 確認する順序 | ソースから実行できる例 | 保存後にも確かめること |
+| --- | --- | --- |
+| 1 | [範囲を借りて読む](../../examples/runtime_slice.ceru) | `values[1 .. 3]` の先頭は `20`。借用範囲内の添字 `2` は `array-index-out-of-bounds`、元の配列を超える範囲 `1 .. 5` は `array-range-out-of-bounds` になる。各検査は元の式を指し、最後に元の配列から `40` を読める。 |
+| 2 | [添字を指定して代入する](../../examples/runtime_assignment.ceru) | 行を調べてから列を求め、両方が有効なら右辺を評価する。行が範囲外ならすぐに停止理由が表示される。列が範囲外ならその前に `column`、ゼロ除算なら `column` と `value` が表示される。検査した位置に書き込み、成功時は `8` を得る。 |
+| 並行して確認 | [浮動小数点数の変換](../../examples/runtime_float.ceru) | 後半は `f32` に変換する。入力の型と精度に応じた検査を照合し、`0.5`、`conversion-nan`、`conversion-inexact`、`continued` の順に表示する。 |
+
+各例で通常実行と保存後の出力、停止位置、分岐、呼出し順を比べます。配列の例では[通常実行の試験](../../tests/dynamic_arrays.rs)と同じ入力を使い、検査する添字や順序を書き換えたデータを読込み時に拒否できるかも確かめます。
 
 ### 固定長配列の中の動的な行をコピーする
 
@@ -1393,6 +1435,55 @@ IR には添字ごとの式とソース位置、VM には検査済みの添字�
 例えば、`true` 側で `1` を表示して `n + 1` を返し、`false` 側で `2` を表示して `1 + n` を返す関数に、`i64` の最大値を渡します。保存前後とも、選んだ側の数字まで表示して、その側の加算の位置で停止します。[分岐のテスト](../../src/ir/image/tests/branches.rs)
 
 `cargo test --lib ir::image::` で旧形式・現行形式・不正ファイルを検査します。`cargo test --test main_entry images::` は CLI の実行結果と記録を比較します。
+
+## 保存したプログラムを配布する（開発版）
+
+[ゼロ除算を受け取る例](../../examples/runtime_capture.ceru)を使います。配布先にも、このファイルを読み込める Cerune が必要です。まず `inspect-image` でファイル名と利用する操作を確認します。保存ファイルにはソース全文が含まれるので、文字列やコメントも含め、公開できる内容を確認してから `--include-sources` を指定します。
+
+```sh
+cerune build ir examples/runtime_capture.ceru --include-sources -o capture.ir.json
+cerune inspect-image ir capture.ir.json
+cerune release ir capture.ir.json --include-sources -o capture-kit
+cerune inspect-release ir capture-kit --json
+cerune run-image ir capture-kit/program.ir.json
+```
+
+`release` は次の 3 ファイルを新しいディレクトリに作ります。受け取った人はそのディレクトリだけを移動して検査できます。アプリが動くのは最後の `run-image` です。出力は順に `4`、`division-by-zero`、`continued` です。
+
+| ファイル | 確認できる内容 |
+| --- | --- |
+| `program.ir.json` または `program.vm.json` | ソースと命令を含む保存ファイル。受け取ったバイト列をそのまま収録 |
+| `release.json` | 形式と意味の版、呼出し深さと容量の上限、同梱ソース、操作、配布時に読めた Cerune の版と実行ファイルの SHA-256 |
+| `SHA256SUMS` | 上の 2 ファイルの SHA-256 |
+
+`inspect-release` は現在の Cerune で命令を読み、検査した内容と目録、ファイル名、ハッシュを照合します。欠落・追加・不一致、読めない形式は検査エラーになります。同梱のハッシュは転送時の破損検出に使います。配布者から信頼できる経路で `release_sha256` を受け取った場合は `--release-sha256 <digest>` も指定して、目録自体を照合できます。
+
+[登録アプリ](../../examples/project/Cerune.toml)を配る場合は、アプリ名と入口、許可ファイルがあればその SHA-256 と要求名も記録できます。次の例は引数を渡さずに実行すると `5` と表示します。
+
+```sh
+cerune project build vm count --manifest examples/project/Cerune.toml --allow-read examples/project --include-sources -o count.vm.json
+cerune release vm count.vm.json --manifest examples/project/Cerune.toml --target count --include-sources -o count-kit
+cerune inspect-release vm count-kit --manifest examples/project/Cerune.toml --target count --json
+cerune run-image vm count-kit/program.vm.json
+```
+
+配布元で指定する目録とアプリ名は、保存した入口と同じ名前のものを選びます。配布先で `--manifest` と `--target` を付けると、手元の設定と配布時の記録を照合できます。許可や接続先は実行時に配布先の利用者が決めます。認証情報は利用者の手元で管理してください。
+
+`--json` の `release_sha256_checked` と `project_checked` は、それぞれ指定した値と設定を照合したかを示します。更新時は `release.reader_at_release` と `reader` を見比べてください。同じ版名の開発ビルドでも対応する命令が異なることがあります。手元で読み込めないときは、配布時に確認したビルドを使うか、手元の版でソースから再構築して結果を照合します。
+
+### 配布先で開けるかを確かめる
+
+梱包時に確認できるのは入口のファイル名です。同じ名前の入口を使うプロジェクトが複数あるときは、`inspect-image` に出る各ソースの SHA-256 を手元のファイルと照合してから、配布対象を選びます。配布元が署名を提供する場合、その署名を信頼できる鍵で検証する手順も必要です。
+
+Windows x86-64 で配布フォルダーを移し、次の結果を確認しました。実行するファイルの版と容量を両方確かめると、手元の読込みエラーを調べやすくなります。
+
+| 移したファイル | 開発版で実行した結果 | v0.12.0 の実行器で同じファイルを読んだ結果 |
+| --- | --- | --- |
+| 下記の旧形式（IR 6・VM 1） | `7` を出力し、`integer-overflow` で停止 | 同じ出力、理由、NodeId、バイト範囲 |
+| `runtime_capture.ceru` の IR 71・VM 64 | `4`、`division-by-zero`、`continued` | 未対応の形式として実行前に停止 |
+| 登録アプリ `count` | `5` | IR・VM ともに旧版のファイル上限 128 KiB を超えて読込み時に停止 |
+
+v0.11.0 は `run-image` の導入前です。元のソースをその版の実行器で試します。
 
 ## 保存したファイルを更新後のコンパイラで試す
 

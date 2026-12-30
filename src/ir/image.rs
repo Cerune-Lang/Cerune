@@ -3098,9 +3098,10 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         f.generic_origin = origins.remove(&f.name);
     }
     functions::check_helpers(&program, image.format_version, &image.records)?;
-    if let Some(stop) = stop {
-        attempt::check(&program, &image.records, stop)?;
-    }
+    let literal_stops = match stop {
+        Some(stop) => attempt::check(&program, &image.records, stop)?,
+        None => HashSet::new(),
+    };
     if format == Some(IR_PROCESS_SESSIONS)
         || (image.format_version >= IR_EXPANDED_IDS && process::has_session_wrapper(&sources))
     {
@@ -3164,6 +3165,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
             &image.records,
             (image.format_version >= IR_UTF8).then_some(&sources),
             pending_copies,
+            &literal_stops,
         )?;
     }
     // Validate every ownership operation before executing saved functions.

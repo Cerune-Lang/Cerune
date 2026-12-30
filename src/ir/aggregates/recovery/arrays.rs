@@ -1,6 +1,18 @@
 //! Evaluate array subscripts once and report the first invalid access.
 use super::*;
 
+// The image readers rebuild the predicate from the operands of the saved access.
+pub(in crate::ir) fn index_check(
+    array: &Parameter,
+    index: &Parameter,
+    span: Span,
+) -> (Expr, FailureCode) {
+    (
+        Lowerer::default().index_outside(array, index, span),
+        FailureCode::ArrayIndexOutOfBounds,
+    )
+}
+
 pub(super) fn named_backing(mut source: &Expr) -> bool {
     while let ExprKind::FieldAccess { base, .. } = &source.kind {
         source = base;

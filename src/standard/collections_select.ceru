@@ -1,0 +1,17 @@
+// Return indices relative to the borrowed slice, visiting each item once in order.
+pub fn positions_if<T>(borrow items: [T], matches: fn(T) -> bool) -> [i64] {
+    size: i64 = array_len(items);
+    mut positions: [i64] = array_repeat::<i64>(0, 0);
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        if invoke(matches, items[index]) {
+            while !array_try_push(positions, index) {
+                // Grow only on a match. At most one slot per remaining item is useful.
+                used: i64 = array_len(positions);
+                remaining: i64 = size - index;
+                extra: i64 = if used < remaining { used + 1 } else { remaining };
+                array_reserve(positions, used + extra);
+            }
+        }
+    }
+    return positions;
+}

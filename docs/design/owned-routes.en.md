@@ -9,7 +9,7 @@ IR, VM, and Native are the three routes for which Cerune defines completed artif
 Neither operation selects an execution strategy or enables implicit optimization.
 
 Current commands include `run` / `run-ir`, `run-mir`, `run-vm`, `emit-*`, and [`observe` for observation bundles](observation-bundle.en.md).
-[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Cerune v0.12.0 can save and reload small programs using numbers, booleans, strings, arrays of up to eight dimensions, records and enums as IR or VM instructions. IR and VM distribution remains future work. [Lean and K exports](lean-k-verification.en.md) are experimental.
+[Native build](native-build.en.md) and [Native release](native-release.en.md) are available. Cerune v0.12.0 can save and reload small programs using numbers, booleans, strings, arrays of up to eight dimensions, records and enums as IR or VM instructions. Development builds also support [Packaging and inspecting a release](#distribute-a-saved-program-development). [Lean and K exports](lean-k-verification.en.md) are experimental.
 Dashed edges below are plans; language-feature coverage is tracked separately.
 Dynamic arrays support IR/MIR/VM/C/LLVM/QBE/WAT, Windows/Linux ASM, and self-encoded objects. MIR generation and independent execution in the [stage design](ir-stages.en.md) are implemented; this does not establish another build/release distribution route.
 
@@ -23,10 +23,10 @@ The [follow-up list for #81](https://github.com/Cerune-Lang/Cerune/issues/81#iss
 | `emit-*`/`observe` | Implemented; generate/save representations. observe itself does not execute |
 | `show` | Proposal [#730](https://github.com/Cerune-Lang/Cerune/issues/730) would display types, evaluation order and stop conditions in a readable notation. |
 | `run --via` | Proposal [#731](https://github.com/Cerune-Lang/Cerune/issues/731) would run generated output with an external tool and report the failing step or a language stop. |
-| Backend registration | Proposal [#732](https://github.com/Cerune-Lang/Cerune/issues/732) would list registered targets, available operations and required tools. |
+| `backends` (development) | [#732](https://github.com/Cerune-Lang/Cerune/issues/732) lists compiled generators, output formats, targets and the role of each external tool. |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
-| IR/VM `build`, `inspect-image` (development), `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Development builds also support [tuples](#save-and-run-a-tuple), [calls through function values](#pass-and-call-a-function-value) and [recovery from division by zero with `attempt`](#recover-from-division-by-zero-and-continue). [#729](https://github.com/Cerune-Lang/Cerune/issues/729) covers source inclusion and compatible versions for distribution. |
+| IR/VM `build`, `inspect-image` (development), `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Development builds also support [tuples](#save-and-run-a-tuple), [calls through function values](#pass-and-call-a-function-value) and [recovery from division by zero with `attempt`](#recover-from-division-by-zero-and-continue). [Packaging and inspecting a release](#distribute-a-saved-program-development) |
 
 Ownership of a route depends on Cerune managing conditions, artifacts, compatibility, failures, and execution, not on the absence of external tools. **Owned, implemented, available in this environment, buildable for the target, and executable here are separate states.** Route and artifact kind are also distinct.
 
@@ -43,12 +43,12 @@ flowchart LR
         IR --> R["IR Executor<br/>run / run-ir"]
         IR --> IB["build ir → IR Image"]
         IB --> IL["verify / load → IR Executor"]
-        IB -.-> IP["release ir → distribution"]
+        IB --> IP["release ir → distribution"]
         IR --> BC["Bytecode"]
         BC --> VM["VM<br/>run-vm"]
         BC --> VB["build vm → Bytecode Image"]
         VB --> VL["verify / load → VM"]
-        VB -.-> VP["release vm → distribution"]
+        VB --> VP["release vm → distribution"]
         IR --> MIR["Non-SSA MIR"]
         MIR --> RMIR["MIR Executor<br/>run-mir"]
         MIR --> X["x86-64 LIR<br/>selection, layout, calling convention"]
@@ -83,7 +83,7 @@ Assembly display and Object generation share the typed NativeProgram; neither As
 | `build ir` / `build vm` | Save format and semantics versions, entry point, instructions, limits, locations and source in a new JSON file |
 | `build native` | Explicit target/Clang produce an executable with generation/link records. [Contract](native-build.en.md) |
 | `release native` | Save a successful build, direct runtime requirements, SHA-256 and usage guides; require system libraries from the target environment |
-| Planned IR/VM `release` | Package each Image with runtime and compatibility conditions |
+| `release ir` and `release vm` (development) | Package the image, inventory and checksums for verification with `inspect-release` |
 
 Use the `.ceir` and `.cebc` text from `emit-ir` and `emit-bytecode` to inspect the instructions. Pass the JSON file above to `run-image`.
 
@@ -91,6 +91,26 @@ IR and VM artifacts need compatible runtimes. Bundling a runtime versus requirin
 The initial Native completed artifact is an **executable**, linked by the explicit Clang driver and requiring the target system runtime. Library artifacts, alternate linkers, and a custom linker are outside this change.
 
 ## Running external tools and checking results
+
+In [`cerune backends --json`](../reference/cli.en.md), `can_emit` tells you whether this compiler can generate the format. When `link` or `run` says `unchecked`, try your tools on the intended host. These four lines let you check each step after emission.
+
+```cerune
+import "std:env" as env;
+print(7);
+count: i64 = env::arg_count();
+print(42 / count);
+```
+
+On Windows x64, a default build emitted C, LLVM, QBE and WAT with an empty search path. We then selected external tools explicitly.
+
+| Operation | Observed result |
+| --- | --- |
+| Select a tool at a missing path | Launch returned `ENOENT`. There was no process exit code. |
+| Require an undefined symbol when linking each object from C, LLVM and QBE | LLD exited with code 1 before producing an executable. |
+| Link normally, assemble WAT to WebAssembly and run each program with one argument `x` | The VM and all four routes printed `7` then `42` and exited successfully. |
+| Run again with no arguments | All printed `7` before `division-by-zero` at NodeId 20, bytes `72..82` in the LF source. |
+
+The trial used Clang and LLD 22.1.8, QBE 1.3, WABT 1.0.39 and Node.js 26.8.1. Exit codes and the final diagnostic line ending varied by host tool. Compare prior output, reason and location, and record the exit status as well.
 
 C, LLVM, QBE and WAT are currently emit-only. Users run the generated output with external tools. Cerune's development tests check **whether the output preserves IR semantics**. [#731](https://github.com/Cerune-Lang/Cerune/issues/731) considers adding `run --via` for routes with defined environments, artifacts, invocation and failure handling.
 
@@ -174,7 +194,7 @@ The [v0.12.0 table](https://github.com/Cerune-Lang/Cerune/blob/v0.12.0/docs/desi
 | [Constant functions that use strings](#reload-an-array-of-packet-labels) | Parameters and results can have types such as `string` and `[string; 2]`. Use `concat` to join strings and `byte_len` to count bytes in the function body. |
 | [Constant functions that use records](#reload-a-packet-of-temperature-readings) | A function can take a record declared with `type`, read its fields and return a new record. |
 | [Calling a function value](#pass-and-call-a-function-value) | Each function type used with `invoke` can have 1–16 named functions or closures. They may return a value or `void`. Closures can capture numbers, booleans or strings. Arguments and results can be numbers, booleans, strings, tuples, records or enums. |
-| [Read a result from `attempt`](#recover-from-division-by-zero-and-continue) | The development compiler supports binary integer operations, unary negation and boolean expressions. If a calculation fails in a condition or loop within a function, the caller can read the reason and the location of the expression. |
+| [Read a result from `attempt`](#recover-from-division-by-zero-and-continue) | The development compiler supports integer arithmetic, boolean expressions, array reads and floating-point to integer conversions. If a calculation fails in a condition or loop within a function, the caller can read the reason and the location of the expression. |
 | Current limits | The writer rejects a `concat` result inside a two-dimensional enum field such as `[[string; 1]; 1]`. [#733](https://github.com/Cerune-Lang/Cerune/issues/733) covers network, database and C calls. |
 | Bundled modules | The [`std:option` example](../../experiments/images/optional_byte.ceru) preserves the type declaration and its uses. Every loaded function must use instructions supported by the image format. |
 
@@ -849,7 +869,7 @@ v0.12.0 writes formats through IR 26 and VM 21. Use the development compiler for
 | [A `const fn` uses a record declared with `type` in a parameter, result or expression](#reload-a-packet-of-temperature-readings) (development compiler) | 68 | 61 |
 | [A `const fn` uses an enum, including one in an array or record](#count-the-missing-bytes-in-a-packet) (development compiler) | 69 | 62 |
 | [Call a function with `invoke`](#pass-and-call-a-function-value) (development compiler) | 70 | 63 |
-| [Use `attempt` with an integer or boolean expression](#recover-from-division-by-zero-and-continue) (development compiler) | 71 | 64 |
+| [Use `attempt` to get a calculation result or an array element](#recover-from-division-by-zero-and-continue) (development compiler) | 71 | 64 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -1201,6 +1221,8 @@ Each run captures the two thresholds as it executes. It prints `4` for the numbe
 
 Both `limit` and the reading have type `i64`. Each loader checks that the helper extracts captures in declaration order and passes them before the arguments supplied by the caller. In the [library search example](../../examples/first_alert.ceru), the application declares the capture and the standard module contains `invoke`. The [tests for both formats](../../src/ir/image/tests/captured_dispatch.rs) also check that a changed declaration site, reordered values or a missing string release stops loading before execution.
 
+The [test comparing a loop with a predicate](../../tests/support/generic_callbacks.rs) first checks `17` and `19` and stops at the matching index `1`. It compares the elements visited, their order and the number of predicate calls before and after saving to IR and VM.
+
 #### Choose a function at run time
 
 The [counting example](../../examples/count_matching.ceru) visits the same array twice. First `even` finds four even numbers. Then `positive` finds two positive numbers. The saved program runs `choose` and applies only the selected predicate to each element.
@@ -1215,7 +1237,7 @@ The VM image allows up to 256 slots per function or entry body for arguments, lo
 
 In the [division example](../../examples/runtime_capture.ceru), `rt::attempt::<i64>(divide(8, 0))` returns an `Err` with the reason and the location of `n / d` inside `divide`. A `match` prints the reason and the program continues. Calling `divide(8, 0)` directly stops the program at `n / d`.
 
-The development compiler saves all four examples in this section in IR 71 and VM 64. Start with the division and loop examples. Run these commands from the repository root with new output names.
+The development compiler uses IR 71 and VM 64 to save examples with `attempt`. Start with the division and loop examples. Run these commands from the repository root with new output names.
 
 ```sh
 cerune build ir examples/runtime_capture.ceru --include-sources --call-depth-limit 1 -o capture.ir.json
@@ -1239,9 +1261,29 @@ To try integer overflow and short-circuit evaluation, replace `examples/runtime_
 
 For an `i64` variable `n`, you can also save `rt::attempt::<i64>(-n)` to apply unary negation. The [integer conversion example](../../examples/runtime_conversion.ceru) tries to convert `-1`, `0`, `255` and `256` to `u8` in that order. It receives `integer-conversion-out-of-range` for the first and last values, continues execution and prints `continued`.
 
-In the current development compiler, use `cerune run` from source for [array operations](../../examples/runtime_index.ceru) and [checked floating-point conversions](../../examples/runtime_float.ceru) inside `attempt`.
+#### Read array elements by index
 
-Swap `ir` and `vm` to try each of the four examples on the other route. Use a [development build that reads IR 71 and VM 64](https://github.com/Cerune-Lang/Cerune/issues/734). It still reads earlier files such as the symbol table example with `invoke` in IR 70 and VM 63.
+The [index example](../../examples/runtime_index.ceru) copies two elements from the fixed array `fixed` into the dynamic array `values`. Both `fixed[-1]` and `values[array_len(values)]` return `array-index-out-of-bounds`. Between them, `values[1]` yields `20`. After `values[1] = 30`, the program prints `[10, 30]` and then `[10, 20]`.
+
+Here `attempt` borrows the existing array and evaluates the index once. The [loader tests](../../src/ir/image/tests/runtime_guards_ir.rs) check that the bounds test and the read use the same array and index. Both readers reject images that substitute capacity for length or change the stop code or expression ID.
+
+#### Convert floating-point values to integers
+
+The development compiler can save `attempt` expressions that convert `f32` or `f64` values to integers. In the [conversion tests](../../src/ir/image/tests/runtime_attempt/float.rs), `convert<u8>(42.5)` produces `conversion-inexact`, `round<u8>(255.5)` produces `conversion-out-of-range` and `saturating_round<u8>(255.5)` yields `255`. Both readers check the bounds for the input type and the rounding mode.
+
+Swap `ir` and `vm` in the commands to try each supported example on both routes. Use a development build that reads IR 71 and VM 64. It also reads the [symbol table example with `invoke`](../../examples/symbol_order.ceru) saved in IR 70 and VM 63.
+
+#### Checks still needed for saved programs
+
+Use `cerune run` to try the following examples in full from source. The next step in [#734](https://github.com/Cerune-Lang/Cerune/issues/734) covers helpers shared by borrowing and assignment. These helpers retain the string that describes the failure and build `Stop` and `Result` from local variables. The readers need to verify which operation failed, which value the helper returns and which temporaries it releases.
+
+| Priority | Example to run from source | What to verify on replay |
+| --- | --- | --- |
+| 1 | [Read a borrowed range](../../examples/runtime_slice.ceru) | The first element of `values[1 .. 3]` is `20`. Index `2` within that view gives `array-index-out-of-bounds`. The range `1 .. 5` exceeds the original array and gives `array-range-out-of-bounds`. Each check names the original expression. The last read from the original array yields `40`. |
+| 2 | [Assign through an index](../../examples/runtime_assignment.ceru) | Check the row before evaluating the column, then evaluate the right side only if both indices are valid. A bad row prints nothing before the error. A bad column prints `column`. Division by zero follows `column` and `value`. The successful write uses the checked indices and yields `8`. |
+| In parallel | [Floating-point conversions](../../examples/runtime_float.ceru) | The last three calls convert to `f32`. Verify the checks for each input type and precision. The last four lines should be `0.5`, `conversion-nan`, `conversion-inexact` and `continued`. |
+
+Compare output, stop locations, branches and call order before and after saving each example. For arrays, reuse the inputs from the [source execution tests](../../tests/dynamic_arrays.rs) and check that both readers reject edits to the indices or the order of the checks before execution.
 
 ### Copy dynamic rows inside fixed arrays
 
@@ -1393,6 +1435,55 @@ Format 5 records the condition and both arms of an `if`. The reader checks that 
 For example, one arm prints `1` and returns `n + 1`, and the other prints `2` and returns `1 + n`. With the largest `i64` as `n`, both the original and reloaded IR print the selected number and stop at the addition in that arm. [Branch tests](../../src/ir/image/tests/branches.rs)
 
 Use `cargo test --lib ir::image::` for migration, round trips and malformed files. Run `cargo test --test main_entry images::` for CLI results and traces.
+
+## Distribute a saved program (development)
+
+Try [the division example](../../examples/runtime_capture.ceru). The recipient needs a Cerune build that can read the image. Check the names and operations with `inspect-image` first. The image includes full source text. Review the files, including literals and comments, before confirming publication with `--include-sources`.
+
+```sh
+cerune build ir examples/runtime_capture.ceru --include-sources -o capture.ir.json
+cerune inspect-image ir capture.ir.json
+cerune release ir capture.ir.json --include-sources -o capture-kit
+cerune inspect-release ir capture-kit --json
+cerune run-image ir capture-kit/program.ir.json
+```
+
+`release` writes three files to a new directory. The recipient can move just that directory and inspect it. Only the final `run-image` command runs the application. It prints `4`, `division-by-zero` and `continued` on successive lines.
+
+| File | Contents |
+| --- | --- |
+| `program.ir.json` or `program.vm.json` | The original image bytes, including sources and instructions |
+| `release.json` | Format and semantics versions, call depth and allocation limits, source inventory, operations, and the version and executable SHA-256 of the reader used at packaging time |
+| `SHA256SUMS` | SHA-256 of each of the two files above |
+
+`inspect-release` loads the instructions with the current reader and checks its findings against the inventory, file names and digests. Missing, extra or mismatched files and unsupported formats fail inspection. The bundled checksums detect accidental damage in transit. If the publisher supplies `release_sha256` through a trusted channel, add `--release-sha256 <digest>` to verify the inventory itself.
+
+For a [registered application](../../examples/project/Cerune.toml), you can record the project, target and entry, plus the requested names and permissions file digest when present. This example prints `5` with no arguments.
+
+```sh
+cerune project build vm count --manifest examples/project/Cerune.toml --allow-read examples/project --include-sources -o count.vm.json
+cerune release vm count.vm.json --manifest examples/project/Cerune.toml --target count --include-sources -o count-kit
+cerune inspect-release vm count-kit --manifest examples/project/Cerune.toml --target count --json
+cerune run-image vm count-kit/program.vm.json
+```
+
+Select the application whose entry name matches the saved entry. Recipients can pass `--manifest` and `--target` to compare their local declarations with the recorded ones. The recipient grants access and connects resources at run time. Keep credentials on the recipient's machine.
+
+In `--json` output, `release_sha256_checked` and `project_checked` show whether inspection compared a supplied digest or project. When upgrading, compare `release.reader_at_release` with `reader`. Development builds with the same version label can support different instructions. If loading fails, use the reader tested at packaging time or rebuild from source with the local version and compare outcomes.
+
+### Check which readers can run a package
+
+At packaging time Cerune checks the entry file name. If several projects use the same entry name, compare each source digest in `inspect-image` with the local files before choosing the application. If the publisher supplies a signature, verify it with a trusted key to authenticate the publisher.
+
+These checks moved the directory to another location on Windows x86-64. A reader must support both the file format and the file size.
+
+| File after the move | Development reader | v0.12.0 reader using the same bytes |
+| --- | --- | --- |
+| Earlier formats below (IR 6 and VM 1) | Prints `7` and stops with `integer-overflow` | Same output, reason, NodeId and byte range |
+| IR 71 and VM 64 for `runtime_capture.ceru` | `4`, `division-by-zero`, `continued` | Fails to load the unsupported format before execution |
+| Registered `count` application | `5` | Both files exceed the earlier 128 KiB limit and fail to load |
+
+Cerune v0.11.0 predates `run-image`. Use source files to test that reader.
 
 ## Run saved files after updating the compiler
 

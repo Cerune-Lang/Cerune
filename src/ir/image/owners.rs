@@ -357,6 +357,17 @@ impl Owners {
         Ok(())
     }
 
+    // A verified Stop constructor consumes one static string literal. Its
+    // four location fields are integers. The resulting record transfers as
+    // a single value, exactly as one built from a retained string would.
+    pub fn literal_stop(&mut self) -> Result<(), &'static str> {
+        if self.stack.as_slice() != [Operand::Literal] {
+            return Err("expected a single literal Stop code");
+        }
+        self.stack.clear();
+        self.construct(0)
+    }
+
     pub fn record(&mut self, base: bool, fields: usize) -> Result<(), &'static str> {
         if !base {
             return self.construct(fields);

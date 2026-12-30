@@ -77,6 +77,75 @@ fn constant_bodies(program: &Program, compiled: usize, initializer: bool) -> Has
     bodies
 }
 
+// A direct index attempt borrows its captures for the entire call. The
+// result contains a scalar and a Stop with a literal code. Keep the original
+// operands together when there is no local storage to retain or release.
+fn borrowed_index_capture(f: &FunctionDefinition) -> bool {
+    // StopCapture borrows every parameter through its generated calling
+    // convention. Source slice parameters additionally carry a window.
+    if f.lowering != Some(LoweringKind::StopCapture)
+        || f.argument_ownership() != ArgumentOwnership::Borrowed
+        || f.parameters.iter().any(|p| p.borrow.is_some())
+    {
+        return false;
+    }
+    fn plain(ty: &Type) -> bool {
+        match ty {
+            Type::Array { element, .. } => plain(element),
+            Type::Integer(_) | Type::Bool | Type::F32 | Type::F64 => true,
+            _ => false,
+        }
+    }
+    let borrowed = |ty: &Type| matches!(ty, Type::DynamicArray { element } if plain(element));
+    if !f.parameters.iter().all(|p| plain(&p.ty) || borrowed(&p.ty)) {
+        return false;
+    }
+    let mut index = false;
+    let mut values = true;
+    let mut locals = true;
+    super::visit_body(
+        &f.body,
+        &mut |e| {
+            index |= matches!(e.kind, ExprKind::Index { .. });
+            values &= match &e.kind {
+                ExprKind::Variable { .. } => plain(&e.ty) || borrowed(&e.ty),
+                ExprKind::String(_) => true,
+                ExprKind::Construct {
+                    base: None, fields, ..
+                } => fields
+                    .iter()
+                    .all(|f| matches!(f.origin, FieldValueOrigin::Generated { .. })),
+                ExprKind::Integer(_)
+                | ExprKind::Float { .. }
+                | ExprKind::Boolean(_)
+                | ExprKind::Unary { .. }
+                | ExprKind::Binary { .. }
+                | ExprKind::Logical { .. }
+                | ExprKind::ArrayLength { .. }
+                | ExprKind::Index { .. } => plain(&e.ty),
+                _ => false,
+            }
+        },
+        &mut |s| {
+            locals &= match &s.kind {
+                StatementKind::Binding {
+                    ty,
+                    mutable: false,
+                    borrowed: loan,
+                    ..
+                } => plain(ty) || (*loan && borrowed(ty)),
+                StatementKind::If {
+                    branch: BranchOrigin::Check,
+                    ..
+                }
+                | StatementKind::Return { .. } => true,
+                _ => false,
+            }
+        },
+    );
+    index && values && locals
+}
+
 // Check every intermediate value. A boolean comparison can consume two strings,
 // and even a parameter that is never read may need to be released at return.
 fn can_skip_ownership(f: &FunctionDefinition, in_constant: bool, types: &[TypeDefinition]) -> bool {
@@ -193,6 +262,12 @@ fn lower_program(
         }
     }
     let mut l = Lowerer {
+        index_captures: program
+            .function_definitions
+            .iter()
+            .filter(|f| borrowed_index_capture(f))
+            .map(|f| f.id)
+            .collect(),
         transfers,
         node,
         binding,
@@ -213,7 +288,9 @@ fn lower_program(
     };
     let constants = constant_bodies(program, compiled, initializer);
     for f in &mut program.function_definitions {
-        if can_skip_ownership(f, constants.contains(&f.id), &program.type_definitions) {
+        if l.index_captures.contains(&f.id)
+            || can_skip_ownership(f, constants.contains(&f.id), &program.type_definitions)
+        {
             continue;
         }
         // 利用者の関数は準備済みの所有を受け取ります。入口で再度保持しません。
@@ -248,6 +325,7 @@ struct ReadValue {
     owned: bool,
 }
 struct Lowerer {
+    index_captures: HashSet<FunctionId>,
     transfers: HashSet<BindingId>,
     node: usize,
     binding: usize,
@@ -632,6 +710,14 @@ impl Lowerer {
         matches!(&value.kind, ExprKind::Variable { id, .. } if self.transfers.contains(id))
     }
 
+    // The capture helper already borrows these variables. A second wrapper
+    // would replace the binding IDs that identify the captured inputs.
+    fn direct_index_capture(&self, value: &Expr) -> bool {
+        matches!(&value.kind, ExprKind::Call { function_id, arguments, .. }
+            if self.index_captures.contains(function_id)
+                && arguments.iter().all(|e| matches!(e.kind, ExprKind::Variable { .. })))
+    }
+
     fn prepare_transfer(&mut self, value: &mut Expr, out: &mut Vec<Statement>) {
         if self.transferred(value) {
             return;
@@ -651,6 +737,9 @@ impl Lowerer {
 
     // 式を値を返す関数にすることで、while/for条件の評価位置を保ちます。
     fn wrap(&mut self, mut value: Expr) -> Expr {
+        if self.direct_index_capture(&value) {
+            return value;
+        }
         let span = value.span;
         let ty = value.ty.clone();
         // Capture a fixed-array loan at its source so the helper receives only the view.
@@ -777,6 +866,10 @@ impl Lowerer {
     }
 
     fn owned(&mut self, mut value: Expr, body: &mut Vec<Statement>) -> Expr {
+        if self.direct_index_capture(&value) {
+            let result = self.bind(value, false, body);
+            return self.var(&result);
+        }
         let span = value.span;
         if matches!(
             value.kind,

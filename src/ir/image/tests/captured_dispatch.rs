@@ -10,7 +10,10 @@ const DIGITS: &str = "
     };
     print(invoke(f, 3, 4));";
 
-fn replay(source: &str, expected: &str) {
+fn replay(
+    source: &str,
+    expected: &str,
+) -> (Loaded<Program>, Loaded<crate::bytecode::BytecodeProgram>) {
     let (ir, vm) = save(source);
     let ir = load_ir(&ir[..]).unwrap();
     let vm = load_vm(&vm[..]).unwrap();
@@ -18,6 +21,7 @@ fn replay(source: &str, expected: &str) {
     assert_eq!(vm.format_version(), VM_FUNCTION_DISPATCH);
     assert_eq!(ir_executor::run(ir.program()).unwrap(), expected);
     assert_eq!(crate::run_bytecode(vm.program()).unwrap(), expected);
+    (ir, vm)
 }
 
 #[test]
@@ -66,9 +70,11 @@ fn copies_keep_their_captured_strings_after_reassignment() {
 
 #[test]
 fn library_search_invokes_closures_that_capture_values_in_the_callers_module() {
-    replay(
+    check_predicate_calls(
         include_str!("../../../../examples/first_alert.ceru"),
         "Some{value: 1}\nSome{value: 1}\nNone{}\n",
+        "invoke(matches, items[index])",
+        2 + 2 + 5,
     );
     replay(
         include_str!("../../../../examples/lookup_binding.ceru"),
@@ -78,6 +84,15 @@ fn library_search_invokes_closures_that_capture_values_in_the_callers_module() {
 
 #[test]
 fn thresholds_keep_the_call_sites_and_count_only_source_frames() {
+    check_predicate_calls(
+        include_str!("../../../../examples/thresholds.ceru"),
+        "4\n2\n",
+        "invoke(keep, value)",
+        10,
+    );
+}
+
+fn check_predicate_calls(source: &str, expected: &str, invocation: &str, expected_calls: usize) {
     #[cfg(not(any(windows, target_os = "linux")))]
     use runtime::process::configuration::OsBackend as Backend;
     #[cfg(target_os = "linux")]
@@ -85,17 +100,30 @@ fn thresholds_keep_the_call_sites_and_count_only_source_frames() {
     #[cfg(windows)]
     use runtime::process::windows::Windows as Backend;
 
-    let (ir, vm) = save(include_str!("../../../../examples/thresholds.ceru"));
-    let ir = load_ir(&ir[..]).unwrap();
-    let vm = load_vm(&vm[..]).unwrap();
+    let (ir, vm) = replay(source, expected);
+    let depth = NonZeroU32::new(2).unwrap();
+    assert_eq!(
+        ir_executor::run_with_call_limit(ir.program(), depth).unwrap(),
+        expected
+    );
+    assert_eq!(
+        crate::vm::run_with_call_limit(vm.program(), depth).unwrap(),
+        expected
+    );
     let closure = ir
         .program()
         .function_definitions
         .iter()
-        .find(|f| f.name == "$closure_0")
-        .unwrap();
+        .find(|f| {
+            f.lowering.is_none()
+                && ir
+                    .sources()
+                    .slice(f.span)
+                    .is_some_and(|text| text.starts_with("fn [limit: i64]"))
+        })
+        .expect("the predicate keeps its declaration in the calling module");
     let (output, trace) = ir_executor::run_with_trace(ir.program(), 256);
-    assert_eq!(output.unwrap(), "4\n2\n");
+    assert_eq!(output.unwrap(), expected);
     assert_eq!(trace.incomplete(), None);
     let mut calls = 0;
     for event in trace.events() {
@@ -103,11 +131,11 @@ fn thresholds_keep_the_call_sites_and_count_only_source_frames() {
             && *function == closure.id
         {
             assert!(site.node.is_some());
-            assert_eq!(ir.sources().slice(site.span), Some("invoke(keep, value)"));
+            assert_eq!(ir.sources().slice(site.span), Some(invocation));
             calls += 1;
         }
     }
-    assert_eq!(calls, 10);
+    assert_eq!(calls, expected_calls);
 
     let mut stdout = runtime::output::Output::new(Vec::new());
     let (result, machine) = crate::run_bytecode_connected::<_, _, _, Backend>(
@@ -118,12 +146,12 @@ fn thresholds_keep_the_call_sites_and_count_only_source_frames() {
         &runtime::arguments::Arguments::unconfigured(),
         None,
         runtime::RunOptions {
-            call_depth_limit: NonZeroU32::new(2).unwrap(),
+            call_depth_limit: depth,
             trace_event_limit: Some(256),
         },
     );
     result.unwrap();
-    assert_eq!(stdout.into_inner(), b"4\n2\n");
+    assert_eq!(stdout.into_inner(), expected.as_bytes());
     let machine = machine.unwrap();
     assert_eq!(machine.incomplete(), None);
     assert_eq!(machine.events(), trace.events());
@@ -132,7 +160,8 @@ fn thresholds_keep_the_call_sites_and_count_only_source_frames() {
     let err = ir_executor::run_with_call_limit(ir.program(), limit).unwrap_err();
     let failure = err.call_failure().unwrap();
     let site = failure.attempted().origin.unwrap().span;
-    assert_eq!(ir.sources().slice(site), Some("invoke(keep, value)"));
+    assert_eq!(ir.sources().slice(site), Some(invocation));
+    assert_eq!(err.output(), "");
     let other = crate::vm::run_with_call_limit(vm.program(), limit).unwrap_err();
     assert_eq!(other.call_failure(), Some(failure));
     assert_eq!(other.output(), "");

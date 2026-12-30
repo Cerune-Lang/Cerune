@@ -1,0 +1,21 @@
+import "std:collections::select" as select;
+import "std:string::edit" as edit;
+
+fn matching_rows(borrow lines: [string], query: string) -> [i64] {
+    // Clearing the search field removes all highlights.
+    if query == "" {
+        return array_repeat::<i64>(0, 0);
+    }
+    return select::positions_if(borrow lines, fn [query: string](line: string) -> bool {
+        return edit::contains(line, query);
+    });
+}
+
+lines: [string; 5] = ["@@ 時刻表 @@", "-港 08:30", " 駅 09:00", "+港 08:45", "+空港 09:30"];
+rows: [i64] = matching_rows(borrow lines, "港");
+print(rows);
+for (row: i64 in borrow rows) {
+    print(lines[row]);
+}
+print(matching_rows(borrow lines[2 .. 5], "港"));
+print(matching_rows(borrow lines, ""));

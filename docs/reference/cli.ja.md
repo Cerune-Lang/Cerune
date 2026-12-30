@@ -17,7 +17,20 @@ cerune backends --json
 cerune emit-qbe examples/hello.ceru --target x86_64-unknown-linux-gnu -o hello.ssa
 ```
 
-JSON の `cerune-backends-v1` で、`implemented` はこのビルドへの組込み、`can_emit` は生成コマンドの利用可否を示します。実際の入力とターゲットは生成時に検査します。一覧はコンパイラ内の情報を読みます。`ci_version` は CI で使う版の例です。`link` と `run` の `unchecked` は実行環境での確認が必要な箇所、`not-applicable` はその形式で省ける工程を表します。
+JSON の `cerune-backends-v1` で、`implemented` はこのビルドへの組込み、`can_emit` は生成コマンドの利用可否を示します。実際の入力とターゲットは生成時に検査します。一覧の作成にはコンパイラに組み込んだ情報だけを使います。
+
+`tools` には、生成したファイルの処理に使うツールの例が工程順に並びます。各ツールの役割は、通常表示ではツール名の後の括弧内、JSON では `tools[].role` で確認できます。`ci_version` は CI で使う版の例です。
+
+| 生成先 | ツール | `role` | 処理 |
+| --- | --- | --- | --- |
+| C | `cc` | `compile/link` | C ソースをコンパイルし、リンクして実行ファイルを作る |
+| LLVM | `clang` | `compile/link` | LLVM IR をコンパイルし、リンクして実行ファイルを作る |
+| QBE | `qbe` | `lower` | QBE IL をアセンブリに変換する |
+| QBE | `clang` | `assemble/link` | アセンブリからオブジェクトを作り、リンクして実行ファイルを作る |
+| WAT | `wat2wasm` | `assemble` | WebAssembly のテキスト形式をバイナリ形式に変換する |
+| WAT | `node` | `run` | JavaScript のホストから WebAssembly モジュールを実行する |
+
+`link` と `run` の `unchecked` は手元の環境での確認が必要な工程を表します。WAT の例では変換したモジュールをホストが直接読み込むため、`link` は `not-applicable` です。
 
 [組み込む生成先の選び方](../design/architecture.ja.md#コード生成先の選択)と[QBE の取得手順](../../.github/vendor/qbe/README.md)も参照してください。
 
@@ -157,6 +170,8 @@ cerune project build native <name> --manifest <path> [--profile <name>] [--sourc
 cerune build (ir|vm) <file> --include-sources -o <new-file> [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune build (ir|vm) --source-stdin --include-sources --stdout [--call-depth-limit <1..128>] [--string-heap-limit <bytes>] [--array-heap-limit <bytes>]
 cerune inspect-image (ir|vm) (<file>|--image-stdin) [--json]
+cerune release (ir|vm) <image-file> --include-sources -o <new-directory> [--manifest <path> --target <app>]
+cerune inspect-release (ir|vm) <directory> [--manifest <path> --target <app>] [--release-sha256 <digest>] [--json]
 cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--clock-samples-ns <0,...>] [--trace <new-file>] [--diagnostic-format runtime-v1] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]
 cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]
 cerune release native <build-directory> -o <new-directory>
@@ -203,6 +218,8 @@ cerune compute <file> --function <name> --input <columns.json> [--backend cpu|gp
 ## 保存した計算を実行する
 
 開発版の `inspect-image` は保存ファイルを検査し、プログラムを起動する前に[同梱ソースと操作一覧](../design/owned-routes.ja.md#保存した命令とソースを実行前に調べる)を表示します。通常はタブ区切りで、`--json` を付けると `cerune-image-inspection-v1` の JSON が得られます。`--image-stdin` はパイプやファイルから保存データを受け取ります。形式や参照先が不正な場合は、標準エラーに理由を出し、終了コード 1 を返します。
+
+開発版の `release ir` と `release vm` は、ソースを含む保存ファイルと検査用の目録を新しいディレクトリに書きます。`inspect-release` で照合できます。コマンドの使用例は[配布と受取時の検査](../design/owned-routes.ja.md#保存したプログラムを配布する開発版)をご覧ください。
 
 [1 から 10 まで足す例](../../experiments/images/triangular.ceru) を `cerune build vm experiments/images/triangular.ceru --include-sources -o sum.vm.json` で保存します。`cerune run-image vm sum.vm.json` で 0 と 55 が順に表示されます。IR で試すには両方の `vm` を `ir` に替えます。**ファイルには元のソース全文が含まれます。** 対象は整数・浮動小数点数・真偽値・文字列連結・固定長配列・動的配列（最大8次元）・[`type` で宣言した値のコピーと更新](../../examples/packet_counter.ceru)・[フィールドの既定値](../../examples/product_update_order.ceru)・[`enum` と条件付き `match`](../../examples/match_guards.ceru)を使う[小さな計算](../design/owned-routes.ja.md)です。
 

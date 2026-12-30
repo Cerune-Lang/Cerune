@@ -7,6 +7,8 @@ use crate::{
     },
 };
 
+mod float;
+
 const CAPTURE: &str = include_str!("../../../../examples/runtime_capture.ceru");
 const CONDITIONS: &str = include_str!("../../../../examples/runtime_conditions.ceru");
 
@@ -73,6 +75,38 @@ fn replay_example(source: &str, depth: u32, expected: &str) -> (Loaded<Program>,
     assert_eq!(machine.incomplete(), None);
     assert_eq!(machine.events(), reference.events());
     (ir, trace)
+}
+
+#[test]
+fn protected_index_preserves_the_borrowed_array_until_the_next_update() {
+    replay_example(
+        include_str!("../../../../examples/runtime_index.ceru"),
+        1,
+        "array-index-out-of-bounds\n20\narray-index-out-of-bounds\n[10, 30]\n[10, 20]\n",
+    );
+}
+
+#[test]
+fn protected_fixed_index_reads_each_operand_once_and_recovers_at_both_bounds() {
+    let source = r#"import "std:runtime" as rt;
+        fn position(i: i64) -> i64 { print(i); return i; }
+        fn read(data: [i64; 2], i: i64) -> i64 { return data[position(i)]; }
+        fn show(result: rt::result::Result<i64, rt::Stop>) -> void {
+            match result {
+                rt::result::Result::<i64, rt::Stop>::Ok { value: n } => { print(n); },
+                rt::result::Result::<i64, rt::Stop>::Err { error: e } => { print(e.code); },
+            }
+        }
+        data: [i64; 2] = [10, 20];
+        show(rt::attempt::<i64>(data[-1]));
+        show(rt::attempt::<i64>(read(data, 1)));
+        show(rt::attempt::<i64>(read(data, 2)));
+        print(read(data, 0));"#;
+    replay_example(
+        source,
+        3,
+        "array-index-out-of-bounds\n1\n20\n2\narray-index-out-of-bounds\n0\n10\n",
+    );
 }
 
 #[test]

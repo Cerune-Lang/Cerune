@@ -900,7 +900,11 @@ fn body(
                         && constant(pc).is_none()
                         && !layouts[record].managed_fields.is_empty()
                     {
-                        owners.record(has_base, managed_fields)?;
+                        if helpers.stop == Some(record) && captures.constructors.contains(&pc) {
+                            owners.literal_stop()?;
+                        } else {
+                            owners.record(has_base, managed_fields)?;
+                        }
                     }
                 }
             }

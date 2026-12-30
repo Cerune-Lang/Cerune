@@ -7,8 +7,6 @@ use std::{cmp::Reverse, fmt::Write};
 
 #[test]
 fn saved_comparators_switch_between_stable_name_and_line_order() {
-    use cerune_lang::{ir::image, vm};
-
     let module = modules::from_source(
         r#"import "std:collections::sort" as sort;
         import "std:string::order" as order;
@@ -39,15 +37,20 @@ fn saved_comparators_switch_between_stable_name_and_line_order() {
         print(symbols);"#,
     )
     .unwrap();
-    let program = module.to_ir().unwrap();
     let expected = r#"[1, 3, 0, 2]
 [1, 2, 0, 3]
 [3, 0, 1, 2]
 [{name: "size", line: 5}, {name: "add", line: 9}, {name: "size", line: 9}, {name: "add", line: 3}]
 "#;
-    check_output(&program, expected);
+    check_saved(&module, expected, 4);
+}
 
-    let depth = std::num::NonZeroU32::new(4).unwrap();
+fn check_saved(module: &modules::Compilation, expected: &str, depth: u32) {
+    use cerune_lang::{ir::image, vm};
+
+    let program = module.to_ir().unwrap();
+    check_output(&program, expected);
+    let depth = std::num::NonZeroU32::new(depth).unwrap();
     let ir = image::save_ir_with_sources(&program, &module.sources, depth).unwrap();
     let saved = image::load_ir(ir.as_slice()).unwrap();
     assert_eq!(
@@ -148,6 +151,128 @@ fn failing_comparison_stops_at_the_callback_and_preserves_prior_output() {
         "division-by-zero",
         "1 / (a - b)",
         "(1, 4)\n(1, 3)\n(1, 1)\n",
+    );
+}
+
+#[test]
+fn positions_if_keeps_the_captured_query_when_saved() {
+    let module = modules::from_source(include_str!("../../examples/matching_rows.ceru")).unwrap();
+    check_saved(
+        &module,
+        "[1, 3, 4]\n-港 08:30\n+港 08:45\n+空港 09:30\n[1, 2]\n[]\n",
+        16,
+    );
+}
+
+#[test]
+fn positions_if_indexes_each_dynamic_subslice_from_zero() {
+    let values = [1, 4, 4, 0, 2, 3, -2];
+    let source = format!(
+        r#"import "std:collections::select" as select;
+        fn even(n: i64) -> bool {{ return n % 2 == 0; }}
+        data: [i64] = array_copy({values:?});
+        for (mut start: = 0; start <= array_len(data); start = start + 1) {{
+            for (mut end: = start; end <= array_len(data); end = end + 1) {{
+                print(select::positions_if::<i64>(borrow data[start .. end], fn even));
+            }}
+        }}
+        print(data);"#
+    );
+    let mut expected = String::new();
+    for start in 0..=values.len() {
+        for end in start..=values.len() {
+            let slice = &values[start..end];
+            let indices: Vec<_> = (0..slice.len()).filter(|&i| slice[i] % 2 == 0).collect();
+            writeln!(expected, "{indices:?}").unwrap();
+        }
+    }
+    writeln!(expected, "{values:?}").unwrap();
+    check_output(&compile_to_ir(&source).unwrap(), &expected);
+}
+
+#[test]
+fn positions_if_allocates_only_on_a_match_and_visits_each_item_once() {
+    let mut empty = compile_to_ir(
+        r#"import "std:collections::select" as select;
+        fn positive(n: i64) -> bool { print(n); return n > 0; }
+        data: [i64; 2] = [0, -1];
+        print(select::positions_if(borrow data[0 .. 0], fn positive));
+        print(select::positions_if(borrow data, fn positive));"#,
+    )
+    .unwrap();
+    empty.array_heap_limit = 0;
+    check_output(&empty, "[]\n0\n-1\n[]\n");
+
+    let module = modules::from_source(
+        r#"import "std:collections::select" as select;
+        fn small(n: i64) -> bool { print(n); return n < 3; }
+        data: [i64; 5] = [1, 2, 3, 4, 5];
+        rows: = select::positions_if(borrow data, fn small);
+        print(rows);
+        print(array_capacity(rows));"#,
+    )
+    .unwrap();
+    let mut ir = module.to_ir().unwrap();
+    // Three reserved slots and the two matching indices copied on return.
+    ir.array_heap_limit = (3 + 2) * 8;
+    check_output(&ir, "1\n2\n3\n4\n5\n[0, 1]\n2\n");
+    ir.array_heap_limit -= 1;
+    check_stop(
+        &module,
+        &ir,
+        "allocation-limit-exceeded",
+        "positions",
+        "1\n2\n3\n4\n5\n",
+    );
+    ir.array_heap_limit = 3 * 8 - 1;
+    check_stop(
+        &module,
+        &ir,
+        "allocation-limit-exceeded",
+        "array_reserve(positions, used + extra)",
+        "1\n2\n",
+    );
+}
+
+#[test]
+fn positions_if_copies_only_the_callback_argument_and_keeps_the_input() {
+    let module = modules::from_source(
+        r#"import "std:collections::select" as select;
+        type Box { data: [i64] }
+        fn hit(b: Box) -> bool { print(2); return b.data[0] == 7; }
+        data: [Box; 1] = [Box { data: array_copy([7, 8]) }];
+        print(select::positions_if(borrow data, fn hit));
+        print(data[0].data);"#,
+    )
+    .unwrap();
+    let mut ir = module.to_ir().unwrap();
+    ir.array_heap_limit = 2 * 2 * 8;
+    check_output(&ir, "2\n[0]\n[7, 8]\n");
+    ir.array_heap_limit -= 1;
+    check_stop(
+        &module,
+        &ir,
+        "allocation-limit-exceeded",
+        "items[index]",
+        "",
+    );
+}
+
+#[test]
+fn positions_if_stops_at_the_failing_predicate_before_the_next_item() {
+    let module = modules::from_source(
+        r#"import "std:collections::select" as select;
+        fn hit(n: i64) -> bool { print(n); return 6 / n > 1; }
+        data: [i64; 4] = [2, 7, 0, 1];
+        print(select::positions_if(borrow data, fn hit));"#,
+    )
+    .unwrap();
+    check_stop(
+        &module,
+        &module.to_ir().unwrap(),
+        "division-by-zero",
+        "6 / n",
+        "2\n7\n0\n",
     );
 }
 

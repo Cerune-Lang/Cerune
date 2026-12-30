@@ -1,23 +1,7 @@
-use super::pipe;
+use super::{pipe, sha256, success};
 use cerune_lang::{modules, project::CheckedSources};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::{fs, process::Output};
-
-fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
-fn success(output: Output) -> Vec<u8> {
-    assert!(
-        output.status.success() && output.stderr.is_empty(),
-        "{output:?}"
-    );
-    output.stdout
-}
+use std::fs;
 
 #[test]
 fn inspect_validated_operations_and_sources_without_running_the_program() {

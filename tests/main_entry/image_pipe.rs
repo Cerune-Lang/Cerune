@@ -1,3 +1,4 @@
+use sha2::{Digest, Sha256};
 use std::{
     io::Write,
     path::Path,
@@ -511,5 +512,22 @@ fn pipe_modes_require_explicit_source_sharing_and_bounded_input() {
     assert_eq!(std::fs::read_dir(dir).unwrap().count(), 0);
 }
 
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn success(output: Output) -> Vec<u8> {
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    output.stdout
+}
+
+#[path = "image_release.rs"]
+mod image_release;
 #[path = "inspect_image.rs"]
 mod inspect_image;

@@ -45,6 +45,29 @@ Alongside these steps, [compare ways to express the same computation (#694)](htt
 
 Choose names and units that explain the values ([#699](https://github.com/Cerune-Lang/Cerune/issues/699)) and derive expected results independently of the implementation (#700). For the same source across routes, check values, external effects in order, stop reason and source location. For different formulations, trace the [generated instructions](ir-stages.en.md) to their expressions. Compare copies, allocation, compilation time and execution time (#103, #133, #268).
 
+### Two ways to select timetable rows
+
+A [Syntax Profile](syntax-profile.en.md) selects a spelling for `let`. A program can still combine a test written inside a loop with a predicate passed to a function. All targets follow the [language rules](../reference/language.en.md) for types, evaluation order and passing values.
+
+The [timetable example](../../examples/matching_rows.ceru) in the development compiler captures the query `港` in a `fn(string) -> bool` predicate and passes it to [`positions_if<T>`](../../src/standard/collections_select.ceru). The element type of the borrowed rows and the predicate parameter both give `T = string`. The predicate receives each line by value once, in order.
+
+Consider the data layout. The text stays in the original array and the result stores only the indices `[1, 3, 4]` of the rows to display. Passing `borrow lines[2 .. 5]` yields `[1, 2]` relative to the start of the slice. Add 2 to each index to display the corresponding row from the original array.
+
+- In the `sparse` case of the [64-row benchmark](../../experiments/timing/README.en.md#collect-indices-of-rows-containing-港), all three variants find `[3, 19, 35, 51]`. The `bytes` version reserves space for every index up front and converts each line to bytes in a loop. The `select` version passes a predicate that calls `contains` and grows the index array as needed on a match. Copying the bytes and reserving space also affect elapsed time and array usage.
+- The [failing predicate test](../../tests/modules/stable_order.rs) visits `[2, 7, 0, 1]` in order, printing each value before testing `6 / n > 1`. Even when the instructions differ, the test checks for the same output (`2`, `7`, `0` in order) and division by zero at `6 / n` in HIR, MIR, SSA, the VM and after each SSA optimization.
+- The `direct` loop calls `contains` directly. Like `select`, which passes a predicate, it succeeds at an array limit of 88 bytes and stops while returning the result at 87. Follow calls in [LIR with and without SSA](lir-observation.en.md) to find the source that needs the extra capacity.
+
+### Experiments for proposed language features
+
+To evaluate a proposed notation, list which steps it saves in an existing example, which mistakes the type checker could catch and which changes the diagnostics and code generators would need.
+
+| Approach | Available example | What to compare next |
+| --- | --- | --- |
+| Object-oriented programming | In the [point example](../../examples/function_values.ceru), `move_right(start, 5)` leaves the original x coordinate at 10 and returns a new point with an x coordinate of 15. | Prototype a method call for this operation. Check how often the expression producing the point runs, the order of arguments and the original value after the move. |
+| Declarative queries | The [SQLite example](../../examples/sqlite/app/table_count.ceru) uses `WHERE` to select rows and `ORDER BY` to order them. | Store the original timetable indices and query for rows containing `港` in index order. Check the indices even when several rows have identical text. |
+| Parallel computation | Compute [pixel differences](compute.en.md) one at a time or in groups of four using SIMD. | Run five pixels on the CPU with `--workers 1` and `--workers 2` and compare the result order with SIMD. Trigger overflow at several positions and compare the index reported. |
+| Domain-specific languages (DSLs) and code generation | A [test definition](../../examples/project/Cerune.test.toml) specifies output and stop sites. The [Rust benchmark](../../experiments/timing/matching_rows.rs) generates Cerune source from an input table. | Generate tests from the same table. When a generated expression has a type error, check whether the diagnostic identifies the input field to fix. |
+
 ## What the next kit should support
 
 1. **Try the operation in a project that uses it.** Exercise [generic records](../../examples/generic_pairs.ceru) and [function values](../../examples/thresholds.ceru). Read a Sashimi object with Symnexa and trace Ribuné instructions to source expressions. Check the permitted targets and results in the [saved Paletta application](owned-routes.en.md#run-a-child-process-from-a-saved-application), then read the same record in Luve.

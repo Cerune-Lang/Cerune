@@ -125,6 +125,14 @@ fn run() -> Result<(), String> {
         return project_cli::run(args);
     };
     let (compiler_args, user_args) = program_arguments::split(&command, args)?;
+    if command == "release"
+        && matches!(compiler_args.first().map(String::as_str), Some("ir" | "vm"))
+    {
+        return image_cli::release::package(compiler_args);
+    }
+    if command == "inspect-release" {
+        return image_cli::release::inspect(compiler_args);
+    }
     if command == "inspect-image" {
         return image_cli::inspect(compiler_args);
     }
@@ -997,6 +1005,8 @@ fn print_help() {
          Build and format:\n\
            cerune build (ir|vm) (<file> --include-sources -o <new-file> | --source-stdin --include-sources --stdout) [--call-depth-limit <1..128>]\n\
            cerune inspect-image (ir|vm) (<file>|--image-stdin) [--json]\n\
+           cerune release (ir|vm) <image-file> --include-sources -o <new-directory> [--manifest <path> --target <app>]\n\
+           cerune inspect-release (ir|vm) <directory> [--manifest <path> --target <app>] [--release-sha256 <digest>] [--json]\n\
            cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--clock-samples-ns <0,...>] [--diagnostic-format runtime-v1] [--trace <new-file>] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\

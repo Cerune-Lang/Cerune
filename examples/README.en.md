@@ -84,6 +84,20 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 
 Run `cargo run --quiet -- run examples/deterministic_seed.ceru`. Seeds are source constants, not CLI arguments or OS randomness. This is the baseline for the [argument design](../docs/design/dogfooding-inputs.en.md).
 
+## Writing programs that explain a decision
+
+In the development compiler's [timetable example](matching_rows.ceru), where would you make a blank search field select every row? The following choices help the next reader find the code to change.
+
+| Reader's question | Example |
+| --- | --- |
+| How do I find the original line? | `lines: [string; 5]` holds the text and `rows: [i64]` holds the indices to display. When searching a slice, name its starting index in the original array `first_row`. Then `first_row + row` explains how to find the original line. |
+| Who decides what a blank field means? | `matching_rows` returns `[]` early for an empty query. The comment explains that the early return clears the highlights when the user clears the field. Since `contains` returns `true` for an empty query, removing this branch and its comment selects all rows, including the header. |
+| Which parts can we reuse? | Let `contains` do the text matching. Choose `positions_if` from `std:collections::select` to collect all matching indices or `position_if` from `std:collections::search` to stop at the [first match](first_alert.ceru). |
+| What does a number mean? | The [whitespace test in `trim_ascii`](../src/standard/string_edit.ceru) spells the byte value 32 as [`ascii::SPACE`](../src/standard/ascii.ceru). The constant names the character and the parameter `byte: u8` tells us the unit. |
+| What happens on an error? | For an empty search string, [`replace_all`](../docs/design/standard-library.en.md#selecting-matching-timetable-rows-development-compiler) returns `Err` with `EmptyNeedle`. As in the [input validation example](lookup_field.ceru), use `match` to show what to print and what to do next for each result. |
+
+Follow the project's [Syntax Profile](../docs/design/syntax-profile.en.md). After [formatting](../docs/design/formatting.en.md), check that `港` selects `[1, 3, 4]` and an empty query gives `[]` (or `[0, 1, 2, 3, 4]` after the change). When changing the implementation, verify the [order of predicate calls and the expression that stops execution](../tests/modules/stable_order.rs), then compare time and array usage on the [same 64 rows](../experiments/timing/README.en.md#collect-indices-of-rows-containing-港).
+
 ## Find examples by type
 
 The tables cover numeric ranges and representative uses. `infer` requests type inference rather than naming a value type; `void` means a function returns no value. See [floating_point.ceru](floating_point.ceru) and [functions.ceru](functions.ceru).
@@ -144,6 +158,8 @@ With the development compiler, run `cargo run -- run examples/integer_format.cer
 [string_range.ceru](string_range.ceru) finds complete `print` fields in `海|print|printf|星|print` and prints their byte offsets `4` and `21`.
 
 [string_join.ceru](string_join.ceru) joins the station names in a slice to produce `品川・川崎`. It also shows how separators preserve empty fields.
+
+Run `cargo run -- run examples/matching_rows.ceru` with the development compiler. The example tests each row for `港` with `contains` from `std:string::edit` and collects the matching indices with `positions_if` from `std:collections::select`. In `lines[2 .. 5]`, the original indices 3 and 4 become 1 and 2. See [row selection and text edits with `trim_ascii` and `replace_all`](../docs/design/standard-library.en.md#selecting-matching-timetable-rows-development-compiler).
 
 With the development compiler, run `cargo run -- run examples/symbol_order.ceru` to compare names with [`std:string::order`](../docs/reference/language.en.md#compare-strings-in-utf-8-byte-order) and sort their indices with [`std:collections::sort`](../docs/reference/language.en.md#sort-indices-while-keeping-the-input-in-place). The two `add` entries appear in source order, line 7 followed by line 12.
 
@@ -246,6 +262,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [split_fields.ceru](split_fields.ceru) | Use the development compiler to split `tags=海::🌙::::A::` into a name and field sizes in bytes, including empty and trailing fields |
 | [line_sizes.ceru](line_sizes.ceru) | Find CRLF and return byte counts on each side with the development compiler |
 | [first_alert.ceru](first_alert.ceru) | Find the first reading above a threshold, counting from the start of the borrowed slice, with the development compiler |
+| [matching_rows.ceru](matching_rows.ceru) | Collect the indices of timetable rows containing `港` and print those rows in order (development compiler) |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights (development compiler) |
 | [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names (development compiler) |
 | [packet_fifo.ceru](packet_fifo.ceru) | When both slots are full, deliver the oldest packet and retry the pending one (development compiler). |
@@ -345,6 +362,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `split_fields.ceru` | `tags → 3 → 4 → 0 → 1 → 0` |
 | `line_sizes.ceru` | `Some{value: (3, 3)} → Some{value: (0, 3)} → None{}` |
 | `first_alert.ceru` | `Some{value: 1} → Some{value: 1} → None{}` |
+| `matching_rows.ceru` | `[1, 3, 4] → -港 08:30 → +港 08:45 → +空港 09:30 → [1, 2] → []` |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `packet_fifo.ceru` | `("full", 9) → (7, 2) → (8, 1) → (9, 3)` |
