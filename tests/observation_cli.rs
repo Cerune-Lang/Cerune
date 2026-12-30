@@ -87,7 +87,47 @@ fn source_path(case_name: &str) -> PathBuf {
     fixture_path(case_name).join("source.ceru")
 }
 
+const STRING_CASES: &[&str] = &["string-values", "string-byte-length", "string-concat"];
+const ARCHIVED: &[&str] = &["asm.s", "c.c", "llvm.ll", "qbe.ssa", "wat.wat"];
+
+// Decode the reviewed outputs once. Every comparison below still uses the complete text.
+fn snapshots() -> &'static std::collections::BTreeMap<String, String> {
+    use std::{collections::BTreeMap, io::Read, sync::LazyLock};
+    static OUTPUTS: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
+        let mut texts = BTreeMap::new();
+        let mut cases = OBSERVATION_CASES
+            .iter()
+            .chain(STRING_CASES)
+            .copied()
+            .filter(|&case| case != "i64-addition")
+            .collect::<Vec<_>>();
+        cases.sort_unstable();
+        for file in ARCHIVED {
+            let path = fixture_path("snapshots").join(format!("{file}.json.gz"));
+            let input = fs::File::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let mut decoded = flate2::read::GzDecoder::new(input).take(8 * 1024 * 1024 + 1);
+            let mut data = Vec::new();
+            decoded.read_to_end(&mut data).unwrap();
+            assert!(decoded.limit() > 0, "oversized archive {file}");
+            let outputs: BTreeMap<String, String> = serde_json::from_slice(&data).unwrap();
+            assert_eq!(
+                outputs.keys().collect::<Vec<_>>(),
+                cases,
+                "cases for {file}"
+            );
+            for (case, text) in outputs {
+                texts.insert(format!("{case}/expected/{file}"), text);
+            }
+        }
+        texts
+    });
+    &OUTPUTS
+}
+
 fn expected_output(case_name: &str, file_name: &str) -> String {
+    if case_name != "i64-addition" && ARCHIVED.contains(&file_name) {
+        return snapshots()[&format!("{case_name}/expected/{file_name}")].clone();
+    }
     let path = fixture_path(case_name).join("expected").join(file_name);
 
     fs::read_to_string(&path)
@@ -152,9 +192,9 @@ fn string_observations_match_ir_bytecode_and_vm_output() {
         ("run-ir", "run.stdout"),
         ("run-vm", "run.stdout"),
     ] {
-        assert_observation("string-values", command, file);
-        assert_observation("string-byte-length", command, file);
-        assert_observation("string-concat", command, file);
+        for case in STRING_CASES {
+            assert_observation(case, command, file);
+        }
     }
 }
 

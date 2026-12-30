@@ -34,6 +34,32 @@ Check the log for the routes that actually ran. For instance, the [C test](../..
 
 The [reproducibility test](../../tests/observation_bundle.rs) generates two bundles for each target OS. It compares the source information, HIR, MIR and assembly in both bundles byte for byte with individual `emit-*` outputs. Comparing [linked executables](native-build.en.md) also requires checking the linker and SDK versions.
 
+## Check copy independence across inputs
+
+The [regular test](../../tests/dynamic_arrays/properties.rs) updates all ten positions across arrays of lengths 1–4. An extra test combines 32 cases of lengths 1–8 in one program. A Rust `Vec` clone supplies the expected original and the result of replacing one element with a guaranteed different value. Run all 32 cases for seed 755, then isolate the last one.
+
+```sh
+export CERUNE_TEST_ARRAY_SEED=755
+cargo test --locked --test dynamic_arrays properties::seeded_copy_updates -- --ignored --exact --nocapture
+export CERUNE_TEST_ARRAY_CASE=31
+cargo test --locked --test dynamic_arrays properties::seeded_copy_updates -- --ignored --exact --nocapture
+unset CERUNE_TEST_ARRAY_CASE CERUNE_TEST_ARRAY_SEED
+```
+
+Cases are numbered 0–31. Selecting one prints a standalone source program to stderr. For failures that depend on earlier calls, clear the case selection and replay the batch in order. Scheduled and manual Linux CI use the workflow run number as the seed. Report the commit, platform and tool versions, seed, case, command, routes exercised and the first differing output.
+
+## Inspect complete generated code
+
+Read [integer addition](../../tests/fixtures/observation/i64-addition/expected), dynamic arrays and annotated origin samples directly. For 34 other examples the [archives](../../tests/fixtures/observation/snapshots) group C, LLVM, QBE, WAT and assembly by backend. The [CLI tests](../../tests/observation_cli.rs) compare complete decoded text with actual output and check successful exit, empty stderr and UTF-8.
+
+```sh
+node scripts/observation-snapshots.cjs check
+node scripts/observation-snapshots.cjs unpack target/review-outputs
+cargo test --locked --test observation_cli
+```
+
+`check` verifies the SHA-256 of every decoded file against the manifest. Give `unpack` a new directory under an existing parent. For example, compare `target/review-outputs/functions/expected/c.c` with generated C. After reviewing a change as described below, edit the extracted files and run `node scripts/observation-snapshots.cjs pack target/review-outputs`. Review the changed names in the `SHA256SUMS` diff and rerun the checks above. Packing and extraction work offline without Git history or a compiler.
+
 ## When to update expected results
 
 1. **Describe the intended change first.** For example, if a pass removes a redundant copy, identify which copy can go and when the original and updated values are read.

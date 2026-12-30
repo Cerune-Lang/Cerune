@@ -3,6 +3,7 @@
 tools/gui/native/src/renderer/**/*.wgsl text eol=lf
 
 tests/fixtures/** text eol=lf
+tests/fixtures/observation/snapshots/*.gz -text -diff -linguist-detectable
 tests/fixtures/sqlite/*.c -linguist-detectable
 tests/fixtures/ffi/*.c text eol=lf -linguist-detectable
 tests/fixtures/dynamic-arrays/c.c -linguist-detectable

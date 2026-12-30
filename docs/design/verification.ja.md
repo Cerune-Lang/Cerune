@@ -34,6 +34,32 @@ cargo test --locked --test dynamic_arrays examples_and_generated_steps_match_che
 
 [生成の再現性を調べるテスト](../../tests/observation_bundle.rs)では、同じ対象 OS を指定して一括出力を 2 回行います。双方のソース情報・HIR・MIR・アセンブリを個別の `emit-*` の出力ともバイト単位で比べます。[リンク後の実行ファイル](native-build.ja.md)まで比較するには、リンカや SDK の版なども確認します。
 
+## コピー先が変わらないことを複数の入力で確かめる
+
+[通常の試験](../../tests/dynamic_arrays/properties.rs)は長さ 1～4 の配列の全 10 位置を更新します。追加試験は 1～8 要素の 32 例を一つのプログラムにまとめます。Rust の `Vec` をコピーし、元とは必ず異なる値を一か所に書いた結果を期待値にします。次の例では、シード 755 の全 32 例を実行した後で、最後の 1 例を取り出します。
+
+```sh
+export CERUNE_TEST_ARRAY_SEED=755
+cargo test --locked --test dynamic_arrays properties::seeded_copy_updates -- --ignored --exact --nocapture
+export CERUNE_TEST_ARRAY_CASE=31
+cargo test --locked --test dynamic_arrays properties::seeded_copy_updates -- --ignored --exact --nocapture
+unset CERUNE_TEST_ARRAY_CASE CERUNE_TEST_ARRAY_SEED
+```
+
+番号は 0～31 です。1 例に絞るとそのまま実行できるソースが標準エラーに出ます。複数回の更新で初めて失敗するときは、番号を外して元の順序で再現します。Linux の定期・手動 CI では実行番号をシードに使います。報告にはコミット、実行環境とツールの版、シード、番号、コマンド、実行した経路と最初に違った出力を添えます。
+
+## 生成コードの全文を読む
+
+[整数加算](../../tests/fixtures/observation/i64-addition/expected)・動的配列・出自の注釈を読む例はファイルを直接開けます。他の 34 例の C、LLVM、QBE、WAT、アセンブリは[生成先ごとに圧縮](../../tests/fixtures/observation/snapshots)しました。[CLI の試験](../../tests/observation_cli.rs)は展開した全文と実際の出力を照合します。成功時の終了状態、標準エラー、UTF-8 も確認します。
+
+```sh
+node scripts/observation-snapshots.cjs check
+node scripts/observation-snapshots.cjs unpack target/review-outputs
+cargo test --locked --test observation_cli
+```
+
+`check` は展開した全ファイルの SHA-256 を一覧と照合します。`unpack` には既存の親フォルダの下に新しい保存先を指定します。例えば `target/review-outputs/functions/expected/c.c` を生成した C と比較できます。期待値を更新するときは、次の手順でレビューしたファイルを展開先で直し、`node scripts/observation-snapshots.cjs pack target/review-outputs` を実行します。変更したファイル名を `SHA256SUMS` の差分で確認し、上の試験を再実行します。展開・再圧縮には Git 履歴やコンパイラの実行が不要です。
+
 ## 期待値を更新するとき
 
 1. **変更の意図を先に書く。** 例えば、余分なコピーを省く変更なら、どのコピーを省けると考えたか、元の値と更新後の値をいつ読み取るかを記します。
