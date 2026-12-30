@@ -7,6 +7,14 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod user;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub const USER_USAGE: &str = "cerune install --user [--path]\ncerune uninstall --user\n";
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub const USER_USAGE: &str = "";
+
 const MANIFEST: &str = "cerune-kit.json";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const USAGE: &str =
@@ -60,11 +68,16 @@ fn check_name(name: &str) -> io::Result<()> {
 
 impl Kit {
     fn load(root: &Path) -> io::Result<Self> {
+        Self::verify(root, Some(VERSION))
+    }
+
+    // A user upgrade checks the installed version against its own receipt.
+    fn verify(root: &Path, version: Option<&str>) -> io::Result<Self> {
         let path = root.join(MANIFEST);
         regular(&path, false)?;
         let kit: Self = serde_json::from_reader(File::open(path)?)?;
         if kit.schema != "cerune-kit-v1"
-            || kit.version != VERSION
+            || version.is_some_and(|v| kit.version != v)
             || Some(kit.target.as_str()) != host()
         {
             return Err(io::Error::other(
@@ -119,10 +132,23 @@ impl Kit {
 }
 
 fn execute(install: bool, mut args: impl Iterator<Item = OsString>) -> io::Result<()> {
-    let root = std::env::current_exe()?.parent().unwrap().to_owned();
+    let exe = std::env::current_exe()?;
+    // macOS may report the link in bin rather than the executable in kit.
+    #[cfg(unix)]
+    let exe = exe.canonicalize()?;
+    let root = exe.parent().unwrap().to_owned();
     if install {
-        let dest = args
-            .next()
+        let dest = args.next();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if dest.as_deref() == Some(std::ffi::OsStr::new("--user")) {
+            let path = match args.next() {
+                None => false,
+                Some(flag) if flag == "--path" && args.next().is_none() => true,
+                _ => return Err(io::Error::other("usage: cerune install --user [--path]")),
+            };
+            return user::install(&root, path);
+        }
+        let dest = dest
             .filter(|p| !p.is_empty() && !p.to_string_lossy().starts_with('-'))
             .map(PathBuf::from)
             .ok_or_else(|| io::Error::other(USAGE))?;
@@ -182,6 +208,14 @@ fn execute(install: bool, mut args: impl Iterator<Item = OsString>) -> io::Resul
         }
     }
     Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn uninstall(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
+    if !args.next().is_some_and(|arg| arg == "--user") || args.next().is_some() {
+        return Err("usage: cerune uninstall --user".into());
+    }
+    user::uninstall().map_err(|e| format!("uninstall: {e}"))
 }
 
 pub fn run(install: bool, args: impl Iterator<Item = OsString>) -> Result<(), String> {
