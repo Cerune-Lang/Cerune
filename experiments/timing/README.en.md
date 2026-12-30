@@ -131,6 +131,38 @@ Windows x64, Ryzen 9 5950X, `cargo build --locked --release --bin cerune`. Run f
 
 MIR, SSA and VM took about 31–33% less time on the array workload. All 50 Waves runs produced the [same 97,405 bytes](../../docs/design/waves-measurements.en.md). The frame also includes dynamic array writes and number formatting. The array result alone cannot predict the improvement for a whole frame.
 
+### Checking array types in the VM
+
+[The benchmark](vm_arrays.rs) runs 10,000 iterations for each fixed array length (2, 64 and 1,024). Reads alternate between 2 and 5. Writes compare the last updated element with a saved copy. HIR and VM must both print 35000 for reads, 9994 for writes and 9999 for the nested and dynamic cases.
+
+The VM compares the element type and length directly with the instruction and constructs diagnostic types on a mismatch. Each assignment clears the previous indices and reuses their storage until a call or return ends the current execution loop.
+
+```powershell
+cargo build --release --locked --lib
+$lib = @('--extern','cerune_lang=target/release/libcerune_lang.rlib','-L','dependency=target/release/deps')
+rustc --edition 2024 -O @lib experiments/timing/vm_arrays.rs -o target/array-time.exe
+rustc --edition 2024 -O @lib --cfg count_allocs experiments/timing/vm_arrays.rs -o target/array-count.exe
+./target/array-time.exe
+./target/array-count.exe
+```
+
+Run from the repository root. The timing program reports nanoseconds for each batch. The counting program reports allocation requests, total requested bytes and the largest increase in live allocation bytes over the start of the batch. Process RSS also accounts for other resident pages, including code.
+
+We ran the same benchmark on `685fd214` and the updated VM on Windows x64 with a Ryzen 9 5950X and Rust 1.98.0. Each case compiles once, warms up three times and runs ten timed batches. Six sets alternate which version runs first. Time per iteration is the median of 60 batches divided by 10,000.
+
+| Operation | Allocations per batch | Peak additional bytes | Time per iteration (ns) |
+| --- | ---: | ---: | ---: |
+| Read, length 2 | 40,012 → 12 | 1,600 → 1,599 | 562 → 396 |
+| Read, length 64 | 40,016 → 16 | 13,360 | 566 → 394 |
+| Read, length 1,024 | 40,020 → 20 | 197,680 | 574 → 405 |
+| Update, length 2 | 50,019 → 16 | 1,712 → 1,719 | 524 → 313 |
+| Update, length 64 | 50,023 → 20 | 13,432 → 13,431 | 519 → 317 |
+| Update, length 1,024 | 50,027 → 24 | 197,752 → 197,751 | 532 → 325 |
+| Nested array write | 190,042 → 20,031 | 2,088 → 2,031 | 1,346 → 614 |
+| Dynamic array write | 210,046 → 170,042 | 2,916 | 2,609 → 2,509 |
+
+Initializing a longer array increases peak live bytes. Direct type checks and index reuse primarily reduce the number of allocation requests in the loop.
+
 ## Repeated reads of a string literal
 
 The [literal example](literals.ceru) calls a function returning `byte_len("label") + 1` 20,000 times. Run `cerune project run literals --manifest Cerune.toml --allow-read .` here to check the sum of 120000.
