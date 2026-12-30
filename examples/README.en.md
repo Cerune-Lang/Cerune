@@ -84,6 +84,20 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 
 Run `cargo run --quiet -- run examples/deterministic_seed.ceru`. Seeds are source constants, not CLI arguments or OS randomness. This is the baseline for the [argument design](../docs/design/dogfooding-inputs.en.md).
 
+## Writing programs that explain a decision
+
+In the development compiler's [timetable example](matching_rows.ceru), where would you make a blank search field select every row? The following choices help the next reader find the code to change.
+
+| Reader's question | Example |
+| --- | --- |
+| How do I find the original line? | `lines: [string; 5]` holds the text and `rows: [i64]` holds the indices to display. When searching a slice, name its starting index in the original array `first_row`. Then `first_row + row` explains how to find the original line. |
+| Who decides what a blank field means? | `matching_rows` returns `[]` early for an empty query. The comment explains that the early return clears the highlights when the user clears the field. Since `contains` returns `true` for an empty query, removing this branch and its comment selects all rows, including the header. |
+| Which parts can we reuse? | Let `contains` do the text matching. Choose `positions_if` from `std:collections::select` to collect all matching indices or `position_if` from `std:collections::search` to stop at the [first match](first_alert.ceru). |
+| What does a number mean? | The [whitespace test in `trim_ascii`](../src/standard/string_edit.ceru) spells the byte value 32 as [`ascii::SPACE`](../src/standard/ascii.ceru). The constant names the character and the parameter `byte: u8` tells us the unit. |
+| What happens on an error? | For an empty search string, [`replace_all`](../docs/design/standard-library.en.md#selecting-matching-timetable-rows-development-compiler) returns `Err` with `EmptyNeedle`. As in the [input validation example](lookup_field.ceru), use `match` to show what to print and what to do next for each result. |
+
+Follow the project's [Syntax Profile](../docs/design/syntax-profile.en.md). After [formatting](../docs/design/formatting.en.md), check that `港` selects `[1, 3, 4]` and an empty query gives `[]` (or `[0, 1, 2, 3, 4]` after the change). When changing the implementation, verify the [order of predicate calls and the expression that stops execution](../tests/modules/stable_order.rs), then compare time and array usage on the [same 64 rows](../experiments/timing/README.en.md#collect-indices-of-rows-containing-港).
+
 ## Find examples by type
 
 The tables cover numeric ranges and representative uses. `infer` requests type inference rather than naming a value type; `void` means a function returns no value. See [floating_point.ceru](floating_point.ceru) and [functions.ceru](functions.ceru).

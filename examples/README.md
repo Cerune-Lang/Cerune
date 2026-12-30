@@ -84,6 +84,20 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 
 `cargo run --quiet -- run examples/deterministic_seed.ceru`で実行できます。seedはソース内の固定値で、CLI引数の取得やOS乱数は使いません。[引数対応の設計](../docs/design/dogfooding-inputs.ja.md)の基準例です。
 
+## 意図が伝わるプログラムを書く
+
+開発版の[時刻表の検索](matching_rows.ceru)で、検索欄を消すと全行を選ぶように変えるには、どこを直すでしょうか。次に読む人がその場所を見つけられるように、名前やコメント、関数の役割を考えます。
+
+| 読む人の疑問 | 書き方の例 |
+| --- | --- |
+| 元の行をどう探すか | `lines: [string; 5]` は行の本文、`rows: [i64]` は表示する行の添字です。部分配列で検索したときは、元の配列での開始位置に `first_row` と名前を付けると、`first_row + row` で元の行を選ぶ理由が伝わります。 |
+| 空欄のときの動作は誰が決めるか | `matching_rows` は冒頭で空の検索語に `[]` を返します。直前のコメントは「検索欄を消すと強調表示も消す」という理由を伝えます。`contains` は空の検索語に `true` を返すので、この分岐とコメントを外すと見出しを含む全行を選べます。 |
+| どこまで共通化できるか | 文字列の照合は `contains` に任せます。一致した行の添字をすべて集めるなら `std:collections::select` の `positions_if`、[最初の 1 件](first_alert.ceru)で探索を終えるなら `std:collections::search` の `position_if` を選びます。 |
+| 数字の意味をどう示すか | [`trim_ascii` の空白判定](../src/standard/string_edit.ceru)は、バイト値の 32 を [`ascii::SPACE`](../src/standard/ascii.ceru) と書きます。空白の種類は定数名から、単位は引数 `byte: u8` から読めます。 |
+| 失敗したらどうするか | [`replace_all`](../docs/design/standard-library.ja.md#時刻表から一致する行を集める開発版) に空の検索語を渡すと `Err` の中に `EmptyNeedle` が入ります。[入力の誤りを扱う例](lookup_field.ceru)のように、`match` で結果ごとに表示する内容や次の操作を決めます。 |
+
+表記は[構文プロファイル](../docs/design/syntax-profile.ja.md)に合わせ、[整形](../docs/design/formatting.ja.md)後も「港」で `[1, 3, 4]`、空欄で `[]`（変更後は `[0, 1, 2, 3, 4]`）になるか確かめます。実装を変えるときは[判定の順と止まる式](../tests/modules/stable_order.rs)を確認し、[同じ 64 行](../experiments/timing/README.md#港を含む行の添字を集める)で時間と配列の使用量を比べます。
+
 ## 型から探す
 
 数値範囲と用途を型ごとにまとめます。`infer`は値の型ではなく型推論の指定、`void`は値を返さない関数の戻り方です。[floating_point.ceru](floating_point.ceru)と[functions.ceru](functions.ceru)で確認できます。
