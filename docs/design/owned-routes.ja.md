@@ -23,7 +23,7 @@ Ceruneが完成成果物と実行契約を定義する経路はIR・VM・Native�
 | `emit-*`／`observe` | 実装済み。表現を生成・保存。observe自身は実行しない |
 | `show` | [#730](https://github.com/Cerune-Lang/Cerune/issues/730) の提案。型や評価順、どの条件で停止するかを読みやすい表記で示す |
 | `run --via` | [#731](https://github.com/Cerune-Lang/Cerune/issues/731) の提案。外部ツールで生成物を実行し、失敗した段階や言語上の停止を報告 |
-| バックエンドの登録 | [#732](https://github.com/Cerune-Lang/Cerune/issues/732) の提案。追加した生成先、利用できる操作、必要なツールを一覧で確認 |
+| `backends`（開発版） | [#732](https://github.com/Cerune-Lang/Cerune/issues/732) で追加。組み込んだ生成先、出力形式、対象環境、外部ツールの用途を確認 |
 | `build native` | 実装済み。明示target・Clangで実行ファイルと生成・リンク記録を構築 |
 | `release native` | 実装済み。成功済みbuildを直接runtime要求・SHA-256とともに配布ディレクトリへ保存 |
 | IR/VM の `build`、`inspect-image`（開発版）、`run-image` | 単一ファイルと登録アプリで、数値・真偽値・文字列・配列（最大8次元）・`type`・`enum` に対応。開発版は[タプル](#タプルを保存して実行する)、[関数値の呼出し](#関数を値として渡して呼び出す)、[`attempt` によるゼロ除算からの回復](#ゼロ除算を受け取って処理を続ける)も扱える。配布時に含めるソースと対応版は [#729](https://github.com/Cerune-Lang/Cerune/issues/729) で検討 |
@@ -91,6 +91,26 @@ IR・VM成果物の実行には互換ランタイムが必要です。releaseに
 Native初版の完成成果物は**実行ファイル**です。明示したClang driverでリンクし、対象OSのシステムruntimeを要求します。ライブラリ成果物、別リンカ、自作リンカは今回含みません。
 
 ## 外部ツールの起動と検証
+
+[`cerune backends --json`](../reference/cli.ja.md) の `can_emit` は、このコンパイラがその形式を生成できるかを示します。`link` と `run` の `unchecked` は、利用者が実際のツールと実行環境で確認する項目です。例えば次の4行で、生成後のどの段階が成功したかを確かめられます。
+
+```cerune
+import "std:env" as env;
+print(7);
+count: i64 = env::arg_count();
+print(42 / count);
+```
+
+Windows x64 では、検索パスを空にしても通常のビルドで C・LLVM・QBE・WAT の4形式を生成できました。その後、外部ツールを明示して次の結果を得ました。
+
+| 操作 | 観測した結果 |
+| --- | --- |
+| 存在しないパスのツールを指定 | 起動時に `ENOENT`。プロセスの終了値はありません。 |
+| C・LLVM・QBE のオブジェクトをリンクするときに未定義のシンボルを要求 | LLD が終了値 1 を返し、実行ファイルの生成前に停止。 |
+| 通常の設定でリンクし、WAT は WebAssembly に変換してから、引数 `x` で各プログラムを実行 | VM と4形式が順に `7`、`42` を表示して終了。 |
+| 引数を省いて再実行 | 全経路で `7` の後に `division-by-zero`。LF の原文で NodeId 20、バイト範囲 `72..82`。 |
+
+Clang と LLD は 22.1.8、QBE は 1.3、WABT は 1.0.39、Node.js は 26.8.1 を使いました。異常終了の数値や診断末尾の改行は実行環境によって変わるため、試験では停止前の出力、理由、位置を照合し、終了値も記録します。
 
 C・LLVM・QBE・WAT は現在 emit-only です。利用者が生成物を外部ツールに渡して実行します。Cerune の開発時には、**生成物の実行結果が IR の意味を保つか**を試験します。[#731](https://github.com/Cerune-Lang/Cerune/issues/731) では、対応環境・成果物・起動方法・失敗の扱いを定めた経路に `run --via` を追加する案を検討しています。
 

@@ -23,7 +23,7 @@ The [follow-up list for #81](https://github.com/Cerune-Lang/Cerune/issues/81#iss
 | `emit-*`/`observe` | Implemented; generate/save representations. observe itself does not execute |
 | `show` | Proposal [#730](https://github.com/Cerune-Lang/Cerune/issues/730) would display types, evaluation order and stop conditions in a readable notation. |
 | `run --via` | Proposal [#731](https://github.com/Cerune-Lang/Cerune/issues/731) would run generated output with an external tool and report the failing step or a language stop. |
-| Backend registration | Proposal [#732](https://github.com/Cerune-Lang/Cerune/issues/732) would list registered targets, available operations and required tools. |
+| `backends` (development) | [#732](https://github.com/Cerune-Lang/Cerune/issues/732) lists compiled generators, output formats, targets and the role of each external tool. |
 | `build native` | Implemented; explicit target/Clang produce an executable and generation/link records |
 | `release native` | Implemented; package a successful build with direct runtime requirements and SHA-256 |
 | IR/VM `build`, `inspect-image` (development), `run-image` | Available for individual files and registered applications using numbers, booleans, strings, arrays of up to eight dimensions, records and enums. Development builds also support [tuples](#save-and-run-a-tuple), [calls through function values](#pass-and-call-a-function-value) and [recovery from division by zero with `attempt`](#recover-from-division-by-zero-and-continue). [#729](https://github.com/Cerune-Lang/Cerune/issues/729) covers source inclusion and compatible versions for distribution. |
@@ -91,6 +91,26 @@ IR and VM artifacts need compatible runtimes. Bundling a runtime versus requirin
 The initial Native completed artifact is an **executable**, linked by the explicit Clang driver and requiring the target system runtime. Library artifacts, alternate linkers, and a custom linker are outside this change.
 
 ## Running external tools and checking results
+
+In [`cerune backends --json`](../reference/cli.en.md), `can_emit` tells you whether this compiler can generate the format. When `link` or `run` says `unchecked`, try your tools on the intended host. These four lines let you check each step after emission.
+
+```cerune
+import "std:env" as env;
+print(7);
+count: i64 = env::arg_count();
+print(42 / count);
+```
+
+On Windows x64, a default build emitted C, LLVM, QBE and WAT with an empty search path. We then selected external tools explicitly.
+
+| Operation | Observed result |
+| --- | --- |
+| Select a tool at a missing path | Launch returned `ENOENT`. There was no process exit code. |
+| Require an undefined symbol when linking each object from C, LLVM and QBE | LLD exited with code 1 before producing an executable. |
+| Link normally, assemble WAT to WebAssembly and run each program with one argument `x` | The VM and all four routes printed `7` then `42` and exited successfully. |
+| Run again with no arguments | All printed `7` before `division-by-zero` at NodeId 20, bytes `72..82` in the LF source. |
+
+The trial used Clang and LLD 22.1.8, QBE 1.3, WABT 1.0.39 and Node.js 26.8.1. Exit codes and the final diagnostic line ending varied by host tool. Compare prior output, reason and location, and record the exit status as well.
 
 C, LLVM, QBE and WAT are currently emit-only. Users run the generated output with external tools. Cerune's development tests check **whether the output preserves IR semantics**. [#731](https://github.com/Cerune-Lang/Cerune/issues/731) considers adding `run --via` for routes with defined environments, artifacts, invocation and failure handling.
 

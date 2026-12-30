@@ -17,7 +17,20 @@ cerune backends --json
 cerune emit-qbe examples/hello.ceru --target x86_64-unknown-linux-gnu -o hello.ssa
 ```
 
-JSON の `cerune-backends-v1` で、`implemented` はこのビルドへの組込み、`can_emit` は生成コマンドの利用可否を示します。実際の入力とターゲットは生成時に検査します。一覧はコンパイラ内の情報を読みます。`ci_version` は CI で使う版の例です。`link` と `run` の `unchecked` は実行環境での確認が必要な箇所、`not-applicable` はその形式で省ける工程を表します。
+JSON の `cerune-backends-v1` で、`implemented` はこのビルドへの組込み、`can_emit` は生成コマンドの利用可否を示します。実際の入力とターゲットは生成時に検査します。一覧の作成にはコンパイラに組み込んだ情報だけを使います。
+
+`tools` には、生成したファイルの処理に使うツールの例が工程順に並びます。各ツールの役割は、通常表示ではツール名の後の括弧内、JSON では `tools[].role` で確認できます。`ci_version` は CI で使う版の例です。
+
+| 生成先 | ツール | `role` | 処理 |
+| --- | --- | --- | --- |
+| C | `cc` | `compile/link` | C ソースをコンパイルし、リンクして実行ファイルを作る |
+| LLVM | `clang` | `compile/link` | LLVM IR をコンパイルし、リンクして実行ファイルを作る |
+| QBE | `qbe` | `lower` | QBE IL をアセンブリに変換する |
+| QBE | `clang` | `assemble/link` | アセンブリからオブジェクトを作り、リンクして実行ファイルを作る |
+| WAT | `wat2wasm` | `assemble` | WebAssembly のテキスト形式をバイナリ形式に変換する |
+| WAT | `node` | `run` | JavaScript のホストから WebAssembly モジュールを実行する |
+
+`link` と `run` の `unchecked` は手元の環境での確認が必要な工程を表します。WAT の例では変換したモジュールをホストが直接読み込むため、`link` は `not-applicable` です。
 
 [組み込む生成先の選び方](../design/architecture.ja.md#コード生成先の選択)と[QBE の取得手順](../../.github/vendor/qbe/README.md)も参照してください。
 

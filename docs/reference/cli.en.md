@@ -17,7 +17,20 @@ cerune backends --json
 cerune emit-qbe examples/hello.ceru --target x86_64-unknown-linux-gnu -o hello.ssa
 ```
 
-In `cerune-backends-v1`, `implemented` reports whether this build includes the generator and `can_emit` reports command availability. Generation checks the actual input and target. The list reads compiled data only. Each `ci_version` is an example from CI. For `link` and `run`, `unchecked` means the local toolchain still needs testing and `not-applicable` marks a step that the format can skip.
+In `cerune-backends-v1`, `implemented` reports whether this build includes the generator and `can_emit` reports command availability. Generation checks the actual input and target. The list reads compiled data only.
+
+The tools appear in the order you would use them after emission. Each tool's role appears in parentheses in the text output and in `tools[].role` in JSON. Each `ci_version` is an example from CI.
+
+| Generator | Tool | `role` | Step |
+| --- | --- | --- | --- |
+| C | `cc` | `compile/link` | Compile C source and link an executable |
+| LLVM | `clang` | `compile/link` | Compile LLVM IR and link an executable |
+| QBE | `qbe` | `lower` | Translate QBE IL to assembly |
+| QBE | `clang` | `assemble/link` | Assemble the generated code and link an executable |
+| WAT | `wat2wasm` | `assemble` | Convert WebAssembly text to binary |
+| WAT | `node` | `run` | Run the WebAssembly module through a JavaScript host |
+
+For `link` and `run`, `unchecked` means the step still needs testing on your machine. The WAT example lists `link` as `not-applicable` because the host loads the converted module directly.
 
 See [how to select generators](../design/architecture.en.md#selecting-code-generators) and [how to obtain QBE](../../.github/vendor/qbe/README.en.md).
 

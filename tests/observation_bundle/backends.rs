@@ -39,6 +39,7 @@ fn backends_reports_emitters_and_unchecked_external_steps_in_both_formats() {
         ("wat", ".wat", "none"),
     ];
     assert_eq!(rows.len(), expected.len());
+    let mut lines = text.lines();
     for (row, (name, extension, target)) in rows.iter().zip(expected) {
         let enabled = name != "qbe" || cfg!(feature = "backend-qbe");
         let command = format!("emit-{name}");
@@ -69,21 +70,27 @@ fn backends_reports_emitters_and_unchecked_external_steps_in_both_formats() {
         );
         let feature = (name == "qbe").then_some("backend-qbe");
         assert_eq!(row.get("cargo_feature"), Some(&json!(feature)));
+        let expected_tools: &[(&str, &str)] = match name {
+            "c" => &[("cc", "compile/link")],
+            "llvm" => &[("clang", "compile/link")],
+            "qbe" => &[("qbe", "lower"), ("clang", "assemble/link")],
+            "wat" => &[("wat2wasm", "assemble"), ("node", "run")],
+            _ => unreachable!(),
+        };
         let tools = row["tools"].as_array().unwrap();
-        assert!(!tools.is_empty(), "{name}");
-        for tool in tools {
-            assert!(
-                matches!(tool.get("ci_version"), Some(Value::Null | Value::String(_))),
-                "{tool}"
-            );
-            assert!(
-                tool["name"].as_str().is_some_and(|s| !s.is_empty()),
-                "{tool}"
-            );
+        assert_eq!(tools.len(), expected_tools.len(), "{name}");
+        let mut descriptions = Vec::new();
+        for (tool, &(executable, role)) in tools.iter().zip(expected_tools) {
+            assert_eq!(tool["name"], executable, "{name}");
+            assert_eq!(tool["role"], role, "{name}");
+            descriptions.push(match tool.get("ci_version") {
+                Some(Value::Null) => format!("{executable} ({role})"),
+                Some(Value::String(version)) => format!("{executable} {version} ({role})"),
+                _ => panic!("invalid ci_version in {tool}"),
+            });
         }
 
-        let line = text
-            .lines()
+        let line = lines
             .find(|line| line.split_whitespace().next() == Some(name))
             .unwrap();
         assert!(line.contains(&command), "{line}");
@@ -101,6 +108,10 @@ fn backends_reports_emitters_and_unchecked_external_steps_in_both_formats() {
         );
         assert!(line.contains(&format!("link={link}")), "{line}");
         assert!(line.contains("run=unchecked"), "{line}");
+        let tools_line = lines
+            .find_map(|line| line.strip_prefix("  tools="))
+            .unwrap();
+        assert_eq!(tools_line, descriptions.join(", "), "{name}");
     }
 }
 

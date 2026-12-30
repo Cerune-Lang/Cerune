@@ -37,6 +37,7 @@ const TRIPLES: &[&str] = &[
 #[derive(Serialize)]
 struct Tool {
     name: &'static str,
+    role: &'static str,
     ci_version: Option<&'static str>,
 }
 
@@ -77,28 +78,37 @@ impl Backend {
         // These are example toolchains used after emission. CI pins are not host probes.
         const CC: Tool = Tool {
             name: "cc",
+            role: "compile/link",
             ci_version: None,
         };
         const CLANG: Tool = Tool {
             name: "clang",
+            role: "compile/link",
             ci_version: None,
         };
         const QBE: Tool = Tool {
             name: "qbe",
+            role: "lower",
             ci_version: Some("1.3"),
+        };
+        const CLANG_ASSEMBLER: Tool = Tool {
+            role: "assemble/link",
+            ..CLANG
         };
         const WABT: Tool = Tool {
             name: "wat2wasm",
+            role: "assemble",
             ci_version: Some("1.0.39"),
         };
         const NODE: Tool = Tool {
             name: "node",
+            role: "run",
             ci_version: Some("24"),
         };
         let (format, target_option, tools): (_, _, &'static [Tool]) = match self {
             Self::C => ("C source", "optional", &[CC]),
             Self::Llvm => ("LLVM IR", "required", &[CLANG]),
-            Self::Qbe => ("QBE IL", "required", &[QBE, CLANG]),
+            Self::Qbe => ("QBE IL", "required", &[QBE, CLANG_ASSEMBLER]),
             Self::Wat => ("WebAssembly text", "none", &[WABT, NODE]),
         };
         let implemented = self.require().is_ok();
@@ -236,8 +246,8 @@ pub(crate) fn list(mut args: impl Iterator<Item = OsString>) -> Result<(), Strin
             .tools
             .iter()
             .map(|tool| match tool.ci_version {
-                Some(version) => format!("{} {version}", tool.name),
-                None => tool.name.to_owned(),
+                Some(version) => format!("{} {version} ({})", tool.name, tool.role),
+                None => format!("{} ({})", tool.name, tool.role),
             })
             .collect::<Vec<_>>();
         println!("  tools={}", tools.join(", "));
