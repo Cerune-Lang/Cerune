@@ -87,4 +87,59 @@ For each new spelling, decide what the examples should do before comparing route
 | Where did execution stop? | Check [prior output and the failing expression](../../tests/formatting/cli.rs). Map each file ID, node and range back to its own source. Different source lengths can change bytes in artifacts that include positions. |
 | What does formatting preserve? | Check [comments and tokens](../../src/format/tests.rs). Format twice with the same options and expect no changes on the second pass. |
 
-[Indented blocks](https://github.com/Cerune-Lang/Cerune/issues/306) are a proposal. Decide the grammar and meaning of a new spelling before considering a project setting. Features such as [conditional expressions](https://github.com/Cerune-Lang/Cerune/issues/105) require the language to specify which expression runs and when.
+## Evaluating the proposal for indented blocks
+
+**We recommend deferring a project setting for now.** [#306](https://github.com/Cerune-Lang/Cerune/issues/306) proposes indented blocks in both ordinary `.ceru` files and a future interactive prompt (REPL). Changing which `if` an `else` belongs to can change the assignment that runs. First settle the grammar and check that equivalent braced and indented programs execute the same statements in the same order.
+
+The current [lexer](../../src/lexer.rs) skips whitespace and line breaks. The [parser](../../src/parser.rs) uses `{` and `}` to group statements. Both `if x == 0 {` and `if (x == 0) {` work today. A `for` header goes in parentheses. The [`[syntax]` table](../../src/project.rs) accepts `let` and `infer`. The proposal uses Minimal, Classic and Freeform as names for spelling choices.
+
+### A working example and a proposed test input
+
+This example runs in Cerune today. Both `x` and `n` have type `i64`. The `mut` keyword allows reassignment to `x`. The outer condition is true, so the program declares `n`. The inner condition is false, so the program assigns `7` to `x`.
+
+```cerune
+let mut x: = 0;
+if x == 0 {
+    let n: = 0;
+    if n == 1 {
+        x = 42;
+    } else {
+        x = 7;
+    }
+}
+print(x);
+```
+
+The next example is **proposed syntax, currently unsupported**. This test uses `:` at the end of each `if` and `else` header and keeps the `;` at the end of each statement. The current compiler reports `expected LeftBrace, found Colon` at line 2, column 10. Both the colon and the option to end statements with a line break remain open questions.
+
+```text
+let mut x: = 0;
+if x == 0:
+    let n: = 0;
+    if n == 1:
+        x = 42;
+    else:
+        x = 7;
+print(x);
+```
+
+Try matching `else` to the preceding `if` at the same indentation level. In the braced example, close the inner `if` with `}` first to attach `else` to the outer one. The table shows what `print(x)` should display in each case.
+
+| Initial `x` | Initial `n` | `else` belongs to `if n == 1` | `else` belongs to `if x == 0` |
+| --- | --- | --- | --- |
+| 0 | 0 | 7 | 0 |
+| 0 | 1 | 42 | 42 |
+| 1 | Declaration skipped | 1 | 7 |
+
+For the first row, moving `else` and its assignment one level to the left in the proposed syntax changes the output from `7` to `0`. The scope of `n` ends when the outer `if` ends. Appending `print(n);` to the braced example produces a diagnostic at `n` on line 11, column 7.
+
+### Checks before adoption
+
+For each input, first write down which lines belong to each block. Then work through these checks.
+
+1. **Decide how to read lines.** Try different indentation widths, tabs, a partial dedent, blank lines, comment-only lines, multiline expressions and files with and without a final newline. In `for (i:, v: in a)`, distinguish the colons in the declarations from the proposed colon at the start of a block. Check which condition owns an `else if` inside an indented block nested in braces and in the reverse arrangement. Decide which combinations to accept and where to point out errors.
+2. **Compare interactive and file input.** For a future REPL, decide when to wait for more input or an `else` after a newline and how to submit a complete input. Saving the same input as a `.ceru` file should give the same result. The [`if` expression](../../src/parser/selection.rs) introduced in [#105](https://github.com/Cerune-Lang/Cerune/issues/105) requires an `else` and one expression per branch. Include [value-producing examples](../../tests/support/value_selection.rs) alongside statements.
+3. **Run under the same conditions.** Include or omit both `let` prefixes and try both choices with and without `infer` after the two colons in the declarations. On HIR, MIR, SSA, the VM and each generated target, compare the table results, types, mutability, condition evaluation counts and order. In the original example, replace `x = 7;` with `print(7); x = 1 / n;`. Expect `7` before the division by zero at line 7, column 23 in the braced example. Check that the diagnostic and trace point to `1 / n` in each source.
+4. **Preserve project checks and formatting.** Compare diagnostics across [all nine pairs of settings](../../tests/modules/project_let.rs) and check [unsaved revisions and dependencies](../../tests/support/editor_project.rs). Verify that `fmt --let` and `fmt --infer` each control their own word while retaining the block spelling and [comments](../../src/format/tests.rs). [`project fmt`](../../tests/modules/project_fmt.rs) should leave the original intact for previews and `--check` and save just the named file with `--write`. Check that syntax errors leave the file intact and that a second formatting pass with the same options produces zero changes.
+
+Following the [Syntax Profile principles](https://github.com/Cerune-Lang/Cerune/issues/654), consider a project setting once standalone files and projects with omitted settings accept the same grammar. At that point, evaluate conversion between braces and indentation as an operation users can explicitly request.
