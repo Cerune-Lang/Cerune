@@ -216,11 +216,7 @@ fn missing_string_targets_fail_without_overwriting_an_artifact() {
     use std::io::Write;
     file.write_all(b"existing artifact").unwrap();
     drop(file);
-    for command in [
-        "emit-llvm",
-        #[cfg(feature = "backend-qbe")]
-        "emit-qbe",
-    ] {
+    for command in ["emit-llvm", "emit-qbe"] {
         let output = Command::new(env!("CARGO_BIN_EXE_cerune"))
             .arg(command)
             .arg(source_path("string-values"))
@@ -231,7 +227,12 @@ fn missing_string_targets_fail_without_overwriting_an_artifact() {
         assert_eq!(output.status.code(), Some(1));
         assert!(output.stdout.is_empty());
         let message = String::from_utf8(output.stderr).unwrap();
-        assert!(message.contains("explicit --target"), "{message}");
+        let reason = if command == "emit-qbe" && !cerune_lang::codegen::qbe::ENABLED {
+            cerune_lang::codegen::qbe::DISABLED_MESSAGE
+        } else {
+            "explicit --target"
+        };
+        assert!(message.contains(reason), "{message}");
         assert_eq!(fs::read(&path).unwrap(), b"existing artifact");
     }
     fs::remove_file(path).unwrap();
