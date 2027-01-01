@@ -18,9 +18,13 @@ pub(super) struct Parameter<'a> {
 }
 
 impl Declarations {
-    // Tokenize only files referenced by a record parameter, once per file.
+    // Each file needed for a declaration or a function reference is tokenized once.
     // Comments and whitespace can occur between any two tokens.
-    fn tokens(&mut self, sources: &SourceMap, span: Span) -> Result<&[Token], &'static str> {
+    pub(super) fn tokens(
+        &mut self,
+        sources: &SourceMap,
+        span: Span,
+    ) -> Result<&[Token], &'static str> {
         let tokens = match self.files.entry(span.source_id()) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::hash_map::Entry::Vacant(e) => {

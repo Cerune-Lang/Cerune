@@ -31,8 +31,7 @@ pub fn build(program: &ast::Program) -> Result<Program, Diagnostic> {
     let (program, uses) =
         crate::array_lengths::resolve(&lowered.program).map_err(|e| lowered.context(e))?;
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
-    let model =
-        semantic::analyze_lowered(&program, applications).map_err(|e| lowered.context(e))?;
+    let model = semantic::analyze_lowered(&program, applications, &lowered)?;
     lowered.validate_arguments(&model)?;
     let (mut ir, transfers) = lower_typed(&program, &model, lowered, uses)?;
     super::ownership::lower(&mut ir, transfers);

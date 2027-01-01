@@ -469,6 +469,7 @@ impl Layout {
 pub(super) fn validate(
     records: &[Record],
     version_has_records: bool,
+    references: &generics::References,
 ) -> Result<Vec<Layout>, &'static str> {
     if records.is_empty() == version_has_records {
         return Err("invalid record table for image format");
@@ -491,7 +492,7 @@ pub(super) fn validate(
         if !names.insert(&def.name) {
             return Err("duplicate type name");
         }
-        def.check_variants()?;
+        def.check_variants(references)?;
         let callable = def.is_function_value();
         let mut fields = HashSet::new();
         let mut previous: Option<&SourceRange> = None;
@@ -725,6 +726,15 @@ impl Data {
         records: &[Record],
         owned: impl FnOnce() -> bool,
     ) -> Option<(u16, u16)> {
+        if records.iter().any(|r| {
+            r.is_function_value()
+                && r.variants
+                    .iter()
+                    .flatten()
+                    .any(|n| n.starts_with(generics::FUNCTION_PREFIX))
+        }) {
+            return Some((IR_GENERIC_FUNCTION_VALUES, VM_GENERIC_FUNCTION_VALUES));
+        }
         if self < Self::ConstantOperations && records.iter().any(Record::is_tuple) {
             return Some((IR_TUPLES, VM_TUPLES));
         }
@@ -1245,6 +1255,14 @@ impl Decoder<'_> {
                 stop.map(|stop| (self.records, record, stop, &range)),
             )?
         };
+        if def.is_function_value() {
+            let tag_site = values
+                .first()
+                .map(|f| SourceRange::encode(f.value.span))
+                .transpose()?;
+            self.references
+                .check_tag(record, &range, tag_site.as_ref(), &inputs)?;
+        }
         self.construct_values.insert(id, fact);
         if fact == Fact::Fill && !allow_fill {
             return Err("generated record outside inactive storage");

@@ -19,6 +19,34 @@ struct CallbackArgument {
 }
 
 impl Expander<'_> {
+    // The body may still be pending when the caller needs the exact signature.
+    // Resolve just the inputs and result, using the template's own parameters.
+    pub(super) fn specialized_reference(
+        &mut self,
+        template: &FunctionDefinition,
+        name: &str,
+        span: Span,
+        substitutions: &mut HashMap<String, Argument>,
+    ) -> Result<ExprKind, Diagnostic> {
+        let mut parameters = template.parameters.clone();
+        let mut result = template.return_type.clone();
+        std::mem::swap(&mut self.substitutions, substitutions);
+        for p in &mut parameters {
+            self.ty(&mut p.type_ref)?;
+        }
+        if let ReturnTypeRef::Value(ty) = &mut result {
+            self.ty(ty)?;
+        }
+        std::mem::swap(&mut self.substitutions, substitutions);
+        let header = FunctionHeader {
+            external: template.external.is_some(),
+            generic_parameters: &[],
+            parameters: Cow::Owned(parameters),
+            return_type: Cow::Owned(result),
+        };
+        self.callables.reference(Some(&header), name, span, 0)
+    }
+
     // Check only the selected record or variant. An update inherits omitted
     // fields from its base, and a default also supplies a missing callback.
     pub(super) fn callback_fields(
@@ -212,10 +240,13 @@ impl Callables {
     ) -> Result<ExprKind, Diagnostic> {
         let target = definition
             .ok_or_else(|| Diagnostic::new(format!("unknown function `{name}`"), span))?;
-        if name == "main"
-            || target.external
-            || !target.generic_parameters.is_empty()
-            || target.parameters.iter().any(|p| p.borrow.is_some())
+        if !target.generic_parameters.is_empty() {
+            return Err(Diagnostic::new(
+                "expected a concrete Cerune function, specify all generic arguments with `fn name::<...>`",
+                span,
+            ));
+        }
+        if name == "main" || target.external || target.parameters.iter().any(|p| p.borrow.is_some())
         {
             return Err(Diagnostic::new(
                 "expected a concrete Cerune function with value parameters other than main",

@@ -37,7 +37,12 @@ pub(super) fn program(
         return Err("record declarations or display do not match the VM format".into());
     }
     let wide_records = image.vm_format_version >= VM_WIDE && !image.records.is_empty();
-    let sizes = records::validate(&image.records, record_format || wide_records)?;
+    let references = super::generics::References::new(
+        image.vm_format_version >= super::super::VM_GENERIC_FUNCTION_VALUES,
+        &image.generic_origins,
+        &image.records,
+    )?;
+    let sizes = records::validate(&image.records, record_format || wide_records, &references)?;
     let data_version = image.data_version(Some(&sizes), values)?;
     let data = match data_version {
         Some(super::super::VM_VALUE_SELECTION..) => data_version,
@@ -87,6 +92,15 @@ pub(super) fn program(
         {
             return Err("invalid parameter slots".into());
         }
+        references.check_target(
+            &image.records,
+            &f.name,
+            !f.is_const && f.helper.is_none(),
+            f.result,
+            f.body.slots[..f.parameter_count]
+                .iter()
+                .map(|p| (p.ty, p.borrowed)),
+        )?;
     }
     let main = image.functions.iter().position(|f| f.name == "main");
     if let Some(id) = main {
@@ -217,6 +231,7 @@ pub(super) fn program(
     // A nullary invocation can use a result helper declared earlier. Check its
     // capture sites before enforcing the source file for each instruction.
     let helpers = CheckedHelpers {
+        references,
         rows,
         dispatch_origins,
         stop: image.stop_type()?,
@@ -515,6 +530,7 @@ enum Storage {
 }
 
 struct CheckedHelpers {
+    references: super::generics::References,
     rows: HashSet<usize>,
     dispatch_origins: HashSet<usize>,
     stop: Option<usize>,
@@ -858,6 +874,19 @@ fn body(
                     });
                 }
                 inputs.reverse();
+                if def.is_function_value()
+                    && let Some((_, range)) = &steps[pc].origin
+                {
+                    // A named function supplies a literal tag and scalar
+                    // padding, or one load per field after ownership lowering.
+                    let tag_site = pc
+                        .checked_sub(fields.len())
+                        .and_then(|i| steps[i].origin.as_ref())
+                        .map(|(_, s)| s);
+                    helpers
+                        .references
+                        .check_tag(record, range, tag_site, &inputs)?;
+                }
                 if has_base {
                     state.pop(ValueType::Record { record })?;
                 }
