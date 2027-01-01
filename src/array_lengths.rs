@@ -1,6 +1,19 @@
 //! 配列型の定数長を、既存の定数評価器で確定してから通常の型検査へ渡します。
-use crate::{ast::*, diagnostic::Diagnostic, ir::builder::is_constant_builtin, source::Span};
+use crate::{
+    ast::*,
+    diagnostic::Diagnostic,
+    ir::builder::is_constant_builtin,
+    source::{SourceMap, Span},
+};
 use std::collections::{HashMap, HashSet};
+
+// Resolving a constant can invoke the IR builder again. Keep the declaring
+// modules available for type names in diagnostics from that smaller program.
+#[derive(Clone, Copy)]
+pub(crate) struct Input<'a> {
+    pub program: &'a Program,
+    pub sources: &'a SourceMap,
+}
 
 pub(crate) struct LengthUse {
     pub length: usize,
@@ -9,8 +22,11 @@ pub(crate) struct LengthUse {
 }
 
 /// 元のASTは保持し、生成経路へ渡すコピーだけを数値の長さへ解決します。
-pub(crate) fn resolve(program: &Program) -> Result<(Program, Vec<LengthUse>), Diagnostic> {
-    let mut resolver = resolver(program);
+pub(crate) fn resolve(
+    program: &Program,
+    sources: &SourceMap,
+) -> Result<(Program, Vec<LengthUse>), Diagnostic> {
+    let mut resolver = resolver(Input { program, sources });
     let mut output = program.clone();
     for item in &mut output.items {
         resolver.item(item)?;
@@ -20,10 +36,11 @@ pub(crate) fn resolve(program: &Program) -> Result<(Program, Vec<LengthUse>), Di
 
 pub(crate) fn validate_alias_lengths(
     program: &Program,
+    sources: &SourceMap,
     lengths: &[&ArrayLengthRef],
 ) -> Result<(), Diagnostic> {
     if !lengths.is_empty() {
-        let mut resolver = resolver(program);
+        let mut resolver = resolver(Input { program, sources });
         for length in lengths {
             resolver.length(&length.name, length.span)?;
         }
@@ -32,21 +49,22 @@ pub(crate) fn validate_alias_lengths(
 }
 
 pub(crate) fn resolve_length(
-    program: &Program,
+    input: Input<'_>,
     name: &str,
     span: Span,
 ) -> Result<usize, Diagnostic> {
-    resolver(program).length(name, span)
+    resolver(input).length(name, span)
 }
 pub(crate) fn resolve_type(
-    program: &Program,
+    input: Input<'_>,
     ty: &mut TypeRef,
 ) -> Result<Vec<LengthUse>, Diagnostic> {
-    let mut resolver = resolver(program);
+    let mut resolver = resolver(input);
     resolver.ty(ty, false)?;
     Ok(resolver.uses)
 }
-fn resolver(program: &Program) -> Resolver<'_> {
+fn resolver(input: Input<'_>) -> Resolver<'_> {
+    let Input { program, sources } = input;
     let mut constant_names = HashSet::new();
     let mut declarations = HashMap::new();
     for item in &program.items {
@@ -62,6 +80,7 @@ fn resolver(program: &Program) -> Resolver<'_> {
     }
     Resolver {
         source: program,
+        sources,
         constant_names,
         declarations,
         functions: HashMap::new(),
@@ -76,6 +95,7 @@ fn resolver(program: &Program) -> Resolver<'_> {
 
 struct Resolver<'a> {
     source: &'a Program,
+    sources: &'a SourceMap,
     constant_names: HashSet<&'a str>,
     declarations: HashMap<&'a str, &'a FunctionDefinition>,
     functions: HashMap<&'a str, FunctionDefinition>,
@@ -132,7 +152,7 @@ impl<'a> Resolver<'a> {
                 _ => {}
             }
         }
-        let ir = crate::ir::builder::build(&Program { items })?;
+        let ir = crate::ir::builder::build_with_sources(&Program { items }, self.sources)?;
         let definition = ir
             .constant_definitions
             .iter()

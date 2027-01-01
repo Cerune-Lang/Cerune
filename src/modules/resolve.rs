@@ -221,7 +221,7 @@ pub(super) fn resolve(units: &[Unit], sources: &SourceMap) -> Result<Resolved, D
             program.items.push(item);
         }
     }
-    aliases.validate(&program)?;
+    aliases.validate(&program, sources)?;
     Ok(Resolved {
         program,
         declarations,

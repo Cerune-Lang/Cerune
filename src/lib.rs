@@ -112,17 +112,15 @@ pub enum RunError {
 }
 
 pub fn compile(source: &str) -> Result<Program, Diagnostic> {
-    let program = modules::parse_inline(source)?;
-
-    semantic::check(&program)?;
+    let (program, sources) = modules::parse_inline(source)?;
+    semantic::check_with_sources(&program, &sources)?;
 
     Ok(program)
 }
 
 pub fn compile_to_ir(source: &str) -> Result<ir::Program, Diagnostic> {
-    let program = modules::parse_inline(source)?;
-
-    ir::builder::build(&program)
+    let (program, sources) = modules::parse_inline(source)?;
+    ir::builder::build_with_sources(&program, &sources)
 }
 
 /// 登録済みファイルを解析し、診断とASTにそのファイルの識別子を保持します。

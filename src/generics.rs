@@ -1,5 +1,10 @@
 //! 明示指定または値引数から決めた型と配列長で、通常の関数を生成します。
-use crate::{ast::*, diagnostic::Diagnostic, source::Span, types::IntegerType};
+use crate::{
+    ast::*,
+    diagnostic::Diagnostic,
+    source::{SourceKind, SourceMap, Span},
+    types::IntegerType,
+};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -16,6 +21,8 @@ mod types;
 pub(crate) struct Applications {
     pub(crate) types: HashMap<String, (String, Vec<TypeRef>)>,
     pub(crate) functions: HashMap<String, callable::Signature>,
+    // Diagnostics use the declaring module. Specialization keys keep the resolved name.
+    pub(crate) standard_types: HashMap<String, String>,
 }
 
 // The same specialized type can occur many times inside another type.
@@ -31,6 +38,9 @@ pub(crate) fn display_name(applications: &Applications, name: &str, at: Span) ->
             return sig.render(|n| expand(env, n, local, remaining));
         }
         let Some((template, args)) = env.types.get(name) else {
+            if let Some(display) = env.standard_types.get(name) {
+                return display.clone();
+            }
             return name.strip_prefix(local).unwrap_or(name).to_owned();
         };
         if args.len() > *remaining {
@@ -194,7 +204,10 @@ pub(crate) fn check_parameters<'a>(
     }
     Ok(seen)
 }
-pub(crate) fn lower(program: &Program) -> Result<(Lowered, Applications), Diagnostic> {
+pub(crate) fn lower(
+    program: &Program,
+    sources: &SourceMap,
+) -> Result<(Lowered, Applications), Diagnostic> {
     // parser::parse also feeds the public AST API directly, without a module loader.
     let local;
     let program = if program
@@ -229,6 +242,17 @@ pub(crate) fn lower(program: &Program) -> Result<(Lowered, Applications), Diagno
                     format!("duplicate type `{}`", d.name),
                     d.name_span,
                 ));
+            }
+            let source = d.name_span.source_id();
+            if let Some(file) = sources.get(source)
+                && let SourceKind::Standard { identifier, .. } = file.kind()
+                && let Some(name) = sources.slice(d.name_span)
+                && d.name == crate::modules::qualified_name(source, name)
+            {
+                evidence
+                    .applications
+                    .standard_types
+                    .insert(d.name.clone(), format!("{identifier}::{name}"));
             }
             if !d.generic_parameters.is_empty() {
                 check_parameters(&d.generic_parameters, &globals)?;
@@ -317,7 +341,7 @@ pub(crate) fn lower(program: &Program) -> Result<(Lowered, Applications), Diagno
         callables: callable::Callables::default(),
         functions,
         evidence,
-        source: program,
+        source: crate::array_lengths::Input { program, sources },
         declared_types,
         type_keys: HashMap::new(),
         type_pending: VecDeque::new(),
@@ -358,7 +382,10 @@ pub(crate) fn lower(program: &Program) -> Result<(Lowered, Applications), Diagno
                     if p.borrow.is_some() {
                         expander
                             .array_length_uses
-                            .extend(callable::resolve_row_lengths(program, &mut p.type_ref)?);
+                            .extend(callable::resolve_row_lengths(
+                                expander.source,
+                                &mut p.type_ref,
+                            )?);
                     }
                 }
             }
@@ -527,7 +554,7 @@ struct Expander<'a> {
     callables: callable::Callables,
     functions: HashMap<&'a str, FunctionHeader<'a>>,
     evidence: infer::Evidence,
-    source: &'a Program,
+    source: crate::array_lengths::Input<'a>,
     declared_types: HashMap<&'a str, &'a TypeDefinition>,
     type_keys: HashMap<(String, Vec<String>), usize>,
     type_pending: VecDeque<Pending<TypeDefinition>>,

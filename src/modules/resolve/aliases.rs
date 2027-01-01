@@ -237,7 +237,11 @@ impl<'a> Aliases<'a> {
 
     // A declaration can be invalid even if no value ever uses it. Verify
     // closed arguments and lengths without emitting a function or a record.
-    pub(super) fn validate(&self, program: &Program) -> Result<(), Diagnostic> {
+    pub(super) fn validate(
+        &self,
+        program: &Program,
+        sources: &SourceMap,
+    ) -> Result<(), Diagnostic> {
         if self.entries.is_empty() {
             return Ok(());
         }
@@ -312,7 +316,7 @@ impl<'a> Aliases<'a> {
                 }
             }
         }
-        crate::array_lengths::validate_alias_lengths(program, &lengths)
+        crate::array_lengths::validate_alias_lengths(program, sources, &lengths)
     }
 
     pub(super) fn finish(self, names: &[Names]) -> Vec<TypeAliasDeclaration> {

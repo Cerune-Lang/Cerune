@@ -4,7 +4,7 @@ use cerune_lang::{
     ast::Item,
     diagnostic::Diagnostic,
     format::{self, Style},
-    modules, semantic,
+    modules,
     source::{SourceId, SourceKind, SourceMap, Span},
 };
 use serde_json::{Value, json};
@@ -64,7 +64,7 @@ impl Document {
     pub fn diagnostics(&mut self, uri: &str) -> Vec<Value> {
         let (diag, sources) = match modules::from_source(&self.text) {
             Ok(unit) => {
-                let diagnostic = semantic::check(&unit.program).err();
+                let diagnostic = unit.check().err();
                 if diagnostic.is_none() {
                     self.aliases = Aliases::new(&unit, |_| Some(uri));
                 }
