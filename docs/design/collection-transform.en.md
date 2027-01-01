@@ -45,6 +45,20 @@ print(transform::fold(borrow weights, crate_weight, fn add));
 
 `weigh` captures the wrapping weight when the closure is created. It takes a `Batch` and returns an `i64`, so `map` returns an array of type `[i64]`. The named function `fn add` takes the running total and the next weight and returns the new total. The accumulator type `A` could also be a tuple tracking both a count and a weight. [Function values](../reference/language.en.md#passing-functions-as-values) accept numbers, `bool`, strings, tuples, records and enums as arguments and results. To pass an array as part of an element, give the record an array field, as in `type Row { data: [i64] }`.
 
+### Choosing the operation for a fold
+
+To find the heaviest parcel, compare the maximum so far with the next weight. In the v0.14.0 development compiler, pass the standard library function `max` to `fold` as a [specialized function value](generic-functions.en.md#function-values-with-explicit-types-and-lengths).
+
+```cerune
+import "std:collections::transform" as transform;
+import "std:math" as math;
+
+weights: = [500u64, 550u64, 400u64];
+print(transform::fold(borrow weights, 0u64, fn math::max::<u64>));
+```
+
+The type of `fn math::max::<u64>` is `fn(u64, u64) -> u64`. The maximum goes from `0` to `500`, then `550`, then `550` again. The program prints `550`. All weights are nonnegative, so `0u64` works as the starting value. For an empty array, `fold` returns that starting value.
+
 ## Checking execution order and memory use
 
 Each callback receives one element by value at a time, in order. Equal elements get a call each. An empty slice makes zero calls. In this example `map` finishes all three calls before `fold` starts. A failure such as division by zero stops at the failing expression and preserves earlier output.

@@ -135,6 +135,49 @@ pub fn parse_module(tokens: Vec<Token>) -> Result<Module, Diagnostic> {
 }
 
 fn parse_module_inner(tokens: Vec<Token>) -> Result<(Module, SourceSyntax), Diagnostic> {
+    let mut parser = parser_for(tokens)?;
+    let module = parser.parse_program()?;
+    Ok((module, parser.syntax))
+}
+
+/// Parse the source range recorded for a named function value in a saved image.
+/// Type arguments use the ordinary parser, including nested `>>` and tuple spans.
+pub(crate) fn parse_function_reference(tokens: &[Token]) -> ParseResult<Expr> {
+    let Some(last) = tokens.last() else {
+        return Err(Diagnostic::new(
+            "missing function reference",
+            Span::new(0, 0),
+        ));
+    };
+    let end = last.span.end();
+    let mut input = tokens.to_vec();
+    input.push(Token {
+        kind: TokenKind::Eof,
+        span: Span::in_source(last.span.source_id(), end, end),
+    });
+    let mut parser = parser_for(input)?;
+    let start = parser.peek().span.start();
+    while parser.peek().kind == TokenKind::LeftParen {
+        parser.advance();
+    }
+    let groups = parser.current;
+    if parser.peek().kind != TokenKind::Fn
+        || !matches!(parser.peek_next().kind, TokenKind::Identifier(_))
+    {
+        return Err(parser.error("expected a named function reference".into()));
+    }
+    let mut reference = parser.parse_primary()?;
+    for _ in 0..groups {
+        parser.expect_simple(TokenKind::RightParen)?;
+    }
+    if parser.current != tokens.len() {
+        return Err(parser.error("unexpected tokens after function reference".into()));
+    }
+    reference.span = parser.span(start, end);
+    Ok(reference)
+}
+
+fn parser_for(tokens: Vec<Token>) -> ParseResult<Parser> {
     let source_id = tokens
         .first()
         .map_or(SourceId::ANONYMOUS, |token| token.span.source_id());
@@ -148,7 +191,7 @@ fn parse_module_inner(tokens: Vec<Token>) -> Result<(Module, SourceSyntax), Diag
         ));
     }
     limits::delimiters(&tokens)?;
-    let mut parser = Parser {
+    Ok(Parser {
         source_id,
         tokens,
         current: 0,
@@ -161,9 +204,7 @@ fn parse_module_inner(tokens: Vec<Token>) -> Result<(Module, SourceSyntax), Diag
         last_group: None,
         closures: Vec::new(),
         syntax: SourceSyntax::default(),
-    };
-    let module = parser.parse_program()?;
-    Ok((module, parser.syntax))
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -697,6 +738,7 @@ impl Parser {
             kind: ExprKind::FunctionRef {
                 name,
                 name_span: keyword,
+                generic_arguments: Vec::new(),
                 captured,
             },
             span,
@@ -827,7 +869,7 @@ impl Parser {
         })
     }
 
-    fn type_angle(&mut self, kind: TokenKind) -> ParseResult<()> {
+    fn type_angle(&mut self, kind: TokenKind) -> ParseResult<Span> {
         let span = if kind == TokenKind::Greater
             && matches!(
                 self.peek().kind,
@@ -851,7 +893,7 @@ impl Parser {
             self.expect_simple(kind)?
         };
         self.syntax.type_angles.push(span);
-        Ok(())
+        Ok(span)
     }
 
     fn parse_generic_parameters(&mut self) -> ParseResult<Vec<GenericParameter>> {
@@ -913,12 +955,7 @@ impl Parser {
         self.type_angle(TokenKind::Greater)?;
         Ok(parameters)
     }
-    fn parse_generic_call(
-        &mut self,
-        name: String,
-        name_span: Span,
-        receiver: Option<Expr>,
-    ) -> ParseResult<Expr> {
+    fn parse_generic_arguments(&mut self) -> ParseResult<(Vec<GenericArgument>, Span)> {
         self.expect_simple(TokenKind::ColonColon)?;
         self.type_angle(TokenKind::Less)?;
         let mut generic_arguments = Vec::new();
@@ -941,7 +978,17 @@ impl Parser {
                 break;
             }
         }
-        self.type_angle(TokenKind::Greater)?;
+        let end = self.type_angle(TokenKind::Greater)?;
+        Ok((generic_arguments, end))
+    }
+
+    fn parse_generic_call(
+        &mut self,
+        name: String,
+        name_span: Span,
+        receiver: Option<Expr>,
+    ) -> ParseResult<Expr> {
+        let (generic_arguments, _) = self.parse_generic_arguments()?;
         let product = self.starts_construct();
         if receiver.is_none() && (product || matches!(self.peek().kind, TokenKind::ColonColon)) {
             let type_arguments = generic_arguments
@@ -2053,13 +2100,19 @@ impl Parser {
             TokenKind::Fn if self.peek().kind == TokenKind::LeftBracket => self.parse_closure(span),
             TokenKind::Fn => {
                 let (name, name_span) = self.expect_path()?;
+                let (generic_arguments, end) = if self.peek().kind == TokenKind::ColonColon {
+                    self.parse_generic_arguments()?
+                } else {
+                    (Vec::new(), name_span)
+                };
                 Ok(Expr {
                     kind: ExprKind::FunctionRef {
                         name,
                         name_span,
+                        generic_arguments,
                         captured: 0,
                     },
-                    span: self.span(span.start(), name_span.end()),
+                    span: self.span(span.start(), end.end()),
                 })
             }
             TokenKind::True => Ok(Expr {

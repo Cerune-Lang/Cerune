@@ -301,7 +301,7 @@ pub fn check(program: &Program) -> SemanticResult<Bindings> {
     let (program, uses) =
         crate::array_lengths::resolve(&lowered.program).map_err(|e| lowered.context(e))?;
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
-    let model = analyze_lowered(&program, applications).map_err(|e| lowered.context(e))?;
+    let model = analyze_lowered(&program, applications, &lowered)?;
     lowered.validate_arguments(&model)?;
     if lowered
         .origins
@@ -326,7 +326,7 @@ pub fn analyze(program: &Program) -> SemanticResult<SemanticModel> {
     let (program, uses) =
         crate::array_lengths::resolve(&lowered.program).map_err(|e| lowered.context(e))?;
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
-    let mut model = analyze_lowered(&program, applications).map_err(|e| lowered.context(e))?;
+    let mut model = analyze_lowered(&program, applications, &lowered)?;
     lowered.validate_arguments(&model)?;
     for definition in &model.type_definitions {
         if ast::is_tuple_type(&definition.name) {
@@ -358,7 +358,7 @@ pub fn analyze(program: &Program) -> SemanticResult<SemanticModel> {
     Ok(model)
 }
 
-pub(crate) fn analyze_lowered(
+fn analyze_declarations(
     program: &Program,
     applications: crate::generics::Applications,
 ) -> SemanticResult<SemanticModel> {
@@ -449,12 +449,22 @@ pub(crate) fn analyze_lowered(
         ));
     }
 
+    Ok(model)
+}
+
+pub(crate) fn analyze_lowered(
+    program: &Program,
+    applications: crate::generics::Applications,
+    lowered: &crate::generics::Lowered,
+) -> SemanticResult<SemanticModel> {
+    let mut model = analyze_declarations(program, applications).map_err(|e| lowered.context(e))?;
     let mut scopes = vec![HashMap::new()];
     for item in &program.items {
         match item {
             Item::TypeAlias(_) | Item::TypeDefinition(_) | Item::ConstantDefinition(_) => {}
             Item::FunctionDefinition(function) => {
-                check_function(function, &model)?;
+                check_function(function, &model)
+                    .map_err(|e| lowered.context_for(e, Some(&function.name)))?;
             }
             Item::Statement(statement) => {
                 check_statements(
@@ -463,7 +473,8 @@ pub(crate) fn analyze_lowered(
                     0,
                     None,
                     &model,
-                )?;
+                )
+                .map_err(|e| lowered.context(e))?;
             }
         }
     }

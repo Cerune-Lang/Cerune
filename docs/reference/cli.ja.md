@@ -4,7 +4,7 @@
 
 Cerune v0.13.0 のコマンドを紹介します。`cerune --version` で手元の版を確認できます。
 
-[Native build](../design/native-build.ja.md) と [Native release](../design/native-release.ja.md) が使えます。[保存・実行](../design/owned-routes.ja.md)できる形式は、v0.12.0 では IR 26・VM 21 まで、v0.13.0 では IR 71・VM 64 までです。v0.14.0 開発版は、固定長配列のフィールドを借りる例に IR 72・VM 65、名前付き積型を `borrow` で受け取る関数を含むプログラムに IR 73・VM 66 を使います。[Lean 出力](../design/lean-verification.ja.md) は検証中です。
+[ネイティブ実行ファイルの作成](../design/native-build.ja.md)と[配布](../design/native-release.ja.md)ができます。[保存・実行](../design/owned-routes.ja.md)できる形式は、v0.12.0 では IR 26・VM 21 まで、v0.13.0 では IR 71・VM 64 まで、v0.14.0 開発版では IR 74・VM 67 までです。[Lean 出力](../design/lean-verification.ja.md)は検証中です。
 
 `emit-lir`はNative生成のLIRを表示します。targetを明示し、`--ssa`でSSA経由も選べます。[LIRの観測・検証](../design/lir-observation.ja.md)を参照してください。`run-lir`は保留で、独立実行はHIR・MIR・SSA・Bytecodeです。
 
@@ -262,6 +262,7 @@ cerune build vm --source-stdin --include-sources --stdout < experiments/images/d
 
 | プログラムで使うもの | IR | VM |
 | --- | --- | --- |
+| [`fn key::<Header>` のように型や長さを指定して関数を値にする](../design/owned-routes.ja.md#型引数を指定した関数値を保存する)（開発版） | 74 | 67 |
 | [名前付き積型を借りる](../design/owned-routes.ja.md#名前付き積型を借りる)（開発版） | 73 | 66 |
 | [固定長配列のフィールドを借りる](../design/owned-routes.ja.md#固定長配列のフィールドを借りる)（開発版） | 72 | 65 |
 | [`attempt` で計算結果や配列の要素を受け取る](../design/owned-routes.ja.md#ゼロ除算を受け取って処理を続ける) | 71 | 64 |
@@ -299,6 +300,8 @@ cerune run-image vm symbol_order.vm.json
 - [測定値の例](../../examples/thresholds.ceru)では、`above(18)` と `above(22)` が同じ無名関数に異なるしきい値を取り込みます。各しきい値を超えた件数が `4`、`2` の順に表示されます。
 - [行を表示する例](../../examples/visit_lines.ceru)では、`fn(i64, string) -> void` の候補が 2 つあります。`plain` は各行の本文を表示します。`numbered` は取り込んだファイル名と行番号を添え、空行も `("ops.txt", 2, "")` と表示します。
 
+v0.14.0 開発版で、上のコマンドの `symbol_order` をすべて `symbol_keys_by_type` に替えてみましょう。[宣言を検索する例](../../examples/symbol_keys_by_type.ceru)は、関数の見出しに `fn key::<Header>`、定数に `fn key::<Constant>` を使います。`cerune inspect-image ir symbol_keys_by_type.ir.json` で `format_version` を見ると `74`、`cerune inspect-image vm symbol_keys_by_type.vm.json` では `67` です。
+
 v0.13.0 では、`std:runtime` の `attempt` で整数の二項演算、単項の負号（`-n`）、真偽値の式を評価するプログラムを IR 71・VM 64 で保存できます。[保存と実行の例](../design/owned-routes.ja.md#ゼロ除算を受け取って処理を続ける)では、関数呼出し、条件分岐、ループも使います。
 
 上のコマンドの `symbol_order` をすべて `runtime_capture` に替えて、[除算の例](../../examples/runtime_capture.ceru)を実行してみましょう。どちらの形式でも `4`、`division-by-zero`、`continued` を 1 行ずつ表示します。`cerune inspect-image vm runtime_capture.vm.json` で確認すると、`format_version` は `64` です。
@@ -317,7 +320,7 @@ IR 46・VM 40 で保存を試みたとき、関数の総数や番号が上限を
 
 短いソースでも、補助関数が増えると IR 60・VM 53 を使うことがあります。例えば IR 43・VM 37 に収まる操作でも、関数が2,049個になると切り替わります。[関数の数と番号の上限](../design/owned-routes.ja.md#関数や番号が増えた場合)を参照してください。
 
-IR 47〜54・56〜73 と VM 41〜66 の JSON は最大 8 MiB です。上限を超えた経路だけ、IR 60 なら IR 61、VM 53 なら VM 54 で保存を試みます。どちらも[項目名を一度だけ書いて容量を節約します](../design/owned-routes.ja.md#ir-60-または-vm-53-で-8-mib-を超える場合)。それでも上限を超えると、`image too large` と表示してビルドを止めます。再実行にはその形式を読み込める版を使います。
+IR 47〜54・56〜74 と VM 41〜67 の JSON は最大 8 MiB です。上限を超えた経路だけ、IR 60 なら IR 61、VM 53 なら VM 54 で保存を試みます。どちらも[項目名を一度だけ書いて容量を節約します](../design/owned-routes.ja.md#ir-60-または-vm-53-で-8-mib-を超える場合)。それでも上限を超えると、`image too large` と表示してビルドを止めます。再実行にはその形式を読み込める版を使います。
 
 ファイル単体が大きすぎる場合、`source too large` の後に、最初に上限を超えたファイルの番号、名前、実際のバイト数と上限が表示されます。合計が大きすぎる場合は、対象の種類と合計も表示されます。例えば `bundled modules total 65537 bytes (limit 65536)` は、標準モジュールの合計が上限を 1 バイト超えたことを示します。
 
@@ -325,7 +328,7 @@ IR 47〜54・56〜73 と VM 41〜66 の JSON は最大 8 MiB です。上限を�
 
 [子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。
 
-IR 48・51〜54・56〜57・59〜73 と VM 42・45〜50・52〜66 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
+IR 48・51〜54・56〜57・59〜74 と VM 42・45〜50・52〜67 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
 
 ## 対話入力で一つずつ実行する
 

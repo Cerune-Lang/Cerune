@@ -949,7 +949,8 @@ In [count_matching.ceru](../../examples/count_matching.ceru), `choose` returns t
 
 - `invoke(f, a, b)` evaluates `f`, `a`, then `b` once each and calls only the selected function. An existing function named `invoke` in the module takes precedence.
 - Parameters and results can be numbers, `bool` or `string`. You can also pass tuples, records and enums by value. Zero parameters and `void` results are valid. You can copy a function value, store it in an array or assign another function with the same signature to a `mut` variable.
-- Use named functions or closures with concrete value parameters. For generic functions, borrowed arguments or external calls, put the call in an ordinary function and pass that function. The entry point `main` is reserved.
+- The v0.14.0 development compiler accepts [function values with explicit types and lengths](../design/generic-functions.en.md#function-values-with-explicit-types-and-lengths), such as `fn column::<u8, 4>`. Write all the arguments at the reference. For example, `fn column` alone leaves the column count open.
+- Named functions and closures take concrete value parameters. For borrowed arguments, external calls or generic calls in v0.13.0, put the call in an ordinary function and pass that function. The entry point `main` is reserved.
 - `invoke(f, (7, true))` passes `7` as a `u8` when `f` has type `fn((u8, bool)) -> bool`. Records and enums must match the declared type and its type arguments. Values containing arrays follow the copy rules of ordinary function calls.
 - Use the public path to refer to another module's function, as in `fn filters::even`.
 

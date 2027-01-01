@@ -1,0 +1,48 @@
+import "std:option" as opt;
+
+type Key { source: i64, name: string }
+type Header { source: i64, name: string, line: i64 }
+type Constant { source: i64, name: string, value: i64 }
+type Import { owner: i64, alias: string, target: i64 }
+
+fn key<T>(row: T) -> Key {
+    return Key { source: row.source, name: row.name };
+}
+
+fn import_key(row: Import) -> Key {
+    return Key { source: row.owner, name: row.alias };
+}
+
+fn lookup<T>(borrow rows: [T], source: i64, name: string, key_of: fn(T) -> Key) -> opt::Option<T> {
+    query: = Key { source: source, name: name };
+    for (row: T in borrow rows) {
+        if invoke(key_of, row) == query {
+            return opt::Option::<T>::Some { value: row };
+        }
+    }
+    return opt::Option::<T>::None {};
+}
+
+// File 0 imports two files that both declare tick.
+imports: = [
+    Import { owner: 0, alias: "l", target: 1 },
+    Import { owner: 0, alias: "r", target: 2 },
+];
+// A name-only search would point r::tick to line 6 in file 1.
+headers: = [
+    Header { source: 1, name: "tick", line: 6 },
+    Header { source: 2, name: "start", line: 3 },
+    Header { source: 2, name: "tick", line: 9 },
+];
+// Only r declares limit.
+constants: = [Constant { source: 2, name: "limit", value: 30 }];
+
+aliases: = ["l", "r"];
+for (alias: string in borrow aliases) {
+    opt::Option::<Import>::Some { value: link } = lookup(borrow imports, 0, alias, fn import_key) else {
+        print(("unknown alias", alias));
+        continue;
+    };
+    print(lookup(borrow headers, link.target, "tick", fn key::<Header>));
+    print(lookup(borrow constants, link.target, "limit", fn key::<Constant>));
+}

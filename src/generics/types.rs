@@ -62,6 +62,7 @@ impl<'a> Expander<'a> {
         }
         let usage = GenericUse {
             inferred: false,
+            function_value: false,
             span,
             argument_spans: arguments.iter().map(|ty| ty.span).collect(),
         };

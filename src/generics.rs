@@ -41,13 +41,27 @@ pub(crate) struct Lowered {
 }
 impl Lowered {
     pub fn context(&self, error: Diagnostic) -> Diagnostic {
+        self.context_for(error, None)
+    }
+
+    // All specializations share the template's source range. When checking a
+    // body, identify the one that failed by its concrete function name.
+    pub(crate) fn context_for(&self, error: Diagnostic, function: Option<&str>) -> Diagnostic {
         let Some(span) = error.primary_span() else {
             return error;
         };
         let notes: Vec<_> = self
             .origins
             .iter()
-            .map(|(_, origin)| ("called", origin))
+            .filter(|(name, _)| function.is_none_or(|f| name == f))
+            .map(|(_, origin)| {
+                let action = if origin.calls[0].function_value {
+                    "taken as a function value"
+                } else {
+                    "called"
+                };
+                (action, origin)
+            })
             .chain(self.type_origins.iter().map(|(_, origin)| ("used", origin)))
             .filter(|(_, o)| {
                 o.definition.source_id() == span.source_id()
@@ -256,7 +270,7 @@ pub(crate) fn lower(program: &Program) -> Result<(Lowered, Applications), Diagno
                     ));
                 }
             }
-            templates.insert(d.name.clone(), d.clone());
+            templates.insert(d.name.as_str(), d);
         }
     }
     // A record may be declared after its first use. Check every signature,
@@ -421,6 +435,16 @@ enum Argument {
     Type(TypeRef),
     Length(usize),
 }
+
+// A reference selects the same instance as a call, but has no value operands.
+enum FunctionUse {
+    Call {
+        arguments: Vec<Expr>,
+        inferred: bool,
+    },
+    Value,
+}
+
 struct Pending<T> {
     definition: T,
     substitutions: HashMap<String, Argument>,
@@ -481,7 +505,7 @@ struct Expander<'a> {
     type_keys: HashMap<(String, Vec<String>), usize>,
     type_pending: VecDeque<Pending<TypeDefinition>>,
     type_origins: Vec<(String, GenericOrigin)>,
-    templates: HashMap<String, FunctionDefinition>,
+    templates: HashMap<&'a str, &'a FunctionDefinition>,
     origins: Vec<(String, GenericOrigin)>,
     types: Vec<TypeRef>,
     array_length_uses: Vec<crate::array_lengths::LengthUse>,
@@ -657,21 +681,19 @@ impl Expander<'_> {
 
     fn instantiate(
         &mut self,
-        call: &GenericCall,
+        template: &str,
+        name_span: Span,
+        generic_arguments: &[GenericArgument],
         span: Span,
-        inferred: bool,
-    ) -> Result<String, Diagnostic> {
-        let mut definition = self.templates.get(&call.name).cloned().ok_or_else(|| {
-            Diagnostic::new(
-                format!("{} is not a generic function", call.name),
-                call.name_span,
-            )
+        usage: FunctionUse,
+    ) -> Result<ExprKind, Diagnostic> {
+        let definition = self.templates.get(template).copied().ok_or_else(|| {
+            Diagnostic::new(format!("{template} is not a generic function"), name_span)
         })?;
-        if definition.generic_parameters.len() != call.generic_arguments.len() {
+        if definition.generic_parameters.len() != generic_arguments.len() {
             return Err(Diagnostic::new(
                 format!(
-                    "{} requires {} generic arguments",
-                    call.name,
+                    "{template} requires {} generic arguments",
                     definition.generic_parameters.len()
                 ),
                 span,
@@ -680,11 +702,7 @@ impl Expander<'_> {
         let mut substitutions = HashMap::new();
         let mut descriptions = Vec::new();
         let mut argument_spans = Vec::new();
-        for (parameter, argument) in definition
-            .generic_parameters
-            .iter()
-            .zip(&call.generic_arguments)
-        {
+        for (parameter, argument) in definition.generic_parameters.iter().zip(generic_arguments) {
             let resolved = match (parameter.length, argument) {
                 (true, GenericArgument::Length { value, span }) => {
                     argument_spans.push(*span);
@@ -718,7 +736,13 @@ impl Expander<'_> {
             });
             substitutions.insert(parameter.name.clone(), resolved);
         }
-        if call.name == crate::modules::RUNTIME_ATTEMPT {
+        if template == crate::modules::RUNTIME_ATTEMPT {
+            let FunctionUse::Call { arguments, .. } = &usage else {
+                return Err(Diagnostic::new(
+                    "attempt requires a direct call with a protected expression",
+                    name_span,
+                ));
+            };
             if !descriptions.first().is_some_and(|name| {
                 IntegerType::from_name(name).is_some()
                     || matches!(name.as_str(), "bool" | "f32" | "f64")
@@ -728,50 +752,66 @@ impl Expander<'_> {
                     span,
                 ));
             }
-            if let [operand] = call.arguments.as_slice() {
+            if let [operand] = arguments.as_slice() {
                 check_protected_expression(operand)?;
             }
         }
-        // 本文の展開前に登録した具体化も再利用します。再帰は通常のcallとして残します。
-        let key = format!("{}::<{}>", call.name, descriptions.join(", "));
-        if let Some(&index) = self.keys.get(&key) {
+        let site = GenericUse {
+            inferred: matches!(usage, FunctionUse::Call { inferred: true, .. }),
+            function_value: matches!(usage, FunctionUse::Value),
+            span,
+            argument_spans,
+        };
+        let key = format!("{template}::<{}>", descriptions.join(", "));
+        let existing = self.keys.get(&key).copied();
+        let name = if let Some(index) = existing {
             let (name, origin) = &mut self.origins[index];
-            origin.calls.push(GenericUse {
-                inferred,
-                span,
-                argument_spans,
-            });
-            let name = name.clone();
-            self.callback_arguments(&call.name, &name, &call.arguments)?;
-            return Ok(name);
-        }
-        if self.origins.len() + self.type_origins.len() >= 256 || self.active.len() >= 64 {
-            return Err(Diagnostic::new(
-                "generic expansion exceeds 256 instances or depth 64",
-                span,
-            ));
-        }
-        let index = self.origins.len();
-        let name = format!("$generic_{index}_{}", call.name);
-        self.callback_arguments(&call.name, &name, &call.arguments)?;
-        self.keys.insert(key, index);
-        self.origins.push((
-            name.clone(),
-            GenericOrigin {
-                template: call.name.clone(),
-                parameters: std::mem::take(&mut definition.generic_parameters),
-                definition: definition.span,
-                arguments: descriptions,
-                calls: vec![GenericUse {
-                    inferred,
+            origin.calls.push(site);
+            name.clone()
+        } else {
+            if self.origins.len() + self.type_origins.len() >= 256 || self.active.len() >= 64 {
+                return Err(Diagnostic::new(
+                    "generic expansion exceeds 256 instances or depth 64",
                     span,
-                    argument_spans,
-                }],
-            },
-        ));
+                ));
+            }
+            // Register the instance before expanding its signature or a recursive call.
+            let index = self.origins.len();
+            let name = format!("$generic_{index}_{template}");
+            self.keys.insert(key, index);
+            self.origins.push((
+                name.clone(),
+                GenericOrigin {
+                    template: template.to_owned(),
+                    parameters: definition.generic_parameters.clone(),
+                    definition: definition.span,
+                    arguments: descriptions,
+                    calls: vec![site],
+                },
+            ));
+            name
+        };
+        let expression = match usage {
+            FunctionUse::Value => {
+                self.specialized_reference(definition, &name, name_span, &mut substitutions)?
+            }
+            FunctionUse::Call { arguments, .. } => {
+                self.callback_arguments(template, &name, &arguments)?;
+                ExprKind::Call {
+                    name: name.clone(),
+                    name_span,
+                    arguments,
+                }
+            }
+        };
+        if existing.is_some() {
+            return Ok(expression);
+        }
+        let mut definition = definition.clone();
+        definition.generic_parameters.clear();
         definition.name = name.clone();
         let mut trace = self.active.clone();
-        trace.push((call.name.clone(), span));
+        trace.push((template.to_owned(), span));
         // A caller can unpack or invoke the result before we expand the body.
         if let ReturnTypeRef::Value(ty) = &mut definition.return_type
             && (tuples::contains_tuple(ty)
@@ -796,7 +836,7 @@ impl Expander<'_> {
             substitutions,
             trace,
         });
-        Ok(name)
+        Ok(expression)
     }
     fn validate_type(&self, ty: &TypeRef) -> Result<(), Diagnostic> {
         match &ty.kind {
@@ -1060,14 +1100,31 @@ impl Expander<'_> {
             ExprKind::FunctionRef {
                 name,
                 name_span,
+                generic_arguments,
                 captured,
             } => {
-                expr.kind = self.callables.reference(
-                    self.functions.get(name.as_str()),
-                    name,
-                    *name_span,
-                    *captured,
-                )?;
+                expr.kind = if generic_arguments.is_empty() {
+                    self.callables.reference(
+                        self.functions.get(name.as_str()),
+                        name,
+                        *name_span,
+                        *captured,
+                    )?
+                } else {
+                    if *captured != 0 || name == "main" {
+                        return Err(Diagnostic::new(
+                            "expected a named generic function other than main",
+                            *name_span,
+                        ));
+                    }
+                    self.instantiate(
+                        name,
+                        *name_span,
+                        generic_arguments,
+                        expr.span,
+                        FunctionUse::Value,
+                    )?
+                };
             }
             ExprKind::BorrowSlice(slice) => {
                 for operand in slice.operands_mut() {
@@ -1134,12 +1191,16 @@ impl Expander<'_> {
                     )?;
                     self.expr_expected(argument, hint.as_ref())?;
                 }
-                let name = self.instantiate(call, expr.span, false)?;
-                expr.kind = ExprKind::Call {
-                    name,
-                    name_span: call.name_span,
-                    arguments: std::mem::take(&mut call.arguments),
-                };
+                expr.kind = self.instantiate(
+                    &call.name,
+                    call.name_span,
+                    &call.generic_arguments,
+                    expr.span,
+                    FunctionUse::Call {
+                        arguments: std::mem::take(&mut call.arguments),
+                        inferred: false,
+                    },
+                )?;
             }
             ExprKind::Variable(name) => match self.substitutions.get(name) {
                 Some(Argument::Length(n)) => {
@@ -1211,16 +1272,18 @@ impl Expander<'_> {
                     )?;
                     return Ok(());
                 }
-                if self.templates.contains_key(name) {
+                if self.templates.contains_key(name.as_str()) {
                     let generic_arguments = self.infer_call(name, arguments, *name_span)?;
-                    let call = GenericCall {
-                        name: name.clone(),
-                        name_span: *name_span,
-                        generic_arguments,
-                        arguments: std::mem::take(arguments),
-                    };
-                    *name = self.instantiate(&call, expr.span, true)?;
-                    *arguments = call.arguments;
+                    expr.kind = self.instantiate(
+                        name,
+                        *name_span,
+                        &generic_arguments,
+                        expr.span,
+                        FunctionUse::Call {
+                            arguments: std::mem::take(arguments),
+                            inferred: true,
+                        },
+                    )?;
                 } else {
                     let mut element = None;
                     for (index, arg) in arguments.iter_mut().enumerate() {

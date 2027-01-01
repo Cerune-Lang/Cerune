@@ -249,8 +249,11 @@ const VM_FIXED_FIELD_SLICES: u16 = 65;
 // Named records are passed as one read-only parameter. Only slices carry a window.
 const IR_BORROWED_RECORDS: u16 = 73;
 const VM_BORROWED_RECORDS: u16 = 66;
-const MAX_IR_FORMAT: u16 = IR_BORROWED_RECORDS;
-const MAX_VM_FORMAT: u16 = VM_BORROWED_RECORDS;
+// A function value can refer to a concrete generic function even without an invoke.
+const IR_GENERIC_FUNCTION_VALUES: u16 = 74;
+const VM_GENERIC_FUNCTION_VALUES: u16 = 67;
+const MAX_IR_FORMAT: u16 = IR_GENERIC_FUNCTION_VALUES;
+const MAX_VM_FORMAT: u16 = VM_GENERIC_FUNCTION_VALUES;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -1524,6 +1527,7 @@ struct Decoder<'a> {
     tasks: Option<process::TaskTypes>,
     split_index: bool,
     signatures: &'a [Signature],
+    references: generics::References,
     records: &'a [records::Record],
     layouts: &'a [records::Layout],
     constants: &'a [crate::ir::ConstantDefinition],
@@ -1554,6 +1558,7 @@ impl<'a> Decoder<'a> {
             records: &[],
             layouts: &[],
             signatures: &[],
+            references: generics::References::default(),
             constants,
             format_version,
             constant_operations: false,
@@ -3034,7 +3039,15 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         return Err("record declarations or display do not match the IR format");
     }
     let has_records = image.format_version >= IR_GENERICS && !image.records.is_empty();
-    let sizes = records::validate(&image.records, record_format || has_records)?;
+    let references = generics::References::new(
+        image.format_version >= IR_GENERIC_FUNCTION_VALUES,
+        &image.generic_origins,
+        &image.records,
+    )?;
+    let sizes = records::validate(&image.records, record_format || has_records, &references)?;
+    for signature in &signatures {
+        signature.check_reference(&references, &image.records)?;
+    }
     records::check_closure_sources(
         &image.records,
         &sources,
@@ -3080,6 +3093,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     decoder.records = &image.records;
     decoder.layouts = &sizes;
     decoder.signatures = &signatures;
+    decoder.references = references;
     decoder.restore_defaults(&mut type_definitions, image.defaults)?;
     let function_definitions = signatures
         .iter()

@@ -274,6 +274,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [parcel_limits.ceru](parcel_limits.ceru) | 同じ判定を [`filter`、`any`、`all`](../docs/design/collection-transform.ja.md) に渡し、該当する重さ、1 個でもあるか、すべて当てはまるかを調べる |
 | [symbol_lookup.ceru](symbol_lookup.ceru) | 名前順の一覧で[文字列とレコードを比較](../docs/design/ordered-lookup.ja.md)し、同じ名前を定義した行をすべて読む |
 | [symbol_keys.ceru](symbol_keys.ceru) | 同じ名前の宣言を[先頭から探す方法と名前をキーに登録する方法](../docs/design/collection-map-set.ja.md#検索条件と登録キー)を比べる（開発版） |
+| [symbol_keys_by_type.ceru](symbol_keys_by_type.ceru) | [型を指定した関数値](../docs/design/generic-functions.ja.md#型と長さを指定した関数値)を使い、関数と定数の宣言をファイル番号と名前で探す（開発版） |
 | [symbol_index.ceru](symbol_index.ceru) | [ハッシュ表](../docs/design/collection-hash.ja.md)に名前ごとの宣言を登録し、参照先が見つからない名前を表示する |
 | [parcel_totals.ceru](parcel_totals.ceru) | 3 組の荷物をループで合計し、各組の重さを [`map` で配列に残して `fold` で足した結果](../docs/design/collection-transform.ja.md)と比べる |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | 同じ分に届いた荷物を二分探索でまとめて探し、重さを合計する |
@@ -384,6 +385,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `parcel_limits.ceru` | `[550, 700, 550] → true → false`。500 g ちょうどは含まれない |
 | `symbol_lookup.ceru` | `(3, 5) → 3 → 10 → (3, 3)`。`size` は 3 行目と 10 行目、`remove` の一致は 0 件 |
 | `symbol_keys.ceru` | 12 行目の `add` を指定すると `b.ceru`、名前だけで探すと `a.ceru`。先頭 2 件を調べると、12 行目の宣言には `false`、名前 `add` には `true` を返す。[辞書と集合の出力](../tests/fixtures/dynamic-arrays/symbol-keys.stdout) |
+| `symbol_keys_by_type.ceru` | `l` の `tick` は 6 行目、`limit` は `None{}`。`r` の `tick` は 9 行目、`limit` の値は `30` |
 | `symbol_index.ceru` | `["add", "size"]` の順を保ち、`add` は 12 行目に更新。`unused` は `None{}` で、未登録の名前として 1 回表示する |
 | `parcel_totals.ceru` | `1650 → [500, 550, 500] → 1650`。どちらの合計にも外箱の 100 g が入る |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |

@@ -650,6 +650,53 @@ impl Resolver<'_> {
         Ok(())
     }
 
+    fn generic_target(
+        &self,
+        name: &mut String,
+        name_span: Span,
+        arguments: &mut [GenericArgument],
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        let parameters = if crate::ast::is_array_constructor(name) {
+            None
+        } else if self.standalone() {
+            self.names[self.current].functions.get(name.as_str())
+        } else {
+            let symbol = self.symbol(name, name_span, Kind::Function, false)?;
+            if symbol.generic_lengths.is_empty() {
+                return Err(Diagnostic::new(
+                    format!("{name} is not a generic function"),
+                    name_span,
+                ));
+            }
+            if symbol.generic_lengths.len() != arguments.len() {
+                return Err(Diagnostic::new(
+                    format!(
+                        "{name} requires {} generic arguments",
+                        symbol.generic_lengths.len()
+                    ),
+                    span,
+                ));
+            }
+            *name = symbol.name.clone();
+            Some(symbol)
+        };
+        for (i, argument) in arguments.iter_mut().enumerate() {
+            if let GenericArgument::Type(ty) = argument {
+                if parameters.is_some_and(|p| p.generic_lengths.get(i) == Some(&true)) {
+                    if let TypeRefKind::Named(name) = &mut ty.kind
+                        && !self.generic(name, true)
+                    {
+                        *name = self.name(name, ty.span, Kind::Constant, false)?;
+                    }
+                } else {
+                    self.ty(ty, false)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn expr(&self, expr: &mut Expr) -> Result<(), Diagnostic> {
         if !self.standalone() {
             crate::generics::resolve_wrapping(expr, |name| {
@@ -658,9 +705,16 @@ impl Resolver<'_> {
         }
         match &mut expr.kind {
             ExprKind::FunctionRef {
-                name, name_span, ..
+                name,
+                name_span,
+                generic_arguments,
+                ..
             } => {
-                *name = self.name(name, *name_span, Kind::Function, false)?;
+                if generic_arguments.is_empty() {
+                    *name = self.name(name, *name_span, Kind::Function, false)?;
+                } else {
+                    self.generic_target(name, *name_span, generic_arguments, expr.span)?;
+                }
             }
             ExprKind::BorrowSlice(slice) => {
                 for operand in slice.operands_mut() {
@@ -697,38 +751,12 @@ impl Resolver<'_> {
                 *arms = new_arms;
             }
             ExprKind::GenericCall(call) => {
-                let parameters = if call.is_array_constructor() {
-                    None
-                } else if self.standalone() {
-                    self.names[self.current].functions.get(&call.name)
-                } else {
-                    let symbol = self.symbol(&call.name, call.name_span, Kind::Function, false)?;
-                    call.name = symbol.name.clone();
-                    if symbol.generic_lengths.len() != call.generic_arguments.len() {
-                        return Err(Diagnostic::new(
-                            format!(
-                                "{} requires {} generic arguments",
-                                call.name,
-                                symbol.generic_lengths.len()
-                            ),
-                            expr.span,
-                        ));
-                    }
-                    Some(symbol)
-                };
-                for (i, argument) in call.generic_arguments.iter_mut().enumerate() {
-                    if let GenericArgument::Type(ty) = argument {
-                        if parameters.is_some_and(|p| p.generic_lengths.get(i) == Some(&true)) {
-                            if let TypeRefKind::Named(name) = &mut ty.kind
-                                && !self.generic(name, true)
-                            {
-                                *name = self.name(name, ty.span, Kind::Constant, false)?;
-                            }
-                        } else {
-                            self.ty(ty, false)?;
-                        }
-                    }
-                }
+                self.generic_target(
+                    &mut call.name,
+                    call.name_span,
+                    &mut call.generic_arguments,
+                    expr.span,
+                )?;
                 for argument in &mut call.arguments {
                     self.expr(argument)?;
                 }

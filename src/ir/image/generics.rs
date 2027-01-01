@@ -4,6 +4,9 @@ use super::functions::SourceRange;
 use super::*;
 use crate::ast::{GenericOrigin, GenericParameter, GenericUse, TypeConstraint};
 
+mod references;
+pub(super) use references::References;
+
 pub(super) const FUNCTION_PREFIX: &str = "$generic_";
 const RECORD_PREFIX: &str = "$type_";
 const ENUM_PREFIX: &str = "$enum_";
@@ -31,9 +34,22 @@ struct Parameter {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Usage {
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "reference_marker"
+    )]
+    function_value: bool,
     inferred: bool,
     span: SourceRange,
     argument_spans: Vec<SourceRange>,
+}
+
+// The original call and type-use rows contain no marker.
+fn reference_marker<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    bool::deserialize(d)?
+        .then_some(true)
+        .ok_or_else(|| serde::de::Error::custom("expected a function value marker"))
 }
 
 pub(super) fn encode(program: &Program) -> Result<Vec<Origin>, &'static str> {
@@ -67,6 +83,7 @@ pub(super) fn encode(program: &Program) -> Result<Vec<Origin>, &'static str> {
         let mut calls = Vec::new();
         for site in &o.calls {
             calls.push(Usage {
+                function_value: site.function_value,
                 inferred: site.inferred,
                 span: SourceRange::encode(site.span)?,
                 argument_spans: site
@@ -184,6 +201,7 @@ impl Origin {
                 return Err("wrong number of generic argument sites");
             }
             calls.push(GenericUse {
+                function_value: usage.function_value,
                 span: usage.span.origin_span(sources)?,
                 inferred: usage.inferred,
                 argument_spans: usage
@@ -227,6 +245,7 @@ pub(super) fn restore<'a>(
     // Require one row per specialization, in declaration order. The same
     // prefixes are reserved even if a file claims to use an older format.
     let mut table = origins.into_iter();
+    let mut references = references::SourceReferences::default();
     let mut result = HashMap::new();
     for (name, span, prefix) in records.chain(functions) {
         if ![RECORD_PREFIX, ENUM_PREFIX, FUNCTION_PREFIX]
@@ -245,10 +264,11 @@ pub(super) fn restore<'a>(
         if origin.name != name || name != format!("{prefix}{index}_{}", origin.template) {
             return Err("generic origin does not match declaration");
         }
-        if result
-            .insert(name.to_owned(), origin.decode(sources, &names, span)?)
-            .is_some()
-        {
+        let decoded = origin.decode(sources, &names, span)?;
+        if decoded.calls.iter().any(|site| site.function_value) {
+            references.check(&decoded, sources, &names)?;
+        }
+        if result.insert(name.to_owned(), decoded).is_some() {
             return Err("duplicate generic declaration");
         }
     }

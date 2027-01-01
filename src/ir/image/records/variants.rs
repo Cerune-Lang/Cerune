@@ -257,7 +257,10 @@ impl Record {
         Ok(transfers)
     }
 
-    pub(super) fn check_variants(&self) -> Result<(), &'static str> {
+    pub(super) fn check_variants(
+        &self,
+        references: &generics::References,
+    ) -> Result<(), &'static str> {
         let Some(names) = &self.variants else {
             if self.fields.iter().any(|f| f.name.starts_with('$')) {
                 return Err("enum field in product");
@@ -283,7 +286,7 @@ impl Record {
             for name in names {
                 validate_name(name)?;
                 if !closure_name(name) {
-                    if name == "main" || name.contains('$') {
+                    if name == "main" || (name.contains('$') && !references.contains(name)) {
                         return Err("invalid function value candidate");
                     }
                     continue;

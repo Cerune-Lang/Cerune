@@ -239,6 +239,7 @@ impl Expander<'_> {
         let mut known = Vec::with_capacity(args.len());
         for (i, arg) in args.iter_mut().enumerate() {
             if super::tuples::needs_context(arg) {
+                self.tuple_references(arg)?;
                 pending.push(i);
                 known.push(None);
             } else {
@@ -283,6 +284,24 @@ impl Expander<'_> {
         Ok(known)
     }
 
+    // A tuple can pair a bare literal with the very function that fixes its type,
+    // e.g. (200, fn id::<u8>). Resolve the function once, leaving the two operands
+    // in their original positions for evaluation.
+    fn tuple_references(&mut self, expr: &mut Expr) -> Result<(), Diagnostic> {
+        match &mut expr.kind {
+            ExprKind::Construct {
+                type_name, fields, ..
+            } if type_name == TUPLE => {
+                for field in fields {
+                    self.tuple_references(&mut field.value)?;
+                }
+            }
+            ExprKind::FunctionRef { .. } => self.expr(expr)?,
+            _ => {}
+        }
+        Ok(())
+    }
+
     // Look through tuple patterns before assigning defaults to bare integers.
     // This pass only reads evidence. Ordinary inference still checks the
     // expanded arguments, including disagreements between explicit suffixes.
@@ -292,7 +311,7 @@ impl Expander<'_> {
         args: &[Expr],
         known: &[Option<TypeRef>],
     ) -> Result<Vec<Option<GenericArgument>>, Diagnostic> {
-        let f = &self.templates[name];
+        let f = self.templates[name];
         let mut candidates = Candidates {
             parameters: &f.generic_parameters,
             found: HashMap::new(),
@@ -347,18 +366,6 @@ impl Expander<'_> {
                     self.literal_evidence(candidates, p, &item.value)?;
                 }
             }
-        } else if let ExprKind::FunctionRef { name, captured, .. } = &arg.kind
-            && matches!(pattern.kind, TypeRefKind::Function { .. })
-            && let Some(target) = self.functions.get(name.as_str())
-            && target.generic_parameters.is_empty()
-            && let Some(inputs) = target.parameters.get(*captured..)
-            && let Ok(signature) = Signature::new(
-                inputs.iter().map(|p| &p.type_ref),
-                &target.return_type,
-                arg.span,
-            )
-        {
-            candidates.callback(pattern, &signature, arg.span, &self.evidence)?;
         } else if let Some(mut known) = self.literal_type(arg) {
             crate::array_lengths::resolve_type(self.source, &mut known)?;
             candidates.collect(pattern, &known, arg.span, &self.evidence)?;
@@ -375,7 +382,7 @@ impl Expander<'_> {
         span: Span,
     ) -> Result<Vec<GenericArgument>, Diagnostic> {
         let types = self.inferred_arguments(name, args)?;
-        let d = &self.templates[name];
+        let d = self.templates[name];
         if args.len() != d.parameters.len() {
             return Err(Diagnostic::new(
                 format!("{name} requires {} arguments", d.parameters.len()),

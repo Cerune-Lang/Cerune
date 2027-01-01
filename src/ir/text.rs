@@ -194,19 +194,29 @@ pub fn emit(program: &Program) -> String {
             .unwrap();
             emit_constraints(&mut output, origin);
             for call in &origin.calls {
+                let usage = if call.function_value {
+                    "function value"
+                } else {
+                    "call"
+                };
                 writeln!(
                     output,
-                    ";   call [source={} bytes={}..{}]",
+                    ";   {usage} [source={} bytes={}..{}]",
                     call.span.source_id().index(),
                     call.span.start(),
                     call.span.end()
                 )
                 .unwrap();
-                if call.inferred {
+                if call.inferred || call.function_value {
+                    let label = if call.inferred {
+                        "inferred"
+                    } else {
+                        "specified"
+                    };
                     for (arg, span) in origin.arguments.iter().zip(&call.argument_spans) {
                         writeln!(
                             output,
-                            ";     inferred {arg} from [source={} bytes={}..{}]",
+                            ";     {label} {arg} from [source={} bytes={}..{}]",
                             span.source_id().index(),
                             span.start(),
                             span.end()

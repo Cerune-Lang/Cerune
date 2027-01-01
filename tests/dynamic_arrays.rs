@@ -1201,6 +1201,37 @@ fn symbol_keys_match_generated_programs() {
 }
 
 #[test]
+fn specialized_function_values_match_generated_programs() {
+    let symbols = include_str!("../examples/symbol_keys_by_type.ceru");
+    assert_eq!(
+        compare(symbols, 0).unwrap(),
+        concat!(
+            "Some{value: {source: 1, name: \"tick\", line: 6}}\nNone{}\n",
+            "Some{value: {source: 2, name: \"tick\", line: 9}}\n",
+            "Some{value: {source: 2, name: \"limit\", value: 30}}\n",
+        )
+    );
+
+    // Two instantiations have identical signatures. Evaluate the selector and
+    // operand once, then run only the selected body. Check its source position.
+    let src = r#"fn divide<const N: i64>(x: i64) -> i64 {
+            print(N);
+            return N / x;
+        }
+        fn choose(i: i64) -> i64 { print(i); return i; }
+        fn input(x: i64) -> i64 { print(x); return x; }
+        functions: = [fn divide::<12>, fn divide::<18>];
+        print(invoke(functions[choose(1)], input(3)));
+        print(true || invoke(functions[choose(1)], input(0)) == 0);
+        print(invoke(functions[choose(0)], input(0)));"#;
+    let error = compare(src, 0).unwrap_err();
+    assert_eq!(error.output(), "1\n3\n18\n6\ntrue\n0\n0\n12\n");
+    let failure = error.runtime_failure().unwrap();
+    assert_eq!(failure.code.name(), "division-by-zero");
+    assert_eq!(&src[failure.span.start()..failure.span.end()], "N / x");
+}
+
+#[test]
 fn borrowed_record_matches_generated_programs() {
     let source = include_str!("../examples/borrowed_record.ceru");
     // The two morning readings and their snapshot use 16 bytes each.

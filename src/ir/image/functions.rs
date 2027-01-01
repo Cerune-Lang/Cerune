@@ -112,7 +112,7 @@ impl<'de> Deserialize<'de> for SavedParameter {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SourceRange {
     pub(super) file: u32,
@@ -222,6 +222,22 @@ pub(super) fn checked_span(
 }
 
 impl Signature {
+    pub(super) fn check_reference(
+        &self,
+        references: &generics::References,
+        records: &[records::Record],
+    ) -> Result<(), &'static str> {
+        references.check_target(
+            records,
+            &self.name,
+            self.source_closure(),
+            self.result,
+            self.parameters
+                .iter()
+                .map(|p| (p.binding.ty, p.borrow.is_some())),
+        )
+    }
+
     pub(super) fn parameter_names(&self) -> impl Iterator<Item = &str> {
         self.parameters.iter().map(|p| p.binding.name.as_str())
     }

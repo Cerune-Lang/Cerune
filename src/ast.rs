@@ -191,17 +191,20 @@ pub enum GenericArgument {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericOrigin {
-    /// Declaration order matches arguments and each call's argument_spans.
+    /// Declaration order matches arguments and each use's argument_spans.
     pub parameters: Vec<GenericParameter>,
     pub template: String,
     pub definition: Span,
     pub arguments: Vec<String>,
+    /// Source sites that select this instance, including calls and function values.
     pub calls: Vec<GenericUse>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct GenericUse {
     /// True when the spans point to value arguments used to infer types and lengths.
     pub inferred: bool,
+    /// True for a function value such as `fn key::<Row>`. Its body runs at `invoke`.
+    pub function_value: bool,
     pub span: Span,
     pub argument_spans: Vec<Span>,
 }
@@ -583,6 +586,8 @@ pub enum ExprKind {
     FunctionRef {
         name: String,
         name_span: Span,
+        /// The explicit arguments in `fn name::<T, N>`, empty for closures and ordinary names.
+        generic_arguments: Vec<GenericArgument>,
         /// Leading parameters bound by value when constructing the closure.
         captured: usize,
     },
