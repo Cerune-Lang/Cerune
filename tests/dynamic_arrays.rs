@@ -1322,6 +1322,66 @@ fn record_search_passes_the_query_by_value_for_each_comparison() {
     assert_eq!(stop.span.source_id().index(), 2);
     let module = include_str!("../src/standard/collections_search.ceru");
     assert_eq!(&module[stop.span.start()..stop.span.end()], "query");
+
+    // Borrow the same filter for both comparisons. Only the caller owns an array.
+    let borrowed = source
+        .replace("filter: Filter", "borrow filter: Filter")
+        .replace(
+            "position_by(borrow rows, wanted",
+            "position_with(borrow rows, borrow wanted",
+        );
+    assert_eq!(compare(&borrowed, 8).unwrap(), "1\n2\nSome{value: 1}\n2\n");
+    let error = compare(&borrowed, 7).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "");
+    assert_eq!(stop.code.name(), "allocation-limit-exceeded");
+    assert_eq!(
+        &borrowed[stop.span.start()..stop.span.end()],
+        "array_copy([2])"
+    );
+}
+
+#[test]
+fn recall_search_borrows_product_lists_on_both_sides() {
+    let source = include_str!("../examples/recall.ceru");
+    // Five products and two recalled codes, each one i64.
+    assert_eq!(
+        compare(source, 56).unwrap(),
+        "Some{value: 1}\nSome{value: 2}\n"
+    );
+    let error = compare(source, 55).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "");
+    assert_eq!(stop.code.name(), "allocation-limit-exceeded");
+    assert_eq!(
+        &source[stop.span.start()..stop.span.end()],
+        "array_copy([110, 305])"
+    );
+}
+
+#[test]
+fn borrowed_query_preserves_the_order_and_origin_of_a_failed_comparison() {
+    let source = r#"import "std:collections::search" as search;
+        type Row { key: i64 }
+        type Filter { keys: [i64] }
+        fn matches(borrow row: Row, borrow filter: Filter) -> bool {
+            print(row.key);
+            return filter.keys[row.key] == 7;
+        }
+        rows: = [Row { key: 0 }, Row { key: 2 }, Row { key: 1 }];
+        wanted: = Filter { keys: array_copy([7, 8]) };
+        print(search::position_with(borrow rows, borrow wanted, fn matches));
+        print(search::rposition_with(borrow rows, borrow wanted, fn matches));
+        print(99);"#;
+    let error = compare(source, 16).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "0\nSome{value: 0}\n1\n2\n");
+    assert_eq!(stop.code.name(), "array-index-out-of-bounds");
+    assert_eq!(stop.span.source_id().index(), 1);
+    assert_eq!(
+        &source[stop.span.start()..stop.span.end()],
+        "filter.keys[row.key]"
+    );
 }
 
 #[test]

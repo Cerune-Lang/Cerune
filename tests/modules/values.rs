@@ -172,6 +172,10 @@ fn record_searches_visit_each_row_once_until_the_first_match_in_each_direction()
             print(row.id);
             return row.key == key;
         }
+        fn query_index() -> i64 { print("index"); return 2; }
+        fn same_key(borrow row: Row, borrow other: Row) -> bool {
+            return has_key(borrow row, other.key);
+        }
         rows: = [
             Row { id: 10, key: 7 }, Row { id: 11, key: 2 }, Row { id: 12, key: 7 },
             Row { id: 13, key: 7 }, Row { id: 14, key: 9 }, Row { id: 15, key: 7 },
@@ -181,32 +185,49 @@ fn record_searches_visit_each_row_once_until_the_first_match_in_each_direction()
         print(search::position_by(borrow rows[2..2], query(), fn has_key));
         print(search::rposition_by(borrow rows[2..2], query(), fn has_key));
         print(search::position_by(borrow rows[1..5], 8u8, fn has_key));
-        print(search::rposition_by(borrow rows[1..5], 8u8, fn has_key));"#,
+        print(search::rposition_by(borrow rows[1..5], 8u8, fn has_key));
+        print(search::position_with(borrow rows[1..5], borrow rows[query_index()], fn same_key));
+        print(search::rposition_with(borrow rows[1..5], borrow rows[query_index()], fn same_key));
+        print(search::position_with(borrow rows[2..2], borrow rows[query_index()], fn same_key));
+        print(search::rposition_with(borrow rows[2..2], borrow rows[query_index()], fn same_key));
+        print(search::position_with(borrow rows[2..5], borrow rows[1], fn same_key));
+        print(search::rposition_with(borrow rows[2..5], borrow rows[1], fn same_key));"#,
         concat!(
             "query\n11\n12\nSome{value: 1}\n",
             "query\n14\n13\nSome{value: 2}\n",
             "query\nNone{}\nquery\nNone{}\n",
             "11\n12\n13\n14\nNone{}\n",
             "14\n13\n12\n11\nNone{}\n",
+            "index\n11\n12\nSome{value: 1}\n",
+            "index\n14\n13\nSome{value: 2}\n",
+            "index\nNone{}\nindex\nNone{}\n",
+            "12\n13\n14\nNone{}\n",
+            "14\n13\n12\nNone{}\n",
         ),
         &["--array-heap-limit", "0"],
     );
 }
 
 #[test]
-fn record_searches_require_a_predicate_that_borrows_the_row() {
-    for name in ["position_by", "rposition_by"] {
-        let source = format!(
-            r#"import "std:collections::search" as search;
-            type Row {{ key: u8 }}
-            fn by_value(row: Row, key: u8) -> bool {{ return row.key == key; }}
-            rows: = [Row {{ key: 7 }}];
-            print(search::{name}(borrow rows, 7u8, fn by_value));"#
-        );
-        let err = cerune_lang::compile_to_ir(&source).unwrap_err();
-        let span = err.primary_span().unwrap();
-        assert_eq!(&source[span.start()..span.end()], "fn by_value", "{err:?}");
-        assert!(err.message().contains("fn(borrow "), "{err:?}");
+fn record_searches_require_predicates_to_borrow_the_row_and_any_borrowed_query() {
+    for name in ["position", "rposition"] {
+        for (variant, query, params) in [
+            ("by", "7u8", "row: Row, key: u8"),
+            ("with", "borrow rows[0]", "row: Row, borrow other: Row"),
+            ("with", "borrow rows[0]", "borrow row: Row, other: Row"),
+        ] {
+            let source = format!(
+                r#"import "std:collections::search" as search;
+                type Row {{ key: u8 }}
+                fn by_value({params}) -> bool {{ return true; }}
+                rows: = [Row {{ key: 7 }}];
+                print(search::{name}_{variant}(borrow rows, {query}, fn by_value));"#
+            );
+            let err = cerune_lang::compile_to_ir(&source).unwrap_err();
+            let span = err.primary_span().unwrap();
+            assert_eq!(&source[span.start()..span.end()], "fn by_value", "{err:?}");
+            assert!(err.message().starts_with("expected fn(borrow "), "{err:?}");
+        }
     }
 }
 
