@@ -1263,6 +1263,84 @@ fn borrowed_operations_reuse_both_parcel_arrays() {
 }
 
 #[test]
+fn search_rows_borrows_each_parcel_without_copying_its_weights() {
+    let source = include_str!("../examples/search_rows.ceru");
+    // The two parcels hold four i64 weights, leaving no space for a copy.
+    assert_eq!(
+        compare(source, 32).unwrap(),
+        "Some{value: 1}\nSome{value: 0}\nSome{value: 1}\nNone{}\n"
+    );
+    let error = compare(source, 31).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "");
+    assert_eq!(stop.code.name(), "allocation-limit-exceeded");
+    assert_eq!(
+        &source[stop.span.start()..stop.span.end()],
+        "array_copy([300, 200, 400])"
+    );
+}
+
+#[test]
+fn record_search_stops_at_the_matching_row_or_the_failing_predicate() {
+    let source = r#"import "std:collections::search" as search;
+        type Row { key: i64 }
+        fn matches(borrow row: Row, k: i64) -> bool {
+            print(row.key);
+            return 12 / row.key == k;
+        }
+        rows: = [Row { key: 5 }, Row { key: 3 }, Row { key: 0 }, Row { key: 4 }];
+        print(search::position_by(borrow rows, 4, fn matches));
+        print(search::rposition_by(borrow rows, 4, fn matches));
+        print(99);"#;
+    let error = compare(source, 0).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "5\n3\nSome{value: 1}\n4\n0\n");
+    assert_eq!(stop.code.name(), "division-by-zero");
+    assert_eq!(stop.span.source_id().index(), 1);
+    assert_eq!(&source[stop.span.start()..stop.span.end()], "12 / row.key");
+}
+
+#[test]
+fn record_search_passes_the_query_by_value_for_each_comparison() {
+    let source = r#"import "std:collections::search" as search;
+        type Row { key: i64 }
+        type Filter { keys: [i64] }
+        fn matches(borrow row: Row, filter: Filter) -> bool {
+            print(row.key);
+            return row.key == filter.keys[0];
+        }
+        rows: = [Row { key: 1 }, Row { key: 2 }];
+        wanted: = Filter { keys: array_copy([2]) };
+        print(search::position_by(borrow rows, wanted, fn matches));
+        print(wanted.keys[0]);"#;
+    // The caller, search and one active comparison each own one i64.
+    assert_eq!(compare(source, 24).unwrap(), "1\n2\nSome{value: 1}\n2\n");
+    let error = compare(source, 23).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "");
+    assert_eq!(stop.code.name(), "allocation-limit-exceeded");
+    assert_eq!(stop.span.source_id().index(), 2);
+    let module = include_str!("../src/standard/collections_search.ceru");
+    assert_eq!(&module[stop.span.start()..stop.span.end()], "query");
+}
+
+#[test]
+fn invoke_checks_the_borrowed_fixed_row_before_the_next_argument() {
+    let source = r#"type Row { n:i64 }
+        fn mark(i:i64)->i64 { print(i); return i; }
+        fn read(borrow r:Row,k:i64)->i64 { return r.n; }
+        rows: = [Row{n:4}];
+        print(invoke(fn read,borrow rows[mark(0)],mark(9)));"#;
+    assert_eq!(compare(source, 0).unwrap(), "0\n9\n4\n");
+    let bad = source.replace("mark(0)", "mark(1)");
+    let error = compare(&bad, 0).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "1\n");
+    assert_eq!(stop.code.name(), "array-index-out-of-bounds");
+    assert_eq!(&bad[stop.span.start()..stop.span.end()], "rows[mark(1)]");
+}
+
+#[test]
 fn symbol_index_matches_generated_programs() {
     success(
         include_str!("../examples/symbol_index.ceru"),
