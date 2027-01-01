@@ -198,10 +198,13 @@ fn infer_diagnostics_track_the_unsaved_import_and_its_utf16_positions() {
         )
         .unwrap();
         let before = "    print(\"青🌙\"); ";
-        let text =
-            format!("pub fn one() -> i64 {{\r\n{before}{binding}\r\n    return x;\r\n}}\r\n");
+        let input = "    print([\r\nx,2]);print([x,2]);";
+        let text = format!(
+            "pub fn one() -> i64 {{\r\n{before}{binding}\r\n{input}\r\n    return x;\r\n}}\r\n"
+        );
+        let arrays = "    print([\n        x,\n        2\n    ]);\n    print([x, 2]);";
         let expected = format!(
-            "pub fn one() -> i64 {{\n    print(\"青🌙\");\n    {corrected}\n    return x;\n}}\n"
+            "pub fn one() -> i64 {{\n    print(\"青🌙\");\n    {corrected}\n{arrays}\n    return x;\n}}\n"
         );
         let replies = session(
             &mut project(root, "app"),
