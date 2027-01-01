@@ -14,7 +14,8 @@ use cerune_lang::{
 use std::{collections::BTreeMap, env, fs, path::Path, process::ExitCode};
 
 const MEASURE_ROUNDS: usize = 40;
-const VALIDATION_ROUNDS: usize = 80;
+// Rotate all five programs and three measurements through both orders three times.
+const VALIDATION_ROUNDS: usize = 90;
 const METHODS: [&str; 5] = ["loop", "receiver", "fold", "columns", "filter"];
 const EXPECTED: &[u8] = include_bytes!("../../../examples/inventory/expected/inventory.stdout");
 const PROFILES: [(&str, &str); 2] = [
@@ -96,7 +97,7 @@ fn main() -> ExitCode {
         [mode] if mode == "measure" => timing::measure(&Inventory::prepare(), 8, MEASURE_ROUNDS),
         [mode] if mode == "check" => check::report(&Inventory::prepare()),
         [mode] if mode == "validation" => {
-            timing::validation(&Inventory::prepare(), 10, VALIDATION_ROUNDS)
+            timing::validation(&Inventory::prepare(), 15, VALIDATION_ROUNDS)
         }
         [mode] if mode == "summary" => match summary::from_stdin() {
             Ok(csv) => csv,

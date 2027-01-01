@@ -4,104 +4,118 @@
 
 ## Status and decisions
 
-**The SSA representation, structural validator, observation text, and automatic MIR→SSA construction are implemented. Direct SSA execution, public CLI selection with `--ssa`, SSA→MIR/Native, and observation bundle integration are also implemented.** This document distinguishes the implemented scope from subsequent plans. Non-SSA MIR and its independent interpreter remain the baseline. Runnable examples, including [ssa_values.ceru](../../examples/ir_stages/ssa_values.ceru), compare IR, non-optimized MIR, SSA, and VM results.
+In SSA, each value ID has one definition. Assigning a new value to a `mut` variable gives that value a new ID. At a merge, the edge taken at run time supplies the block arguments.
 
-SSA gives each value a single definition. Source `mut` remains valid: each reassignment gets a different value ID. At a merge, the selected edge supplies values to block arguments. Select construction explicitly and preserve the input MIR.
+Cerune retains the original MIR when it constructs SSA. Use `--ssa` to inspect or run SSA, lower it back to MIR for native code generation, or save the transformation records. Examples such as [ssa_values.ceru](../../examples/ir_stages/ssa_values.ceru) compare results across HIR, original MIR, SSA and the VM.
 
 | Decision | Direction | Reason |
 | --- | --- | --- |
-| Role | Optional MIR representation conversion | SSA construction alone performs no optimization |
-| Merge values | Typed block arguments and edge arguments | Show which values arrive from each if, short-circuit, or loop edge |
-| Initial promotion | bool, all integer types, f32/f64 locals and temporaries | Handle scalar reassignment without changing heap lifetimes |
-| Other values | Retain typed slots and current operations | Keep programs with strings, fixed/dynamic arrays, and named types within the same language |
-| Execution baseline | Keep non-SSA MIR; compare with evaluation that directly consumes SSA | Do not establish agreement by running HIR or the input MIR instead |
-| Native | After validation, explicitly convert SSA back to non-SSA MIR for existing LIR lowering | Observe edge transfers without rewriting Native at the same time |
+| Pass selection | Construct SSA from MIR and apply the requested optimization | Compare the program before and after each change |
+| Merge values | Typed block arguments and edge arguments | Trace values through branches, short-circuit evaluation and loops |
+| Values assigned IDs | Boolean, integer, `f32` and `f64` locals and temporaries | Track each assignment |
+| Other values | Keep typed storage slots | Preserve ownership and lifetimes for strings, arrays and named types |
+| Execution comparison | Run original MIR and SSA in their respective interpreters | Check how transformed instructions and edges affect results |
+| Native code | Validate SSA, lower it to MIR and use the existing LIR path | Inspect the instructions added to transfer values on edges |
 
-This is **scalar SSA with residual slots**, not Memory SSA or SSA for individual array elements. The output header and local inventory must state that slots remain. Language-feature support and the range of promoted values are separate questions.
+This representation is **scalar SSA**. An array occupies a slot as a whole, and the executor manages heap state. The output header and the list of locals identify the use of slots.
 
-Block arguments also appear in the [MLIR structure](https://mlir.llvm.org/docs/LangRef/#blocks). They express merge values differently from [LLVM phi instructions](https://llvm.org/docs/LangRef.html#phi-instruction). This choice does not introduce either compiler as a dependency.
+Compare how [MLIR block arguments](https://mlir.llvm.org/docs/LangRef/#blocks) and [LLVM phi instructions](https://llvm.org/docs/LangRef.html#phi-instruction) express merge values. Cerune implements this transformation in Rust.
 
 ## Mapping from existing implementation
 
-The inspected code establishes the contracts to preserve.
+Initial SSA construction carries forward MIR instructions and values as follows.
 
 | Current implementation | SSA treatment |
 | --- | --- |
-| `Assign` and empty-path `Store` in [mir/mod.rs](../../src/mir/mod.rs) | Every write to a promoted local defines a new ValueId; retain reassignment as an explicit copy |
-| `Operation::Copy` | Representation read, not a deep copy or retain; do not remove during SSA construction |
-| Nonempty-path `Store`, `CheckIndex` | Use residual slots and SSA indices; preserve checks, RHS evaluation, and update order |
+| `Assign` and empty-path `Store` in [mir/mod.rs](../../src/mir/mod.rs) | Each write to a promoted local defines a new `ValueId`. Reassignment becomes an explicit copy |
+| `Operation::Copy` | Keep this instruction as a value read. Dedicated operations handle ownership copies and retains |
+| Nonempty-path `Store`, `CheckIndex` | Use slots and SSA indices, preserving the order of checks, right-hand evaluation and updates |
 | `Call`, checked operations, allocation, retain/release, output | Retain their block and order, types, ownership mode, and failure origins |
 | [validate.rs](../../src/mir/validate.rs) | Validate original MIR types, definite initialization, and preceding index checks before construction |
-| [mir_executor.rs](../../src/mir_executor.rs) | Share numeric/heap semantics where appropriate; SSA evaluates its own control and value references |
-| [text.rs](../../src/mir/text.rs), [observation bundle](observation-bundle.en.md) | Preserve the original MIR format; add separate SSA snapshots and transformation mappings |
+| [mir_executor.rs](../../src/mir_executor.rs) | Share numeric and heap operations while SSA handles control flow and value references |
+| [text.rs](../../src/mir/text.rs), [observation bundle](observation-bundle.en.md) | Keep the original MIR format and add SSA snapshots and transformation mappings |
 
 Evaluate an assignment's RHS before registering the new definition. In `x = x + 1`, the RHS refers to the old x. Function arguments provide entry definitions and retain their ownership mode. Preparing residual-slot arguments must not introduce hidden ownership copies.
 
-An SSA value ID identifies a static definition. Revisiting an instruction in a loop produces that iteration's dynamic value; it does not mean the instruction may execute only once.
+An SSA value ID identifies a static definition. Each time a loop executes the same instruction, the ID holds the result for that iteration.
 
 ## Representation and construction
 
-Place the new responsibilities under `mir::ssa`. Reuse types, FunctionId, SourceOrigin, and operation semantics. Use a dedicated representation distinguishing ValueId, slot references, block arguments, and edge arguments, rather than marking an unchanged `mir::Program` as SSA. Refactor shared operand types only where implementation would otherwise require duplication.
+[`mir::ssa::Program`](../../src/mir/ssa/mod.rs) stores a copy of the original MIR alongside SSA functions, values and blocks. MIR and SSA share `mir::Operation<R>` and `mir::InstructionKind<R>`. MIR uses `LocalId` for `R`. In SSA, `Operand::Value` refers to a value ID and `Operand::Slot` to a storage slot.
 
-Entry points and status follow. Unimplemented Rust API names will be finalized during implementation.
+The following functions are available in Rust.
 
-| Proposed entry point | Responsibility |
+| Function | Operation and result |
 | --- | --- |
-| `mir::ssa::construct(&mir)` (implemented) | Validate input MIR; return an independent original-MIR snapshot, SSA, and mappings. Record `scalar-ssa-v1` with no options |
-| `mir::ssa::validate(&ssa)` (implemented) | Check definitions, uses, types, edges, residual slots, and origins |
-| `mir::ssa::mapping::emit(&ssa)` (implemented) | Return observation text containing only correspondence with original MIR; saved separately in bundles |
-| `mir::ssa::text::emit(&ssa)` (implemented) | Validate, then return `Result<String, mir::Error>` with `Cerune scalar SSA v0.1` observation text, not a loading format |
-| `ssa_executor::run(&ssa)` (implemented) | Directly evaluate SSA blocks, values, and slots; return `Result<String, ExecutionError>` under existing output/failure contracts |
-| `mir::ssa::lower(&ssa)` (implemented) | Return `Lowered { program, mapping }`: non-SSA MIR with parallel edge copies and observation mapping text |
+| `mir::ssa::construct(&mir)` | Validate the input MIR, apply `scalar-ssa-v1`, validate the resulting SSA and return it |
+| `mir::ssa::validate(&ssa)` | Validate the original MIR and check SSA definitions, uses, types, edges, slots and instruction mappings |
+| `mir::ssa::mapping::emit(&ssa)` | Return the MIR to SSA mapping as text. Each `merge-of` entry identifies the original local whose value an edge supplies |
+| `mir::ssa::text::emit(&ssa)` | Validate and return `Cerune scalar SSA v0.1` text for inspection as a `Result<String, mir::Error>` |
+| `ssa_executor::run(&ssa)` | Validate and run once, returning standard output as a `Result<String, ExecutionError>` |
+| `ssa_executor::prepare(&ssa)` | On successful validation, return a `PreparedProgram` for repeated execution of the same program |
+| `mir::ssa::lower(&ssa)` | Expand edge transfers into parallel copies and return MIR and its mapping in `Lowered { program, mapping }` |
 
-The implemented `ssa::Program` holds an independent original-MIR snapshot and SSA functions, values, and blocks. It distinguishes `Operand::Value` from `Operand::Slot` while sharing `mir::Operation<R>` / `InstructionKind<R>`. Existing MIR uses the default `R = LocalId`; operation semantics and existing observation text stay unchanged.
+The [validator](../../src/mir/ssa/validate.rs) checks the original MIR, accounts for reachable blocks and retained unreachable blocks, and checks that each definition precedes its uses on every path. It maps SSA values to temporaries in a copy of MIR for type, initialization and index checks. Each time a block receives its arguments, previous index checks involving those values expire.
 
-Structural validation also validates original MIR and checks reachable-block coverage, instruction order, original IDs/origins, and retained unreachable blocks. After SSA dominance checks, it shares existing MIR type, slot-initialization, and index-check validation. The internal reference projection exists only for validation: it is neither SSA→MIR lowering with parallel copies nor an execution route. Block arguments become initialized on entry and invalidate prior-iteration index-check facts involving those values.
+[Initial construction](../../src/mir/ssa/construct.rs) proceeds in this order.
 
-These checks establish structural and mapping consistency. They do not guarantee that operation contents or edge selection preserve the original semantics; execution comparisons and proofs follow automatic construction. Initial mappings preserve one original block and its instruction order. Recording deleted or combined instructions for optimization is unimplemented.
+1. Validate MIR and find the blocks reachable from each function entry. Follow both edges even for constant conditions.
+2. Choose which locals receive value IDs and which keep slots. Locate the writes and reads.
+3. A definition *dominates* a use when every path from entry to that use passes through the definition. Place block arguments at joins in the iterated dominance frontier where the value may be read before the next write. Treat each argument as a new definition and follow loop backedges until the set of arguments stabilizes.
+4. Assign value IDs along the dominator tree and supply arguments on each edge. Visit arguments, locals and blocks in a fixed order, preserving instruction order within blocks.
+5. Validate the resulting SSA. The [construction tests](../../tests/ssa_construction.rs) also check which definition each read refers to and how instructions, edges and source locations map to the original MIR.
 
-Implemented automatic construction proceeds in the following order.
-
-1. Validate MIR and compute CFG reachability from each function entry. Follow both edges even for constant conditions; do not fold constants.
-2. Classify promoted locals and residual slots. Collect definitions, reads, and values required along edges.
-3. Compute dominance (every entry-to-use path passes through the definition) and dominance frontiers. Place arguments in the iterated dominance frontier of each local's definitions where that local is live on entry. Include backedges and iterate to a fixed point.
-4. Rename definitions along the dominator tree and supply arguments on each edge. Process instructions in their original order. Fix argument/local/block traversal order; numbering must not depend on hash iteration.
-5. Structurally validate the result. Tests independently compare original MIR, operations, edges, origins, and the latest definition at each read. Direct SSA execution is also compared with HIR, non-SSA MIR, and VM output, failure origins, and prior output.
-
-Avoiding arguments for locals not live on entry prevents invented undefined values; it does not delete source computations or copies. Initially, do not simplify created arguments even when all incoming values are identical.
+This stage retains the original computations and copies. It keeps a block argument even when every incoming edge supplies the same value.
 
 ### Direct SSA execution
 
-[ssa_executor.rs](../../src/ssa_executor.rs) directly evaluates SSA blocks, edges, ValueIds, and residual slots. It does not execute the original MIR body or delegate to the VM. The original snapshot supplies type definitions, signatures, slot types, heap budgets, and origin mappings; execution leaves it unchanged.
+The [SSA executor](../../src/ssa_executor.rs) reads SSA instructions and chooses branches and call targets. It consults the original MIR for type definitions, function signatures, slot types, heap limits and source locations. It shares [individual operations](../../src/mir_executor/semantics.rs) on numbers, strings, arrays and ownership with the MIR interpreter.
 
-Individual numeric, string, array, and ownership operations share [operation semantics](../../src/mir_executor/semantics.rs) with the MIR interpreter. Each executor controls its own CFG, value references, and function dispatch. Read all incoming edge values before binding destination arguments simultaneously, without adding ownership copies or allocations.
+Both `ssa_executor::run(&ssa)` and the CLI command `run-mir <file> --ssa` validate the entire program on each invocation. A validation failure returns an error before the program performs any input or output.
 
-The diagnostic API exposes the following information.
+For repeated execution in Rust, validate once with `ssa_executor::prepare`. This example runs the result of constant folding twice and receives one line of output each time.
 
-| Information | Meaning |
+```rust
+use cerune_lang::{compile_to_ir, mir, mir::ssa, ssa_executor};
+
+fn main() {
+    let hir = compile_to_ir("print(20 + 22);").unwrap();
+    let mir = mir::lower(&hir).unwrap();
+    let input = ssa::construct(&mir).unwrap();
+    let optimized = ssa::Pass::ConstFold.apply(&input).unwrap();
+    let prepared = ssa_executor::prepare(optimized.program()).unwrap();
+    for _ in 0..2 {
+        assert_eq!(prepared.run().unwrap(), "42\n");
+    }
+}
+```
+
+A `PreparedProgram` holds a shared reference to the exact `ssa::Program` it validated. Rust keeps that program immutable through the last use of the reference. After editing the program, call `prepare` again on the updated version.
+
+Each run starts at the entry point with fresh heaps and call frames, even after a runtime error. A frame tracks the current block, next instruction, values, slots and return destination. Successful completion includes a check that all owned storage has been released. Use `prepared.run_with_call_limit(limit)` to set the [call depth limit](recursion.en.md).
+
+Pass connections and options to `prepared.run_with_resources(input, output, resources, options)` on each invocation. Each run starts a fresh trace when requested, up to the specified event limit. File writes persist, and a reused input stream continues from its current position. To read the same line again, supply an input stream positioned at that line.
+
+When execution stops with an error, `ExecutionError` provides the following details.
+
+| Method | Information |
 | --- | --- |
-| `ErrorKind` | Shared MIR categories: validation failure, language runtime failure, or internal inconsistency (`InvalidMir`) |
-| `origin()` / `runtime_failure()` | Failing operation's NodeId, SourceId, Span, and failure code; callers do not overwrite callee origins |
-| `location()` | SSA FunctionId/BlockId and original MIR BlockId/InstructionId |
-| `output()` | Output preceding failure |
-
-Calls use explicit frames referencing original SSA, retaining blocks, next instructions, SSA values, slots, and return destinations. Host recursion is avoided; simultaneous edge-argument transfer is preserved. See [depth and allocation failures](recursion.en.md).
-
-Validate the entire SSA program before producing output. Each run uses fresh frames and heaps, and successful completion checks for unreleased owned storage. Finite-fixture SSA Lean proofs are covered by the experiment below; general proofs remain open. Execution comparisons are not a general proof of the transformation.
+| `kind()` | Categories include validation, I/O, call depth, runtime failure and internal inconsistency (`InvalidMir`) |
+| `origin()` / `runtime_failure()` | Source location of the failing operation and, when applicable, the failure code, `NodeId`, `SourceId` and `Span` |
+| `location()` | Function and SSA block IDs with the corresponding original MIR block and instruction IDs |
+| `output()` | Output captured before the failure by methods such as `run`. `run_with_resources` writes directly to the supplied destination |
 
 ### Unreachable blocks
 
-Current MIR retains unreachable statements and helper blocks, without the same initialization guarantees as reachable code. Do not invent zero, undef, or poison values to make these blocks satisfy SSA.
+SSA construction converts blocks reachable from function entry. Unreachable blocks have different initialization guarantees, so their instructions, edges and source locations remain in the original MIR. Follow `reason=unreachable` in the mapping to find those blocks. Validation checks that executable edges lead to SSA blocks.
 
-Convert the entry-reachable portion and retain unreachable blocks in a separate section of the same snapshot as **unconverted original MIR records**. Keep all original instructions, edges, origins, and references into the reachable portion. Mark mappings as “retained because unreachable,” distinct from deletion. Accordingly, do not call the entire snapshot fully SSA.
-
-SSA evaluation executes only the reachable SSA section. An executable edge into the unconverted records is a validation error. A future CFG pass activating such a section must recheck initialization and convert it. Conversion back to MIR restores unreachable records too, remapping ID references.
+When [sparse conditional constant propagation (SCCP)](ssa-sccp.en.md) resolves a branch, blocks that become unreachable join the retained list. Lowering after SCCP keeps each listed block's original number, clears its instructions and sets its terminator to `Unreachable`.
 
 ### Edge arguments
 
 For `jump join(a, b)`, read **both** outgoing values before simultaneously binding the destination arguments. Edge arguments are existing value IDs, never embedded expressions, calls, or slot reads. A branch transfers along the selected edge only. Keep edge identities and arguments distinct even when then/else target the same block.
 
-Sequential assignments for a loop's `jump head(right, left)` can destroy the old values needed for a swap. When returning to non-SSA MIR, implement parallel copies using temporaries. Allocate MIR Temporary destinations for SSA definitions and block arguments. Do not misrepresent repeatedly written block arguments as Binding initializers; preserve source binding names in the mapping. If the source branches to multiple destinations, place copies in a helper block specific to the selected edge. Do not add output, allocation, retain, or release there.
+For the loop edge `jump head(right, left)`, sequential assignment could overwrite one of the values before the swap completes. Lowering uses MIR temporaries for SSA definitions and block arguments and keeps source binding names in the mapping. Each selected edge carrying arguments gets a helper block that copies through temporaries, preserving the program's I/O and ownership operations.
 
 ### SSA→MIR and Native
 
@@ -110,13 +124,13 @@ Sequential assignments for a loop's `jump head(right, left)` can destroy the old
 | Input | Lowering and observation |
 | --- | --- |
 | SSA values/block arguments | Allocate a dedicated Temporary per value, recording its original LocalId |
-| Function parameters | Keep signature Bindings; copy into SSA temporaries in an added entry block, without extra ownership operations |
-| Edges with arguments | Use a helper block per edge: capture every input, write every destination, then jump to the original target |
-| Original instructions/failures | Retain original InstructionId and SourceOrigin; identify added copies as `ssa-edge-copy` / `ssa-parameter-copy` |
-| Unreachable blocks | Restore original block numbers, instructions, and references; reachable SSA blocks occupy their original MIR block positions |
+| Function parameters | Preserve signature bindings and copy scalar parameters into SSA temporaries in an added entry block |
+| Edges with arguments | A helper block reads all inputs, writes every destination, then jumps to the original target |
+| Original instructions and failures | Keep `InstructionId` and `SourceOrigin`. Mark added copies as `ssa-edge-copy` or `ssa-parameter-copy` |
+| Unreachable blocks | Keep original block numbers and ordinarily restore original instructions. After SCCP, use `Unreachable` terminators |
 | Native | Pass `Lowered.program` to existing MIR→LIR→ASM/Object generation |
 
-Argument-free edges need no helper. Every argument-carrying jump or branch uses parallel copies; then/else remain distinct even with the same target. No storage reuse or copy removal occurs, so stack usage and instruction counts can increase. Logical string/array budgets and ownership operations stay unchanged.
+Edges without arguments transfer directly. Jumps and branches carrying arguments use parallel copies. The two arms of a branch keep distinct edges even when they share a destination. Dedicated temporaries and copy instructions can increase stack usage and instruction counts. String and array limits and ownership operations stay unchanged.
 
 The mapping text is `Cerune SSA lowering mapping v0.1`, recording `ssa-lower-v1`. Follow SSA values to MIR locals, SSA blocks to original-numbered MIR blocks, edges to helper/read/write instructions, and parameters to entry copies. Existing MIR→LIR annotations and Object symbols continue the correspondence.
 
@@ -151,7 +165,7 @@ cargo run --quiet --example ssa_model -- examples/ir_stages/owned_values.ceru
 cargo run --quiet --example ssa_model -- --run examples/ir_stages/ssa_values.ceru
 ```
 
-For the current `ssa_values`, both if edges supply `bb3(v13)`; the loop condition `bb4(v16, v17)` receives total and index, and update block `bb7(v25)` receives the iteration's total. Follow `mir-iN` and `original-local` back to original MIR. These IDs describe this source and construction version, not a promise of stable IDs across future versions.
+In the current `ssa_values` example, both arms of the conditional supply `bb3(v13)`. The loop condition `bb4(v16, v17)` receives total and index, and the update block `bb7(v25)` receives the current total. Follow `mir-iN` and `original-local` back to the original MIR. These IDs depend on the source and compiler version.
 
 These commands are available for Cerune source today.
 
@@ -167,7 +181,7 @@ cargo run --quiet -- observe examples/ir_stages/ssa_values.ceru --ssa --target x
 
 ## Validation and semantic preservation
 
-Require these structural checks.
+The [SSA validator](../../src/mir/ssa/validate.rs) performs the following checks.
 
 | Check | Rejected examples |
 | --- | --- |
@@ -175,52 +189,59 @@ Require these structural checks.
 | Dominance and within-block order | Using a branch-only value directly after a merge, reading a later definition first |
 | Arguments and edges | Wrong argument count/type, entry/signature mismatch, unknown block |
 | Initialization and residual slots | Uninitialized slot read, indexed store before checks, ownership-mode mismatch |
-| Origins and mappings | Missing failing source operation, arbitrarily selecting one origin from a set |
+| Origins and mappings | An instruction ID or source location that disagrees with the original, or an instruction sequence that differs from a replayed optimization |
 | Unreachable section | Executable edge into an unconverted record |
 
-A block argument is defined at block entry. Incoming arguments are used at the predecessor's terminator. Apply the same rules to self-loops rather than assuming all arguments dominate automatically. Residual slots retain existing MIR type, initialization, and index-check obligations. Structural SSA validation does not prove heap alias or lifetime safety.
+A block argument is defined at the receiving block's entry. The incoming value is used at the sending block's terminator. The same order applies to self-loops. Slots follow the MIR rules for types, initialization and index checks.
 
-Compare return values, output bytes, failure codes, NodeId/SourceId/Span, prior output, evaluation order, short circuit, and copy independence. Preserve separate logical string/array budgets and allocation/release timing. Do not change floating-point association, NaN, or negative zero. Keep unused checked operations, calls, allocations, and copies in place.
+Initial construction preserves the original operation order and failure sites while passing values at joins. Value and block IDs can change. [Execution comparisons](../../tests/ssa_executor.rs) and the Lean examples below check agreement with the original computation. A general proof covering heap aliases and lifetimes remains open.
 
-The initial conversion does not speed up programs by adding, moving, or deleting operations. Except for block-argument transfer, it should correspond to the original dynamic operation sequence. Value/block IDs may change; source failure origins must not. SSA definition history must not become an API for externally mutating runtime state.
+Comparison criteria include return values, output bytes, failure codes and sites, prior output, evaluation order, short-circuit behavior and copy independence. They also cover string and array limits, the timing of allocations and releases, floating-point evaluation order, NaN and negative zero.
 
 ## Observation, CLI, and implementation order
 
-Mappings record input/output snapshots, pass name/version/options/order, and original FunctionId/BlockId/InstructionId/LocalId to SSA values/blocks/edges. Auxiliary arguments identify the merged local; incoming values identify their edges. Keep a failing operation's single source origin separate from many-to-one provenance.
+`emit-mir <file> --ssa` displays the original MIR and SSA. `run-mir <file> --ssa` supports the same heap limits, default diagnostics and `runtime-v1` diagnostics as the MIR route. With `--ssa`, `emit-asm` and `emit-obj` lower SSA back to MIR before generating code. Specify `--ssa` once on a supported command. To try an optimization, pass one of the names below to `--pass`.
 
-`emit-mir --ssa` displays original MIR and SSA; `run-mir --ssa` executes SSA directly. Heap budgets, default diagnostics, and `runtime-v1` diagnostics match the non-SSA route. Preserve defaults and reject the flag on unsupported execution/emit routes, duplicate flags, and values such as `--ssa false`. Do not enable SSA or optimization implicitly.
+The default [observation bundle](observation-bundle.en.md) uses v1. Adding only `--ssa` to `observe` selects v3, which saves the original MIR, SSA, reconstructed MIR, both mappings and assembly for the original and SSA routes. Follow `scalar-ssa-v1` and `ssa-lower-v1` in `manifest.json` to see their order, inputs, outputs and mappings. Adding `--pass` also saves the following records.
 
-`emit-asm --ssa` / `emit-obj --ssa` explicitly pass through SSA→MIR. `observe --ssa` separately saves original MIR, SSA, reconstructed MIR, both mappings, and baseline/SSA-derived assembly. Manifest v3 records `scalar-ssa-v1`→`ssa-lower-v1` with inputs, outputs, and mappings; the optimization list stays empty. Default v1 output is unchanged. See [observation bundles](observation-bundle.en.md) for the format. Constant folding selects v5.
+| Pass selected by `--pass` | Format and file | What to inspect |
+| --- | --- | --- |
+| [`ssa-const-fold-v1`](ssa-constant-folding.en.md) | v5 `program.fold.json` | Constants that replace operations within a block and the evidence for each replacement |
+| [`ssa-copy-elim-v1`](ssa-copy-elimination.en.md) | v6 `program.copies.json` | Removed integer and Boolean copies and the replacement value IDs |
+| [`ssa-sccp-v1`](ssa-sccp.en.md) | v7 `program.sccp.json` | Constant replacements, branch decisions, removed instructions and block ID mappings |
+| [`ssa-licm-v1`](ssa-licm.en.md) | v8 `program.licm.json` | Instructions moved before a loop and their source and destination blocks |
 
-Implement in these units.
+For copy elimination, sparse conditional constant propagation (SCCP) and loop-invariant code motion (LICM), validation reconstructs the transformation from the original MIR and compares each function with the result. For plain and constant-folded SSA, it checks the instruction count, ordered instruction IDs and source locations against each original block.
+
+In the Rust example above, `optimized.record()` returns the transformation record. To check the evidence for constant folding, call `verify(&input)` on the value inside `Optimized::Folded`, passing the original SSA. This [example covering all four passes](../../experiments/timing/inventory_stages/check.rs) uses each pass's `verify` method to check the resulting instructions and records, then compares output.
+
+The following table summarizes the checks at each stage.
 
 | Order | Work | Completion criteria |
 | --- | --- | --- |
-| 1 (implemented) | Representation, structural validator, deterministic text | Validate hand-built branches, loops, parallel arguments, and residual slots; reject broken definitions/edges/initialization |
+| 1 (implemented) | Value and edge representation, validation and text output | Hand-built branches, loops, parallel arguments and slots exercise checks for invalid definitions, edges and initialization |
 | 2 (implemented) | MIR→SSA and mappings | Straight-line, branch/short-circuit, loop, and residual-slot conversion. Check baseline preservation, operations/edges/origins/latest definitions, unreachable records, and determinism for all runnable examples |
 | 3 (implemented) | Direct SSA evaluation, CLI, and bundle integration | Compare HIR/MIR/SSA/VM using baseline examples and existing MIR/runtime tests, including heap budgets, prior output, and failure origins |
-| 4 (implemented) | SSA→MIR and Native | Observe parallel copies/helper edge blocks; compare ASM/Object execution on Windows/Linux |
-| 5 (finite fixtures implemented) | Lean correspondence | Check concrete MIR→SSA→MIR fixtures with independent SSA control semantics; see below |
-| 6 (implemented) | [SSA constant folding](ssa-constant-folding.en.md) | Fold successful block-local integer and bool operations. Retain original MIR, both SSA snapshots and evidence |
-
-While intermediate implementations lack operations, diagnose them explicitly rather than silently falling back to input MIR execution. Public SSA execution should target current language features, including comparisons involving residual slots.
+| 4 (implemented) | SSA→MIR and Native | Observe parallel copies and helper blocks and compare ASM and object execution on Windows and Linux |
+| 5 (finite fixtures implemented) | Lean correspondence | Check concrete MIR→SSA→MIR fixtures using the independent SSA control model described below |
+| 6 (implemented) | Four SSA optimizations | Check the original MIR, SSA before and after transformation, and each pass record |
 
 ## Finite-fixture Lean verification
 
-The [proof experiment](../../experiments/lean/README.en.md#ssa-verification) exports actual baseline MIR, SSA, and reconstructed MIR separately. The SSA evaluator independently handles values, selected edges, and binding after reading all incoming arguments; individual operations and instruction execution share the existing MIR model. SSA evaluation calls neither baseline MIR nor lowering.
+The [proof experiment](../../experiments/lean/README.en.md#ssa-verification) exports baseline MIR, SSA and reconstructed MIR. The SSA evaluator models values, selected edges and simultaneous argument binding independently. It reads every incoming value before binding arguments and shares individual operations and instruction execution with the MIR model.
 
 The implemented checks have the following scope.
 
 | Item | Coverage |
 | --- | --- |
-| Programs | Seven existing fixtures (increment, if/short-circuit, while, break/continue, nesting, for, update overflow), plus a join and three swaps; one additional SSA API fixture replaces the swap backedge with direct exchanges between header arguments |
-| Correspondence and completion | All 256 u8 inputs for each fixture: baseline MIR = SSA = reconstructed MIR, including return values or overflow NodeId/SourceId/Span. Separate completion theorems require all cases to finish within explicit bounds |
+| Programs | Seven fixtures (increment, if/short-circuit, while, break/continue, nesting, for, update overflow), a join and three swaps. One extra SSA API fixture swaps header arguments directly on the backedge |
+| Correspondence and completion | Compare baseline MIR, SSA and reconstructed MIR across all 256 u8 inputs for each fixture, including returned values or overflow NodeId/SourceId/Span. Completion theorems require all cases to finish within explicit bounds |
 | Bounds | 64 block visits for baseline MIR/SSA, 128 for reconstructed MIR. This proves neither bound inference nor general termination. Equal exhaustion in all routes fails the completion theorem |
 | Independent properties | Join returns +3 for 0–127, +2 for 128–253, and fails at the return addition for 254–255. Swapping returns the original input. Correspondence transfers SSA properties to reconstructed MIR |
 | Rejected mutations | Wrong join argument, missing loop update, sequential SSA binding, sequential lowered copies, failure origin, fuel, and user property |
 | Execution comparison | Execute all three Lean models and compare every input with HIR, baseline MIR, SSA, reconstructed MIR, and VM using the same definitions as the proofs |
 | Observations | Separately retain source, HIR, baseline MIR, SSA, reconstructed MIR, both mappings, Lean definitions/proofs, execution output, and rejected cases |
 
-Pinned Lean 4.34.1 checks kernel proofs with exactly the standard `propext` axiom dependency; no `sorry`, custom axioms, or `native_decide`. The Rust exporters and shared operation semantics remain trusted parts requiring review and execution comparison.
+The Lean 4.34.1 kernel checks proofs. The test requires exactly one standard axiom dependency, `propext`, and rejects `sorry`, custom axioms and `native_decide`. The Rust exporters and shared operation semantics remain trusted parts requiring review and execution comparison.
 
 Proofs cover selected pure u8 functions. Printing callers, general calls, residual slots, other numeric types, heap, output traces, Native, and general transformation correctness remain unproved. Unsupported operations are rejected rather than omitted. Default non-SSA routes, observation bundles, and optimization lists stay unchanged. Execution comparison, finite-fixture proofs, and general semantic-preservation proofs are separate results.

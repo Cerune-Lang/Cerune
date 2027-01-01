@@ -154,19 +154,128 @@ struct Executor<'a, 'o> {
     program: &'a ssa::Program,
     state: State<'o>,
 }
-/// 検証済みのSSAを新しいheapとframeで直接実行します。
-/// 時間制限や外部Imageのsandboxを提供するAPIではありません。
-pub fn run(program: &ssa::Program) -> std::result::Result<String, ExecutionError> {
-    run_sink(program, &mut Capture::default())
+
+/// 検証に成功した SSA プログラムを借りて、同じ命令列を繰り返し実行できます。
+/// ヒープ、関数の呼び出し履歴、実行記録は実行のたびに作ります。
+#[derive(Debug)]
+pub struct PreparedProgram<'a> {
+    program: &'a ssa::Program,
 }
 
-/// ソース関数の同時呼出し数を明示した上限で検査します。既定値は選びません。
-/// 物理stack・memory消費を制限するAPIではありません。
+/// [`ssa::validate`] で元の MIR と SSA を検証し、実行の準備をします。
+/// 最適化後は [`ssa::Optimized::program`] が返すプログラムを渡します。
+///
+/// Rust は最後の実行までプログラムへの共有参照を保ち、途中の変更を検出します。
+/// ```compile_fail,E0502
+/// use cerune_lang::{mir::ssa, ssa_executor};
+/// fn change(program: &mut ssa::Program) {
+///     let prepared = ssa_executor::prepare(program).unwrap();
+///     program.main.blocks.clear();
+///     prepared.run().unwrap();
+/// }
+/// ```
+pub fn prepare(program: &ssa::Program) -> std::result::Result<PreparedProgram<'_>, ExecutionError> {
+    ssa::validate(program).map_err(|e| error(program, mir_executor::validation_error(e)))?;
+    Ok(PreparedProgram { program })
+}
+
+impl PreparedProgram<'_> {
+    /// 先頭から実行し、今回の標準出力を返します。
+    pub fn run(&self) -> std::result::Result<String, ExecutionError> {
+        self.run_to(&mut Capture::default(), None, None, None, None)
+    }
+
+    /// 同時に呼び出せるソース関数の数を指定して実行します。
+    pub fn run_with_call_limit(
+        &self,
+        limit: NonZeroU32,
+    ) -> std::result::Result<String, ExecutionError> {
+        self.run_to(&mut Capture::default(), None, None, None, Some(limit))
+    }
+
+    /// 今回の入出力と接続先を指定します。実行記録の件数は `options` で指定できます。
+    pub fn run_with_resources<
+        R: std::io::Read,
+        W: std::io::Write,
+        B: files::Backend,
+        P: process::Backend,
+    >(
+        &self,
+        input: &mut input::Input<R>,
+        output: &mut output::Output<W>,
+        resources: crate::runtime::RunResources<'_, B, P>,
+        options: RunOptions,
+    ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
+        let (result, trace) = self.run_recorded(
+            output,
+            Some(options.call_depth_limit),
+            options.trace_event_limit,
+            |state| {
+                state.input = Some(input);
+                state.files = Some(resources.files);
+                state.arguments = Some(resources.arguments);
+                state.processes = resources
+                    .processes
+                    .map(|(access, available)| process_access::Connection { access, available });
+                #[cfg(feature = "sqlite")]
+                {
+                    state.database = resources.database.map(|(db, last_report)| {
+                        crate::runtime::db::language_values::Connection { db, last_report }
+                    });
+                }
+                state.clock = resources.clock;
+                state.ffi = resources.ffi;
+                state.network = resources.network;
+            },
+        );
+        (result.map(|_| ()), trace)
+    }
+
+    fn run_to<'o>(
+        &self,
+        output: &'o mut dyn Sink,
+        input: Option<&'o mut dyn input::Source>,
+        arguments: Option<&'o Arguments>,
+        files: Option<&'o mut dyn files::Access>,
+        limit: Option<NonZeroU32>,
+    ) -> std::result::Result<String, ExecutionError> {
+        self.run_recorded(output, limit, None, |state| {
+            state.input = input;
+            state.files = files;
+            state.arguments = arguments;
+        })
+        .0
+    }
+
+    fn run_recorded<'o>(
+        &self,
+        output: &'o mut dyn Sink,
+        limit: Option<NonZeroU32>,
+        event_limit: Option<usize>,
+        connect: impl FnOnce(&mut State<'o>),
+    ) -> (std::result::Result<String, ExecutionError>, Option<Trace>) {
+        let mut executor = Executor::new(self.program, output);
+        executor.state.calls = limit.map(call::Stack::new);
+        executor.state.trace = event_limit.map(Trace::new);
+        connect(&mut executor.state);
+        let result = executor.entry();
+        let (result, trace) = mir_executor::finish_recorded(result, executor.state);
+        (result.map_err(|e| error(self.program, e)), trace)
+    }
+}
+
+/// SSA を検証して一度実行します。同じプログラムを繰り返し実行するには [`prepare`] を使います。
+/// 実行時間の制限や外部 Image の隔離は呼び出し側で行います。
+pub fn run(program: &ssa::Program) -> std::result::Result<String, ExecutionError> {
+    prepare(program)?.run()
+}
+
+/// 同時に呼び出せるソース関数の数を指定します。実際のスタックやメモリの使用量は環境に依存します。
 pub fn run_with_call_limit(
     program: &ssa::Program,
     limit: NonZeroU32,
 ) -> std::result::Result<String, ExecutionError> {
-    run_connections_with_limit(program, &mut Capture::default(), None, None, Some(limit))
+    prepare(program)?.run_with_call_limit(limit)
 }
 
 /// 接続先へ逐次出力し、ソースのflush命令を実行します。終了時の自動flushや再収集は行いません。
@@ -174,34 +283,25 @@ pub fn run_with_output<W: std::io::Write>(
     program: &ssa::Program,
     output: &mut output::Output<W>,
 ) -> std::result::Result<(), ExecutionError> {
-    run_sink(program, output).map(|_| ())
-}
-fn run_sink(
-    program: &ssa::Program,
-    output: &mut dyn Sink,
-) -> std::result::Result<String, ExecutionError> {
-    run_connections(program, output, None, None)
+    prepare(program)?
+        .run_to(output, None, None, None, None)
+        .map(|_| ())
 }
 pub fn run_with_io<R: std::io::Read, W: std::io::Write>(
     program: &ssa::Program,
     input: &mut input::Input<R>,
     output: &mut output::Output<W>,
 ) -> std::result::Result<(), ExecutionError> {
-    run_connections(program, output, Some(input), None).map(|_| ())
+    prepare(program)?
+        .run_to(output, Some(input), None, None, None)
+        .map(|_| ())
 }
 /// 明示したファイル接続で実行します。標準出力は返却文字列に保持します。
 pub fn run_with_files<B: files::Backend>(
     program: &ssa::Program,
     files: &mut files::Files<B>,
 ) -> std::result::Result<String, ExecutionError> {
-    run_resources(
-        program,
-        &mut Capture::default(),
-        None,
-        None,
-        Some(files),
-        None,
-    )
+    prepare(program)?.run_to(&mut Capture::default(), None, None, Some(files), None)
 }
 /// 入出力・引数・ファイル接続・呼出し深さを同じ実行に指定します。
 pub fn run_with_io_files_arguments_and_call_limit<
@@ -216,15 +316,15 @@ pub fn run_with_io_files_arguments_and_call_limit<
     arguments: &Arguments,
     limit: NonZeroU32,
 ) -> std::result::Result<(), ExecutionError> {
-    run_resources(
-        program,
-        output,
-        Some(input),
-        Some(arguments),
-        Some(files),
-        Some(limit),
-    )
-    .map(|_| ())
+    prepare(program)?
+        .run_to(
+            output,
+            Some(input),
+            Some(arguments),
+            Some(files),
+            Some(limit),
+        )
+        .map(|_| ())
 }
 
 /// 子プロセス接続も含め、既存の入出力と同じ実行へ渡します。
@@ -293,42 +393,10 @@ pub fn run_with_resources<
     resources: crate::runtime::RunResources<'_, B, P>,
     options: RunOptions,
 ) -> (std::result::Result<(), ExecutionError>, Option<Trace>) {
-    let crate::runtime::RunResources {
-        clock,
-        files,
-        arguments,
-        processes,
-        ffi,
-        network,
-        #[cfg(feature = "sqlite")]
-        database,
-    } = resources;
-    let processes =
-        processes.map(|(access, available)| process_access::Connection { access, available });
-    let mut executor = executor_for_resources(
-        program,
-        output,
-        Some(input),
-        Some(arguments),
-        Some(files),
-        processes,
-        Some(options.call_depth_limit),
-    );
-    #[cfg(feature = "sqlite")]
-    {
-        executor.state.database =
-            database.map(
-                |(db, last_report)| crate::runtime::db::language_values::Connection {
-                    db,
-                    last_report,
-                },
-            );
+    match prepare(program) {
+        Ok(prepared) => prepared.run_with_resources(input, output, resources, options),
+        Err(error) => (Err(error), options.trace_event_limit.map(Trace::new)),
     }
-    executor.state.clock = clock;
-    executor.state.ffi = ffi;
-    executor.state.network = network;
-    let (result, trace) = executor.run(options.trace_event_limit);
-    (result.map(|_| ()), trace)
 }
 
 #[cfg(feature = "sqlite")]
@@ -340,22 +408,25 @@ pub fn run_with_database(
     std::result::Result<String, ExecutionError>,
     Option<crate::runtime::db::Report>,
 ) {
-    let mut output = Capture::default();
+    let prepared = match prepare(program) {
+        Ok(prepared) => prepared,
+        Err(error) => return (Err(error), None),
+    };
     let mut report = None;
-    let mut executor =
-        executor_for_resources(program, &mut output, None, None, None, None, Some(limit));
-    executor.state.database = Some(crate::runtime::db::language_values::Connection {
-        db,
-        last_report: &mut report,
+    let (result, _) = prepared.run_recorded(&mut Capture::default(), Some(limit), None, |state| {
+        state.database = Some(crate::runtime::db::language_values::Connection {
+            db,
+            last_report: &mut report,
+        });
     });
-    (executor.run(None).0, report)
+    (result, report)
 }
 
 pub fn run_with_arguments(
     program: &ssa::Program,
     arguments: &Arguments,
 ) -> std::result::Result<String, ExecutionError> {
-    run_connections(program, &mut Capture::default(), None, Some(arguments))
+    prepare(program)?.run_to(&mut Capture::default(), None, Some(arguments), None, None)
 }
 /// 入出力・引数・ソース関数の呼出し深さを同じ実行に接続します。
 pub fn run_with_io_arguments_and_call_limit<R: std::io::Read, W: std::io::Write>(
@@ -365,7 +436,8 @@ pub fn run_with_io_arguments_and_call_limit<R: std::io::Read, W: std::io::Write>
     arguments: &Arguments,
     limit: NonZeroU32,
 ) -> std::result::Result<(), ExecutionError> {
-    run_connections_with_limit(program, output, Some(input), Some(arguments), Some(limit))
+    prepare(program)?
+        .run_to(output, Some(input), Some(arguments), None, Some(limit))
         .map(|_| ())
 }
 pub fn run_with_io_and_arguments<R: std::io::Read, W: std::io::Write>(
@@ -374,53 +446,9 @@ pub fn run_with_io_and_arguments<R: std::io::Read, W: std::io::Write>(
     output: &mut output::Output<W>,
     arguments: &Arguments,
 ) -> std::result::Result<(), ExecutionError> {
-    run_connections(program, output, Some(input), Some(arguments)).map(|_| ())
-}
-fn run_connections<'o>(
-    program: &ssa::Program,
-    output: &'o mut dyn Sink,
-    input: Option<&'o mut dyn input::Source>,
-    arguments: Option<&'o Arguments>,
-) -> std::result::Result<String, ExecutionError> {
-    run_connections_with_limit(program, output, input, arguments, None)
-}
-fn run_connections_with_limit<'o>(
-    program: &ssa::Program,
-    output: &'o mut dyn Sink,
-    input: Option<&'o mut dyn input::Source>,
-    arguments: Option<&'o Arguments>,
-    limit: Option<NonZeroU32>,
-) -> std::result::Result<String, ExecutionError> {
-    run_resources(program, output, input, arguments, None, limit)
-}
-fn run_resources<'o>(
-    program: &ssa::Program,
-    output: &'o mut dyn Sink,
-    input: Option<&'o mut dyn input::Source>,
-    arguments: Option<&'o Arguments>,
-    files: Option<&'o mut dyn files::Access>,
-    limit: Option<NonZeroU32>,
-) -> std::result::Result<String, ExecutionError> {
-    executor_for_resources(program, output, input, arguments, files, None, limit)
-        .run(None)
-        .0
-}
-fn executor_for_resources<'a, 'o>(
-    program: &'a ssa::Program,
-    output: &'o mut dyn Sink,
-    input: Option<&'o mut dyn input::Source>,
-    arguments: Option<&'o Arguments>,
-    files: Option<&'o mut dyn files::Access>,
-    processes: Option<process_access::Connection<'o, Value>>,
-    limit: Option<NonZeroU32>,
-) -> Executor<'a, 'o> {
-    let mut executor = Executor::new(program, output);
-    executor.state.input = input;
-    executor.state.files = files;
-    executor.state.processes = processes;
-    executor.state.arguments = arguments;
-    executor.state.calls = limit.map(call::Stack::new);
-    executor
+    prepare(program)?
+        .run_to(output, Some(input), Some(arguments), None, None)
+        .map(|_| ())
 }
 pub(crate) fn execute_function(
     program: &ssa::Program,
@@ -435,20 +463,6 @@ pub(crate) fn execute_function(
     mir_executor::finish_value(result, executor.state).map_err(|e| error(program, e))
 }
 impl<'a, 'o> Executor<'a, 'o> {
-    fn run(
-        mut self,
-        event_limit: Option<usize>,
-    ) -> (std::result::Result<String, ExecutionError>, Option<Trace>) {
-        self.state.trace = event_limit.map(Trace::new);
-        if let Err(error) = ssa::validate(self.program)
-            .map_err(|e| error(self.program, mir_executor::validation_error(e)))
-        {
-            return (Err(error), self.state.trace);
-        }
-        let result = self.entry();
-        let (result, trace) = mir_executor::finish_recorded(result, self.state);
-        (result.map_err(|e| error(self.program, e)), trace)
-    }
     fn new(program: &'a ssa::Program, output: &'o mut dyn Sink) -> Self {
         Self {
             program,
@@ -757,20 +771,14 @@ pub fn run_with_processes<B: process::Backend>(
     processes: &mut process::Processes<B>,
     transfer_bytes: usize,
 ) -> std::result::Result<String, ExecutionError> {
-    executor_for_resources(
-        program,
-        &mut Capture::default(),
-        None,
-        None,
-        None,
-        Some(process_access::Connection {
-            access: processes,
-            available: transfer_bytes,
-        }),
-        None,
-    )
-    .run(None)
-    .0
+    prepare(program)?
+        .run_recorded(&mut Capture::default(), None, None, |state| {
+            state.processes = Some(process_access::Connection {
+                access: processes,
+                available: transfer_bytes,
+            });
+        })
+        .0
 }
 
 #[cfg(test)]
@@ -779,6 +787,133 @@ mod tests {
     fn program(source: &str) -> ssa::Program {
         ssa::construct(&mir::lower(&crate::compile_to_ir(source).unwrap()).unwrap()).unwrap()
     }
+
+    #[test]
+    fn prepared_runs_restart_after_a_call_limit_failure_for_every_pass() {
+        let source = r#"
+            fn leaf(n:i64)->i64 { return n; }
+            fn outer()->i64 {
+                mut i:i64=0;
+                while i<1 { x:i64=20+22; if true { print(x); } i=i+1; }
+                return leaf(i);
+            }
+            print(outer());
+        "#;
+        let original = program(source);
+        let optimized = ssa::Pass::ALL.map(|pass| pass.apply(&original).unwrap());
+        for p in std::iter::once(&original).chain(optimized.iter().map(ssa::Optimized::program)) {
+            let prepared = prepare(p).unwrap();
+            let one = NonZeroU32::MIN;
+            let two = NonZeroU32::new(2).unwrap();
+            let failure = prepared.run_with_call_limit(one).unwrap_err();
+            assert_eq!(failure, run_with_call_limit(p, one).unwrap_err());
+            assert_eq!(failure.output(), "42\n");
+            assert_eq!(failure.call_failure().unwrap().active().len(), 1);
+            let site = failure.origin().unwrap().span;
+            assert_eq!(&source[site.start()..site.end()], "leaf(i)");
+            assert_eq!(prepared.run_with_call_limit(two).unwrap(), "42\n1\n");
+            assert_eq!(prepared.run().unwrap(), "42\n1\n");
+            assert_eq!(prepared.run_with_call_limit(one).unwrap_err(), failure);
+        }
+    }
+
+    #[test]
+    fn prepared_runs_preserve_heap_limits_and_diagnostics() {
+        for source in [
+            r#"print(1); print(concat("a","b"));"#,
+            "print(1); a:[i64]=array_copy([1]); print(a);",
+        ] {
+            let mut p = program(source);
+            p.original.string_heap_limit = 0;
+            p.original.array_heap_limit = 0;
+            let expected = run(&p).unwrap_err();
+            assert_eq!(expected.output(), "1\n");
+            assert_eq!(
+                expected.runtime_failure().unwrap().code,
+                crate::runtime::FailureCode::AllocationLimitExceeded
+            );
+            assert!(expected.location().is_some());
+            let prepared = prepare(&p).unwrap();
+            for _ in 0..2 {
+                assert_eq!(prepared.run().unwrap_err(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn prepared_io_preserves_events_and_rejects_invalid_ssa_before_io() {
+        use crate::runtime::{RunResources, trace::Incomplete};
+        #[cfg(not(any(windows, target_os = "linux")))]
+        use process::configuration::OsBackend as Backend;
+        #[cfg(target_os = "linux")]
+        use process::linux::Linux as Backend;
+        #[cfg(windows)]
+        use process::windows::Windows as Backend;
+
+        let mut p = program(
+            r#"
+            import "std:io" as io;
+            fn echo()->void {
+                match io::read_line(8) {
+                    io::ReadLine::Line{text:text}=>{print(text);},
+                    io::ReadLine::End{}=>{print("end");}
+                }
+                flush();
+            }
+            echo();
+        "#,
+        );
+        let observe = |p: &ssa::Program, ready: Option<&PreparedProgram<'_>>, limit| {
+            let mut input = input::Input::with_trace_limit("ok\n".as_bytes(), 4);
+            let mut output = output::Output::with_trace_limit(Vec::new(), 4);
+            let mut files = files::Files::<files::Directory>::unconfigured();
+            let args = Arguments::unconfigured();
+            let resources = RunResources::<_, Backend>::new(&mut files, &args, None);
+            let options = RunOptions {
+                // echo から標準モジュールの read_line へ入る分も数えます。
+                call_depth_limit: NonZeroU32::new(2).unwrap(),
+                trace_event_limit: Some(limit),
+            };
+            let (result, trace) = match ready {
+                Some(prepared) => {
+                    prepared.run_with_resources(&mut input, &mut output, resources, options)
+                }
+                None => run_with_resources(p, &mut input, &mut output, resources, options),
+            };
+            let trace = trace.unwrap();
+            (
+                result,
+                trace.events().to_vec(),
+                trace.incomplete(),
+                input.events().to_vec(),
+                output.events().to_vec(),
+                output.into_inner(),
+            )
+        };
+        let prepared = prepare(&p).unwrap();
+        for limit in [1, 32] {
+            let actual = observe(&p, Some(&prepared), limit);
+            assert_eq!(actual, observe(&p, None, limit));
+            let (result, events, incomplete, reads, writes, bytes) = actual;
+            result.unwrap();
+            assert!(!events.is_empty());
+            assert_eq!(incomplete, (limit == 1).then_some(Incomplete::EventLimit));
+            assert_eq!(reads.len(), 1);
+            assert_eq!(writes.last().unwrap().operation, output::Operation::Flush);
+            // read_line が保持した LF に、print が行末の LF を加える。
+            assert_eq!(bytes, b"ok\n\n");
+        }
+
+        p.main.blocks.clear();
+        let expected = prepare(&p).unwrap_err();
+        assert!(matches!(expected.kind(), ErrorKind::Validation(_)));
+        assert_eq!(run(&p).unwrap_err(), expected);
+        let (result, events, incomplete, reads, writes, bytes) = observe(&p, None, 8);
+        assert_eq!(result.unwrap_err(), expected);
+        assert!(events.is_empty() && incomplete.is_none());
+        assert!(reads.is_empty() && writes.is_empty() && bytes.is_empty());
+    }
+
     #[test]
     fn self_edge_reads_all_arguments_before_binding() {
         use crate::{runtime::numeric::Number, types::IntegerType};

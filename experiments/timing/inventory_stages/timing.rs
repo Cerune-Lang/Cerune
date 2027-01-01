@@ -103,34 +103,48 @@ pub(super) fn measure(input: &Inventory, warmup: usize, rounds: usize) -> String
     csv
 }
 
-// The executor performs its own validation. The two samples are independent.
+// Each SSA program is immutable while we hold its checked reference. Timing
+// the three calls independently lets us measure a repeat run directly.
 pub(super) fn validation(input: &Inventory, warmup: usize, rounds: usize) -> String {
     let ssa = input.ssa("braces", "loop");
     let optimized = Pass::ALL.map(|pass| pass.apply(&ssa).unwrap());
     let mut programs = vec![("ssa", &ssa)];
     programs.extend(optimized.iter().map(|p| (p.pass().name(), p.program())));
+    let prepared: Vec<_> = programs
+        .iter()
+        .map(|(_, p)| ssa_executor::prepare(p).unwrap())
+        .collect();
     let mut rows = Vec::new();
     for round in 0..warmup + rounds {
-        let mut order: Vec<_> = (0..programs.len() * 2).collect();
+        let mut order: Vec<_> = (0..programs.len() * 3).collect();
         rotate(&mut order, round, 0);
         for i in order {
-            let (stage, program) = programs[i / 2];
-            let (operation, ns) = if i.is_multiple_of(2) {
-                let ((), ns) = timed(|| ssa::validate(black_box(program)));
-                ("validate", ns)
-            } else {
-                let (output, ns) = timed(|| ssa_executor::run(black_box(program)));
-                assert_eq!(output.as_bytes(), EXPECTED, "{stage}");
-                ("run", ns)
+            let index = i / 3;
+            let (stage, program) = programs[index];
+            let ready = &prepared[index];
+            let (phase, ns) = match i % 3 {
+                0 => {
+                    let ((), ns) = timed(|| ssa::validate(black_box(program)));
+                    ("validate", ns)
+                }
+                mode => {
+                    let (label, (output, ns)) = if mode == 1 {
+                        ("run", timed(|| ssa_executor::run(black_box(program))))
+                    } else {
+                        ("prepared", timed(|| black_box(ready).run()))
+                    };
+                    assert_eq!(output.as_bytes(), EXPECTED, "{stage} {label}");
+                    (label, ns)
+                }
             };
             if round >= warmup {
-                rows.push((round - warmup + 1, stage, operation, ns));
+                rows.push((round - warmup + 1, stage, phase, ns));
             }
         }
     }
-    let mut csv = String::from("round,stage,operation,ns\n");
-    for (round, stage, operation, ns) in rows {
-        writeln!(csv, "{round},{stage},{operation},{ns}").unwrap();
+    let mut csv = String::from("round,stage,phase,ns\n");
+    for (round, stage, phase, ns) in rows {
+        writeln!(csv, "{round},{stage},{phase},{ns}").unwrap();
     }
     csv
 }
