@@ -273,6 +273,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [borrowed_record.ceru](borrowed_record.ceru) | [名前付き積型を借りて](../docs/design/borrowed-records.ja.md)測定値を読み、朝の記録をコピーして残す |
 | [borrowed_operations.ceru](borrowed_operations.ceru) | 配送伝票に載せる個数と総重量を求める。記録の形式に合わせて 2 つの関数を選び、`BatchOps<T>` に入れて `manifest` に渡す。どちらも `fn(borrow T) -> i64` と宣言し、[記録を借りて](../docs/design/borrowed-records.ja.md)元の配列を読む（v0.14.0 開発版） |
 | [search_rows.ceru](search_rows.ceru) | 指定した個数以上の品物が入った箱を[先頭と末尾から検索](../docs/design/standard-library.ja.md#レコードを借りて条件に合う位置を探す)する。`position_by` と `rposition_by` が呼ぶ判定関数に、箱ごとの記録を借りて渡す（v0.14.0 開発版） |
+| [recall.ceru](recall.ceru) | [検索条件も借りて](../docs/design/standard-library.ja.md#一覧と検索条件の両方を借りる)、回収対象の商品が入った箱を両端から探す（v0.14.0 開発版） |
 | [parcel_limits.ceru](parcel_limits.ceru) | 同じ判定を [`filter`、`any`、`all`](../docs/design/collection-transform.ja.md) に渡し、該当する重さ、1 個でもあるか、すべて当てはまるかを調べる |
 | [symbol_lookup.ceru](symbol_lookup.ceru) | 名前順の一覧で[文字列とレコードを比較](../docs/design/ordered-lookup.ja.md)し、同じ名前を定義した行をすべて読む |
 | [symbol_keys.ceru](symbol_keys.ceru) | 同じ名前の宣言を[先頭から探す方法と名前をキーに登録する方法](../docs/design/collection-map-set.ja.md#検索条件と登録キー)を比べる（開発版） |
@@ -386,6 +387,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `borrowed_record.ceru` | `2 → 12 → 9 → {name: "morning", readings: [12, 17]}`。夕方の記録に替えたあとも朝の値を読める |
 | `borrowed_operations.ceru` | `(3, 900) → (5, 1200)`。1 便目は 300、200、400 g の 3 箱。2 便目は 300 g が 2 箱、200 g が 3 箱。動的配列の上限を `--array-heap-limit 56` にすると、元の配列 2 個分のメモリで両方の便を集計できる |
 | `search_rows.ceru` | `Some{value: 1} → Some{value: 0} → Some{value: 1} → None{}`。3 個以上入っているのは 2 箱目。1 個以上なら両方が該当し、4 個以上の箱はない。`--array-heap-limit 32` で 4 個分の重さを保存した配列を使い回せる |
+| `recall.ceru` | `Some{value: 1} → Some{value: 2}`。2 箱目に 110、3 箱目に 305 が入っている。`--array-heap-limit 56` で箱の中身と回収対象の一覧を使い回せる |
 | `parcel_limits.ceru` | `[550, 700, 550] → true → false`。500 g ちょうどは含まれない |
 | `symbol_lookup.ceru` | `(3, 5) → 3 → 10 → (3, 3)`。`size` は 3 行目と 10 行目、`remove` の一致は 0 件 |
 | `symbol_keys.ceru` | 12 行目の `add` を指定すると `b.ceru`、名前だけで探すと `a.ceru`。先頭 2 件を調べると、12 行目の宣言には `false`、名前 `add` には `true` を返す。[辞書と集合の出力](../tests/fixtures/dynamic-arrays/symbol-keys.stdout) |

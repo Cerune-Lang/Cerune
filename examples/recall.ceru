@@ -1,0 +1,27 @@
+import "std:collections" as items;
+import "std:collections::search" as search;
+import "std:option" as opt;
+
+type Parcel {
+    products: [i64]
+}
+type Recall {
+    affected: [i64]
+}
+
+// 箱の中に回収対象の商品が 1 個でもあれば、検査します。
+fn needs_inspection(borrow parcel: Parcel, borrow recall: Recall) -> bool {
+    for (code: i64 in borrow parcel.products) {
+        found: = items::position(borrow recall.affected, code);
+        if found != opt::Option::<i64>::None {} {
+            return true;
+        }
+    }
+    return false;
+}
+
+parcels: = [Parcel { products: array_copy([101]) }, Parcel { products: array_copy([203, 110]) }, Parcel { products: array_copy([101, 305]) }];
+recall: = Recall { affected: array_copy([110, 305]) };
+
+print(search::position_with(borrow parcels, borrow recall, fn needs_inspection));
+print(search::rposition_with(borrow parcels, borrow recall, fn needs_inspection));

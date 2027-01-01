@@ -61,3 +61,26 @@ pub fn rposition_by<T: Record, Q>(borrow items: [T], query: Q, matches: fn(borro
     }
     return opt::Option::<i64>::None {};
 }
+
+// Read the same query record throughout the search, including inside matches.
+// This lets the caller supply a list of criteria without copying its arrays.
+pub fn position_with<T: Record, Q: Record>(borrow items: [T], borrow query: Q, matches: fn(borrow T, borrow Q) -> bool) -> opt::Option<i64> {
+    size: i64 = array_len(items);
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        if invoke(matches, borrow items[index], borrow query) {
+            return opt::Option::<i64>::Some { value: index };
+        }
+    }
+    return opt::Option::<i64>::None {};
+}
+
+pub fn rposition_with<T: Record, Q: Record>(borrow items: [T], borrow query: Q, matches: fn(borrow T, borrow Q) -> bool) -> opt::Option<i64> {
+    mut end: i64 = array_len(items);
+    while end > 0 {
+        end = end - 1;
+        if invoke(matches, borrow items[end], borrow query) {
+            return opt::Option::<i64>::Some { value: end };
+        }
+    }
+    return opt::Option::<i64>::None {};
+}

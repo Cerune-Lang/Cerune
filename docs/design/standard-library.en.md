@@ -101,9 +101,29 @@ With `import "std:collections::search" as search;`, use `position_by` to start a
 
 Cerune evaluates the query expression once before the search. The predicate has type `fn(borrow T, Q) -> bool`. It borrows each row of type `T: Record` and receives the query `Q` by value. A dynamic array in the query incurs a copy at each call. Here the query is an integer, so the two original arrays holding four weights fit in `--array-heap-limit 32` throughout the search.
 
-The predicate runs once per visited row up to the first match and zero times for an empty slice. If evaluation stops inside the predicate, the output so far and the location of the failing expression remain available.
+### Borrowing both the rows and the query
 
-**Saved IR and VM images.** The loader compares saved standard module sources with the compiler's bundled text. If an application saved with v0.13.0 imports `std:collections::search`, follow the [upgrade instructions](v1-readiness.en.md) to rebuild it from its original sources with the development compiler.
+In the [product recall example](../../examples/recall.ceru), each parcel lists its product codes in `products`. The recall lists the affected codes, 110 and 305, in `recall.affected`.
+
+```cerune
+print(search::position_with(borrow parcels, borrow recall, fn needs_inspection));
+print(search::rposition_with(borrow parcels, borrow recall, fn needs_inspection));
+```
+
+The three parcels contain `[101]`, `[203, 110]` and `[101, 305]`. Searching from the front finds code 110 first and returns `Some{value: 1}`. Searching from the back finds 305 first and returns `Some{value: 2}`.
+
+| How to pass the query | Forward and reverse searches | Predicate type |
+| --- | --- | --- |
+| Pass a value such as a number or a string | `position_by`, `rposition_by` | `fn(borrow T, Q) -> bool` |
+| Borrow a record, such as a list of affected products | `position_with`, `rposition_with` | `fn(borrow T, borrow Q) -> bool` |
+
+`T` and any borrowed `Q` must satisfy the [`Record` constraint](generic-functions.en.md#borrowed-records-and-required-operations). Both borrows are read-only, so you can even pass `borrow rows[1]` as the query to compare one row against the others. Cerune evaluates the index once before the search.
+
+All four functions call the predicate at most *n* times for a slice of length *n*. An empty slice returns `None{}` without a call. A match returns an index relative to the start of the slice. If the predicate stops with an error, the output so far and the location of the failing expression remain available.
+
+The borrowed searches use constant working space. In this example the five product codes and the two recalled codes occupy 56 bytes. Passing the query by value brings the peak to 88 bytes because the search and the active predicate each receive a 16-byte copy. See [how to measure the difference](../../experiments/timing/README.en.md#borrowing-the-array-in-a-search-query).
+
+**Saved IR and VM images.** The loader compares saved standard module sources with the compiler's bundled text. If an application saved with v0.13.0 or an earlier development build imports `std:collections::search`, follow the [upgrade instructions](v1-readiness.en.md) to rebuild it from its original sources with the development compiler.
 
 ## Selecting matching timetable rows
 

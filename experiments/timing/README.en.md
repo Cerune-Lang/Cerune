@@ -303,6 +303,35 @@ On Windows x64 we emitted and linked the programs before timing, warmed up each 
 
 For Native, we linked Cerune's x64 COFF object with Clang 22.1.8 and timed the packaged executable. In both the default and `--ssa` builds, functions reachable from `main` contained 57 `Call` sites for `direct` and 72 for `select`. These are instruction sites in LIR. How often they execute depends on the input. The distributed executable, object and LIR matched the build outputs.
 
+## Borrowing the array in a search query
+
+[Product recall](../../examples/recall.ceru) searches three parcels for product 110 or 305. The first matching index is 1 and the last is 2. How much time and live array storage does it take to copy the list of affected products for each comparison?
+
+Build `matching-rows.exe` using the [timetable instructions](#collect-indices-of-rows-containing-港). Run the following at the repository root. The temporary version passes the query by value to both the search and its predicate.
+
+```powershell
+$source = Get-Content -Raw -Encoding utf8 examples/recall.ceru
+$value = $source.Replace('borrow recall: Recall', 'recall: Recall').Replace('_with(borrow parcels, borrow recall,', '_by(borrow parcels, recall,')
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("recall-" + [guid]::NewGuid() + ".ceru")
+try {
+    [IO.File]::WriteAllText($tmp, $value)
+    ./target/matching-rows.exe --compare $tmp examples/recall.ceru
+} finally {
+    Remove-Item -LiteralPath $tmp
+}
+```
+
+On Windows x64 with a Ryzen 9 5950X and a Rust 1.98.0 release build, we alternated the order, warmed up each version three times and took the median of 12 runs each. Times include input creation, both searches and output string construction. Compilation and result checks run outside the timer.
+
+| Route | By value (µs) | Borrowed (µs) |
+| --- | ---: | ---: |
+| HIR | 595.50 | 507.95 |
+| MIR | 732.05 | 630.85 |
+| SSA | 2,339.10 | 1,952.60 |
+| VM | 236.45 | 201.95 |
+
+On all four routes, the minimum `--array-heap-limit` was 88 bytes by value and 56 bytes with a borrowed query. Passing the two `i64` codes by value costs 16 bytes for the search and another 16 for the active predicate. At 87 bytes, the value version stops at `query` as it calls the predicate. At 55 bytes, the borrowed version stops earlier at `array_copy([110, 305])` while creating the recall list. The limit counts dynamic array storage as measured by Cerune. Timing depends on this input and machine.
+
 ## Comparing diff searches in Repolarium
 
 We measured the time and array storage needed to search a diff and move between matches before and after [Repolarium #18](https://github.com/Cerune-Lang/Repolarium/pull/18). The [earlier implementation](https://github.com/Cerune-Lang/Repolarium/blob/ae17b666408fb1ae5c7fcb3a880c1bd5a73a7ea5/src/review.ceru#L43-L59) of `review::search` converts the query and each candidate line to byte arrays with `to_bytes` and searches with `find`. The [updated implementation](https://github.com/Cerune-Lang/Repolarium/blob/666a23326d156bdf32b0c305784cb813340c450e/src/review.ceru#L44-L50) checks each line with `contains` and collects matching indices with `positions_if`.
@@ -677,3 +706,7 @@ For the 32-row test, give [`tests/exports.ceru`](https://github.com/Cerune-Lang/
 | Every hash is zero | 32 | 496 | 528 | 1,056 |
 
 We printed one line per name comparison and counted the lines. For FNV-1a, bind `hash::string_keys()` to `ops` and print inside `same` using `hash::keys(ops.hash, fn same)`. The 32 names occupied 32 distinct starting slots out of 64. Each method also performed [duplicate checks during parsing](https://github.com/Cerune-Lang/Paletta/blob/f560b83608a7ab8b92efd65053bbd990d7dedb69/lib/exports.ceru#L132-L135), with 496 additional name comparisons per list, or 992 in all. Computing hashes and allocating arrays also take time.
+
+We also tried [borrowing both the row and the query](../../docs/design/standard-library.en.md#borrowing-both-the-rows-and-the-query) at the same commit. For each native entry, pass `borrow left[i]` and use `search::position_with(borrow others, borrow a, fn same_name)` to find the WAT entry. Borrow the selected row by index, then check the function number, source location, parameters and return type in their original order. Matching only the name during the search lets the caller report a specific parameter mismatch when the name matches.
+
+Both the original and the borrowed version passed the two registered tests on four routes each. On the 32-entry VM case both printed `match`, then `32`. Renaming WAT entry `step_31` to `step_XY` produced `different`, `name`, `31`. Restoring the name and changing the parameter of `step_01` to `i32` produced `different`, `parameter`, `1` in both versions.
