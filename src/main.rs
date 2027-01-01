@@ -100,10 +100,7 @@ fn run() -> Result<(), String> {
         return debug_trace::run(args);
     }
     if command == "repl" {
-        if args.next().is_some() {
-            return Err("usage: cerune repl".into());
-        }
-        return repl::run();
+        return repl::run(args);
     }
     if command == "lsp" {
         if args.next().is_some() {
@@ -988,6 +985,7 @@ fn print_help() {
            cerune debug-trace <trace.jsonl> [--event <number> | --dap]\n\
            cerune lsp\n\
            cerune repl    Enter :run, :reset or :quit on its own line.\n\
+           {repl_syntax}\n\
            cerune check <file>\n\
            cerune project plan <name> --manifest <path> [--route <route>] [--json]\n\
            cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>\n\
@@ -1063,5 +1061,6 @@ fn print_help() {
          Default: 67108864 bytes per heap; compile-time string budget is independent.\n",
         env!("CARGO_PKG_VERSION"),
         user_install = installation::USER_USAGE,
+        repl_syntax = repl::syntax::USAGE,
     );
 }
