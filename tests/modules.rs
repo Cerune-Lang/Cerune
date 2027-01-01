@@ -104,6 +104,8 @@ mod field_lookup;
 mod fifo;
 #[path = "modules/integer_format.rs"]
 mod integer_format;
+#[path = "modules/inventory_paradigms.rs"]
+mod inventory_paradigms;
 #[path = "modules/ordered_lookup.rs"]
 mod ordered_lookup;
 #[path = "modules/receiver_calls.rs"]

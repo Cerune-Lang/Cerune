@@ -1,0 +1,28 @@
+schema = 1
+
+[project]
+name = "inventory"
+default-target = "loop"
+
+[sources]
+roots = ["."]
+
+[targets.loop]
+kind = "application"
+entry = "loop.ceru"
+
+[targets.receiver]
+kind = "application"
+entry = "receiver.ceru"
+
+[targets.fold]
+kind = "application"
+entry = "fold.ceru"
+
+[targets.columns]
+kind = "application"
+entry = "columns.ceru"
+
+[targets.filter]
+kind = "application"
+entry = "filter.ceru"

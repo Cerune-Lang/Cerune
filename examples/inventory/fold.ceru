@@ -1,0 +1,17 @@
+import "stock.ceru" as stock;
+import "std:collections::transform" as transform;
+
+fn main() -> void {
+    rows: = stock::ROWS;
+    queries: = stock::QUERIES;
+    for (id: u64 in borrow queries) {
+        step: = fn [id: u64](total: stock::Total, row: stock::Movement) -> stock::Total {
+            if row.warehouse == id {
+                return stock::record(total, row.change);
+            }
+            return total;
+        };
+        total: = transform::fold(borrow rows, stock::ZERO, step);
+        stock::show(id, total);
+    }
+}

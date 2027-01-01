@@ -1,0 +1,41 @@
+schema = 1
+
+[tests.loop]
+target = "loop"
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 0
+[tests.loop.expect]
+termination = "normal"
+stdout_file = "expected/inventory.stdout"
+
+[tests.receiver]
+target = "receiver"
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 0
+[tests.receiver.expect]
+termination = "normal"
+stdout_file = "expected/inventory.stdout"
+
+[tests.fold]
+target = "fold"
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 0
+[tests.fold.expect]
+termination = "normal"
+stdout_file = "expected/inventory.stdout"
+
+[tests.columns]
+target = "columns"
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 0
+[tests.columns.expect]
+termination = "normal"
+stdout_file = "expected/inventory.stdout"
+
+[tests.filter]
+target = "filter"
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 96
+[tests.filter.expect]
+termination = "normal"
+stdout_file = "expected/inventory.stdout"

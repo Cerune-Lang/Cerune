@@ -18,6 +18,7 @@ If you installed v0.13.0, use the [examples from that release](https://github.co
 | [Line byte count and release plan](project_line_size/Cerune.release.toml) | Feed `桜\r\n` to `line-size` and count five bytes including the line ending. [Read the plan](../docs/design/project-core.en.md) |
 | [Array and string limits](project_limits/Cerune.test.toml) | Give [an array copy or a string concatenation](project_limits/src/main.ceru) one byte less than it needs. Compare the failing expression and prior output. [Run the tests](../docs/design/project-core.en.md#test-array-and-string-allocation-limits) |
 | [Replay across SSA passes](project_timing/Cerune.test.toml) | [Sum values](project_timing/src/main.ceru) with clock samples `0,77` and `0`. Compare the result and failure site. [Run the tests](../docs/design/project-core.en.md#replay-the-same-readings-before-and-after-optimization) |
+| [Total six stock movements](inventory/README.en.md) | Answer four queries with a loop, value-first calls, `fold`, parallel ID and change columns, and `filter` (development) |
 | [recursion](recursion/README.en.md) | Direct/mutual recursion, generic reuse, owned values and depth limits |
 | [call_frames](call_frames/README.en.md) | Nested calls, independent copies, early returns, and observable WAT invocation storage |
 | [host_calls](host_calls/README.en.md) | Small numeric functions also used for host-call comparisons, with an ordinary Cerune execution example |
@@ -271,6 +272,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [parcel_types.ceru](parcel_types.ceru) | Use [type aliases](../docs/design/type-aliases.en.md), count parcels heavier than 500 g in a loop and collect their weights with the same test |
 | [parcel_limits.ceru](parcel_limits.ceru) | Ask which parcels, any or all, using one predicate with [`filter`, `any` and `all`](../docs/design/collection-transform.en.md) |
 | [symbol_lookup.ceru](symbol_lookup.ceru) | [Compare a string with a record](../docs/design/ordered-lookup.en.md) in a name index and read every line that defines the name |
+| [symbol_keys.ceru](symbol_keys.ceru) | Compare [searching for the first declaration and indexing declarations by name](../docs/design/collection-map-set.en.md#queries-and-registration-keys) (development) |
 | [parcel_totals.ceru](parcel_totals.ceru) | Compare a loop total with [saving three batch weights using `map` and adding them with `fold`](../docs/design/collection-transform.en.md) |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights |
 | [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names |
@@ -378,12 +380,14 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `parcel_types.ceru` | `3 → [550, 700, 550] → 3`. The count matches the array length |
 | `parcel_limits.ceru` | `[550, 700, 550] → true → false`. The test excludes exactly 500 g |
 | `symbol_lookup.ceru` | `(3, 5) → 3 → 10 → (3, 3)`. `size` occurs on lines 3 and 10, with no match for `remove` |
+| `symbol_keys.ceru` | Looking up `add` on line 12 finds `b.ceru`. Searching by name alone finds `a.ceru`. The first two rows give `false` for the line 12 declaration and `true` for the name `add`. [Map and set output](../tests/fixtures/dynamic-arrays/symbol-keys.stdout) |
 | `parcel_totals.ceru` | `1650 → [500, 550, 500] → 1650`. Both totals include the 100 g crate |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `packet_fifo.ceru` | `("full", 9) → (7, 2) → (8, 1) → (9, 3)` |
 | `packet_log.ceru` | `packet=0007 flags=0x0a delta=-003`. The byte count fell from 64 to 61, giving `-003` |
 | `lookup_field.ceru` | `{warehouse: 10, rows: 3, net: 9} → ("invalid format", 5, 11) → {warehouse: 11, rows: 0, net: 0} → ("out of range", 19, 39) → {warehouse: 12, rows: 2, net: 0}` |
+| `inventory_map.ceru` | `[10, 4, 12]` lists IDs in order of first appearance. Warehouse 11 gives `None{}` and 12 gives `Some{value: (2, 0)}`. The [five ways to total movements](inventory/README.en.md) also show the single record for warehouse 4. |
 | `lookup_binding.ceru` | `Some{value: (2, 30)} → Some{value: (0, 10)} → Some{value: (1, 30)} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |
 | `path_record.ceru` | `12 → src/星.ceru → none → 星.ceru → ceru → true → true → true` |

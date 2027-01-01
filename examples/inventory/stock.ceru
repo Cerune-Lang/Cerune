@@ -1,0 +1,33 @@
+import "std:option" as opt;
+
+pub type Movement { warehouse: u64, change: i64 }
+pub type Total { rows: i64, net: i64 }
+
+pub const IDS: [u64; 6] = [10, 4, 12, 10, 12, 10];
+pub const CHANGES: [i64; 6] = [4, 1, 2, -3, -2, 8];
+pub const QUERIES: [u64; 4] = [10, 4, 11, 12];
+
+// Build the same six rows at compile time for the record-based examples.
+const fn movement(i: i64) -> Movement {
+    return Movement { warehouse: IDS[i], change: CHANGES[i] };
+}
+
+pub const ROWS: [Movement; 6] = [
+    movement(0), movement(1), movement(2), movement(3), movement(4), movement(5)
+];
+
+pub const ZERO: Total = Total { rows: 0, net: 0 };
+
+pub fn record(total: Total, change: i64) -> Total {
+    return Total { rows: total.rows + 1, net: total.net + change };
+}
+
+pub fn show(id: u64, total: Total) -> void {
+    found: = total.rows > 0;
+    result: = if found {
+        opt::Option::<(i64, i64)>::Some { value: (total.rows, total.net) }
+    } else {
+        opt::Option::<(i64, i64)>::None {}
+    };
+    print((id, found, result));
+}

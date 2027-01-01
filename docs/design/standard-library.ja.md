@@ -38,7 +38,7 @@ cargo test --locked --lib modules::compatibility
 | `num::limits`、`num::float::limits`、`math::constants`、`time::units`、`bytes::units`、`ascii` | [定数の型と値](../reference/language.ja.md#標準モジュールの定数)を調べ、必要な単位に換算します。 |
 | `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
 | `collections::transform` | [荷物の例](collection-transform.ja.md)では、`map` で各組の重さを求め、`fold` で合計します。`filter` は上限を超えた重さを並べます。`any` で上限を超える荷物があるか、`all` ですべてが超えるかを調べます。 |
-| `collections::map`、`collections::set`（開発版） | [在庫の例](collection-map-set.ja.md)では、辞書で倉庫ごとの件数と増減の合計を引き、集合で記録のある倉庫番号を初出順に並べます。 |
+| `collections::map`、`collections::set`（開発版） | [在庫の例](collection-map-set.ja.md)では、辞書で倉庫ごとの件数と増減の合計を引き、集合で記録のある倉庫番号を初出順に並べます。[同名の宣言](#同じ名前の宣言を探す)を探すには `get_by`、名前ごとに最後の宣言を残すには `try_index_by` を使います。 |
 | `collections::select`、`string::edit` | [時刻表から「港」を含む行を探す](#時刻表から一致する行を集める)ときは、`contains` で各行を調べ、`positions_if` で添字を集めます。 |
 | `bytes`、`string`、`string::scalars`、`string::split`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
 | `bytes::read_le` と `encode_u16_le`・`encode_u32_le`・`encode_u64_le` | 読取りは範囲不足で `None`。書き出す値は固定長配列。[ELF の読取りとファイルへの保存](../../examples/files/README.md) |
@@ -99,6 +99,22 @@ v0.13.0 では、上の 3 例を IR と VM の両形式で保存できます。�
 `positions_if` は一致した添字を追加するときに空きが足りなければ配列を広げます。一致が 0 件なら結果は `[]` です。空の範囲では判定も 0 回です。[試験](../../tests/modules/stable_order.rs)では IR・VM に保存した時刻表の出力を照合します。[64 行の計測例](../../experiments/timing/README.md#港を含む行の添字を集める)で、一致の件数によって変わる配列の使用量を調べられます。
 
 `replace_all` の戻り値は `Result<string, ReplaceError>` です。出力のバイト数を先に数え、作業配列に書いた結果をまとめて文字列にします。UTF-8 の検査に失敗した場合は `InvalidUtf8` の `offset` に出力中のバイト位置が入ります。[上限の試験](../../tests/std_string.rs)では `"海x\0x\r\n"` の `x` を `🚀` に置き換えます。結果は 14 バイトです。配列用の上限を 112 バイトから 111 バイトに下げると、作業配列の確保で停止します。
+
+## 同じ名前の宣言を探す
+
+v0.14.0 開発版の [symbol_keys.ceru](../../examples/symbol_keys.ceru) では、`add` が `a.ceru` の 7 行目と `b.ceru` の 12 行目にあります。`dict::get(borrow files, second)` では名前と行番号の両方が 12 行目の宣言に一致し、`Some{value: "b.ceru"}` が返ります。
+
+名前だけ分かっているときは、`dict::get_by(borrow files, "add", fn named)` で探します。内部で `dict::position_by` が最初に一致した添字を `Some{value: 0}` として返すので、結果は `Some{value: "a.ceru"}` です。`set::contains_by(borrow rows[0 .. 2], "add", fn named)` は、先頭の 2 件に 7 行目の宣言があるので `true` を返します。
+
+次に、`rows` の先頭 3 件で作った辞書に 4 件目を含めると何が変わるかを考えてみましょう。行番号は入力順に 7、3、12、7 です。
+
+| 呼出し | 残る宣言 |
+| --- | --- |
+| 作例の `dict::try_index_by(borrow rows[0 .. 3], fn name_of, 2)` | `add` は 12 行目、`size` は 3 行目 |
+| 4 件とも渡す `dict::try_index_by(borrow rows, fn name_of, 2)` | `add` は最後に現れた 7 行目に戻り、`size` は 3 行目のまま |
+| 作例の `set::try_collect(borrow rows, 3)` | 名前と行番号が両方同じ 4 件目だけを省き、7、3、12 行目が残る |
+
+[検索条件と登録キー](collection-map-set.ja.md#検索条件と登録キー)では、名前を比べる `named` と、各行から名前を取り出す `name_of` の使い方を説明します。
 
 ## 元の番号でシンボルを参照する
 
@@ -211,6 +227,8 @@ cerune emit-ir examples/lookup_field.ceru
 | 引数を渡す順序や、借りた範囲の扱いを決める | [言語仕様](../reference/language.ja.md)に従います。引数を計算する関数が `print` する順や、範囲を超えたときの停止位置を各経路で比べられます。 |
 | 計算に使える容量を決める | 実行者が起動時に上限を指定し、実行器が確保時に検査します。上の例は配列と文字列の追加確保がともに 0 B で完走します。 |
 | 入出庫の集計を確かめる | 全件を調べる `scan` と、同じ番号の範囲を探す `equal_range` を使った集計を照合します。倉庫 11 と 12 はともに増減が 0 で、入出庫の件数は 0 件と 2 件です。 |
+
+v0.14.0 開発版では、[同じ 6 件を 5 通りに集計](../../examples/inventory/README.md)できます。集計結果だけが必要なら、`fold` で次の行へ件数と合計を渡します。一致した行を後から表示するなら、`filter` でその行を配列に残せます。10 番の 3 件を残すとき、この例では[動的配列に 96 バイト](inventory-paradigms.ja.md)使います。
 
 ### 入出力や検査、ビルドを変更するとき
 
