@@ -6,6 +6,35 @@ fn run(w: &Workspace, path: &str, grant: &str, options: &[&str]) -> Output {
     w.cli("project", Path::new("fmt"), &args)
 }
 
+fn check_parcel_dispatch(app: &cerune_lang::modules::Compilation) {
+    use cerune_lang::ir_executor;
+    use std::num::NonZeroU32;
+
+    let mut program = app.to_ir().unwrap();
+    program.array_heap_limit = 112;
+    let run = |depth| ir_executor::run_with_call_limit(&program, NonZeroU32::new(depth).unwrap());
+    assert_eq!(run(2).unwrap(), "1650\n[500, 550, 500]\n1650\n");
+
+    // At depth one the loop has finished, and map_rows is about to call weigh.
+    let stop = run(1).unwrap_err();
+    assert_eq!(stop.output(), "1650\n");
+    let failure = stop.call_failure().unwrap();
+    let caller = failure.active()[0].origin.unwrap().span;
+    let invoke = failure.attempted().origin.unwrap().span;
+    assert_eq!(
+        app.sources.slice(caller),
+        Some("transform::map_rows(borrow parcels, fn weigh)")
+    );
+    assert_eq!(
+        app.sources.slice(invoke),
+        Some("invoke(apply, borrow items[index])")
+    );
+    assert_eq!(
+        app.source_position(invoke).unwrap().0.name(),
+        "std:collections::transform"
+    );
+}
+
 #[test]
 fn all_project_syntax_profiles_preserve_call_order() {
     use cerune_lang::{format::format_with_style, ir_executor, modules, project::read_targets};
@@ -26,6 +55,8 @@ fn main() -> void:
     print(other);"#;
     let w = project();
     let base = include_str!("../../examples/project/Cerune.toml");
+    const PARCELS: &str = include_str!("../../examples/parcel_weights.ceru");
+    let mut parcel_sources = std::collections::HashSet::new();
     let words = ["optional", "required", "forbidden"];
     for prefix in words {
         for infer in words {
@@ -78,6 +109,15 @@ fn main() -> void:
                         let repl = modules::from_repl_source(&text, syntax).unwrap();
                         let submitted = ir_executor::run(&repl.to_ir().unwrap()).unwrap();
                         assert_eq!(submitted, output, "{rules}");
+
+                        // The standalone example has top-level statements. Check its spelling
+                        // under each profile and execute each distinct source once.
+                        let parcels = format_with_style(PARCELS, style).unwrap();
+                        let app = modules::from_repl_source(&parcels, syntax).unwrap();
+                        if parcel_sources.insert(parcels.clone()) {
+                            assert_eq!(format_with_style(&parcels, style).unwrap(), parcels);
+                            check_parcel_dispatch(&app);
+                        }
                     }
                 }
             }
