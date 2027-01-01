@@ -9,6 +9,7 @@ Check the answers first, then select the part of the program you want to time. F
 | How do spelling, programming style, compiler stages and execution routes affect a run? | [Inventory queries and four SSA passes](inventory_stages/README.en.md). Inspect stage timings, transformation counts and quartiles in CSV files. |
 | How long does one part of a program take? | [Loops and clocks](#measure-elapsed-time-inside-a-program), [branches](#timing-a-loop-with-a-branch), [lookup and computation](#looking-up-a-packet-size-or-computing-it-on-each-call) |
 | How many copies and how much array storage are needed? | [Two-dimensional arrays](#updating-a-two-dimensional-array), [parcel totals](#borrow-arrays-when-aggregating-records), [search queries](#borrowing-the-array-in-a-search-query) |
+| How does passing an array by value or borrowing it affect VM allocations? | [Passing or borrowing a dynamic array](#dynamic-array-arguments-and-vm-allocations) |
 | How should I choose a lookup or aggregation method? | [Maps and binary search](#record-stock-changes-and-look-up-warehouses), [batch insertion](#verify-batch-insertion-with-whitebase), [repeated lookups](#look-up-each-warehouse-four-times) |
 | How do I check the effect in an application? | [Diff search in Repolarium](#comparing-diff-searches-in-repolarium), [matching exports in Paletta](#match-exported-functions-by-name-in-paletta) |
 
@@ -145,7 +146,7 @@ Windows x64, Ryzen 9 5950X, `cargo build --locked --release --bin cerune`. Run f
 
 MIR, SSA and VM took about 31–33% less time on the array workload. All 50 Waves runs produced the [same 97,405 bytes](../../docs/design/waves-measurements.en.md). The frame also includes dynamic array writes and number formatting. The array result alone cannot predict the improvement for a whole frame.
 
-### Checking array types in the VM
+## Checking array types in the VM
 
 [The benchmark](vm_arrays.rs) runs 10,000 iterations for each fixed array length (2, 64 and 1,024). Reads alternate between 2 and 5. Writes compare the last updated element with a saved copy. HIR and VM must both print 35000 for reads, 9994 for writes and 9999 for the nested and dynamic cases.
 
@@ -182,6 +183,22 @@ Allocation requests cover one full run of 10,000 iterations. For example, readin
 In an additional check on the dynamic array we varied `array_heap_limit` from 0 through 64 bytes in steps of one in both HIR and VM. Both versions printed `9999` starting at 16 bytes, enough for two `i64` elements. At 15 bytes or less, both stopped at `array_copy([0, 0])` with `allocation-limit-exceeded` before printing. The fixed and nested arrays succeeded at zero.
 
 The repeat column uses runs after the other tests ended. Dynamic writes took less time in all six pairs, with a 6.8% drop in the overall median. The range per iteration was 2,695–2,838 → 2,485–2,818 ns. With tests running concurrently, six pairs gave a median of 3,052 → 2,730 ns and a range of 2,752–6,410 → 2,495–9,093 ns. Both comparisons include outliers.
+
+### Dynamic array arguments and VM allocations
+
+When a function takes an array, the VM compares the value with the parameter type. For example, it checks the element type and length for `[i64; 2]` and the element type for `borrow values: [i64]`. The [updated VM](../../src/vm.rs) reads the type information from the value and builds diagnostic types on a mismatch. It also reads the return type from the function definition.
+
+The [commands above](#checking-array-types-in-the-vm) run three more cases in [`vm_arrays.rs`](vm_arrays.rs). Each function adds alternating values of 2 and 5 over 10,000 iterations. The subrange case passes `borrow values[1 .. 3]` from `[13, 2, 5, 17]`. Both HIR and the VM must print `35000`.
+
+| Input | VM allocation requests | Peak extra bytes | Time per iteration (ns) |
+| --- | ---: | ---: | ---: |
+| By value `owned_read` | 160,071 → 120,043 | 3,668 → 3,556 | 2,418 → 2,112 |
+| Borrow the whole array `borrow_read` | 340,065 → 200,041 | 5,548 → 5,372 | 4,594 → 3,725 |
+| Borrow a subrange `slice_read` | 340,098 → 200,052 | 5,948 → 5,772 | 4,594 → 3,747 |
+
+The arrows compare `37b5f053` with `e6cc2a1b` on Windows x64, Ryzen 9 5950X, Rust 1.98.0. We linked the same updated benchmark against both versions of the library. For each input, we ran three warmups and ten timed runs per version, alternating which version went first across six pairs. Times are the medians of 60 complete runs divided by 10,000. They include array setup, the call and formatting the output. Each case had a lower median in all six pairs.
+
+Allocation counts include successful reallocations by the Rust implementation of the VM. Borrowing saves a copy of the elements. Each access also checks the index against the slice and computes its position in the original array. Reading two elements repeatedly took less time by value here. To measure the dynamic array storage required by the Cerune program, vary `--array-heap-limit` as in the [parcel example](#borrow-arrays-when-aggregating-records).
 
 ## Repeated reads of a string literal
 

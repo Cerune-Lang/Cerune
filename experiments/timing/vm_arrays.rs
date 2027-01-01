@@ -90,4 +90,36 @@ fn main() {
     ] {
         measure(case, source, expected);
     }
+
+    // Each input selects 2 and 5. The subrange skips the values at both ends.
+    for (case, parameter, data, argument) in [
+        ("owned_read", "values: [i64]", "[2, 5]", "values"),
+        (
+            "borrow_read",
+            "borrow values: [i64]",
+            "[2, 5]",
+            "borrow values",
+        ),
+        (
+            "slice_read",
+            "borrow values: [i64]",
+            "[13, 2, 5, 17]",
+            "borrow values[1 .. 3]",
+        ),
+    ] {
+        let source = format!(
+            r#"
+            fn sum({parameter}) -> i64 {{
+                mut total: i64 = 0;
+                for (mut i: i64 = 0; i < 10000; i = i + 1) {{
+                    total = total + values[i % 2];
+                }}
+                return total;
+            }}
+            values: [i64] = array_copy({data});
+            print(sum({argument}));
+        "#
+        );
+        measure(case, &source, "35000\n");
+    }
 }
