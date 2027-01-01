@@ -33,6 +33,95 @@ fn comparison_errors_point_to_the_supplied_callback_even_without_another_target(
 }
 
 #[test]
+fn callback_fields_report_the_supplied_expression_or_the_incomplete_record() {
+    let declarations = r#"type KeyOps<K> { equal:fn(K,K)->bool, bucket:fn(K)->u64 }
+        fn same(a:u64,b:u64)->bool { return a == b; }
+        fn digit(x:u64)->u64 { return x % 10u64; }
+        fn wrong(x:u64)->i64 { return 0; }
+        saved: = fn wrong;"#;
+    for other in ["", "unrelated: = fn digit;"] {
+        for (value, actual) in [
+            ("fn wrong", "fn(u64) -> i64"),
+            ("saved", "fn(u64) -> i64"),
+            ("fn [](x:u64)->bool {return true;}", "fn(u64) -> bool"),
+            ("fn same", "fn(u64, u64) -> bool"),
+            ("0u64", "u64"),
+            ("", ""),
+        ] {
+            let (record, message) = if value.is_empty() {
+                (
+                    "KeyOps::<u64>{equal:fn same}".to_owned(),
+                    "missing field `bucket` for type `KeyOps<u64>`".to_owned(),
+                )
+            } else {
+                (
+                    format!("KeyOps::<u64>{{equal:fn same, bucket:{value}}}"),
+                    format!("field `bucket` expects fn(u64) -> u64, found {actual}"),
+                )
+            };
+            let src = format!("{declarations}{other}\nops: = {record};");
+            let site = if value.is_empty() { &record } else { value };
+            for err in [compile(&src).unwrap_err(), compile_to_ir(&src).unwrap_err()] {
+                let span = err.primary_span().unwrap();
+                assert_eq!(span.start(), src.rfind(site).unwrap(), "{err:?}");
+                assert_eq!(&src[span.start()..span.end()], site, "{err:?}");
+                assert_eq!(err.message(), message, "{err:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn callback_fields_show_nested_key_types_and_the_selected_variant() {
+    let declarations = r#"type Key<T> { id:T }
+        type Line = Key<(u8, string)>;
+        enum Policy<K> { By { n:i64, bucket:fn(K)->u64 }, Exact }
+        fn wrong(x:Line)->bool { return true; }"#;
+    for (record, site, message) in [
+        (
+            "Policy::<Line>::By{n:1, bucket:fn wrong}",
+            "fn wrong",
+            "field `bucket` expects fn(Key<(u8, string)>) -> u64, found fn(Key<(u8, string)>) -> bool",
+        ),
+        (
+            "Policy::<Line>::By{n:1}",
+            "Policy::<Line>::By{n:1}",
+            "missing field `bucket` for type `Policy<Key<(u8, string)>>::By`",
+        ),
+    ] {
+        let src = format!("{declarations}\np: = {record};");
+        let err = compile_to_ir(&src).unwrap_err();
+        let span = err.primary_span().unwrap();
+        assert_eq!(&src[span.start()..span.end()], site, "{err:?}");
+        assert_eq!(err.message(), message);
+    }
+}
+
+#[test]
+fn paired_callbacks_keep_forward_references_captures_defaults_and_updates() {
+    compare(
+        r#"type KeyOps<K> { equal:fn(K,K)->bool, bucket:fn(K)->u64 = fn digit }
+        fn matches<K>(ops:KeyOps<K>,a:K,b:K)->bool {
+            return invoke(ops.bucket,a) == invoke(ops.bucket,b) && invoke(ops.equal,a,b);
+        }
+        fn suffix(unit:u64)->KeyOps<u64> {
+            return KeyOps::<u64>{
+                equal:fn [unit:u64](a:u64,b:u64)->bool { return a % unit == b % unit; },
+                bucket:fn [unit:u64](a:u64)->u64 { return a % unit; },
+            };
+        }
+        ops: = KeyOps::<u64>{equal:fn same};
+        copy: = KeyOps::<u64>{..ops};
+        print(matches(copy,11u64,21u64));
+        print(matches(suffix(10u64),11u64,21u64));
+        print(matches(suffix(100u64),11u64,21u64));
+        fn same(a:u64,b:u64)->bool { return a == b; }
+        fn digit(a:u64)->u64 { return a % 10u64; }"#,
+        "false\ntrue\nfalse\n",
+    );
+}
+
+#[test]
 fn callback_diagnostic_uses_the_local_record_and_nested_tuple_names() {
     let source = r#"import "std:collections::ordered" as ordered;
         type Hit<T> { key:T }

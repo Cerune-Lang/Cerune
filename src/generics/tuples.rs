@@ -95,7 +95,7 @@ pub(super) fn needs_context(e: &Expr) -> bool {
     }
 }
 
-impl Expander<'_> {
+impl<'a> Expander<'a> {
     pub(super) fn tuple_type(
         &mut self,
         items: &mut [TypeRef],
@@ -496,11 +496,10 @@ impl Expander<'_> {
         }
     }
 
-    pub(super) fn field_type(
-        &mut self,
+    pub(super) fn field_declarations(
+        &self,
         name: &str,
-        field: &str,
-    ) -> Result<Option<TypeRef>, Diagnostic> {
+    ) -> Option<(&'a TypeDefinition, &[TypeRef], &'a [FieldDefinition])> {
         let (owner, variant) = name
             .rsplit_once("::")
             .map_or((name, None), |(o, v)| (o, Some(v)));
@@ -509,19 +508,23 @@ impl Expander<'_> {
             .applications
             .get(owner)
             .map_or((owner, &[][..]), |(n, a)| (n.as_str(), a.as_slice()));
-        let Some(d) = self.declared_types.get(template) else {
+        let d = *self.declared_types.get(template)?;
+        let fields = match variant {
+            Some(v) => &d.variants.as_ref()?.iter().find(|x| x.name == v)?.fields,
+            None => &d.fields,
+        };
+        Some((d, args, fields))
+    }
+
+    pub(super) fn field_type(
+        &mut self,
+        name: &str,
+        field: &str,
+    ) -> Result<Option<TypeRef>, Diagnostic> {
+        let Some((d, args, fields)) = self.field_declarations(name) else {
             return Ok(None);
         };
-        let fields = match variant {
-            Some(v) => d
-                .variants
-                .iter()
-                .flatten()
-                .find(|x| x.name == v)
-                .map(|x| &x.fields),
-            None => Some(&d.fields),
-        };
-        let Some(field) = fields.and_then(|fields| fields.iter().find(|f| f.name == field)) else {
+        let Some(field) = fields.iter().find(|f| f.name == field) else {
             return Ok(None);
         };
         let mut ty = field.type_ref.clone();

@@ -19,6 +19,49 @@ struct CallbackArgument {
 }
 
 impl Expander<'_> {
+    // Check only the selected record or variant. An update inherits omitted
+    // fields from its base, and a default also supplies a missing callback.
+    pub(super) fn callback_fields(
+        &mut self,
+        name: &str,
+        values: &[FieldValue],
+        update: bool,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        let Some((_, _, fields)) = self.field_declarations(name) else {
+            return Ok(());
+        };
+        for field in fields {
+            if !matches!(field.type_ref.kind, TypeRefKind::Function { .. }) {
+                continue;
+            }
+            let Some(value) = values.iter().find(|v| v.name == field.name) else {
+                if !update && field.default.is_none() {
+                    let (owner, variant) = name.split_at(name.find("::").unwrap_or(name.len()));
+                    let ty = self.evidence.display_name(owner, span);
+                    return Err(Diagnostic::new(
+                        format!("missing field `{}` for type `{ty}{variant}`", field.name),
+                        span,
+                    ));
+                }
+                continue;
+            };
+            if let Some(actual) = self.value_type(&value.value)?
+                && let Some(expected) = self.field_type(name, &field.name)?
+            {
+                self.callables.check_callback(
+                    "field",
+                    &field.name,
+                    &expected,
+                    &actual,
+                    value.value.span,
+                    &self.evidence,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     // The caller's bindings are still in scope here. A forward declaration or
     // pending specialization may not have concrete parameter types until finish.
     pub(super) fn callback_arguments(
@@ -298,17 +341,36 @@ impl Callables {
             .collect();
         for arg in &self.arguments {
             let parameter = &parameters[&arg.function][arg.index];
-            if parameter.type_ref.kind != arg.ty.kind {
-                return Err(Diagnostic::new(
-                    format!(
-                        "argument `{}` expects {}, found {}",
-                        parameter.name,
-                        self.describe(&parameter.type_ref, evidence, arg.span),
-                        self.describe(&arg.ty, evidence, arg.span)
-                    ),
-                    arg.span,
-                ));
-            }
+            self.check_callback(
+                "argument",
+                &parameter.name,
+                &parameter.type_ref,
+                &arg.ty,
+                arg.span,
+                evidence,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn check_callback(
+        &self,
+        kind: &str,
+        name: &str,
+        expected: &TypeRef,
+        actual: &TypeRef,
+        span: Span,
+        evidence: &infer::Evidence,
+    ) -> Result<(), Diagnostic> {
+        if expected.kind != actual.kind {
+            return Err(Diagnostic::new(
+                format!(
+                    "{kind} `{name}` expects {}, found {}",
+                    self.describe(expected, evidence, span),
+                    self.describe(actual, evidence, span)
+                ),
+                span,
+            ));
         }
         Ok(())
     }

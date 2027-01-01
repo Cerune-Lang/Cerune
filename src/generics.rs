@@ -1138,10 +1138,11 @@ impl Expander<'_> {
                 if let Some(base) = base {
                     self.expr(base)?;
                 }
-                for field in fields {
+                for field in fields.iter_mut() {
                     let hint = self.field_hint(type_name, &field.name, &field.value)?;
                     self.expr_expected(&mut field.value, hint.as_ref())?;
                 }
+                self.callback_fields(type_name, fields, base.is_some(), expr.span)?;
             }
             ExprKind::Call {
                 name,
