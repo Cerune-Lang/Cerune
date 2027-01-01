@@ -25,7 +25,7 @@ pub(super) fn remaining_frozen_bytes(remaining: u64, value: &Value) -> Option<u6
     let children = match value {
         Value::String(text) => return remaining.checked_sub(text.len() as u64),
         Value::Array { values, .. } => values.as_ref(),
-        Value::Aggregate { fields, .. } => fields.as_slice(),
+        Value::Aggregate { fields, .. } => fields.as_ref(),
         _ => return Some(remaining),
     };
     children.iter().try_fold(remaining, remaining_frozen_bytes)
@@ -40,7 +40,7 @@ pub(super) fn freeze(value: Value) -> Value {
         },
         Value::Aggregate { type_id, fields } => Value::Aggregate {
             type_id,
-            fields: fields.into_iter().map(freeze).collect(),
+            fields: super::AggregateFields::Shared(fields.iter().cloned().map(freeze).collect()),
         },
         v => v,
     }

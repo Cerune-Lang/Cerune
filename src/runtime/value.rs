@@ -378,12 +378,12 @@ impl AggregateValue for crate::vm::Value {
     fn aggregate(type_id: ir::TypeId, fields: Vec<Self>) -> Self {
         Self::Aggregate {
             type_id: type_id.0,
-            fields,
+            fields: crate::vm::AggregateFields::Prepared(fields),
         }
     }
     fn parts(&mut self) -> (ir::TypeId, &mut [Self]) {
         match self {
-            Self::Aggregate { type_id, fields } => (ir::TypeId(*type_id), fields),
+            Self::Aggregate { type_id, fields } => (ir::TypeId(*type_id), fields.as_mut_slice()),
             _ => unreachable!("prepared process report aggregate"),
         }
     }

@@ -332,7 +332,7 @@ impl Builder<'_> {
                     fields: definition
                         .fields
                         .iter()
-                        .zip(fields)
+                        .zip(fields.iter().cloned())
                         .map(|(f, v)| FieldValue {
                             id: FieldId(f.id.0),
                             name: f.name.clone(),
