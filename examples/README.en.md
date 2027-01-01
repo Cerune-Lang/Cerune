@@ -274,6 +274,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [parcel_limits.ceru](parcel_limits.ceru) | Ask which parcels, any or all, using one predicate with [`filter`, `any` and `all`](../docs/design/collection-transform.en.md) |
 | [symbol_lookup.ceru](symbol_lookup.ceru) | [Compare a string with a record](../docs/design/ordered-lookup.en.md) in a name index and read every line that defines the name |
 | [symbol_keys.ceru](symbol_keys.ceru) | Compare [searching for the first declaration and indexing declarations by name](../docs/design/collection-map-set.en.md#queries-and-registration-keys) (development) |
+| [symbol_keys_by_type.ceru](symbol_keys_by_type.ceru) | Pass [specialized function values](../docs/design/generic-functions.en.md#function-values-with-explicit-types-and-lengths) to find functions and constants by file number and name (development compiler) |
 | [symbol_index.ceru](symbol_index.ceru) | Index declarations by name in a [hash table](../docs/design/collection-hash.en.md) and report unresolved names |
 | [parcel_totals.ceru](parcel_totals.ceru) | Compare a loop total with [saving three batch weights using `map` and adding them with `fold`](../docs/design/collection-transform.en.md) |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights |
@@ -384,6 +385,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `parcel_limits.ceru` | `[550, 700, 550] → true → false`. The test excludes exactly 500 g |
 | `symbol_lookup.ceru` | `(3, 5) → 3 → 10 → (3, 3)`. `size` occurs on lines 3 and 10, with no match for `remove` |
 | `symbol_keys.ceru` | Looking up `add` on line 12 finds `b.ceru`. Searching by name alone finds `a.ceru`. The first two rows give `false` for the line 12 declaration and `true` for the name `add`. [Map and set output](../tests/fixtures/dynamic-arrays/symbol-keys.stdout) |
+| `symbol_keys_by_type.ceru` | In `l`, `tick` is on line 6 and `limit` gives `None{}`. In `r`, `tick` is on line 9 and `limit` has value `30`. |
 | `symbol_index.ceru` | The order stays `["add", "size"]` and `add` moves to line 12. `unused` yields `None{}` and appears once in the unresolved names |
 | `parcel_totals.ceru` | `1650 → [500, 550, 500] → 1650`. Both totals include the 100 g crate |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |

@@ -42,7 +42,38 @@ packet: [u8; 3] ──→ count(packet) ──→ match [T; N] ──→ T = u8,
 
 Cerune first collects available types and lengths from the arguments. It can use strings, booleans, numeric suffixes, conversions, typed names, arrays, instantiated types and calls returning a single resolved type name. For example, passing `[7, 8]` to `[u8; N]` determines `N = 2`. Given `type Cell<T> { values: [T] }`, Cerune reads the `values` field of `Cell<u8>` as `[u8]`. If the only clue is the destination type, an arithmetic expression, or a field declared directly with a type like `Pair<T>`, a tuple type or a function type, supply all arguments in declaration order with `::<...>`.
 
-Run `cerune emit-ir examples/generic_inference.ceru`. For each inferred type or length, the `inferred` line gives the file and byte range of the first contributing argument. Rust callers constructing `ast::GenericUse` set its new `inferred` field to `true` for inference and `false` for explicit arguments. The corresponding `argument_spans` refer to the value arguments or to the explicitly supplied types and lengths.
+Run `cerune emit-ir examples/generic_inference.ceru`. For each inferred type or length, the `inferred` line gives the file and byte range of the first contributing argument.
+
+## Function values with explicit types and lengths
+
+One generic function can supply an operation for several types. In the v0.14.0 development compiler, write `fn name::<...>` with all types and lengths in declaration order. The caller chooses an operation. The receiving function specifies its parameter and result types.
+
+```cerune
+fn column<T: Integer, const N: i64>(index: T) -> i64 {
+    return i64(index) % N;
+}
+
+read: fn(u8) -> i64 = fn column::<u8, 4>;
+print(column::<u8, 4>(6u8));
+print(invoke(read, 6u8));
+print(invoke(read, 8u8));
+```
+
+Number the cells of a grid from zero, left to right across each row. With four columns, cell 6 is in column 2 and cell 8 starts the next row in column 0. The first two calls use the same function, so the program prints `2`, `2`, then `0`.
+
+| Expression | How the compiler determines the type | When the body runs |
+| --- | --- | --- |
+| `fn column::<u8, 4>` | Choosing `u8` and `4` gives a value of type `fn(u8) -> i64` | When `invoke` calls this function value |
+| `column::<u8, 4>(6u8)` | Uses the same type and length | When execution reaches this call |
+| `invoke(read, 6u8)` | The type of `read` supplies the input and result types | After evaluating `read` and the argument once each, left to right |
+
+The signature `fn(u8) -> i64` leaves the column count `N` open. Choosing `fn column::<u8, 3>` keeps the type of `read` and changes the last two results to `0` and `2`.
+
+Use a module name for an imported function, as in `fn grid::column::<u8, 4>`. An enclosing function can supply its own type and length parameters. The compiler checks the constraints and the body for each specialization. For example, `fn column::<bool, 4>` fails the `Integer` constraint at `bool` in the reference. The usual [function value rules](../reference/language.en.md#passing-functions-as-values) govern parameter and result types.
+
+Run `emit-ir` on this program. One `instantiate column::<u8, 4>` covers both uses. The `function value` and `specified` entries locate the reference and each generic argument. The `call` entry locates the direct call. Follow `lower function-dispatch` to the `invoke` expression. See [checking a saved function value](owned-routes.en.md#save-a-function-value-with-explicit-generic-arguments).
+
+From Rust, inspect the `generic_arguments` field of [`ExprKind::FunctionRef`](../../src/ast.rs) for the original arguments and `GenericOrigin.calls` for the sites selecting that specialization. When constructing `GenericUse`, set `function_value` to `true` only for a function reference and `inferred` to `true` only for a call with inferred arguments. In declaration order, `argument_spans` point to explicit types and lengths or to the values used for inference.
 
 ## Infer input and result types from a function value
 

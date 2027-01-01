@@ -361,7 +361,7 @@ The builder keeps unused functions. Importing `std:io` requires at least IR 36 o
 | 36–42 | 31–36 | 1,024 |
 | 43–46, 49, 58 | 37–40, 43, 51 | 2,048 |
 | 47–48, 50–54, 56–57, 59 | 41–42, 44–50, 52 | 4,096 |
-| 60–73 | 53–66 | 8,192 |
+| 60–74 | 53–67 | 8,192 |
 
 [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
 
@@ -802,7 +802,7 @@ cerune run-image vm levels.vm.json
 
 The three output lines are `255`, `true` and `18446744073709551615`. The file stores the last value as an integer. Converting it to a double when inspecting the JSON loses the low bits.
 
-Cerune v0.12.0 writes formats through IR 26 and VM 21. Cerune v0.13.0 supports formats through IR 71 and VM 64 and chooses a format according to the features and space the program needs. The v0.14.0 development build uses IR 72 and VM 65 for the fixed array field example and IR 73 and VM 66 for programs with a function that borrows a named record.
+Cerune v0.12.0 writes formats through IR 26 and VM 21. Cerune v0.13.0 supports formats through IR 71 and VM 64, and the v0.14.0 development build supports formats through IR 74 and VM 67. The compiler chooses a format according to the features and space a program needs.
 
 | Features in the program | IR format | VM format |
 | --- | --- | --- |
@@ -874,6 +874,7 @@ Cerune v0.12.0 writes formats through IR 26 and VM 21. Cerune v0.13.0 supports f
 | [Use `attempt` to get a calculation result or an array element](#recover-from-division-by-zero-and-continue) | 71 | 64 |
 | [Borrow a fixed array field](#borrow-a-fixed-array-field) (development build) | 72 | 65 |
 | [Borrow a named record](#borrow-a-named-record) (development build) | 73 | 66 |
+| [Take a function as a value with explicit type or length arguments, as in `fn id::<u8>`](#save-a-function-value-with-explicit-generic-arguments) (development build) | 74 | 67 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -946,8 +947,8 @@ In a record the array can come first or follow consecutive field reads from the 
 
 | Files counted | UTF-8 limit | What the reader checks |
 | --- | ---: | --- |
-| Entry, relative imports and packages | 32 KiB in IR 42–45, 58 and VM 36–39, 51, 64 KiB in IR 46, 49 or 50 and VM 40, 43 or 44, 192 KiB in IR 47–48, 51–54, 56–57, 59–73 and VM 41–42, 45–50, 52–66 | File IDs, relative names and the start and end offsets of expressions |
-| Bundled standard modules | 32 KiB each. Combined limit of 32 KiB for IR 42–50, 58 and VM 36–44, 51, 64 KiB for IR 51–54, 56–57, 59–73 and VM 45–50, 52–66 | Identifier, version and text against the compiler’s own copy |
+| Entry, relative imports and packages | 32 KiB in IR 42–45, 58 and VM 36–39, 51, 64 KiB in IR 46, 49 or 50 and VM 40, 43 or 44, 192 KiB in IR 47–48, 51–54, 56–57, 59–74 and VM 41–42, 45–50, 52–67 | File IDs, relative names and the start and end offsets of expressions |
+| Bundled standard modules | 32 KiB each. Combined limit of 32 KiB for IR 42–50, 58 and VM 36–44, 51, 64 KiB for IR 51–54, 56–57, 59–74 and VM 45–50, 52–67 | Identifier, version and text against the compiler’s own copy |
 
 Importing a module under several aliases adds its text only once. IR 42 declares `id,file,start,end,op;read=id,name,ty` in `node_fields`. The reader checks the ID, name and type of each variable read, such as `{"read":[0,"sea","i64"]}`, against its declaration. VM 36 uses the VM 35 instruction order.
 
@@ -1035,7 +1036,7 @@ Source length alone cannot predict the function count. For example, updating Pal
 
 A BindingId of 16,384–32,767 also requires IR 50. The VM assigns slots per function and may still fit VM 40 or 43. [Round-trip tests](../../src/ir/image/tests/project_ids.rs) check both sides of the limits and reject images whose only change is a version number claiming more capacity than needed.
 
-IR 46–54, 56–57 and 59–73 record a variable read as `{"read":3}`. The loader finds declaration 3, recovers its name and type, and checks how the expression uses it. Each node retains its ID, file and byte range. [Loader tests](../../src/ir/image/tests/sources.rs) reject unknown IDs, reads encoded for another version and inputs that would expand to more than 2 MiB of variable names. VM 40–63 keep the VM 39 instruction layout. VM 64 records a branch the compiler adds for `attempt` as `capture_check`.
+IR 46–54, 56–57 and 59–74 record a variable read as `{"read":3}`. The loader finds declaration 3, recovers its name and type, and checks how the expression uses it. Each node retains its ID, file and byte range. [Loader tests](../../src/ir/image/tests/sources.rs) reject unknown IDs, reads encoded for another version and inputs that would expand to more than 2 MiB of variable names. VM 40–63 keep the VM 39 instruction layout. VM 64 records a branch the compiler adds for `attempt` as `capture_check`.
 
 Each [Luve](https://github.com/Cerune-Lang/Luve/tree/4858a6791583f1689fdff4943eb6ddfe12db34fd) application uses seven user files and seven bundled modules (12,889 bytes). These sizes in bytes were measured with `project build` and `--include-sources` on Windows.
 
@@ -1210,6 +1211,36 @@ The compiler can save 1–16 targets per function type. In this example the only
 
 Both arguments have type `Symbol`. Swapping them would still pass a type check, but would reverse the name order. Each reader checks that the helper calls the named function and passes all arguments in the order it received them. The [loader and execution tests](../../src/ir/image/tests/named_dispatch.rs) check that changing the target or reversing the arguments stops loading before execution.
 
+#### Save a function value with explicit generic arguments
+
+The first and last `print` statements call `id` directly. The middle one uses `invoke` to call the function stored in `f`. All three use one specialization of `id` for `u8` and print `1`, `2` and `3` in order.
+
+```cerune
+fn id<T>(x: T) -> T { return x; }
+print(id::<u8>(1));
+f: = fn id::<u8>;
+print(invoke(f, 2));
+print(id(3u8));
+```
+
+Saving only the first two lines still produces IR 25 and VM 20. Adding the third line takes `fn id::<u8>` as a value, so the v0.14.0 development build selects IR 74 and VM 67 even before you add `invoke`. These formats also apply when the program includes a function that [borrows a named record](#borrow-a-named-record).
+
+In the saved JSON, `generic_origins` contains one entry for `id` with `T` set to `u8`. Its `calls` list shows where the program took the function as a value and where it called the function directly.
+
+| Expression at `span` | `function_value` | `inferred` | Source at `argument_spans` |
+| --- | --- | --- | --- |
+| `id::<u8>(1)` | Omitted | `false` | `u8` |
+| `fn id::<u8>` | `true` | `false` | `u8` |
+| `id(3u8)` | Omitted | `true` | `3u8` |
+
+[Each reader](../../src/ir/image/generics/references.rs) parses the saved source from `fn` through `>`. It checks the function name against the declaration and the locations of the type and length arguments against `argument_spans`. For a built-in type such as `u8` or a literal length, it also checks the saved type name or number.
+
+When an enclosing function uses `fn id::<T>` with both `u8` and `string`, two entries in `generic_origins` point to that same expression. The table holds up to 256 type and function specializations combined. Each reader parses each distinct reference site once, with a combined limit of 256 KiB of reference text.
+
+In `records`, the entry for a function type lists 1–16 candidate names in `variants`. Each function value stores the candidate’s index, starting at zero. The readers check parameter and return types and match the index to the reference site.
+
+In the [round-trip tests](../../src/ir/image/tests/generic_function_values.rs), both `fn n::<u8, 2>` and `fn n::<u8, 9>` have type `fn(u8) -> i64` and return the specified length. Changing the first value’s index from `0` to `1` stops loading in both formats before execution. Deleting the reference’s `function_value` field, setting it to `false`, or changing only the version to IR 73 or VM 66 also stops loading.
+
 #### Use one function body with two thresholds
 
 In the [readings example](../../examples/thresholds.ceru), `above(18)` and `above(22)` create two function values. They share a single closure body, so the same `invoke` can call either one.
@@ -1254,7 +1285,7 @@ In IR 72 and VM 65, `borrow_fixed_field` records the owner, the path from the ow
 
 ### Borrow a named record
 
-The v0.14.0 development build selects IR 73 and VM 66 when a saved function has a borrowed [named record](product-types.en.md) parameter such as `borrow batch: Batch<T>`. This includes functions the program never calls. Save and run the [readings example](../../examples/borrowed_record.ceru).
+The v0.14.0 development build requires at least IR 73 and VM 66 when a saved function has a borrowed [named record](product-types.en.md) parameter such as `borrow batch: Batch<T>`. This includes functions the program never calls. Save and run the [readings example](../../examples/borrowed_record.ceru).
 
 ```sh
 cerune build ir examples/borrowed_record.ceru --include-sources -o batch-ir.json
@@ -1434,13 +1465,13 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 36–42 | 31–36 | 0–32,767 | 0–8,191 |
 | 43–46, 49, 58 | 37–40, 43, 51 | 0–65,535 | 0–16,383 |
 | 47–48, 50–54, 56–57, 59 | 41–42, 44–50, 52 | 0–131,071 | 0–32,767 |
-| 60–73 | 53–66 | 0–262,143 | 0–65,535 |
+| 60–74 | 53–67 | 0–262,143 | 0–65,535 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
 The [binding tests](../../src/ir/image/tests/origins.rs) spread 65 parameters across 17 functions taking at most four parameters each. This program uses IR 24 and VM 1. A single function with 65 slots requires VM 19. Where branches join, a read is valid only if every incoming path initialized that slot.
 
-JSON limits are 8 MiB for IR 47–54, 56–73 and VM 41–66, 2 MiB for IR 36–46, IR 55 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
+JSON limits are 8 MiB for IR 47–54, 56–74 and VM 41–67, 2 MiB for IR 36–46, IR 55 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
 
 The [sample window](../../examples/sample_window.ceru) has 57 functions including bundled modules and generated helpers. Its node IDs exceed 1,023, so it uses IR 34 and VM 29. The [capacity tests](../../src/ir/image/tests/large.rs) cover the increase from 64 to 128 functions and up to 512 KiB of JSON. Each VM body, including the entry, still fits within 2,050 instructions and 256 slots.
 
@@ -1589,7 +1620,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–73 and VM formats 1–66 | Check copies through multiple fixed dimensions and review which sources to distribute |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–74 and VM formats 1–67 | Check copies through multiple fixed dimensions and review which sources to distribute |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 
