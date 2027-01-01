@@ -33,6 +33,7 @@ mod generic_function_values;
 mod generics;
 mod input;
 mod large;
+mod legacy_dispatch;
 mod logical;
 mod loops;
 mod machine;

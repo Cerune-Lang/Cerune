@@ -25,11 +25,18 @@ fn replay(
 }
 
 #[test]
-fn empty_and_numeric_captures_forward_arguments_in_order() {
-    replay(
-        "f: = fn [](n: i64) -> i64 { return n + 1; }; print(invoke(f, 6));",
-        "7\n",
-    );
+fn an_empty_capture_list_uses_direct_dispatch() {
+    let (ir, vm) = save("f: = fn [](n: i64) -> i64 { return n + 1; }; print(invoke(f, 6));");
+    let ir = load_ir(&ir[..]).unwrap();
+    let vm = load_vm(&vm[..]).unwrap();
+    assert_eq!(ir.format_version(), IR_DIRECT_DISPATCH);
+    assert_eq!(vm.format_version(), VM_DIRECT_DISPATCH);
+    assert_eq!(ir_executor::run(ir.program()).unwrap(), "7\n");
+    assert_eq!(crate::run_bytecode(vm.program()).unwrap(), "7\n");
+}
+
+#[test]
+fn numeric_captures_forward_arguments_in_order() {
     replay(DIGITS, "1234\n");
     replay(
         "weight: f64 = 0.25;
@@ -235,6 +242,8 @@ fn swapped(value: &Json, a: &str, b: &str) -> Json {
 #[test]
 fn readers_check_capture_names_types_and_field_positions() {
     let (ir, vm) = images(DIGITS);
+    reject_edits(&ir, &[("/format_version", json!(IR_DIRECT_DISPATCH))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(VM_DIRECT_DISPATCH))]);
     for image in [&ir, &vm] {
         let record = &image["records"][0];
         assert_eq!(record["variants"][0], "$closure_0");

@@ -1025,7 +1025,10 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             let api = if route == "ir" {
                 let loaded = cerune_lang::ir::image::load_ir(&original[..]).unwrap();
                 if uses_dispatch {
-                    assert_eq!(loaded.format_version(), 70);
+                    assert_eq!(
+                        loaded.format_version(),
+                        if src == SYMBOL_ORDER { 76 } else { 70 }
+                    );
                 }
                 assert_eq!(loaded.program(), &program);
                 assert_eq!(loaded.call_depth_limit(), limit);
@@ -1033,7 +1036,10 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             } else {
                 let loaded = cerune_lang::ir::image::load_vm(&original[..]).unwrap();
                 if uses_dispatch {
-                    assert_eq!(loaded.format_version(), 63);
+                    assert_eq!(
+                        loaded.format_version(),
+                        if src == SYMBOL_ORDER { 69 } else { 63 }
+                    );
                 }
                 assert_eq!(loaded.call_depth_limit(), limit);
                 if [PACKET_LABELS.0, PACKET_RECORD.0, PACKET_STATUS.0].contains(&src) {

@@ -1,14 +1,18 @@
 use super::*;
 use serde_json::json;
 
+const GENERIC: (u16, u16) = (IR_GENERIC_FUNCTION_VALUES, VM_GENERIC_FUNCTION_VALUES);
+const DIRECT: (u16, u16) = (IR_DIRECT_DISPATCH, VM_DIRECT_DISPATCH);
+
 fn replay(
     source: &str,
     expected: &str,
+    versions: (u16, u16),
 ) -> (Loaded<Program>, Loaded<crate::bytecode::BytecodeProgram>) {
     let (ir, vm) = save(source);
     let ir = load_ir(&ir[..]).unwrap();
     let vm = load_vm(&vm[..]).unwrap();
-    assert_eq!((ir.format_version(), vm.format_version()), (74, 67));
+    assert_eq!((ir.format_version(), vm.format_version()), versions);
     assert_eq!(ir_executor::run(ir.program()).unwrap(), expected);
     assert_eq!(crate::run_bytecode(vm.program()).unwrap(), expected);
     for f in &ir.program().function_definitions {
@@ -26,6 +30,7 @@ fn one_specialization_keeps_direct_calls_and_function_references_in_order() {
         print(invoke(f,2));
         print(id(3u8));"#,
         "1\n2\n3\n",
+        DIRECT,
     );
     let mut instances = ir
         .program()
@@ -64,6 +69,7 @@ fn a_borrowed_record_can_supply_different_specializations_at_the_same_source_sit
         print(keep(42u8));
         print(keep::<string>(concat("a","b")));"#,
         "42\nab\n",
+        DIRECT,
     );
     let uses: Vec<_> = ir
         .program()
@@ -93,6 +99,7 @@ fn imports_aliases_closures_and_named_functions_share_one_signature() {
         print(choose(fn math /* nested /* comment */ */ :: min::<Count>));
         print(choose(fn [delta:u64](a:u64,b:u64)->u64{return a+b+delta;}));"#,
         "4\n2\n7\n",
+        GENERIC,
     );
     let origin = ir
         .program()
@@ -120,6 +127,7 @@ fn nested_types_lengths_and_void_calls_keep_their_argument_sites() {
         k: = invoke(fn id::<Key<u8>>,Key::<u8>{value:7});
         invoke((fn report::<u8, 3>), k.value);"#,
         "7\n3\n",
+        DIRECT,
     );
 }
 
@@ -132,6 +140,7 @@ fn an_inactive_enum_payload_uses_zero_without_creating_a_reference() {
         b: = Choice::None{};
         print(1);",
         "1\n",
+        GENERIC,
     );
 }
 
@@ -142,9 +151,19 @@ fn unused_references_still_require_the_declared_input_and_output_types() {
     assert_eq!(ir["format_version"], 74);
     assert_eq!(vm["vm_format_version"], 67);
     assert_eq!(ir["generic_origins"], vm["generic_origins"]);
-    for (image, version, old) in [
-        (&ir, "/format_version", 73),
-        (&vm, "/vm_format_version", 66),
+    for (image, version, old, direct) in [
+        (
+            &ir,
+            "/format_version",
+            IR_BORROWED_RECORDS,
+            IR_DIRECT_DISPATCH,
+        ),
+        (
+            &vm,
+            "/vm_format_version",
+            VM_BORROWED_RECORDS,
+            VM_DIRECT_DISPATCH,
+        ),
     ] {
         let usage = &image["generic_origins"][0]["calls"][0];
         assert_eq!(usage["function_value"], true);
@@ -154,6 +173,7 @@ fn unused_references_still_require_the_declared_input_and_output_types() {
             image,
             &[
                 (version, json!(old)),
+                (version, json!(direct)),
                 ("/records/0/name", json!("$fn_u8_to_bool")),
                 ("/records/0/name", json!("$fn_i64_to_u8")),
                 ("/records/0/variants/0", json!("$generic_7_id")),
@@ -188,6 +208,8 @@ fn a_different_well_typed_candidate_cannot_replace_the_written_choice() {
         print(invoke(a,0));
         print(invoke(b,0));",
     );
+    assert_eq!(ir["format_version"], IR_GENERIC_FUNCTION_VALUES);
+    assert_eq!(vm["vm_format_version"], VM_GENERIC_FUNCTION_VALUES);
     for image in [&ir, &vm] {
         assert_eq!(
             image["records"][0]["variants"],

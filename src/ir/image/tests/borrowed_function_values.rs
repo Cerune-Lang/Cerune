@@ -1,13 +1,16 @@
 use super::*;
 use serde_json::json;
 
-fn replay(code: &str, expected: &str) -> (Json, Json) {
+const BORROWED: (u16, u16) = (IR_BORROWED_FUNCTION_VALUES, VM_BORROWED_FUNCTION_VALUES);
+const DIRECT: (u16, u16) = (IR_DIRECT_DISPATCH, VM_DIRECT_DISPATCH);
+
+fn replay(code: &str, expected: &str, versions: (u16, u16)) -> (Json, Json) {
     let (ir, vm) = save(code);
     let program = load_ir(&ir[..]).unwrap();
     let machine = load_vm(&vm[..]).unwrap();
     assert_eq!(
         (program.format_version(), machine.format_version()),
-        (75, 68)
+        versions
     );
     assert_eq!(ir_executor::run(program.program()).unwrap(), expected);
     assert_eq!(crate::run_bytecode(machine.program()).unwrap(), expected);
@@ -33,7 +36,7 @@ fn a_record_alias_and_a_specialization_share_the_borrowed_signature() {
         print(apply(fn add, borrow row));
         print(apply(fn keep::<Header>, borrow row));
         print(row.n);"#;
-    let (ir, vm) = replay(code, "42\n2\n40\n");
+    let (ir, vm) = replay(code, "42\n2\n40\n", BORROWED);
     for image in [&ir, &vm] {
         assert_eq!(
             image["records"][1]["name"],
@@ -70,7 +73,7 @@ fn two_slices_keep_independent_bounds_and_source_argument_numbers() {
         xs: = [1,2,3,4];
         f:fn(borrow [i64],borrow [i64],i64)->i64 = fn pair;
         print(invoke(f, borrow xs[1..3], borrow xs[3..4], 5));"#;
-    let (ir, vm) = replay(code, "245\n");
+    let (ir, vm) = replay(code, "245\n", DIRECT);
     let helper = &ir["functions"][1];
     assert_eq!(helper["signature"]["name"], "$invoke_0");
     let params = &helper["signature"]["parameters"];
@@ -95,7 +98,8 @@ fn two_slices_keep_independent_bounds_and_source_argument_numbers() {
     reject_edits(
         &ir,
         &[
-            ("/format_version", json!(74)),
+            ("/format_version", json!(IR_BORROWED_FUNCTION_VALUES)),
+            ("/format_version", json!(IR_GENERIC_FUNCTION_VALUES)),
             ("/functions/1/signature/parameters/1/borrow", Json::Null),
             (
                 "/functions/1/signature/parameters/2/binding/name",
@@ -114,7 +118,8 @@ fn two_slices_keep_independent_bounds_and_source_argument_numbers() {
     reject_edits(
         &vm,
         &[
-            ("/vm_format_version", json!(67)),
+            ("/vm_format_version", json!(VM_BORROWED_FUNCTION_VALUES)),
+            ("/vm_format_version", json!(VM_GENERIC_FUNCTION_VALUES)),
             ("/functions/1/body/slots/1/borrowed", json!(false)),
             ("/functions/1/body/slots/2/name", json!("$arg_4")),
             ("/functions/1/body/slots/3/name", json!("$arg_3")),
@@ -156,7 +161,7 @@ fn slice_callbacks_share_equal_fixed_lengths_and_distinguish_dynamic_rows() {
         print(other.invoke(borrow rows[1..2]));
         print(invoke(tail,borrow ragged[1..2]));
         print(ragged[0][0]);"#;
-    let (ir, vm) = replay(code, "4\n3\n8\n5\n");
+    let (ir, vm) = replay(code, "4\n3\n8\n5\n", DIRECT);
     for (image, parameter) in [
         (&ir, "signature/parameters/0/binding/ty/dynamic"),
         (&vm, "body/slots/0/ty/dynamic"),
@@ -186,7 +191,7 @@ fn unused_named_and_generic_values_still_require_their_borrow_modes() {
         a: = fn first;
         b: = fn count::<Row>;
         print(0);"#;
-    let (ir, vm) = replay(code, "0\n");
+    let (ir, vm) = replay(code, "0\n", BORROWED);
     for image in [&ir, &vm] {
         let tags = image["records"].as_array().unwrap();
         for (name, wrong) in [
@@ -221,7 +226,7 @@ fn record_constraints_check_the_actual_type_even_on_a_direct_call() {
         fn constant<T:Record>(borrow item:T)->i64 { return 9; }
         row: = Row{n:42};
         print(constant::<Row>(borrow row));"#;
-    let (ir, vm) = replay(code, "9\n");
+    let (ir, vm) = replay(code, "9\n", BORROWED);
     for image in [&ir, &vm] {
         for wrong in ["i64", "[Row]", "Choice", "Other"] {
             reject_edits(
@@ -243,7 +248,7 @@ fn every_written_record_constraint_requires_a_saved_marker() {
         fn keep<T:Record>(item:T)->T { return item; }
         item: = Envelope::<Row>{item:keep::<Row>(Row{n:9})};
         print(item.item.n);"#;
-    let (ir, vm) = replay(code, "9\n");
+    let (ir, vm) = replay(code, "9\n", BORROWED);
     for image in [&ir, &vm] {
         for i in [0usize, 1] {
             let path = format!("/generic_origins/{i}/parameters/0/constraint");
@@ -267,7 +272,7 @@ fn module_local_records_and_aliases_keep_their_declarations() {
         saved: = fn count::<Row>;
         print(invoke(fn read,borrow row));
         print(invoke(fn keep::<Header>,borrow row));"#;
-    let (ir, vm) = replay(code, "9\n8\n");
+    let (ir, vm) = replay(code, "9\n8\n", BORROWED);
     for image in [&ir, &vm] {
         for text in [
             code.replace("Header = Row;", "Header = Raw;"),
@@ -294,6 +299,7 @@ fn a_specialized_record_return_owns_its_copy_after_invocation() {
         print(copied[0]);
         print(original.xs[0]);"#,
         "9\n1\n",
+        DIRECT,
     );
 }
 
@@ -314,28 +320,35 @@ fn a_closure_keeps_its_capture_and_forwards_the_original_record_and_slice() {
         visit(f,borrow bag);
         print(bag.xs[2]);"#,
         "ab\n3\nab\n3\n3\n",
+        BORROWED,
     );
 }
 
 #[test]
-fn ordinary_function_values_and_direct_record_borrows_keep_their_formats() {
-    for (code, ir_version, vm_version) in [
-        ("fn f(x:i64)->i64{return x;} print(invoke(fn f,9));", 70, 63),
+fn direct_invokes_and_record_borrows_select_their_formats() {
+    for (code, expected, other) in [
+        (
+            "fn f(x:i64)->i64{return x;} print(invoke(fn f,9));",
+            DIRECT,
+            (IR_FUNCTION_DISPATCH, VM_FUNCTION_DISPATCH),
+        ),
         (
             "type R{n:i64} fn f(borrow x:R)->i64{return x.n;} x: = R{n:1}; print(f(borrow x));",
-            73,
-            66,
+            (IR_BORROWED_RECORDS, VM_BORROWED_RECORDS),
+            DIRECT,
         ),
         (
             "fn f<T>(x:T)->T{return x;} print(invoke(fn f::<i64>,1));",
-            74,
-            67,
+            DIRECT,
+            (IR_GENERIC_FUNCTION_VALUES, VM_GENERIC_FUNCTION_VALUES),
         ),
     ] {
         let (ir, vm) = images(code);
-        assert_eq!(ir["format_version"], ir_version);
-        assert_eq!(vm["vm_format_version"], vm_version);
-        reject_edits(&ir, &[("/format_version", json!(75))]);
-        reject_edits(&vm, &[("/vm_format_version", json!(68))]);
+        assert_eq!(ir["format_version"], expected.0);
+        assert_eq!(vm["vm_format_version"], expected.1);
+        for (ir_version, vm_version) in [BORROWED, other] {
+            reject_edits(&ir, &[("/format_version", json!(ir_version))]);
+            reject_edits(&vm, &[("/vm_format_version", json!(vm_version))]);
+        }
     }
 }

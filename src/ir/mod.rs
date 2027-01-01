@@ -123,6 +123,14 @@ impl ArgumentOwnership {
 }
 
 impl FunctionDefinition {
+    // The compiler only emits this body for one target without captures.
+    // Both image readers check the target, captures and argument order.
+    fn direct_dispatch(&self) -> bool {
+        self.lowering == Some(LoweringKind::FunctionDispatch)
+            && matches!(self.body.as_slice(), [only] if matches!(only.kind,
+                StatementKind::Return { value: Some(_) } | StatementKind::Call { .. }))
+    }
+
     /// 所有展開と表示に使う契約です。実行器は本文の明示操作を実行します。
     pub fn argument_ownership(&self) -> ArgumentOwnership {
         match self.lowering {

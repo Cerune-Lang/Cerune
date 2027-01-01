@@ -7,7 +7,7 @@ const ENUM_CALL: &str = "
     const ORDER: Order = keep(Order::Less {});
     print(ORDER);";
 
-const DISPATCH: (u16, u16) = (IR_FUNCTION_DISPATCH, VM_FUNCTION_DISPATCH);
+const DIRECT: (u16, u16) = (IR_DIRECT_DISPATCH, VM_DIRECT_DISPATCH);
 
 fn check_output(code: &str, versions: (u16, u16), expected: &str) {
     let (ir, vm) = save(code);
@@ -36,7 +36,7 @@ fn older_programs_keep_their_formats() {
 fn symbol_order_keeps_equal_names_in_source_order() {
     check_output(
         include_str!("../../../../examples/symbol_order.ceru"),
-        DISPATCH,
+        DIRECT,
         r#"(1, "add", 7)
 (4, "add", 12)
 (3, "append", 11)
@@ -54,7 +54,7 @@ fn dispatch_forwards_strings_and_records_without_heap_allocations() {
         fn shorter(a: string, b: string) -> bool { return byte_len(a) < byte_len(b); }
         print(invoke(fn shorter, "a", "ab"));
         print(invoke(fn shorter, "ab", "a"));"#,
-        DISPATCH,
+        DIRECT,
         "true\nfalse\n",
     );
     check_output(
@@ -63,7 +63,7 @@ fn dispatch_forwards_strings_and_records_without_heap_allocations() {
         fn shorter(a: Name, b: Name) -> bool { return byte_len(a.text) < byte_len(b.text); }
         print(invoke(fn shorter, Name { text: "a" }, Name { text: "ab" }));
         print(invoke(fn shorter, Name { text: "ab" }, Name { text: "a" }));"#,
-        DISPATCH,
+        DIRECT,
         "true\nfalse\n",
     );
 }
@@ -76,7 +76,7 @@ fn one_named_target_per_signature_supports_nested_calls_and_mixed_types() {
         fn next(n: i64) -> i64 { return n + 1; }
         fn add(a: i64, b: i64) -> i64 { return a + b; }
         print(invoke(fn add, invoke(fn one), invoke(fn next, 1)));"#,
-        DISPATCH,
+        DIRECT,
         "3\n",
     );
     check_output(
@@ -85,7 +85,7 @@ fn one_named_target_per_signature_supports_nested_calls_and_mixed_types() {
             return (label, n, valid);
         }
         print(invoke(fn row, "sum", 3, true));"#,
-        DISPATCH,
+        DIRECT,
         "(\"sum\", 3, true)\n",
     );
 }
@@ -96,14 +96,14 @@ fn dispatch_returns_owned_strings_and_enum_values() {
         r#"
         fn read() -> string { return concat("one", "two"); }
         print(invoke(fn read));"#,
-        DISPATCH,
+        DIRECT,
         "onetwo\n",
     );
     check_output(
         r#"
         fn label(text: string) -> string { return concat(">", text); }
         print(invoke(fn label, "value"));"#,
-        DISPATCH,
+        DIRECT,
         ">value\n",
     );
     check_output(
@@ -115,8 +115,20 @@ fn dispatch_returns_owned_strings_and_enum_values() {
         }
         print(invoke(fn decode, (255, true)));
         print(invoke(fn decode, (0, false)));"#,
-        DISPATCH,
+        DIRECT,
         "Value{n: 255}\nMissing{}\n",
+    );
+}
+
+#[test]
+fn direct_dispatch_evaluates_the_function_before_the_arguments() {
+    check_output(
+        "fn pair(a: i64, b: i64) -> i64 { return a * 10 + b; }
+         fn choose() -> fn(i64, i64) -> i64 { print(1); return fn pair; }
+         fn mark(n: i64) -> i64 { print(n); return n; }
+         print(invoke(choose(), mark(2), mark(3)));",
+        DIRECT,
+        "1\n2\n3\n23\n",
     );
 }
 
@@ -171,7 +183,7 @@ fn each_invoke_site_can_select_a_different_named_function() {
         fn greater(a: i64, b: i64) -> bool { return a > b; }
         print(invoke(fn less, 1, 2));
         print(invoke(fn greater, 1, 2));",
-        DISPATCH,
+        (IR_FUNCTION_DISPATCH, VM_FUNCTION_DISPATCH),
         "true\nfalse\n",
     );
 }
@@ -184,6 +196,8 @@ fn both_readers_check_the_named_target_and_argument_order() {
         fn other(a: i64, b: i64) -> bool { return a > b; }
         print(invoke(fn less, 1, 2));",
     );
+    assert_eq!(ir["format_version"], IR_DIRECT_DISPATCH);
+    assert_eq!(vm["vm_format_version"], VM_DIRECT_DISPATCH);
     for signature in [&ir["functions"][2]["signature"], &vm["functions"][2]] {
         assert_eq!(signature["name"], "$invoke_0");
         assert_eq!(signature["helper"], "dispatch");
@@ -202,7 +216,8 @@ fn both_readers_check_the_named_target_and_argument_order() {
 
     // Both functions take the same types. Change the callee's name and ID
     // together so the call still type checks, then test reversed operands alone.
-    let call = "/functions/2/body/1/4/return/4/call";
+    assert_eq!(ir["functions"][2]["body"].as_array().unwrap().len(), 1);
+    let call = "/functions/2/body/0/4/return/4/call";
     let mut wrong = ir.pointer(call).unwrap().clone();
     assert_eq!(wrong["name"], "less");
     wrong["id"] = json!(1);
@@ -217,6 +232,7 @@ fn both_readers_check_the_named_target_and_argument_order() {
             (call, wrong),
             (&format!("{call}/arguments"), reversed),
             ("/functions/2/signature/helper", Json::Null),
+            ("/format_version", json!(IR_FUNCTION_DISPATCH)),
             ("/format_version", json!(IR_ENUM_FUNCTIONS)),
         ],
     );
@@ -235,16 +251,20 @@ fn both_readers_check_the_named_target_and_argument_order() {
 
     let steps = "/functions/2/body/instructions";
     let mut reversed = vm.pointer(steps).unwrap().clone();
-    assert_eq!(reversed[4][2]["call"]["function"], 0);
-    reversed[2][2]["load"] = json!(2);
-    reversed[3][2]["load"] = json!(1);
+    assert_eq!(reversed.as_array().unwrap().len(), 4);
+    assert_eq!(reversed[0][2]["load"], 1);
+    assert_eq!(reversed[1][2]["load"], 2);
+    assert_eq!(reversed[2][2]["call"]["function"], 0);
+    reversed[0][2]["load"] = json!(2);
+    reversed[1][2]["load"] = json!(1);
     reject_edits(
         &vm,
         &[
-            (&format!("{steps}/4/2/call/function"), json!(1)),
+            (&format!("{steps}/2/2/call/function"), json!(1)),
             (steps, reversed),
             ("/functions/2/helper", Json::Null),
             ("/functions/2/name", json!("$invoke_99")),
+            ("/vm_format_version", json!(VM_FUNCTION_DISPATCH)),
             ("/vm_format_version", json!(VM_ENUM_FUNCTIONS)),
         ],
     );
@@ -253,22 +273,26 @@ fn both_readers_check_the_named_target_and_argument_order() {
 #[test]
 fn raising_the_version_alone_cannot_turn_an_enum_call_into_dispatch() {
     let (ir, vm) = images(ENUM_CALL);
-    reject_edits(&ir, &[("/format_version", json!(IR_FUNCTION_DISPATCH))]);
-    reject_edits(&vm, &[("/vm_format_version", json!(VM_FUNCTION_DISPATCH))]);
+    for (ir_version, vm_version) in [(IR_FUNCTION_DISPATCH, VM_FUNCTION_DISPATCH), DIRECT] {
+        reject_edits(&ir, &[("/format_version", json!(ir_version))]);
+        reject_edits(&vm, &[("/vm_format_version", json!(vm_version))]);
+    }
 }
 
 #[test]
 fn readers_reject_plain_dispatch_after_ownership_lowering() {
     let source = "
         fn less(a: i64, b: i64) -> bool { return a < b; }
-        print(invoke(fn less, 1, 2));";
+        fn greater(a: i64, b: i64) -> bool { return a > b; }
+        print(invoke(fn less, 1, 2));
+        print(invoke(fn greater, 1, 2));";
     let (plain_ir, plain_vm) = images(source);
     let (ir, vm) = images(&format!(r#"{source} print(concat("x", "y"));"#));
 
     // The appended allocation leaves the invocation's span unchanged. The
     // original tag read moved to the copy helper, so use the new read here
     // to keep every node ID unique when substituting the shorter bodies.
-    let body = "/functions/1/body";
+    let body = "/functions/2/body";
     let mut short_ir = plain_ir.pointer(body).unwrap().clone();
     let tag = &ir.pointer(body).unwrap()[0][4]["bind"][5];
     short_ir[0][4]["bind"][5] = tag[4]["call"]["arguments"][0].clone();
@@ -277,4 +301,47 @@ fn readers_reject_plain_dispatch_after_ownership_lowering() {
     let mut short_vm = plain_vm.pointer(body).unwrap().clone();
     short_vm["instructions"][0] = vm.pointer(body).unwrap()["instructions"][0].clone();
     reject_edits(&vm, &[(body, short_vm)]);
+}
+
+#[test]
+fn direct_dispatch_forwards_the_result_even_when_the_program_allocates() {
+    let source = r#"
+        fn less(a: i64, b: i64) -> bool { return a < b; }
+        print(invoke(fn less, 1, 2));
+        print(concat("x", "y"));"#;
+    check_output(source, DIRECT, "true\nxy\n");
+
+    // Lowering the condition creates an ownership helper elsewhere. Even in
+    // that program the direct call must return its result immediately.
+    let (ir, vm) = images(&format!("{source} if true {{ print(3); }}"));
+    let body = "/functions/1/body";
+    let helper = ir.pointer(body).unwrap().as_array().unwrap();
+    assert_eq!(helper.len(), 1);
+    let ret = &helper[0];
+    let call = &ret[4]["return"];
+    assert_eq!(call[4]["call"]["name"], "less");
+
+    // Insert a well-typed temporary for the result. The two fresh node IDs
+    // keep both the original call and the return at their invoke site.
+    let node = |id, op: Json| json!([id, ret[1], ret[2], ret[3], op]);
+    let bind = node(
+        100,
+        json!({"bind": [100, "$owned100", "bool", false, false, call]}),
+    );
+    let mut wrapped = ret.clone();
+    wrapped[4]["return"] = node(101, json!({"read": 100}));
+    reject_edits(&ir, &[(body, json!([bind, wrapped]))]);
+
+    let mut code = vm.pointer(body).unwrap().clone();
+    let slots = code["slots"].as_array_mut().unwrap();
+    assert_eq!(slots.len(), 3);
+    slots.push(json!({"name": "$owned100", "ty": "bool", "mutable": false}));
+    let steps = code["instructions"].as_array_mut().unwrap();
+    assert_eq!(steps.len(), 4);
+    assert_eq!(steps[2][2]["call"]["function"], 0);
+    let site = steps[2][0].clone();
+    let step = |id, op: Json| json!([[id, site[1], site[2], site[3]], null, op]);
+    steps.insert(3, step(100, json!({"store": 3})));
+    steps.insert(4, step(101, json!({"load": 3})));
+    reject_edits(&vm, &[(body, code)]);
 }

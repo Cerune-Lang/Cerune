@@ -265,9 +265,11 @@ pub(super) fn check_dispatch(
     inputs: impl Iterator<Item = (ValueType, bool)>,
     result: Option<ValueType>,
     records: &[records::Record],
+    direct: bool,
 ) -> Result<Vec<Candidate<'_>>, &'static str> {
     let tag = check_signature(id, inputs, result, records)?;
-    tag.candidate_fields()
+    let candidates = tag
+        .candidate_fields()
         .map(|(name, fields)| {
             let first_field = fields.start;
             let types = fields.map(|id| tag.field(id)).collect::<Result<_, _>>()?;
@@ -277,7 +279,11 @@ pub(super) fn check_dispatch(
                 types,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, &'static str>>()?;
+    if direct && !matches!(candidates.as_slice(), [only] if only.types.is_empty()) {
+        return Err("direct dispatch requires one target without captures");
+    }
+    Ok(candidates)
 }
 
 // Only a borrowed slice travels with a half-open window. A borrowed record
