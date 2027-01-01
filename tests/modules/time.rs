@@ -147,6 +147,39 @@ fn live_clock_and_replayed_measurements() {
 }
 
 #[test]
+fn try_fold_rows_benchmark_replays_both_orders_in_the_timing_project() {
+    // The project checker validates every registered entry before selecting a target.
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/experiments/timing");
+    let result = Workspace::new().cli(
+        "project",
+        Path::new("test"),
+        &[
+            "--manifest",
+            &format!("{root}/Cerune.toml"),
+            "--tests",
+            &format!("{root}/Cerune.test.toml"),
+            "--allow-read",
+            root,
+            "--target",
+            "layer-checks",
+            "--json",
+        ],
+    );
+    assert!(result.status.success(), "{result:?}");
+    let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["selected_runs"], 12);
+    for case in ["layer-loop", "layer-fold", "layer-order"] {
+        let runs = report["tests"][case]["runs"].as_array().unwrap();
+        for route in ["hir", "mir", "ssa", "vm"] {
+            assert!(
+                runs.iter().any(|run| run["route"] == route),
+                "{case} {route}"
+            );
+        }
+    }
+}
+
+#[test]
 fn packet_sizes_replay_both_orders_and_stop_at_the_last_read() {
     let source = include_str!("../../experiments/timing/packet_sizes.ceru");
     let header = "bytes per batch [table, compute]\n[1280, 1280]\nns per batch [table, compute]\n";

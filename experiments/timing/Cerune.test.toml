@@ -133,3 +133,31 @@ array_heap_limit = 96
 [tests.stock-set.expect]
 termination = "normal"
 stdout = "[3, 5]\n"
+
+[tests.layer-loop]
+target = "layer-checks"
+args = ["loop"]
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 216
+[tests.layer-loop.expect]
+termination = "normal"
+stdout = "(416, 32)\n"
+
+[tests.layer-fold]
+target = "layer-checks"
+args = ["fold"]
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 216
+[tests.layer-fold.expect]
+termination = "normal"
+stdout = "(416, 32)\n"
+
+[tests.layer-order]
+target = "layer-checks"
+args = []
+routes = ["hir", "mir", "ssa", "vm"]
+clock_samples_ns = "0,2,3,3,4,6,6,8,9,9,10,12,12,14,15,15,16,18,18,20,21,21,22,24,24,26,27,27,28,30,30,32,33,33,34,36,36,38,39"
+array_heap_limit = 216
+[tests.layer-order.expect]
+termination = "normal"
+stdout = "ns per 32 pairs [loop, try_fold_rows]\n[1, 2]\n[1, 2]\n[1, 2]\n[1, 2]\n[1, 2]\n[1, 2]\n[1, 2]\n[1, 2]\n[1, 2]\n[1, 2]\n"
