@@ -8,8 +8,10 @@ Check the answers first, then select the part of the program you want to time. F
 | --- | --- |
 | How do spelling, programming style, compiler stages and execution routes affect a run? | [Inventory queries and four SSA passes](inventory_stages/README.en.md). Inspect stage timings, transformation counts and quartiles in CSV files. |
 | How long does one part of a program take? | [Loops and clocks](#measure-elapsed-time-inside-a-program), [branches](#timing-a-loop-with-a-branch), [lookup and computation](#looking-up-a-packet-size-or-computing-it-on-each-call) |
+| How does the cost of calling a function value change with the number of rows? | [Compare direct calls, `invoke` and `try_fold_rows`](#compare-call-times-as-the-row-count-grows) |
 | How many copies and how much array storage are needed? | [Two-dimensional arrays](#updating-a-two-dimensional-array), [parcel totals](#borrow-arrays-when-aggregating-records), [search queries](#borrowing-the-array-in-a-search-query) |
 | How does passing an array by value or borrowing it affect VM allocations? | [Passing or borrowing a dynamic array](#dynamic-array-arguments-and-vm-allocations), [reusing call buffers](#reusing-vm-call-buffers) |
+| How do I compare time and allocations across HIR, MIR, SSA and the VM on the same input? | [Run a source file with saved expected output](#measuring-a-program-from-a-file) |
 | How should I choose a lookup or aggregation method? | [Stopping at the first error](#ending-a-scan-of-borrowed-records-at-the-first-error), [Maps and binary search](#record-stock-changes-and-look-up-warehouses), [batch insertion](#verify-batch-insertion-with-whitebase), [repeated lookups](#look-up-each-warehouse-four-times) |
 | How do I check the effect in an application? | [Diff search in Repolarium](#comparing-diff-searches-in-repolarium), [matching exports in Paletta](#match-exported-functions-by-name-in-paletta) |
 
@@ -148,7 +150,7 @@ MIR, SSA and VM took about 31–33% less time on the array workload. All 50 Wave
 
 ## Checking array types in the VM
 
-[The benchmark](vm_arrays.rs) runs 10,000 iterations for each fixed array length (2, 64 and 1,024). Reads alternate between 2 and 5. Writes compare the last updated element with a saved copy. HIR and VM must both print 35000 for reads, 9994 for writes and 9999 for the nested and dynamic cases.
+[The benchmark](vm_arrays.rs) runs 10,000 iterations for each fixed array length (2, 64 and 1,024). Reads alternate between 2 and 5. Writes compare the last updated element with a saved copy. HIR and the selected route must both print 35000 for reads, 9994 for writes and 9999 for the nested and dynamic cases.
 
 The VM compares the element type and length directly with the instruction and constructs diagnostic types on a mismatch. Each assignment clears the previous indices and reuses their storage until a call or return ends the current execution loop.
 
@@ -162,6 +164,8 @@ rustc --edition 2024 -O @lib --cfg count_allocs experiments/timing/vm_arrays.rs 
 ```
 
 Run from the repository root. The timing program reports nanoseconds for each batch. The counting program reports allocation requests, total requested bytes and the largest increase in live allocation bytes over the start of the batch. Process RSS also accounts for other resident pages, including code.
+
+Both tools accept `--route hir`, `--route mir`, `--route ssa` or `--route vm`. The default is the VM. You can also [supply a source file and expected output](#measuring-a-program-from-a-file).
 
 We compared VM array operations on Windows x64 with a Ryzen 9 5950X and Rust 1.98.0. The original comparison used `685fd214` → `1d8d56de`. After adding the standard APIs we repeated it with `7e038082` → `583323a7`. We saved the release library built before the merge and used the same `vm_arrays.rs` and `allocations.rs` for both versions. Each case compiles once, warms up three times and runs ten batches. Six pairs alternate which version runs first. Time per iteration is the median of all 60 batches divided by 10,000. Allocation counts and peak additional bytes matched the original measurements.
 
@@ -221,12 +225,17 @@ All six cases had lower median times in every pair. In the three controls that r
 
 #### Measuring a program from a file
 
-Pass the source and expected UTF-8 output to the two binaries built [above](#checking-array-types-in-the-vm). Choose a deterministic example that runs without standard input or external services. The driver checks HIR output, generates bytecode once and compares each VM result after stopping the timer. It compares line endings too.
+Use `--program` to give the [two binaries built above](#checking-array-types-in-the-vm) a source file and its expected output. Choose a program with its input in the source and the same output on every run. Save the expected output as UTF-8, including the final newline. From the repository root, try the [layer check](../../examples/layer_chain.ceru) with its [saved output](../../tests/fixtures/dynamic-arrays/layer-chain.stdout). Put `--route` before `--program`.
 
 ```powershell
-./target/array-time.exe --program examples/layer_chain.ceru tests/fixtures/dynamic-arrays/layer-chain.stdout
-./target/array-count.exe --program examples/layer_chain.ceru tests/fixtures/dynamic-arrays/layer-chain.stdout
+foreach ($route in 'hir', 'mir', 'ssa', 'vm') {
+    Write-Output $route
+    ./target/array-time.exe --route $route --program examples/layer_chain.ceru tests/fixtures/dynamic-arrays/layer-chain.stdout
+    ./target/array-count.exe --route $route --program examples/layer_chain.ceru tests/fixtures/dynamic-arrays/layer-chain.stdout
+}
 ```
+
+Each tool checks the HIR output first and prepares the selected route once. It runs three warm-ups and takes ten samples. Each sample includes execution and the construction of the output string. MIR and SSA also validate the instructions on each run. The tool compares each result with the expected output after the measurement.
 
 We used the same procedure to compare the two VM versions on these two applications with their original sources. Outputs matched on every run.
 
@@ -646,6 +655,18 @@ cerune build native experiments/timing/parcel_totals.ceru --target x86_64-pc-win
 | Native | 16.05 µs | 50.05 µs |
 
 For this input, the loop computed the total faster with one pass over the three batches and a zero-byte dynamic array budget. Saving the weights takes three conversion calls and three addition calls per shipment. While `map` returns its result, the three `i64` values occupy 24 bytes and their copy occupies another 24, for a total of 48 bytes. The times include reserving and copying this storage.
+
+## Compare call times as the row count grows
+
+[`call-counts`](call_counts.ceru) borrows one layer at a time and checks it with `connect`. It varies the number of rows and compares three ways to call `connect`. The first loop calls it directly, the second uses `invoke` and the third passes `fn connect` to `try_fold_rows`. Run these commands from the repository root.
+
+```sh
+cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --target call-counts
+cerune project run call-counts --manifest experiments/timing/Cerune.toml --allow-read experiments/timing --route vm -- check
+cerune run-vm experiments/timing/call_counts.ceru
+```
+
+`project test` uses fixed clock readings to check output order on all four routes. It also checks where each route stops when it runs out of readings or array space. `-- check` runs the four-row case with the real clock and prints `all checks passed` when the results agree. The last command measures each row count. See [measurement order and how to read the results](calls.en.md).
 
 ## Ending a scan of borrowed records at the first error
 

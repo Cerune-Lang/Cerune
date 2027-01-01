@@ -78,10 +78,11 @@ In v0.13.0, use a `for` loop to add each batch’s weight to the crate weight. I
 
 If you only need the total, [choose a fold to suit the input](collection-transform.en.md#get-the-same-total-from-batch-records-and-two-columns). If each batch record holds an array of box weights, `fold_rows` borrows the record to read the weights. For two columns of counts and weights per box, `try_zip_fold` pairs the values at each position.
 
-To [stop at the first error](collection-transform.en.md#returning-the-first-error), pass a function `step` that checks each element and returns a `Result`. The first call receives the initial value as its first argument. Each later call receives the value from the previous `Ok`. If `step` returns `Err`, the fold returns that error to the caller.
+`map_rows` collects one result per row in an array. To [stop at the first error](collection-transform.en.md#returning-the-first-error), use `try_fold` or `try_fold_rows` with a function `step` that returns a `Result`. The first call receives the initial value as its first argument. Each later call receives the value from the previous `Ok`. If `step` returns `Err`, the fold returns that error to the caller.
 
-| Fold | Type of `step` (`res` refers to `std:result`) | Example |
+| Function in `std:collections::transform` | Callback type (`res` refers to `std:result`) | Example |
 | --- | --- | --- |
+| `map_rows` (`T: Record`) | `fn(borrow T) -> U` | [`weigh` borrows each parcel record](collection-transform.en.md#weigh-each-parcel-by-borrowing-its-record) and adds up the weights of its contents. |
 | `try_fold` | `fn(A, T) -> res::Result<A, E>` | Read each [axis length](../../examples/shape_product.ceru) by value and report the index of the first axis with a negative length. |
 | `try_fold_rows` (`T: Record`) | `fn(A, borrow T) -> res::Result<A, E>` | Borrow each [layer record](../../examples/layer_chain.ceru) and compare its input count with the preceding layer’s output count. |
 

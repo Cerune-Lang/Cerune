@@ -4,7 +4,7 @@
 
 This guide covers the Cerune v0.13.0 CLI. Run `cerune --version` to check the installed version.
 
-[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. Cerune v0.12.0 can [save and run images](../design/owned-routes.en.md) through IR 26 and VM 21. Version 0.13.0 extends support through IR 71 and VM 64, and the v0.14.0 development build through IR 75 and VM 68. [Lean output](../design/lean-verification.en.md) remains experimental.
+[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. Cerune v0.12.0 can [save and run images](../design/owned-routes.en.md) through IR 26 and VM 21. Version 0.13.0 extends support through IR 71 and VM 64, and the v0.14.0 development build through IR 76 and VM 69. [Lean output](../design/lean-verification.en.md) remains experimental.
 
 `emit-lir` displays Native LIR with an explicit target and optional `--ssa`. See [LIR observation and validation](../design/lir-observation.en.md). `run-lir` is deferred; independent execution covers HIR, MIR, SSA, and Bytecode.
 
@@ -265,12 +265,13 @@ Read the table from the top and use the first matching row. Start at `attempt` f
 
 | Feature | IR | VM |
 | --- | --- | --- |
+| [An `invoke` has a single target for its function type, and that target captures no values](../design/owned-routes.en.md#when-there-is-one-target) (development build) | 76 | 69 |
 | [Function values with borrowed inputs or a specialization with a `Record` constraint](../design/owned-routes.en.md#saving-function-values-with-borrowed-inputs) (development build) | 75 | 68 |
-| [Take a function as a value with explicit type or length arguments, as in `fn key::<Header>`](../design/owned-routes.en.md#save-a-function-value-with-explicit-generic-arguments) (development build) | 74 | 67 |
+| [Take a function as a value with explicit type or length arguments, as in `fn id::<u8>`](../design/owned-routes.en.md#save-a-function-value-with-explicit-generic-arguments) (development build) | 74 | 67 |
 | [Borrow a named record](../design/owned-routes.en.md#borrow-a-named-record) (development build) | 73 | 66 |
 | [Borrow a fixed array field](../design/owned-routes.en.md#borrow-a-fixed-array-field) (development build) | 72 | 65 |
 | [Use `attempt` to read a calculation result or an array element](../design/owned-routes.en.md#recover-from-division-by-zero-and-continue) | 71 | 64 |
-| Call a [named function](../../examples/symbol_order.ceru) or an [anonymous function](../../examples/thresholds.ceru) with `invoke` | 70 | 63 |
+| Call a function value with `invoke`, as in the examples with [a captured threshold](../../examples/thresholds.ceru) or [two targets](../../examples/visit_lines.ceru) | 70 | 63 |
 | [A `const fn` uses an enum, including one in an array or record](../design/owned-routes.en.md#count-the-missing-bytes-in-a-packet) | 69 | 62 |
 | [A `const fn` uses a record declared with `type` in a parameter, result or expression](../design/owned-routes.en.md#reload-a-packet-of-temperature-readings) | 68 | 61 |
 | [A `const fn` uses a string or a fixed array of strings in a parameter, result or expression](../design/owned-routes.en.md#reload-an-array-of-packet-labels) | 67 | 60 |
@@ -288,25 +289,27 @@ Read the table from the top and use the first matching row. Start at `attempt` f
 | Bundled modules totaling over 32 KiB | 51 | 45 |
 | Only the IR 35 JSON exceeds 1 MiB and fits in 2 MiB, as in the [packet reader](../design/owned-routes.en.md#decode-a-selected-range-of-bytes) | 55 | 30 (1 MiB limit) |
 
-In IR 70 and VM 63, Cerune can save 1 to 16 targets for each function type used with `invoke`. Functions can return a value or `void`. The parameter types in order and the return type determine the function type. A function can take zero arguments or a mix of argument types.
+Cerune can save 1 to 16 targets for each function type used with `invoke`. Count each function definition used as a value of that type once across the program. The function type includes the parameter types in order, whether each parameter is passed by value or borrowed, and the return type. A function can take zero arguments or a mix of argument types and can return a value or `void`. If any `invoke` meets the first row’s condition, the development build uses IR 76 and VM 69 for the whole image.
 
-This example passes the named function `fn by_name` to `sort::stable_indices_by` to sort by name. Both `run-image` commands print the two `"add"` entries in their original order, line 7 followed by line 12.
+In the [sort by name example](../../examples/symbol_order.ceru), `sort::stable_indices_by` takes a comparison function of type `fn(Symbol, Symbol) -> bool`. Its only target, `fn by_name`, captures no values. Check the `format_version` row in `inspect-image`. Version 0.13.0 saves IR 70 and VM 63, and the v0.14.0 development build saves IR 76 and VM 69. Both `run-image` commands print the two `"add"` entries in their original order, line 7 followed by line 12.
 
 ```sh
 cerune build ir examples/symbol_order.ceru --include-sources -o symbol_order.ir.json
+cerune inspect-image ir symbol_order.ir.json
 cerune run-image ir symbol_order.ir.json
 cerune build vm examples/symbol_order.ceru --include-sources -o symbol_order.vm.json
+cerune inspect-image vm symbol_order.vm.json
 cerune run-image vm symbol_order.vm.json
 ```
 
-To capture numbers, booleans or strings in an anonymous function, list each variable by name and type in `[]`. Each function definition counts as one target even when it captures different values. Replace every occurrence of `symbol_order` in the commands above with `thresholds` or `visit_lines` to try these examples.
+To capture numbers, booleans or strings in an anonymous function, list each variable by name and type in `[]`. Each function definition counts as one target even when it captures different values. Replace every occurrence of `symbol_order` in the commands above with `thresholds` or `visit_lines` to try these examples. Both v0.13.0 and the v0.14.0 development build save these two examples as IR 70 and VM 63.
 
 - In the [readings example](../../examples/thresholds.ceru), `above(18)` and `above(22)` use the same anonymous function with different thresholds. The program prints the number of readings above each threshold, `4` followed by `2`.
 - In the [line printing example](../../examples/visit_lines.ceru), `fn(i64, string) -> void` has two targets. `plain` prints each line as text. `numbered` includes the captured file name and the line number, printing `("ops.txt", 2, "")` for the blank line.
 
-With the v0.14.0 development build, replace every occurrence of `symbol_order` in the commands above with `symbol_keys_by_type`. The [declaration lookup example](../../examples/symbol_keys_by_type.ceru) uses `fn key::<Header>` for function headers and `fn key::<Constant>` for constants. The `format_version` row shows `74` in `cerune inspect-image ir symbol_keys_by_type.ir.json` and `67` in `cerune inspect-image vm symbol_keys_by_type.vm.json`.
+With the v0.14.0 development build, replace every occurrence of `symbol_order` with `symbol_keys_by_type` to try the [declaration lookup example](../../examples/symbol_keys_by_type.ceru). For `Import`, `Header` and `Constant`, `lookup` receives `fn import_key`, `fn key::<Header>` and `fn key::<Constant>` respectively. It calls each with `invoke(key_of, row)`. Each function type has one target that captures no values, so `format_version` shows IR 76 and VM 69.
 
-Replace the name with `borrowed_operations` to save the [parcel manifest](../../examples/borrowed_operations.ceru) as IR 75 and VM 68. Compare the `borrow` in each function type with the call that lends it a shipment.
+Replace the name with `borrowed_operations` to save the [parcel manifest](../../examples/borrowed_operations.ceru) as IR 75 and VM 68. Two functions borrow each shipment’s parcel list. One counts the parcels and the other totals their weight. For `fn(borrow Batch<i64>) -> i64`, the targets are `fn count::<i64>` and `fn sum_weights`.
 
 Cerune v0.13.0 saves programs that use `attempt` from `std:runtime` with binary integer operations, unary negation (`-n`) and boolean expressions in IR 71 and VM 64. The [examples](../design/owned-routes.en.md#recover-from-division-by-zero-and-continue) also cover function calls, conditions and loops.
 
@@ -326,7 +329,7 @@ When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds t
 
 Generated helpers can trigger IR 60 and VM 53 even for small sources. For example, a program using operations supported by IR 43 and VM 37 switches at 2,049 functions. See [function and ID limits](../design/owned-routes.en.md#when-function-counts-or-ids-grow).
 
-IR 47–54, 56–75 and VM 41–68 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a compiler that reads the selected format for replay.
+IR 47–54, 56–76 and VM 41–69 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
@@ -334,7 +337,7 @@ To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved
 
 To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
 
-Formats IR 48, 51–54, 56–57, 59–75 and VM 42, 45–50, 52–68 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
+Formats IR 48, 51–54, 56–57, 59–76 and VM 42, 45–50, 52–69 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
 
 ## Run programs at the prompt
 
