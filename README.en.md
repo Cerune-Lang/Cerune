@@ -170,7 +170,7 @@ infer = "forbidden"
 
 This profile accepts `let message: = "Hello, Cerune!";`. Both settings default to `optional`. For a single file, preview the same spelling with `cerune fmt hello.ceru --let show --infer hide`.
 
-The release already accepts both `if ready` and `if (ready)`. The development build lets a project specify the use of parentheses around conditions and choose braces or indentation for blocks. See [syntax profiles and formatting](https://cerune.hokutaka.dev/en/syntax/overview/).
+The release accepts both `if ready` and `if (ready)`. The development build also lets projects choose parentheses, braces or indentation for blocks, and how to write a function with a single return. For example, `fn double(n: i64) -> i64 => n * 2;` returns the same value as a block containing `return n * 2;`. See [syntax profiles and formatting](https://cerune.hokutaka.dev/en/syntax/overview/).
 
 ### Programming paradigms
 
@@ -185,7 +185,7 @@ A programming paradigm is a way of organizing computation and data. Cerune suppo
 | Declarative queries | Use `std:db` to send SQLite a query specifying the rows you want and their order | [Counting tables](examples/sqlite/app/table_count.ceru) |
 | Concurrency and parallelism | Start a network operation and collect its result later. Apply one function to independent elements in parallel | [Cancelling a receive](examples/network/scoped_receive.ceru) · [Parallel color mixing](https://cerune.hokutaka.dev/en/guide/compute/) |
 
-[Combining paradigms](https://cerune.hokutaka.dev/en/paradigms/overview/) compares evaluation order and memory use across solutions to the same problem.
+[Combining paradigms](https://cerune.hokutaka.dev/en/paradigms/overview/) compares evaluation order and memory use across solutions to the same problem. In the development build, [five inventory programs](docs/design/inventory-paradigms.en.md) distinguish a warehouse with no entries from one with zero net change.
 
 ### Syntax and Operations
 

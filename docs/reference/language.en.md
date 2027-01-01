@@ -8,7 +8,7 @@ This guide covers expressions and statements in Cerune v0.13.0. Examples that re
 
 `let` is optional on ordinary bindings, tuple destructuring, `for` initializers, array-iteration bindings and `binding-else`. `let mut total: infer = 0;` and `mut total: infer = 0;` have the same meaning. In an ordinary binding, write a colon after the variable name. Constants, parameters, fields and `for` updates have their own syntax. You can also use `let` as a variable name, as in `let: i64 = 1;`. See [fmt](cli.en.md#source-formatting) for preserve/show/hide policies.
 
-A [Syntax Profile](../design/syntax-profile.en.md) lets a project choose the spellings of `let` and `infer` independently in `[syntax]`. The v0.14.0 development compiler adds `blocks` for block style and `conditions` for [parentheses around the whole condition](../design/syntax-profile.en.md#choosing-parentheses-around-conditions) in `if`, `else if` and `while`. For example, `if n > 0` and `if (n > 0)` test the same condition.
+A [Syntax Profile](../design/syntax-profile.en.md) lets a project choose the spellings of `let` and `infer` independently in `[syntax]`. The v0.14.0 development compiler adds `blocks` for block style and `conditions` for [parentheses around the whole condition](../design/syntax-profile.en.md#choosing-parentheses-around-conditions) in `if`, `else if` and `while`. For example, `if n > 0` and `if (n > 0)` test the same condition. The `function_bodies` setting controls [how to write a single return](../design/syntax-profile.en.md#writing-a-function-as-an-expression) in a named function.
 
 Standalone files and projects that omit these settings can mix valid spellings. Every spelling follows the same rules for type inference, name resolution, scope, mutability, evaluation order and stop conditions.
 
@@ -47,8 +47,10 @@ external_declaration :=
     "extern" '"C"' "fn" IDENT "(" parameters? ")" "->" return_type ";"
 
 function_definition :=
-    "fn" IDENT generic_parameters? "(" parameters? ")" "->" return_type body
-  | "const" "fn" IDENT "(" parameters? ")" "->" type_ref body
+    "fn" IDENT generic_parameters? "(" parameters? ")" "->" (value_function | "void" body)
+  | "const" "fn" IDENT "(" parameters? ")" "->" value_function
+
+value_function := type_ref (body | "=>" expression ";")
 
 generic_parameters := "<" generic_parameter ("," generic_parameter)* ","? ">"
 generic_parameter := type_parameter | "const" IDENT ":" "i64"
@@ -603,6 +605,8 @@ For ordinary iteration, Cerune IR exposes the snapshot, length, and cursor as in
 
 The [inventory example](../../examples/inventory_map.ceru) uses `std:collections::map` to store a total for each warehouse ID and `std:collections::set` to store the IDs alone. Use `get` to look up a value that may be absent and `contains` to check membership.
 
+For [declarations](../../examples/symbol_keys.ceru), `get_by` and `contains_by` can match a name against a key that also includes a line number. The first match wins. When `try_index_by` builds a map keyed by name, repeated names keep their first position and the last declaration. The [map and set rules](../design/collection-map-set.en.md) explain capacity limits and key comparisons.
+
 `try_insert` returns the updated collection in `Ok`. At the key limit an existing key can still be updated. A new key yields `Err` carrying `Full`. `remove` returns the remaining entries in insertion order. The [array checks, copies and storage example](../design/collection-map-set.en.md) shows how to vary the limit and inspect the result.
 
 ### Using an array as a queue
@@ -869,7 +873,9 @@ fn add(left: i64, right: i64) -> i64 {
 answer: i64 = add(20, 22);
 ```
 
-A value-returning function uses an explicit `return expression;`. A trailing expression is not an implicit result. Cerune reports an error when it cannot prove that every path returns a value.
+In a block, use `return expression;` on every path that returns a value. The compiler checks that each path through the function returns a value. A trailing expression by itself does not return it.
+
+In the v0.14.0 development build, a named function that returns a value can use `=> expression;` in place of a block containing one `return`. For example, `fn add(left: i64, right: i64) -> i64 => left + right;` evaluates the sum once per call. This form also works with `const fn`. Anonymous functions use braces.
 
 A function without a value uses `-> void`. It may reach the end of its block or exit early with `return;`. A value-returning call is used as an expression, while a `void` call is a statement.
 

@@ -170,7 +170,7 @@ infer = "forbidden"
 
 この設定に合うのは `let message: = "Hello, Cerune!";` です。どちらの項目も既定は `optional` です。ファイル単体では `cerune fmt hello.ceru --let show --infer hide` で同じ表記を試せます。
 
-公開版でも条件式は `if ready` と `if (ready)` のように書けます。開発版では、条件を囲む丸括弧の有無や、ブロックに波括弧と字下げのどちらを使うかもプロジェクトで指定できます。[構文プロファイルの規則と整形例](https://cerune.hokutaka.dev/syntax/overview/)
+公開版でも `if ready` と `if (ready)` のどちらも使えます。開発版では、条件を囲む丸括弧の有無、ブロックの波括弧と字下げ、関数の戻り値の書き方を選べます。例えば `return n * 2;` だけの関数は `fn double(n: i64) -> i64 => n * 2;` と書けます。[構文プロファイルの規則と整形例](https://cerune.hokutaka.dev/syntax/overview/)
 
 ### マルチパラダイム
 
@@ -185,7 +185,7 @@ infer = "forbidden"
 | 宣言的な問い合わせ | `std:db` を通じて SQLite に SQL を渡し、必要な行と順序を指定する | [テーブルの件数](examples/sqlite/app/table_count.ceru) |
 | 並行処理・並列計算 | 通信の開始後に結果を受け取る。独立に計算できる要素には同じ関数を適用する | [受信の取消](examples/network/scoped_receive.ceru)・[色の並列計算](https://cerune.hokutaka.dev/guide/compute/) |
 
-[パラダイムの組み合わせ](https://cerune.hokutaka.dev/paradigms/overview/)では、同じ問題を異なる方法で解き、評価順やメモリ使用量を比べます。
+[パラダイムの組み合わせ](https://cerune.hokutaka.dev/paradigms/overview/)では、同じ問題を異なる方法で解き、評価順やメモリ使用量を比べます。開発版の[在庫を集計する 5 通りの例](docs/design/inventory-paradigms.ja.md)では、記録のない倉庫と増減が 0 の倉庫を見分けます。
 
 ### 構文・操作
 
