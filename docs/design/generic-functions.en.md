@@ -138,6 +138,27 @@ Both 11 and 21 end in 1, so the first line prints `true`. Comparing the full num
 
 In the v0.14.0 development build, replace `bucket: fn digit` with `bucket: fn same`. The compiler points to the `fn same` supplied for `bucket` and reports ``field `bucket` expects fn(u64) -> u64, found fn(u64, u64) -> bool``. Omit the `bucket` field and it highlights the entire `KeyOps::<u64> { equal: fn same }` expression with ``missing field `bucket` for type `KeyOps<u64>``. The [diagnostic tests](../../tests/support/generic_callbacks.rs) check that using `fn digit` elsewhere preserves both locations.
 
+## Borrowed records and required operations
+
+In the v0.14.0 development compiler, `T: Record` accepts a named record type. The [parcel manifest example](../../examples/borrowed_operations.ceru) records one shipment by individual weights and another by groups of identical boxes. Both need a parcel count and a total weight. The fields of `BatchOps<T>` specify the functions that calculate them.
+
+```cerune
+type BatchOps<T: Record> {
+    count: fn(borrow T) -> i64,
+    grams: fn(borrow T) -> i64,
+}
+
+fn manifest<T: Record>(borrow batch: T, ops: BatchOps<T>) -> (i64, i64) {
+    return (invoke(ops.count, borrow batch), invoke(ops.grams, borrow batch));
+}
+```
+
+- `T: Record` allows the function to read a record through `borrow batch: T`. It accepts `Batch<i64>` and [aliases](type-aliases.en.md) of that type. The compiler checks each field access in the body when it knows the concrete type.
+- `fn(borrow T) -> i64` takes a read-only loan of that record and returns an integer. Passing a function that takes the record by value produces a diagnostic where you supply the function.
+- The caller selects `fn count::<i64>` and `fn sum_weights` for the first shipment, then `fn count_boxes` and `fn weigh_lots` for the second. The same `manifest` function reads the original arrays and returns `(3, 900)` and `(5, 1200)` respectively.
+
+Run `cerune run examples/borrowed_operations.ceru --array-heap-limit 56`. The three weights occupy 24 bytes and the two pairs of counts and weights occupy 32. A limit of 55 stops execution at the second `array_copy`. The [array usage test](../../tests/dynamic_arrays.rs) checks both results and the stop location.
+
 ## Require a numeric type
 
 The `low_bit` function in [generic_constraints.ceru](../../examples/generic_constraints.ceru) returns the lowest bit of an integer.
@@ -186,7 +207,11 @@ The compiler checks syntax and generic parameter declarations for every template
 
 In the opening example, the `const N` parameter of `first<T, const N: i64>` receives an array length. Cerune v0.13.0 lets you compute that length with [`const fn`](constants.en.md) and name the result `COUNT`. The program calls `first::<string, COUNT>` at runtime. To call your own function in a constant initializer, declare it with `const fn` and specify concrete numeric or Boolean types for its arguments and result.
 
-Type/length arguments are compile-time information. Ordinary value arguments evaluate once, left to right; skipping a call through short-circuiting also skips its arguments. Parameters/results retain value-copy semantics, so changing an array or product copy cannot modify the caller's value. String bytes and immutability, exact numeric conversions, and failure conditions are unchanged.
+The compiler resolves types and lengths at compile time. A call evaluates its arguments once from left to right. Short-circuiting skips the arguments together with the call. For arguments passed by value and for return values, the receiver can update an array or record independently of the original. A `borrow` parameter reads the original record or a range of the array during the call. The same rules apply to `invoke`. Generic functions preserve the usual rules for immutable string bytes, exact numeric conversions and runtime failures.
+
+## Inspecting function types from Rust
+
+In the v0.14.0 development build, tools that read `ast::TypeRefKind::Function` receive a `FunctionTypeParameter` for each entry in `parameters`. Its `type_ref` holds the previous `TypeRef` and `borrow` gives the position of the optional marker. Add `TypeConstraint::Record` to exhaustive matches on constraints. The `function_type_borrows` field of `parser::SourceSyntax` lets a formatter distinguish `borrow [T]` in a function type from an expression that indexes a variable, `borrow[i]`.
 
 ## Specialization and observation
 

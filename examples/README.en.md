@@ -271,6 +271,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [scalar_positions.ceru](scalar_positions.ceru) | `std:string::scalars` in the v0.14.0 development build. Read a café name from the start with `next` and slice out 🌙 by its byte range. Pass a function to `fold` to count Unicode scalar values in the full name |
 | [parcel_types.ceru](parcel_types.ceru) | Use [type aliases](../docs/design/type-aliases.en.md), count parcels heavier than 500 g in a loop and collect their weights with the same test |
 | [borrowed_record.ceru](borrowed_record.ceru) | Read measurements through a [borrowed record](../docs/design/borrowed-records.en.md) and keep a copy of the morning batch |
+| [borrowed_operations.ceru](borrowed_operations.ceru) | Compute the box count and total weight for a shipping manifest. Choose two functions for each record format and pass them to `manifest` in `BatchOps<T>`. Both functions have type `fn(borrow T) -> i64` and [borrow the record](../docs/design/borrowed-records.en.md) to read its original array (v0.14.0 development build) |
 | [parcel_limits.ceru](parcel_limits.ceru) | Ask which parcels, any or all, using one predicate with [`filter`, `any` and `all`](../docs/design/collection-transform.en.md) |
 | [symbol_lookup.ceru](symbol_lookup.ceru) | [Compare a string with a record](../docs/design/ordered-lookup.en.md) in a name index and read every line that defines the name |
 | [symbol_keys.ceru](symbol_keys.ceru) | Compare [searching for the first declaration and indexing declarations by name](../docs/design/collection-map-set.en.md#queries-and-registration-keys) (development) |
@@ -382,6 +383,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `scalar_positions.ceru` | `(12, 16) → Some{value: "🌙"} → 8`. The byte range for 🌙 starts at 12 and ends just before 16. The `e` and combining accent `\u{301}` count as two scalar values |
 | `parcel_types.ceru` | `3 → [550, 700, 550] → 3`. The count matches the array length |
 | `borrowed_record.ceru` | `2 → 12 → 9 → {name: "morning", readings: [12, 17]}`. The morning readings survive replacement with the evening batch |
+| `borrowed_operations.ceru` | `(3, 900) → (5, 1200)`. The first shipment has three boxes weighing 300, 200 and 400 g. The second has two 300 g boxes and three 200 g boxes. With `--array-heap-limit 56`, both calculations fit in the space used by the two original arrays |
 | `parcel_limits.ceru` | `[550, 700, 550] → true → false`. The test excludes exactly 500 g |
 | `symbol_lookup.ceru` | `(3, 5) → 3 → 10 → (3, 3)`. `size` occurs on lines 3 and 10, with no match for `remove` |
 | `symbol_keys.ceru` | Looking up `add` on line 12 finds `b.ceru`. Searching by name alone finds `a.ceru`. The first two rows give `false` for the line 12 declaration and `true` for the name `add`. [Map and set output](../tests/fixtures/dynamic-arrays/symbol-keys.stdout) |

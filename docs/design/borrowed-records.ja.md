@@ -41,7 +41,7 @@ fn snapshot<T>(borrow batch: Batch<T>) -> Batch<T> {
 
 ## 借りられる値
 
-- 仮引数には `type` で宣言した[名前付き積型](product-types.ja.md)を指定します。`Batch<T>` や `type Readings = Batch<i64>;` のような別名も使えます。型変数 `T` だけでは積型かどうかが決まらないため、`borrow batch: Batch<T>` のように外側の型まで書きます。
+- 仮引数には `type` で宣言した[名前付き積型](product-types.ja.md)を指定します。`Batch<T>` や `type Readings = Batch<i64>;` のような別名も使えます。型を呼び出し側で選ぶ場合は、[`T: Record`](generic-functions.ja.md#レコードの借用と操作の指定) と宣言すると `borrow batch: T` と書けます。
 - 呼び出し側では、ローカル変数、仮引数、またはそこからたどれるフィールドを指定します。配列の要素を渡すときは、`row: = rows[i];` と値を取り出し、`borrow row` と書きます。この取り出しには値のコピーが伴います。
 - 借りた値は読み取り専用です。呼び出しが終われば、呼び出し元の `mut` 変数に次の値を代入できます。`defer` で後から使う値は引数として保存するため、値渡しの関数を使います。
 - `borrow readings: [T]` は[スライス](slice-parameters.ja.md)です。配列の一部を選べます。選んだ範囲を後に残すには `array_copy(readings)` を使います。

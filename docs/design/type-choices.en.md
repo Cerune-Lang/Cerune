@@ -69,7 +69,7 @@ Run `cerune run tree.ceru`. The box at index 2 holds 500 g at index 0 and 550 g 
 
 - With `right: 3`, the access `loads[i]` is out of bounds. With `right: 2`, the box points to itself and execution reaches the [call depth limit](recursion.en.md). Requiring each child index to be nonnegative and smaller than its parent’s index guarantees progress.
 - With `Pair { left: Load, right: Load }`, each child contains another complete `Load`. The type checker reports `infinite size`. A design for recursive types needs to specify how to store a child ID or reference and when to release the child.
-- Today [`borrow`](slice-parameters.en.md) allows reading an array during a call. Storing general references would require rules for updates through two references to one parcel, use after removal, and relocation when the array grows.
+- During a call, `borrow` lets a function read an [array slice](slice-parameters.en.md) or a [record](borrowed-records.en.md). Storing general references would require rules for updates through two references to one parcel, use after removal, and relocation when the array grows.
 
 ## Select the moon emoji in an editor
 
@@ -96,6 +96,8 @@ Sorting takes a single comparison function. A hash table needs a function to cho
 
 If several types store the same information in the same fields, [specialize one function for each type](generic-functions.en.md#function-values-with-explicit-types-and-lengths). In this example `key<T>` reads `row.source` and `row.name`. The `Import` record uses `owner` and `alias`, so the lookup takes `fn import_key`. Choosing `fn key::<Import>` instead produces a diagnostic at `row.source` in the body and identifies the reference that selected `Import`.
 
+The v0.14.0 development compiler lets a record [declare the required operations as fields](generic-functions.en.md#borrowed-records-and-required-operations). `T: Record` restricts the caller to named record types. In the parcel manifest, `BatchOps<T>` declares a count function and a weight function, each of type `fn(borrow T) -> i64`. The compiler can check both operations before the call. They can read the same shipment, including its arrays, on loan.
+
 Future comparisons with traits or interfaces should ask how a program selects among several candidates, how a caller finds a missing operation and whether a saved program can identify the selected functions.
 
 ## When to consider adding a type
@@ -106,7 +108,7 @@ These examples compare proposals in [#763](https://github.com/Cerune-Lang/Cerune
 | --- | --- | --- |
 | `char` ([related proposal #675](https://github.com/Cerune-Lang/Cerune/issues/675)) | Use `next` to read one scalar at a time from a `string`. You can also construct a `Scalar` by hand and put the surrogate `55296` (`U+D800`) in `value`. | If a function needs a valid scalar even when the caller starts from an integer, try a conversion to `char` that rejects surrogates and values above `U+10FFFF`. |
 | `unit` and `never` | A `-> void` function can return without a value. With `enum Saved { Done }`, pass `Saved::Done {}` to signal success. | A unit type has one value, such as the empty tuple. A never type has no values and can mark a call that never returns. Specify how to check branches and return paths. |
-| Traits, interfaces and constraints | [Numeric constraints](generic-functions.en.md), explicit selection of functions for a type, and groups of operations in `KeyOps<K>` | Which errors could declarations of required fields or functions catch at the call site? Compare diagnostics for ambiguous candidates and runtime cost. |
+| Traits, interfaces and constraints | [Numeric and record constraints](generic-functions.en.md), explicit selection of functions for a type, and groups of operations in `KeyOps<K>` | Which errors could declarations of the fields an operation reads catch at the call site? Compare diagnostics for ambiguous candidates and runtime cost. |
 | `i128`, `u128` and arbitrary precision integers (BigInt) | Adding one to the largest `u64` stops on overflow. Two `u64` fields can hold the high and low halves of 128 bits. | Check carries, signed arithmetic, conversions and calls to external code. For growing integers, specify allocation limits and what survives an allocation failure. |
 | Decimal and complex numbers | Measure prices in units of 0.01 to calculate 0.10 + 0.20 as 10 + 20 = 30. A function on records with real and imaginary fields can compute `i × i = -1`. | Try library functions first. Define scale and rounding for decimal arithmetic, precision and comparison for complex values. |
 | `f16`, `bf16`, SIMD vectors and tensors | [Parallel computation](compute.en.md) can process arrays. Six entries and two dimensions can represent a 2 by 3 table. | Check rounding to lower precision, accumulator precision, five elements processed four at a time, incompatible dimensions and placement in CPU and GPU memory. |

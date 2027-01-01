@@ -41,7 +41,8 @@ To catch a mix-up between grams and kilograms before execution, declare `type Gr
 
 ## Type arguments and visibility
 
-- Supply `T` in `type Batch<T> = [T];` at the point of use. Use every parameter in the target. Write out each type with a concrete name or a parameter in place of `infer`. Put numeric constraints on a target record, an enum or the function that takes the value.
+- Supply `T` in `type Batch<T> = [T];` at the point of use. Use every parameter in the target. Write out each type with a concrete name or a parameter in place of `infer`.
+- Declare constraints on the record, enum or function that uses the alias. For example, given `type Reader<T> = fn(borrow T) -> i64;`, a function that [borrows a record](generic-functions.en.md#borrowed-records-and-required-operations) can specify `T: Record` and accept a parameter `read: Reader<T>`.
 - A module containing `pub type Batch<T> = [T];` in `batch.ceru` lets another file write `import "./batch.ceru" as w;` and refer to `w::Batch<i64>`. A public alias requires public types in its target. Names in the target resolve in the declaring file.
 - With `type Boxed = Cell<i64>;`, you can construct the record `Cell<T>` as `Boxed { value: 3 }`. An enum alias works in constructors and `match` patterns. For `type BoxedOf<T> = Cell<T>;`, specify the type in the constructor as in `BoxedOf::<i64> { value: 3 }`.
 

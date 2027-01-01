@@ -41,7 +41,7 @@ If `report.batch` has type `Batch<i64>`, Cerune infers `i64` for `T` in `first`.
 
 ## Values you can borrow
 
-- Declare a [named product type](product-types.en.md) with `type`. Parameters can use a type such as `Batch<T>` or an alias such as `type Readings = Batch<i64>;`. A type variable `T` alone could also stand for other types. Write the enclosing record type, as in `borrow batch: Batch<T>`.
+- Declare a [named product type](product-types.en.md) with `type`. Parameters can use a type such as `Batch<T>` or an alias such as `type Readings = Batch<i64>;`. When the caller chooses the record type, declare [`T: Record`](generic-functions.en.md#borrowed-records-and-required-operations) and use `borrow batch: T`.
 - At the call site, use a local variable, a parameter or a chain of fields starting from either. For an array element, first take its value with `row: = rows[i];` and pass `borrow row`. That initial binding copies the value.
 - Borrowed values are read-only. Once the call finishes, the caller can assign another value to its `mut` variable. A deferred call saves arguments for later, so use a function that takes its arguments by value with `defer`.
 - `borrow readings: [T]` accepts a [slice](slice-parameters.en.md). You can select part of an array. Use `array_copy(readings)` to keep that range after the call.

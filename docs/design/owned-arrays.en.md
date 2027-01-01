@@ -80,7 +80,7 @@ The current CLI can exercise a reservation and an independent copy with the [sho
 | Context | Generated behavior |
 | --- | --- |
 | Assignment, binding initialization, insertion into an array/struct/enum | Copy an existing value, including independent storage for nested dynamic arrays |
-| Function arguments and returns | Pass by value; copy existing values at the boundary, with the receiving function or caller owning the result |
+| Function arguments and returns | The receiver owns a copy of each argument passed by value and each return value. A `borrow` parameter reads a range of the original array or a record during the call. These rules also apply to `invoke`. |
 | A newly created temporary used for storage, argument, or return | Transfer the temporary's ownership without a second copy |
 | Length, display, equality, intermediate index/field access | Do not copy the whole array to read it; evaluate the target once and keep it alive |
 | `for (item: T in values)` | Create an independent snapshot at loop entry and pass each element as a value |
