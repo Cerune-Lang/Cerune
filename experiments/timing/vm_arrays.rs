@@ -1,24 +1,49 @@
-//! Compile once, then measure VM execution with or without the counting allocator.
-use cerune_lang::{bytecode, compile_to_ir, ir, ir_executor, modules, vm};
+//! Compile each input once. The timed MIR and SSA runs include validation on every call.
+use cerune_lang::{
+    bytecode, compile_to_ir, ir, ir_executor, mir, mir_executor, modules, ssa_executor, vm,
+};
 
 #[cfg(count_allocs)]
 mod allocations;
 
-fn measure(case: &str, source: &str, expected: &str) {
-    measure_program(case, compile_to_ir(source).unwrap(), expected);
+const USAGE: &str =
+    "usage: vm_arrays [--route hir|mir|ssa|vm] [--program FILE.ceru EXPECTED.stdout]";
+
+#[derive(Clone, Copy)]
+enum Route {
+    Hir,
+    Mir,
+    Ssa,
+    Vm,
 }
 
-fn measure_program(case: &str, hir: ir::Program, expected: &str) {
+fn measure_program(route: Route, case: &str, hir: ir::Program, expected: &str) {
     assert_eq!(ir_executor::run(&hir).unwrap(), expected);
-    let program = bytecode::lower(&hir).unwrap();
-    let run = || vm::run(&program).unwrap();
+    match route {
+        Route::Hir => samples(case, expected, || ir_executor::run(&hir).unwrap()),
+        Route::Mir => {
+            let program = mir::lower(&hir).unwrap();
+            samples(case, expected, || mir_executor::run(&program).unwrap());
+        }
+        Route::Ssa => {
+            let program = mir::ssa::construct(&mir::lower(&hir).unwrap()).unwrap();
+            samples(case, expected, || ssa_executor::run(&program).unwrap());
+        }
+        Route::Vm => {
+            let program = bytecode::lower(&hir).unwrap();
+            samples(case, expected, || vm::run(&program).unwrap());
+        }
+    }
+}
+
+fn samples(case: &str, expected: &str, run: impl Fn() -> String) {
     for _ in 0..3 {
         assert_eq!(run(), expected);
     }
     for _ in 0..10 {
         #[cfg(count_allocs)]
         {
-            let (result, calls, bytes, peak) = allocations::measure(run);
+            let (result, calls, bytes, peak) = allocations::measure(&run);
             assert_eq!(result, expected);
             println!("{case} {calls} {bytes} {peak}");
         }
@@ -35,16 +60,33 @@ fn measure_program(case: &str, hir: ir::Program, expected: &str) {
 
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    match args.as_slice() {
+    let (route, args) = match args.as_slice() {
+        [flag, name, rest @ ..] if flag == "--route" => {
+            let route = match name.to_str() {
+                Some("hir") => Route::Hir,
+                Some("mir") => Route::Mir,
+                Some("ssa") => Route::Ssa,
+                Some("vm") => Route::Vm,
+                _ => panic!("{USAGE}"),
+            };
+            (route, rest)
+        }
+        args => (Route::Vm, args),
+    };
+    match args {
         [] => {}
         [flag, file, expected] if flag == "--program" => {
             let hir = modules::load(file.as_ref()).unwrap().to_ir().unwrap();
             let expected = std::fs::read_to_string(expected).unwrap();
-            measure_program("program", hir, &expected);
+            measure_program(route, "program", hir, &expected);
             return;
         }
-        _ => panic!("usage: vm_arrays [--program FILE.ceru EXPECTED.stdout]"),
+        _ => panic!("{USAGE}"),
     }
+
+    let measure = |case: &str, source: &str, expected: &str| {
+        measure_program(route, case, compile_to_ir(source).unwrap(), expected);
+    };
 
     // The same 10,000 iterations visit an alternating pair for every array length.
     // Keeping a second binding in the write case also checks copy independence.
