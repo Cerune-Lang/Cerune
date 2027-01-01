@@ -436,6 +436,20 @@ pub(super) struct Layout {
     pub(super) managed_fields: Vec<usize>,
 }
 
+// In a pushed record's array field, copy_owned binds each element once
+// unless that element owns another dynamic array. A nested enum can hold
+// strings, so use the validated layout for both the IR and VM checks.
+pub(super) fn copied_row_needs_retain(
+    layouts: &[Layout],
+    record: usize,
+) -> Result<bool, &'static str> {
+    let layout = layouts.get(record).ok_or("unknown record id")?;
+    if layout.contains_dynamic {
+        return Err("unsupported push field: array elements own dynamic arrays");
+    }
+    Ok(!layout.managed_fields.is_empty())
+}
+
 impl Layout {
     // Copies retain in declaration order. Destruction unwinds in reverse.
     pub(super) fn check_visits(
