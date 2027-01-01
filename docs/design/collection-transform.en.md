@@ -1,8 +1,12 @@
-# Weighing parcels and finding those over the limit
+# Array transformations, folds and predicates
 
 [日本語](collection-transform.ja.md) · [Standard library](standard-library.en.md)
 
-The [parcel example](../../examples/parcel_totals.ceru) adds 50 g of wrapping to each box and includes a 100 g crate in the total. In v0.13.0, use a `for` loop to add each batch’s weight to the running total. The v0.14.0 development compiler provides `std:collections::transform`. To display the individual weights as well, use `map` to keep them in an array and `fold` to add them up.
+Use `map` to keep each result in input order and `fold` to carry a result from one element to the next. To [return the first error](#returning-the-first-error), use `try_fold` with your own accumulator and error types. The functions in `transform` below are available in the v0.14.0 development build.
+
+## Individual results and the total
+
+The [parcel example](../../examples/parcel_totals.ceru) adds 50 g of wrapping to each box and includes a 100 g crate in the total. In v0.13.0, use a `for` loop to add each batch’s weight to the running total. To display the individual weights as well, use `map` to keep them in an array and `fold` to add them up.
 
 ```sh
 cerune run examples/parcel_totals.ceru --array-heap-limit 48 --call-depth-limit 2
@@ -31,6 +35,8 @@ Use `import "std:collections::transform" as transform;` to load [the array funct
 | `map<T, U>(borrow items: [T], apply: fn(T) -> U) -> [U]` | Collect each `apply(item)` result in input order | An array of type `[U]` with length and capacity zero |
 | `fold<T, A>(borrow items: [T], initial: A, step: fn(A, T) -> A) -> A` | Pass the result of `step(previous, item)` to the next call | The initial value `initial` |
 | `fold_rows<T: Record, A>(borrow items: [T], initial: A, step: fn(A, borrow T) -> A) -> A` | Pass the previous result and a borrowed row to `step` | The initial value `initial` |
+| `try_fold<T, A, E>(borrow items: [T], initial: A, step: fn(A, T) -> res::Result<A, E>) -> res::Result<A, E>` | Pass each item by value and return the final accumulator in `Ok` or the first `Err` | `Ok` with the initial value |
+| `try_fold_rows<T: Record, A, E>(borrow items: [T], initial: A, step: fn(A, borrow T) -> res::Result<A, E>) -> res::Result<A, E>` | Borrow each row and return the final accumulator in `Ok` or the first `Err` | `Ok` with the initial value |
 | `try_zip_fold<L, R, A>(borrow left: [L], borrow right: [R], initial: A, step: fn(A, L, R) -> A) -> res::Result<A, LengthMismatch>` | Combine values at matching positions and return the result in `Ok`. Unequal lengths give `Err` | `Ok` with the initial value if both slices are empty |
 | `filter<T>(borrow items: [T], matches: fn(T) -> bool) -> [T]` | Collect the items for which `matches(item)` returns `true`, in input order | An array of type `[T]` with length and capacity zero |
 | `any<T>(borrow items: [T], matches: fn(T) -> bool) -> bool` | Return `true` on the first match, otherwise `false` | `false` |
@@ -119,7 +125,55 @@ With constant-time steps and copies, both folds take O(n) time for n batches. Co
 
 A numeric total takes O(1) extra space. The two columns are read directly, without building an array of pairs. The only array heap storage in the example holds the five weights in the batch records, at 8 bytes per `i64` for 40 bytes total. Both folds pass the initial value and running total by value. Include the cost of copying any dynamic arrays in the accumulator or column elements.
 
-**IR and VM images saved with earlier development builds.** The loader compares embedded standard module sources with the bundled versions. If an image includes an older `std:collections::transform`, [rebuild it from the original source](../reference/cli.en.md#run-a-saved-program) with the new development compiler.
+## Returning the first error
+
+A fold can check its input as it computes a total. Have `step` return the next accumulator in `Ok` or details of the offending element in `Err`. Both `try_fold` and `try_fold_rows` visit the selected slice from left to right. They return the first `Err` unchanged, so the caller can decide how to proceed.
+
+The [element count example](../../examples/shape_product.ceru) checks the axis lengths first. A negative length immediately returns its position and value. When all lengths are nonnegative, any zero makes the total zero. Only when every length is positive does the example check that the product fits in `i64` before each multiplication.
+
+```cerune
+start: = Scan { axis: 0, has_zero: false };
+scan: Scan = transform::try_fold(borrow dims, start, fn inspect)?;
+```
+
+The step has type `fn(Scan, i64) -> Checked<Scan>`. The alias `Checked<Scan>` expands to `res::Result<Scan, ShapeError>`, so the compiler infers `ShapeError` for `E`. The `?` operator extracts the value in `Ok` or passes the `Err` on to the caller of `element_count`.
+
+```sh
+cerune run examples/shape_product.ceru --array-heap-limit 0
+```
+
+| Input (M is the largest `i64`) | Result | Reason |
+| --- | --- | --- |
+| `[2, 3]` | `Ok` with 6 | 2 × 3 |
+| `[]` | `Ok` with 1 | The product starts at 1 |
+| `[M, 2, 0]` | `Ok` with 0 | The zero length lets the program skip multiplication |
+| `[M, 2, 0, -3, -4]` | `NegativeDimension` | The check stops at zero-based axis 3 with length −3 |
+| `[2, 3, M, 2]` | `ProductOverflow` | At axis 2, the program returns the position, partial product and length before computing 6 × M |
+
+### Borrowing rows that contain arrays
+
+The [layer example](../../examples/layer_chain.ceru) uses `try_fold_rows` to pass one layer at a time to `connect`. Its parameters are `(chain: Chain, borrow layer: Layer)`. It compares the output count of the previous layer with the input count required by the next layer.
+
+```sh
+cerune run-vm examples/layer_chain.ceru --array-heap-limit 216
+```
+
+```text
+(0, 2, 3)
+(1, 3, 1)
+Ok{value: {layers: 2, width: 1, parameters: 13}}
+(0, 2, 3)
+(1, 4, 1)
+Err{error: {index: 1, expected: 3, actual: 4}}
+```
+
+Each tuple gives the index within the slice, the input count and the output count. The last two layers connect as 2 → 3 → 1. Starting at the first of all four layers reveals a mismatch at index 1. That layer expects four inputs, so the fold returns `Err` before reaching the last two layers.
+
+The four layers contain a total of 27 `f64` parameters, using 216 bytes of dynamic array storage. To pass rows by value, change `try_fold_rows` to `try_fold` and `borrow layer: Layer` to `layer: Layer`. Copying the largest row takes another 9 × 8 bytes, so a limit of 288 bytes gives the same results. Both folds pass the accumulator by value. Include the cost of copying any dynamic arrays it contains.
+
+### Returned errors and runtime stops
+
+Arguments evaluate from left to right. An out-of-bounds slice stops execution at the slice before evaluation of the initial value. Division by zero in `step` stops at the division and preserves prior output. The `ProductOverflow` above is a value the program returns after its own check before multiplication. The [tests](../../tests/modules/try_fold.rs) check the failing expression, prior output and results after saving and reloading programs.
 
 ## Find parcels over 500 g
 
@@ -183,6 +237,19 @@ In a development build we compared this version with the original loop on 676 in
 A function declared as `fn empty_files() -> [Change]` can use `return array_empty::<Change>();`. This saves the work of filling in a dummy path and change type. Before migrating, check that the compilers used by CI and your users understand the new spelling.
 
 `array_repeat::<T>(read(), 0)` calls `read()` once. Keep any reads or output that the program relies on. See the [initializer evaluation tests](../../tests/dynamic_arrays.rs) for an example with a zero count.
+
+## Rebuilding saved IR and VM images
+
+When [loading an image](../reference/cli.en.md#run-a-saved-program), Cerune compares the embedded standard module sources with those bundled with the compiler. The new functions change the text of `std:collections::transform`. If an image saved by an earlier development build includes this module, the loader asks you to rebuild it.
+
+Use the original `.ceru` file, choose a new output name and check the result. `--include-sources` embeds the full source text in the image.
+
+```sh
+cerune build vm examples/parcel_columns.ceru --include-sources -o parcel_columns.new.vm.json
+cerune run-image vm parcel_columns.new.vm.json
+```
+
+To try IR, replace `vm` with `ir` in both commands. Both images show the 1,650 g total and the result for columns of unequal lengths.
 
 ## Migrating declarations named `array_empty` from v0.13.0
 

@@ -1,0 +1,45 @@
+import "std:collections::transform" as transform;
+import "std:result" as res;
+
+type Layer {
+    inputs: i64,
+    outputs: i64,
+    parameters: [f64]
+}
+type Chain {
+    layers: i64,
+    width: i64,
+    parameters: i64
+}
+type Mismatch {
+    index: i64,
+    expected: i64,
+    actual: i64
+}
+type Check = res::Result<Chain, Mismatch>;
+
+// 選んだ範囲の先頭を 0 番として、調べた層の番号、入力数、出力数を表示します。
+fn connect(chain: Chain, borrow layer: Layer) -> Check {
+    print((chain.layers, layer.inputs, layer.outputs));
+    if layer.inputs != chain.width {
+        problem: = Mismatch { index: chain.layers, expected: chain.width, actual: layer.inputs };
+        return Check::Err { error: problem };
+    }
+    next: = Chain { layers: chain.layers + 1, width: layer.outputs, parameters: chain.parameters + array_len(layer.parameters) };
+    return Check::Ok { value: next };
+}
+
+// 各層に重み（入力数 × 出力数）とバイアス（出力数）を用意し、層の接続を検査します。
+layers: = [
+    Layer { inputs: 2, outputs: 3, parameters: array_repeat::<f64>(0.0, 2 * 3 + 3) },
+    Layer { inputs: 4, outputs: 1, parameters: array_repeat::<f64>(0.0, 4 * 1 + 1) },
+    Layer { inputs: 2, outputs: 3, parameters: array_repeat::<f64>(0.0, 2 * 3 + 3) },
+    Layer { inputs: 3, outputs: 1, parameters: array_repeat::<f64>(0.0, 3 * 1 + 1) },
+];
+start: = Chain { layers: 0, width: 2, parameters: 0 };
+
+// 後半は 2 → 3 → 1 とつながり、パラメーターは 9 + 4 = 13 個です。
+print(transform::try_fold_rows(borrow layers[2 .. 4], start, fn connect));
+
+// 先頭から調べると、1 番の層は直前の出力 3 個に対して 4 個の入力を求めます。
+print(transform::try_fold_rows(borrow layers, start, fn connect));

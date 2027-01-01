@@ -281,6 +281,8 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [symbol_index.ceru](symbol_index.ceru) | [ハッシュ表](../docs/design/collection-hash.ja.md)に名前ごとの宣言を登録し、参照先が見つからない名前を表示する |
 | [parcel_totals.ceru](parcel_totals.ceru) | 3 組の荷物をループで合計し、各組の重さを [`map` で配列に残して `fold` で足した結果](../docs/design/collection-transform.ja.md)と比べる |
 | [parcel_columns.ceru](parcel_columns.ceru) | [行を借りる `fold_rows` と 2 列を読む `try_zip_fold`](../docs/design/collection-transform.ja.md#箱ごとの記録と-2-列の表から同じ合計を求める) で同じ 5 箱の重さを求め、片方の列が短い場合も試す |
+| [shape_product.ceru](shape_product.ceru) | [`try_fold` で軸の長さを検査し](../docs/design/collection-transform.ja.md#最初のエラーで集計を終える)、最初に負の長さが現れる軸や、要素数が `i64` に収まらなくなる軸を報告する（開発版） |
+| [layer_chain.ceru](layer_chain.ceru) | [`try_fold_rows` で各層の記録を借り](../docs/design/collection-transform.ja.md#最初のエラーで集計を終える)、2 → 3 → 1 とつながる層のパラメーターを数える。出力が 3 個で次の層が入力を 4 個求める場合も試す（開発版） |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | 同じ分に届いた荷物を二分探索でまとめて探し、重さを合計する |
 | [symbol_order.ceru](symbol_order.ceru) | 名前順に添字をたどり、同じ名前の行番号を出現順に表示する |
 | [packet_fifo.ceru](packet_fifo.ceru) | 送信待ちの 2 枠が埋まったら、先頭を届けてから同じパケットを再登録する |

@@ -1476,6 +1476,67 @@ fn parcel_rows_borrow_the_weights_while_a_value_step_copies_the_largest_row() {
 }
 
 #[test]
+fn try_folds_keep_the_first_error_and_only_copy_owned_rows() {
+    let shape = include_str!("../examples/shape_product.ceru");
+    assert_eq!(
+        compare(shape, 0).unwrap(),
+        include_str!("fixtures/dynamic-arrays/shape-product.stdout")
+    );
+
+    let layers = include_str!("../examples/layer_chain.ceru");
+    let expected = include_str!("fixtures/dynamic-arrays/layer-chain.stdout");
+    let owned = layers
+        .replace("try_fold_rows(", "try_fold(")
+        .replace("borrow layer: Layer", "layer: Layer");
+    let module = include_str!("../src/standard/collections_transform.ceru");
+    // 27 f64s in the input. By value the largest step copies 9 more.
+    for (source, limit, file, location, text) in [
+        (
+            layers,
+            216,
+            1,
+            layers,
+            "array_repeat::<f64>(0.0, 3 * 1 + 1)",
+        ),
+        (owned.as_str(), 288, 2, module, "items[index]"),
+    ] {
+        assert_eq!(compare(source, limit).unwrap(), expected);
+        let failure = compare(source, limit - 1).unwrap_err();
+        let stop = failure.runtime_failure().unwrap();
+        assert_eq!(stop.code.name(), "allocation-limit-exceeded");
+        assert_eq!(failure.output(), "");
+        assert_eq!(stop.span.source_id().index(), file);
+        assert_eq!(&location[stop.span.start()..stop.span.end()], text);
+    }
+}
+
+#[test]
+fn a_returned_error_skips_the_zero_divisor_but_a_later_call_stops_on_it() {
+    let source = r#"import "std:collections::transform" as t;
+        import "std:result" as r;
+        type Row { divisor: i64 }
+        type Check = r::Result<i64, i64>;
+        fn step(total: i64, borrow row: Row) -> Check {
+            print(row.divisor);
+            if row.divisor < 0 { return Check::Err { error: total }; }
+            return Check::Ok { value: total + 8 / row.divisor };
+        }
+        rows: = [Row { divisor: 2 }, Row { divisor: -1 }, Row { divisor: 0 }];
+        print(t::try_fold_rows(borrow rows, 1, fn step));
+        print(t::try_fold_rows(borrow rows[2 .. 3], 10, fn step));
+        print(99);"#;
+    let error = compare(source, 0).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "2\n-1\nErr{error: 5}\n0\n");
+    assert_eq!(stop.code.name(), "division-by-zero");
+    assert_eq!(stop.span.source_id().index(), 1);
+    assert_eq!(
+        &source[stop.span.start()..stop.span.end()],
+        "8 / row.divisor"
+    );
+}
+
+#[test]
 fn zip_fold_accumulates_floating_point_products_from_left_to_right() {
     // The 1 is lost when added to 10^16. Cancelling the large terms first would give 1.
     let source = r#"import "std:collections::transform" as t;

@@ -1,0 +1,60 @@
+import "std:collections::transform" as transform;
+import "std:num::limits" as limits;
+import "std:result" as res;
+
+enum ShapeError {
+    NegativeDimension { axis: i64, value: i64 },
+    ProductOverflow { axis: i64, partial: i64, dimension: i64 },
+}
+type Checked<T> = res::Result<T, ShapeError>;
+type Scan {
+    axis: i64,
+    has_zero: bool
+}
+type Product {
+    axis: i64,
+    count: i64
+}
+
+// 軸は 0 番から数えます。長さ 0 の軸の後も、最初の負の長さを探します。
+fn inspect(state: Scan, dim: i64) -> Checked<Scan> {
+    if dim < 0 {
+        problem: = ShapeError::NegativeDimension { axis: state.axis, value: dim };
+        return Checked::<Scan>::Err { error: problem };
+    }
+    next: = Scan { axis: state.axis + 1, has_zero: state.has_zero || dim == 0 };
+    return Checked::<Scan>::Ok { value: next };
+}
+
+// すべての軸の長さが正のとき、掛け算の前に積が i64 に収まるか調べます。
+fn multiply(state: Product, dim: i64) -> Checked<Product> {
+    if state.count > limits::I64_MAX / dim {
+        problem: = ShapeError::ProductOverflow { axis: state.axis, partial: state.count, dimension: dim };
+        return Checked::<Product>::Err { error: problem };
+    }
+    next: = Product { axis: state.axis + 1, count: state.count * dim };
+    return Checked::<Product>::Ok { value: next };
+}
+
+fn element_count(borrow dims: [i64]) -> Checked<i64> {
+    start: = Scan { axis: 0, has_zero: false };
+    scan: Scan = transform::try_fold(borrow dims, start, fn inspect)?;
+    if scan.has_zero {
+        return Checked::<i64>::Ok { value: 0 };
+    }
+
+    // 軸が 0 本のときは、初期値の 1 がそのまま要素数になります。
+    unit: = Product { axis: 0, count: 1 };
+    total: Product = transform::try_fold(borrow dims, unit, fn multiply)?;
+    return Checked::<i64>::Ok { value: total.count };
+}
+
+matrix: = [2, 3];
+zero_axis: = [limits::I64_MAX, 2, 0];
+invalid: = [limits::I64_MAX, 2, 0, -3, -4];
+large: = [2, 3, limits::I64_MAX, 2];
+print(element_count(borrow matrix));
+print(element_count(borrow matrix[0 .. 0]));
+print(element_count(borrow zero_axis));
+print(element_count(borrow invalid));
+print(element_count(borrow large));
