@@ -281,6 +281,8 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [symbol_index.ceru](symbol_index.ceru) | Index declarations by name in a [hash table](../docs/design/collection-hash.en.md) and report unresolved names |
 | [parcel_totals.ceru](parcel_totals.ceru) | Compare a loop total with [saving three batch weights using `map` and adding them with `fold`](../docs/design/collection-transform.en.md) |
 | [parcel_columns.ceru](parcel_columns.ceru) | [Borrow each row with `fold_rows` or read two columns with `try_zip_fold`](../docs/design/collection-transform.en.md#get-the-same-total-from-batch-records-and-two-columns) to weigh the same five boxes. Then try a shorter second column. |
+| [shape_product.ceru](shape_product.ceru) | [Check axis lengths with `try_fold`](../docs/design/collection-transform.en.md#returning-the-first-error) and find the first negative length or the first multiplication that would overflow `i64` (development build) |
+| [layer_chain.ceru](layer_chain.ceru) | [Borrow layer records with `try_fold_rows`](../docs/design/collection-transform.en.md#returning-the-first-error) to count parameters in a 2 → 3 → 1 network. Then try connecting three outputs to four inputs (development build) |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights |
 | [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names |
 | [packet_fifo.ceru](packet_fifo.ceru) | When both slots are full, deliver the oldest packet and retry the pending one. |

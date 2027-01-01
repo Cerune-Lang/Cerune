@@ -29,14 +29,21 @@ pub(super) fn report(input: &str) -> Result<String, String> {
     let mut lines = input.trim_start_matches('\u{feff}').lines();
     let (labels, rounds) = match lines.next() {
         Some("round,profile,method,kind,stage,ns") => ("profile,method,kind,stage", MEASURE_ROUNDS),
-        Some("round,stage,operation,ns") => ("stage,operation", VALIDATION_ROUNDS),
+        // Older recordings include just the two operations, for 80 rounds.
+        Some("round,stage,operation,ns") => ("stage,operation", 80),
+        Some("round,stage,phase,ns") => ("stage,phase", VALIDATION_ROUNDS),
         _ => return Err("expected a CSV header from measure or validation".into()),
     };
     let mut groups = BTreeMap::<String, BTreeMap<usize, u128>>::new();
     let mut totals = Vec::new();
-    if labels == "stage,operation" {
+    if labels.starts_with("stage,") {
+        let phases: &[&str] = if labels == "stage,operation" {
+            &["validate", "run"]
+        } else {
+            &["validate", "run", "prepared"]
+        };
         for stage in ["ssa"].into_iter().chain(Pass::ALL.map(Pass::name)) {
-            for operation in ["validate", "run"] {
+            for operation in phases {
                 groups.insert(format!("{stage},{operation}"), BTreeMap::new());
             }
         }

@@ -6,6 +6,54 @@ use cerune_lang::{compile_to_ir, modules};
 use std::fmt::Write;
 
 #[test]
+fn array_lengths_report_the_declaring_standard_module_in_constant_errors() {
+    for use_site in [
+        "values: [i64; N] = [0]; print(values);",
+        "type Row = [i64; N];",
+        "type Frame { pixels: [i64; N] }",
+        "fn visit(borrow rows: [[i64; N]]) -> i64 { return array_len(rows); }",
+    ] {
+        let source = format!(
+            r#"import "std:collections::transform" as t;
+            const N: i64 = t::LengthMismatch {{ left_len: 2, right_len: 1 }};
+            {use_site}"#
+        );
+        let diagnostic = match modules::from_source(&source) {
+            Ok(app) => {
+                let error = app.check().unwrap_err();
+                assert_eq!(error, app.to_ir().unwrap_err());
+                error
+            }
+            Err(error) => error.diagnostic,
+        };
+        assert_eq!(
+            diagnostic.message(),
+            "constant `N` expects i64, found std:collections::transform::LengthMismatch",
+            "{use_site}",
+        );
+        let span = diagnostic.primary_span().unwrap();
+        assert_eq!(
+            &source[span.start()..span.end()],
+            "t::LengthMismatch { left_len: 2, right_len: 1 }"
+        );
+    }
+}
+
+#[test]
+fn diagnostics_use_the_declaring_standard_module_for_record_names() {
+    let source = r#"import "std:collections::transform" as t;
+        value: i64 = t::LengthMismatch { left_len: 2, right_len: 1 };
+        print(value);"#;
+    let compilation = modules::from_source(source).unwrap();
+    let check = compilation.check().unwrap_err();
+    assert_eq!(check, compilation.to_ir().unwrap_err());
+    assert_eq!(
+        check.message(),
+        "type mismatch for `value`: expected i64, found std:collections::transform::LengthMismatch"
+    );
+}
+
+#[test]
 fn array_empty_import_conflict_names_the_definition_even_if_unused() {
     let w = super::Workspace::new();
     w.put(

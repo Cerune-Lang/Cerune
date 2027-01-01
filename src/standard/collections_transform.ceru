@@ -90,3 +90,33 @@ pub fn all<T>(borrow items: [T], matches: fn(T) -> bool) -> bool {
     }
     return true;
 }
+
+// Each successful step supplies the next state. Return the first error to the caller.
+pub fn try_fold<T, A, E>(
+    borrow items: [T],
+    initial: A,
+    step: fn(A, T) -> res::Result<A, E>
+) -> res::Result<A, E> {
+    size: i64 = array_len(items);
+    mut state: A = initial;
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        next: A = invoke(step, state, items[index])?;
+        state = next;
+    }
+    return res::Result::<A, E>::Ok { value: state };
+}
+
+// Keep the row and its arrays in the input while the step reads them.
+pub fn try_fold_rows<T: Record, A, E>(
+    borrow items: [T],
+    initial: A,
+    step: fn(A, borrow T) -> res::Result<A, E>
+) -> res::Result<A, E> {
+    size: i64 = array_len(items);
+    mut state: A = initial;
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        next: A = invoke(step, state, borrow items[index])?;
+        state = next;
+    }
+    return res::Result::<A, E>::Ok { value: state };
+}

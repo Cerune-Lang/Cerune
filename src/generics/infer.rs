@@ -502,7 +502,7 @@ impl Candidates<'_> {
             return Err(Diagnostic::new(
                 format!(
                     "expected {}, found {}",
-                    type_key(pattern),
+                    super::type_spelling(pattern, &mut |name| env.display_name(name, span)),
                     actual.describe(env, span)
                 ),
                 span,

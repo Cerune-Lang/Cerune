@@ -311,7 +311,8 @@ fn external_declarations_are_concrete_and_preserve_the_registration_name() {
         "main.ceru",
         r#"import "lib.ceru" as api;
         extern: u64 = 18446744073709551615u64;
-        print(api::identity(extern));"#,
+        print(api::identity(extern));
+        print(100u64 - api::identity(api::identity(7u64)));"#,
     );
     let cfg=w.put("aliases.json",&json!({
         "schema":"cerune-ffi-v1","functions":[{"name":"identity","symbol":"echo_u64","library":lib,
@@ -322,7 +323,7 @@ fn external_declarations_are_concrete_and_preserve_the_registration_name() {
         options.extend(["--ffi-config", cfg.to_str().unwrap()]);
         let out = w.cli(route, &p, &options);
         assert!(out.status.success(), "{route}: {out:?}");
-        assert_eq!(out.stdout, b"18446744073709551615\n");
+        assert_eq!(out.stdout, b"18446744073709551615\n93\n");
     }
     for item in [
         r#"extern "C" fn main() -> void;"#,

@@ -6,7 +6,7 @@ use crate::{
         TypeSpec,
     },
     diagnostic::Diagnostic,
-    source::Span,
+    source::{SourceMap, Span},
     types::IntegerType,
 };
 
@@ -272,6 +272,10 @@ impl SemanticModel {
                 let definition = self.type_definition(id);
                 if self.applications.types.contains_key(&definition.name)
                     || self.applications.functions.contains_key(&definition.name)
+                    || self
+                        .applications
+                        .standard_types
+                        .contains_key(&definition.name)
                 {
                     crate::generics::display_name(
                         &self.applications,
@@ -299,9 +303,16 @@ impl SemanticModel {
 }
 
 pub fn check(program: &Program) -> SemanticResult<Bindings> {
-    let (lowered, applications) = crate::generics::lower(program)?;
+    check_with_sources(program, &SourceMap::new())
+}
+
+pub(crate) fn check_with_sources(
+    program: &Program,
+    sources: &SourceMap,
+) -> SemanticResult<Bindings> {
+    let (lowered, applications) = crate::generics::lower(program, sources)?;
     let (program, uses) =
-        crate::array_lengths::resolve(&lowered.program).map_err(|e| lowered.context(e))?;
+        crate::array_lengths::resolve(&lowered.program, sources).map_err(|e| lowered.context(e))?;
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
     let model = analyze_lowered(&program, applications, &lowered)?;
     lowered.validate_arguments(&model)?;
@@ -324,9 +335,10 @@ pub fn check(program: &Program) -> SemanticResult<Bindings> {
 }
 
 pub fn analyze(program: &Program) -> SemanticResult<SemanticModel> {
-    let (lowered, applications) = crate::generics::lower(program)?;
+    let sources = &SourceMap::new();
+    let (lowered, applications) = crate::generics::lower(program, sources)?;
     let (program, uses) =
-        crate::array_lengths::resolve(&lowered.program).map_err(|e| lowered.context(e))?;
+        crate::array_lengths::resolve(&lowered.program, sources).map_err(|e| lowered.context(e))?;
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
     let mut model = analyze_lowered(&program, applications, &lowered)?;
     lowered.validate_arguments(&model)?;
@@ -427,7 +439,7 @@ fn analyze_declarations(
                 return Err(Diagnostic::new(
                     format!(
                         "constant `{}` expects {}, found {}",
-                        d.name,
+                        crate::generics::display_name(&model.applications, &d.name, d.name_span),
                         model.type_name(expected),
                         model.type_name(actual)
                     ),

@@ -38,12 +38,12 @@ fn measure_covers_each_build_and_run_for_every_input() {
 }
 
 #[test]
-fn validation_excludes_warmup_and_pairs_every_program_with_both_operations() {
+fn validation_excludes_warmup_and_times_each_program_in_three_ways() {
     let csv = timing::validation(&Inventory::prepare(), 1, 2);
-    let mut keys = samples(&csv, "round,stage,operation,ns");
+    let mut keys = samples(&csv, "round,stage,phase,ns");
     for round in 1..=2 {
         for stage in ["ssa"].into_iter().chain(Pass::ALL.map(Pass::name)) {
-            for operation in ["validate", "run"] {
+            for operation in ["validate", "run", "prepared"] {
                 let key = format!("{round},{stage},{operation}");
                 assert!(keys.remove(key.as_str()), "missing {key}");
             }
@@ -128,7 +128,7 @@ fn route_totals_use_the_components_of_the_same_round() {
 #[test]
 fn validation_summary_preserves_half_nanoseconds_and_rejects_incomplete_input() {
     let mut raw = String::from("round,stage,operation,ns\n");
-    for round in (1..=super::VALIDATION_ROUNDS).rev() {
+    for round in (1..=80).rev() {
         for stage in ["ssa"].into_iter().chain(Pass::ALL.map(Pass::name)) {
             writeln!(
                 raw,
@@ -162,4 +162,32 @@ fn validation_summary_preserves_half_nanoseconds_and_rejects_incomplete_input() 
         let error = super::summary::report(&format!("{raw}{extra}")).unwrap_err();
         assert!(error.contains(reason), "{error}");
     }
+}
+
+#[test]
+fn current_recording_requires_every_prepared_run() {
+    let mut raw = String::from("round,stage,phase,ns\n");
+    for round in 1..=super::VALIDATION_ROUNDS {
+        for stage in ["ssa"].into_iter().chain(Pass::ALL.map(Pass::name)) {
+            writeln!(raw, "{round},{stage},validate,5\n{round},{stage},run,11").unwrap();
+            if stage != "ssa" {
+                writeln!(raw, "{round},{stage},prepared,3").unwrap();
+            }
+        }
+    }
+    assert_eq!(
+        super::summary::report(&raw).unwrap_err(),
+        "missing 'ssa,prepared' for round 1"
+    );
+    for round in 1..=super::VALIDATION_ROUNDS {
+        writeln!(raw, "{round},ssa,prepared,4").unwrap();
+    }
+    let report = super::summary::report(&raw).unwrap();
+    assert!(report.lines().any(|line| line == "ssa,prepared,90,4,4,4"));
+    writeln!(raw, "2,ssa,prepared,9").unwrap();
+    assert!(
+        super::summary::report(&raw)
+            .unwrap_err()
+            .contains("duplicate")
+    );
 }

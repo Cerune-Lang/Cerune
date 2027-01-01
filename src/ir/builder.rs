@@ -17,6 +17,7 @@ use crate::{
     ast,
     diagnostic::Diagnostic,
     semantic::{self, BindingInfo, BindingLookup, LocalBindings, SemanticModel},
+    source::SourceMap,
     types::IntegerType,
 };
 
@@ -27,9 +28,18 @@ use super::{
 };
 
 pub fn build(program: &ast::Program) -> Result<Program, Diagnostic> {
-    let (lowered, applications) = crate::generics::lower(program)?;
+    build_with_sources(program, &SourceMap::new())
+}
+
+/// プログラムを IR に変換します。解析時の `sources` を渡すと、
+/// 関数の型の診断で標準モジュール名と宣言時の型名を表示できます。
+pub fn build_with_sources(
+    program: &ast::Program,
+    sources: &SourceMap,
+) -> Result<Program, Diagnostic> {
+    let (lowered, applications) = crate::generics::lower(program, sources)?;
     let (program, uses) =
-        crate::array_lengths::resolve(&lowered.program).map_err(|e| lowered.context(e))?;
+        crate::array_lengths::resolve(&lowered.program, sources).map_err(|e| lowered.context(e))?;
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
     let model = semantic::analyze_lowered(&program, applications, &lowered)?;
     lowered.validate_arguments(&model)?;

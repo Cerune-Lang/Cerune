@@ -57,8 +57,13 @@ impl Compilation {
         &self.type_aliases
     }
 
+    /// 読み込んだプログラムを検査し、関数の型の診断に標準モジュール名を表示します。
+    pub fn check(&self) -> Result<(), Diagnostic> {
+        crate::semantic::check_with_sources(&self.program, &self.sources).map(|_| ())
+    }
+
     pub fn to_ir(&self) -> Result<crate::ir::Program, Diagnostic> {
-        crate::ir::builder::build(&self.program)
+        crate::ir::builder::build_with_sources(&self.program, &self.sources)
     }
 
     /// Resolve a source span, including the anonymous spans used by single-file programs.
@@ -885,9 +890,9 @@ fn from_tokens(
     }
 }
 
-pub(crate) fn parse_inline(text: &str) -> Result<Program, Diagnostic> {
+pub(crate) fn parse_inline(text: &str) -> Result<(Program, SourceMap), Diagnostic> {
     parse_inline_at("<memory>", text)
-        .map(|(program, _)| program)
+        .map(|(program, sources)| (program, sources.unwrap_or_default()))
         .map_err(|e| e.diagnostic)
 }
 
@@ -904,7 +909,7 @@ pub fn parse_inline_with_sources(
     ))
 }
 
-// Plain compile() callers need only the program, so keep the source copy lazy.
+// With no imports, compile() can skip copying the source text.
 fn parse_inline_at(name: &str, text: &str) -> Result<(Program, Option<SourceMap>), LoadError> {
     let error = |diagnostic| LoadError {
         diagnostic,

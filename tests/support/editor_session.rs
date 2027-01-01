@@ -109,6 +109,40 @@ fn a_wrong_comparator_is_underlined_at_the_use_in_the_editor() {
 }
 
 #[test]
+fn try_fold_diagnostic_names_result_until_the_callback_type_matches() {
+    let uri = "untitled:try-fold";
+    let line =
+        r#"print("月🌙"); print(t::try_fold::<i64, i64, string>(borrow values, 0, fn add));"#;
+    let source = format!(
+        "import \"std:collections::transform\" as t;\r\n\
+         import \"std:result\" as r;\r\n\
+         type Total = r::Result<i64, i64>;\r\n\
+         fn add(n:i64, x:i64) -> Total {{ return Total::Ok {{ value: n + x }}; }}\r\n\
+         values: = [2, 3];\r\n{line}"
+    );
+    let fixed = source.replace("Result<i64, i64>", "Result<i64, string>");
+    let out = session(vec![
+        json!({"id":0,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":source}}}),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":fixed}]}}),
+        json!({"id":1,"method":"shutdown"}),
+        json!({"method":"exit"}),
+    ]);
+    let error = &out[1]["params"]["diagnostics"][0];
+    let start = line.split_once("fn add").unwrap().0.encode_utf16().count() as u32;
+    assert_eq!(error["range"], location(uri, 5, start, start + 6)["range"]);
+    assert_eq!(
+        error["message"],
+        "argument `step` expects fn(i64, i64) -> std:result::Result<i64, string>, \
+         found fn(i64, i64) -> std:result::Result<i64, i64>"
+    );
+    assert_eq!(
+        out[2]["params"],
+        json!({"uri":uri,"version":2,"diagnostics":[]})
+    );
+}
+
+#[test]
 fn tuple_pattern_diagnostic_marks_the_nested_pattern_until_the_next_edit() {
     let old = "fn pair()->(i64,(i64,bool)){return (1,(2,true));}\r\nprint(\"青🌙\");let(a,(b,c,d)):=pair();";
     assert!(check_tuple_edit(old).ends_with("let (a, (b, _)): = pair();\n"));

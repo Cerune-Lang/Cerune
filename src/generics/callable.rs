@@ -249,7 +249,7 @@ pub(crate) fn check_slice_element(mut ty: &TypeRef) -> Result<(), Diagnostic> {
 // A callback signature needs the row width before array lengths in the rest
 // of the program are resolved. Skip the constant evaluator for ordinary slices.
 pub(super) fn resolve_row_lengths(
-    program: &Program,
+    program: crate::array_lengths::Input<'_>,
     ty: &mut TypeRef,
 ) -> Result<Vec<crate::array_lengths::LengthUse>, Diagnostic> {
     let mut row = &*ty;

@@ -1,0 +1,99 @@
+import "std:collections::transform" as transform;
+import "std:env" as env;
+import "std:result" as res;
+import "std:time" as time;
+
+type Layer {
+    inputs: i64,
+    outputs: i64,
+    parameters: [f64]
+}
+type Chain {
+    depth: i64,
+    width: i64,
+    count: i64
+}
+type Check = res::Result<Chain, i64>;
+
+const REPEATS: i64 = 32;
+
+fn connect(chain: Chain, borrow layer: Layer) -> Check {
+    if chain.width != layer.inputs {
+        return Check::Err { error: chain.depth };
+    }
+    next: = Chain { depth: chain.depth + 1, width: layer.outputs, count: chain.count + array_len(layer.parameters) };
+    return Check::Ok { value: next };
+}
+
+fn validate(borrow layers: [Layer], fold: bool) -> Check {
+    mut state: = Chain { depth: 0, width: 2, count: 0 };
+    if fold {
+        return transform::try_fold_rows(borrow layers, state, fn connect);
+    }
+    n: = array_len(layers);
+    for (mut i: i64 = 0; i < n; i = i + 1) {
+        next: Chain = connect(state, borrow layers[i])?;
+        state = next;
+    }
+    return Check::Ok { value: state };
+}
+
+// Check the valid suffix and the first failure in the full slice, in that order.
+fn measure(borrow layers: [Layer], fold: bool) -> (i64, i64) {
+    mut count: i64 = 0;
+    mut index: i64 = 0;
+    for (mut i: i64 = 0; i < REPEATS; i = i + 1) {
+        match validate(borrow layers[2 .. 4], fold) {
+            Check::Ok { value: chain } => { count = count + chain.count; },
+            Check::Err { error: bad } => { return (-1, bad); },
+        }
+        match validate(borrow layers, fold) {
+            Check::Err { error: bad } => { index = index + bad; },
+            Check::Ok { value: chain } => { return (chain.count, -1); },
+        }
+    }
+    return (count, index);
+}
+
+fn main() -> void {
+    layers: = [
+        Layer { inputs: 2, outputs: 3, parameters: array_repeat::<f64>(0.0, 9) },
+        Layer { inputs: 4, outputs: 1, parameters: array_repeat::<f64>(0.0, 5) },
+        Layer { inputs: 2, outputs: 3, parameters: array_repeat::<f64>(0.0, 9) },
+        Layer { inputs: 3, outputs: 1, parameters: array_repeat::<f64>(0.0, 4) },
+    ];
+    match env::arg(0) {
+        env::Argument::Value { text: mode } => {
+            if mode == "loop" || mode == "fold" {
+                print(measure(borrow layers, mode == "fold"));
+            } else {
+                print("usage: layer-checks [loop|fold]");
+            }
+            return;
+        },
+        env::Argument::Missing {} => {},
+    }
+
+    expected: = (13 * REPEATS, REPEATS);
+    print("ns per 32 pairs [loop, try_fold_rows]");
+    for (mut i: i64 = 0; i < 13; i = i + 1) {
+        fold_first: = i % 2 == 0;
+        fold_second: = !fold_first;
+        start: = time::monotonic_ns();
+        first: = measure(borrow layers, fold_first);
+        middle: = time::monotonic_ns();
+        second: = measure(borrow layers, fold_second);
+        finish: = time::monotonic_ns();
+        if first != expected || second != expected {
+            print("result mismatch");
+            return;
+        }
+        if i >= 3 {
+            if fold_first {
+                print([finish - middle, middle - start]);
+            } else {
+                print([middle - start, finish - middle]);
+            }
+        }
+    }
+}

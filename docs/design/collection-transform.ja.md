@@ -1,8 +1,12 @@
-# 荷物の重さを集計し、制限を超えた荷物を探す
+# 配列の変換・集計と条件判定
 
 [English](collection-transform.en.md) · [標準ライブラリ](standard-library.ja.md)
 
-[荷物の例](../../examples/parcel_totals.ceru)では、箱の中身に 1 箱あたり 50 g の包装を加え、外箱 100 g を含めた総重量を求めます。v0.13.0 では `for` で各組の重さを合計に足せます。v0.14.0 開発版では `std:collections::transform` を使えます。組ごとの重さも表示するときは、`map` で配列に残し、その配列を `fold` で集計できます。
+配列を先頭からたどるとき、要素ごとの結果を保存するには `map`、途中の値を引き継ぐには `fold` を使います。[最初のエラーで集計を終える](#最初のエラーで集計を終える)ときは、途中の値とエラーの型を選べる `try_fold` が使えます。以下の `transform` の関数は v0.14.0 開発版に含まれます。
+
+## 要素ごとの結果と合計
+
+[荷物の例](../../examples/parcel_totals.ceru)では、箱の中身に 1 箱あたり 50 g の包装を加え、外箱 100 g を含めた総重量を求めます。v0.13.0 では `for` で各組の重さを合計に足せます。組ごとの重さも表示するときは、`map` で配列に残し、その配列を `fold` で集計できます。
 
 ```sh
 cerune run examples/parcel_totals.ceru --array-heap-limit 48 --call-depth-limit 2
@@ -31,6 +35,8 @@ cerune run examples/parcel_totals.ceru --array-heap-limit 48 --call-depth-limit 
 | `map<T, U>(borrow items: [T], apply: fn(T) -> U) -> [U]` | `apply(要素)` の戻り値を入力と同じ順に並べる | 長さと容量が 0 の `[U]` |
 | `fold<T, A>(borrow items: [T], initial: A, step: fn(A, T) -> A) -> A` | `step(直前の結果, 要素)` の戻り値を次の呼出しに渡す | 初期値 `initial` |
 | `fold_rows<T: Record, A>(borrow items: [T], initial: A, step: fn(A, borrow T) -> A) -> A` | `step` に直前の結果と借りた行を渡す | 初期値 `initial` |
+| `try_fold<T, A, E>(borrow items: [T], initial: A, step: fn(A, T) -> res::Result<A, E>) -> res::Result<A, E>` | 要素を値で渡し、最後の集計値を入れた `Ok` か最初の `Err` を返す | 初期値を入れた `Ok` |
+| `try_fold_rows<T: Record, A, E>(borrow items: [T], initial: A, step: fn(A, borrow T) -> res::Result<A, E>) -> res::Result<A, E>` | 行を借りて、最後の集計値を入れた `Ok` か最初の `Err` を返す | 初期値を入れた `Ok` |
 | `try_zip_fold<L, R, A>(borrow left: [L], borrow right: [R], initial: A, step: fn(A, L, R) -> A) -> res::Result<A, LengthMismatch>` | 2 列の同じ位置の値を順に集計し `Ok` で返す。長さが違えば `Err` | 両方が空なら初期値を入れた `Ok` |
 | `filter<T>(borrow items: [T], matches: fn(T) -> bool) -> [T]` | `matches(要素)` が `true` になる要素を入力順に集める | 長さと容量が 0 の `[T]` |
 | `any<T>(borrow items: [T], matches: fn(T) -> bool) -> bool` | 最初の `true` で `true` を返す。最後まで見つからなければ `false` | `false` |
@@ -119,7 +125,55 @@ match result {
 
 数値の合計に必要な追加領域は O(1) です。`try_zip_fold` は 2 列を直接読むので、組を並べた中間配列は不要です。例で配列用ヒープを使うのは、行に記録した 5 箱分の `i64`、計 5 × 8 = 40 バイトです。どちらの関数も初期値と途中の合計を値で渡すので、合計や列の要素が動的配列を含む場合はそのコピーも見積もります。
 
-**以前の開発版で保存した IR と VM**　読込み時に標準モジュールの本文を同梱版と照合します。以前の `std:collections::transform` を含むファイルは、新しい開発版で元のソースから[保存し直してください](../reference/cli.ja.md#保存した計算を実行する)。
+## 最初のエラーで集計を終える
+
+要素を読みながら集計と検査を進めるときは、`step` から次の集計値を `Ok` で、問題のある要素の情報を `Err` で返します。`try_fold` と `try_fold_rows` は、選んだ範囲の先頭から順に `step` を呼びます。最初の `Err` がそのまま呼び出し元に届くので、呼び出し元はエラーの内容に応じて処理を続けられます。
+
+[軸の長さから配列の要素数を求める例](../../examples/shape_product.ceru)では、最初にすべての軸の長さを調べます。負の長さが見つかった時点で、先頭から数えた位置と長さを返します。すべての長さが 0 以上で、どれか 1 つが 0 なら要素数は 0 です。すべて正のときにだけ、掛け算の前に積が `i64` に収まるかを確かめます。
+
+```cerune
+start: = Scan { axis: 0, has_zero: false };
+scan: Scan = transform::try_fold(borrow dims, start, fn inspect)?;
+```
+
+`step` は `fn(Scan, i64) -> Checked<Scan>` です。別名 `Checked<Scan>` を展開すると `res::Result<Scan, ShapeError>` になるので、コンパイラはエラーの型 `E` を `ShapeError` と推論します。`?` は `Ok` の中身を取り出し、`Err` なら `element_count` の呼び出し元へ返します。
+
+```sh
+cerune run examples/shape_product.ceru --array-heap-limit 0
+```
+
+| 入力（M は `i64` の最大値） | 結果 | 理由 |
+| --- | --- | --- |
+| `[2, 3]` | `Ok` に 6 | 2 × 3 |
+| `[]` | `Ok` に 1 | 掛け算の初期値は 1 |
+| `[M, 2, 0]` | `Ok` に 0 | 長さ 0 の軸があるので、積を求める処理を省ける |
+| `[M, 2, 0, -3, -4]` | `NegativeDimension` | 0 番から数えた 3 番の値は −3。ここで検査を終える |
+| `[2, 3, M, 2]` | `ProductOverflow` | 2 番の軸で 6 × M を計算する前に、位置・途中の積・軸の長さを返す |
+
+### 配列を持つ行の借用
+
+[層ごとの入出力数を調べる例](../../examples/layer_chain.ceru)では、`try_fold_rows` が 1 層ずつ `connect` に渡します。`connect` の引数は `(chain: Chain, borrow layer: Layer)` です。直前の層の出力数と次の層が求める入力数を比べます。
+
+```sh
+cerune run-vm examples/layer_chain.ceru --array-heap-limit 216
+```
+
+```text
+(0, 2, 3)
+(1, 3, 1)
+Ok{value: {layers: 2, width: 1, parameters: 13}}
+(0, 2, 3)
+(1, 4, 1)
+Err{error: {index: 1, expected: 3, actual: 4}}
+```
+
+各組は「選んだ範囲での層の番号、入力数、出力数」です。後半 2 層は 2 → 3 → 1 とつながります。全 4 層を先頭から調べると、1 番の層の入力数が 4 なので、残り 2 層を読む前に `Err` が返ります。
+
+4 層のパラメーターは `f64` で合計 27 個あり、動的配列に 216 バイト使います。行を値で渡すには `try_fold_rows` を `try_fold` に、`borrow layer: Layer` を `layer: Layer` に書き換えます。最も大きい行をコピーするときに 9 × 8 バイトが加わり、上限 288 バイトで同じ結果が得られます。どちらも集計値を値で渡すため、集計値に動的配列が入る場合は、そのコピーも見積もります。
+
+### エラーを返す場合と実行が止まる場合
+
+引数は左から順に評価します。入力範囲が配列をはみ出すと、初期値を計算する前にその位置で止まります。`step` 内のゼロ除算も該当する式で止まり、それまでの出力が残ります。上の例の `ProductOverflow` は、プログラム自身が乗算の前に判定して返した値です。[テスト](../../tests/modules/try_fold.rs)では、失敗の位置、直前の出力、保存したプログラムを読み戻した結果を確かめます。
 
 ## 500 g を超える荷物を探す
 
@@ -183,6 +237,19 @@ fn valid(borrow line: [u8]) -> bool {
 たとえば変更の一覧を返す `fn empty_files() -> [Change]` では、`return array_empty::<Change>();` と書けます。パスや変更の種類を仮に埋める手間が省けます。移行の前に、CI と配布先のコンパイラがこの書き方に対応しているか確かめてください。
 
 `array_repeat::<T>(read(), 0)` は `read()` を一度呼びます。読取りや出力が必要な場合は、その処理を残します。[初期値の評価を確かめる試験](../../tests/dynamic_arrays.rs)に、要素数が 0 のときの例があります。
+
+## 保存した IR と VM の更新
+
+[保存したプログラム](../reference/cli.ja.md#保存した計算を実行する)を読み込むとき、Cerune はファイルに含まれる標準モジュールの本文をコンパイラに同梱した本文と照合します。以前の開発版で `std:collections::transform` を読み込んで保存した場合、今回の関数の追加で本文が変わるため、読み込み時に再作成を促すメッセージが出ます。
+
+次の例では、元の `.ceru` を使って新しい名前で保存し、出力を確認します。`--include-sources` で元のソース全文がファイルに入ります。
+
+```sh
+cerune build vm examples/parcel_columns.ceru --include-sources -o parcel_columns.new.vm.json
+cerune run-image vm parcel_columns.new.vm.json
+```
+
+IR で試すには、両方のコマンドで `vm` を `ir` に置き換えます。荷物の例では、いずれも合計 1,650 g と、2 列の長さが異なる場合の結果を確認できます。
 
 ## v0.13.0 で `array_empty` という名前を使っていた場合
 

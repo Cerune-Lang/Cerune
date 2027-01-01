@@ -120,6 +120,8 @@ mod stable_order;
 mod string_order;
 #[path = "modules/time.rs"]
 mod time;
+#[path = "modules/try_fold.rs"]
+mod try_fold;
 #[path = "modules/type_aliases.rs"]
 mod type_aliases;
 #[path = "modules/values.rs"]

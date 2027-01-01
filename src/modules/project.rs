@@ -96,7 +96,7 @@ impl<'a> ProjectChecker<'a> {
             &mut self.budget,
             imports,
         )?;
-        if let Err(diagnostic) = crate::semantic::check(&c.program) {
+        if let Err(diagnostic) = c.check() {
             return Err(super::LoadError {
                 diagnostic,
                 sources: c.sources,

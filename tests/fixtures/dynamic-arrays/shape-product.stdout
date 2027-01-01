@@ -1,0 +1,5 @@
+Ok{value: 6}
+Ok{value: 1}
+Ok{value: 0}
+Err{error: NegativeDimension{axis: 3, value: -3}}
+Err{error: ProductOverflow{axis: 2, partial: 6, dimension: 9223372036854775807}}

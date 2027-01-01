@@ -73,3 +73,7 @@ entry = "parcel_totals.ceru"
 [targets.stock-lookup]
 kind = "application"
 entry = "stock_lookup.ceru"
+
+[targets.layer-checks]
+kind = "application"
+entry = "layer_checks.ceru"

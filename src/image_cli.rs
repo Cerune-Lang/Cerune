@@ -208,7 +208,7 @@ fn compile_single(
     })?;
     let (program, sources) =
         cerune_lang::modules::parse_inline_with_sources(name, text).map_err(|e| e.render())?;
-    let ir = cerune_lang::ir::builder::build(&program)
+    let ir = cerune_lang::ir::builder::build_with_sources(&program, &sources)
         .map_err(|d| render::render_compact_with_sources(&d, &sources))?;
     Ok((ir, sources))
 }

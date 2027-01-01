@@ -205,7 +205,7 @@ fn run() -> Result<(), String> {
 
             let source = read_source(&input)?;
 
-            render_compilation_result(cerune_lang::semantic::check(&source.program), &source)?;
+            render_compilation_result(source.check(), &source)?;
 
             println!("OK {}", input.display());
 

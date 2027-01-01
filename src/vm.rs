@@ -15,6 +15,8 @@ use crate::runtime::{
 };
 use std::num::NonZeroU32;
 mod constant_fields;
+#[cfg(test)]
+mod frame_tests;
 mod string_heap;
 use string_heap::{StringHeap, StringValue};
 mod numeric;
@@ -803,7 +805,7 @@ impl StepCounter for &mut ConstantSteps {
         if self.taken == self.limit {
             return false;
         }
-        match (instruction, current.stack.as_slice()) {
+        match (instruction, current.buffers.stack.as_slice()) {
             (InstructionKind::ArrayAssign { path, .. }, _) => {
                 for access in path {
                     self.updated_slots = self
@@ -986,20 +988,66 @@ struct Activation<'a> {
     instructions: &'a [crate::bytecode::Instruction],
     slot_info: &'a [crate::bytecode::Slot],
     return_type: &'a ReturnType,
-    stack: Vec<Value>,
-    slots: Vec<Option<Value>>,
-    initializers: Vec<Option<usize>>,
+    buffers: FrameBuffers,
     pc: usize,
     counted: bool,
     caller: Option<crate::bytecode::InstructionOrigin>,
 }
-fn empty_slots<T>(len: usize) -> Result<Vec<Option<T>>, VmError> {
-    let mut values = Vec::new();
-    values
-        .try_reserve(len)
-        .map_err(|_| VmError::new(VmErrorKind::AllocationFailed, 0))?;
-    values.resize_with(len, || None);
-    Ok(values)
+
+// 呼び出しから戻るときに値と初期化位置をすべて捨て、次の呼び出しで空の領域を使います。
+#[derive(Default)]
+struct FrameBuffers {
+    stack: Vec<Value>,
+    slots: Vec<Option<Value>>,
+    initializers: Vec<Option<usize>>,
+}
+impl FrameBuffers {
+    fn initialize(&mut self, len: usize) -> Result<(), VmError> {
+        fn resize<T>(values: &mut Vec<Option<T>>, len: usize) -> Result<(), VmError> {
+            debug_assert!(values.is_empty());
+            values
+                .try_reserve(len)
+                .map_err(|_| VmError::new(VmErrorKind::AllocationFailed, 0))?;
+            values.resize_with(len, || None);
+            Ok(())
+        }
+        debug_assert!(self.stack.is_empty());
+        resize(&mut self.slots, len)?;
+        resize(&mut self.initializers, len)
+    }
+}
+// スライスの読取りでは、添字の検査と値の受け渡しに補助関数を呼びます。
+// 入れ子の呼び出しに対応する 3 組だけを、この実行中に再利用します。
+#[derive(Default)]
+struct SpareFrames {
+    entries: [FrameBuffers; 3],
+    len: usize,
+}
+impl SpareFrames {
+    fn take(&mut self) -> FrameBuffers {
+        if self.len == 0 {
+            return FrameBuffers::default();
+        }
+        self.len -= 1;
+        std::mem::take(&mut self.entries[self.len])
+    }
+
+    fn recycle(&mut self, mut buffers: FrameBuffers) {
+        // 大きな関数が使った領域は関数から戻った時点で解放します。
+        const MAX_CAPACITY: usize = 64;
+        if self.len == self.entries.len()
+            || buffers.slots.capacity() > MAX_CAPACITY
+            || buffers.initializers.capacity() > MAX_CAPACITY
+            || buffers.stack.capacity() > MAX_CAPACITY
+        {
+            return;
+        }
+        buffers.stack.clear();
+        buffers.slots.clear();
+        buffers.initializers.clear();
+        self.entries[self.len] = buffers;
+        self.len += 1;
+    }
 }
 impl Frame {
     fn at(self, error: VmError) -> VmError {
@@ -1013,7 +1061,8 @@ impl<'a> Activation<'a> {
     fn new(
         program: &'a BytecodeProgram,
         frame: Frame,
-        arguments: Vec<Value>,
+        arguments: impl ExactSizeIterator<Item = Value>,
+        mut buffers: FrameBuffers,
     ) -> Result<Self, VmError> {
         let (instructions, slot_info, parameter_count, return_type) = match frame {
             Frame::Entry => (
@@ -1046,14 +1095,14 @@ impl<'a> Activation<'a> {
             ));
         }
 
-        let stack: Vec<Value> = Vec::new();
-        let mut slots = empty_slots(slot_info.len())?;
-        let mut initializers = empty_slots(slot_info.len())?;
-
-        for (index, argument) in arguments.into_iter().enumerate() {
-            at_instruction(argument.check_type(&slot_info[index].ty), 0)?;
-            slots[index] = Some(argument);
-            initializers[index] = Some(usize::MAX);
+        buffers.initialize(slot_info.len())?;
+        for (index, argument) in arguments.enumerate() {
+            let definition = slot_info
+                .get(index)
+                .ok_or_else(|| VmError::new(VmErrorKind::InvalidSlot { slot: index }, 0))?;
+            at_instruction(argument.check_type(&definition.ty), 0)?;
+            buffers.slots[index] = Some(argument);
+            buffers.initializers[index] = Some(usize::MAX);
         }
 
         Ok(Self {
@@ -1061,9 +1110,7 @@ impl<'a> Activation<'a> {
             instructions,
             slot_info,
             return_type,
-            stack,
-            slots,
-            initializers,
+            buffers,
             pc: 0,
             counted: false,
             caller: None,
@@ -1074,7 +1121,7 @@ enum FrameEvent {
     StepLimit(usize),
     Call {
         function_id: usize,
-        arguments: Vec<Value>,
+        first_argument: usize,
         pc: usize,
     },
     Return(Option<Value>, InstructionOrigin),
@@ -1092,7 +1139,14 @@ fn execute_frame(
     active
         .try_reserve(1)
         .map_err(|_| frame.at(VmError::new(VmErrorKind::AllocationFailed, 0)))?;
-    let mut first = Activation::new(program, frame, arguments).map_err(|e| frame.at(e))?;
+    let mut spares = SpareFrames::default();
+    let mut first = Activation::new(
+        program,
+        frame,
+        arguments.into_iter(),
+        FrameBuffers::default(),
+    )
+    .map_err(|e| frame.at(e))?;
     // A host invocation starts inside its first source function. The normal
     // program entry instead reaches main through a bytecode Call instruction.
     if let Frame::Function(id) = frame
@@ -1116,7 +1170,7 @@ fn execute_frame(
                 }
                 FrameEvent::Call {
                     function_id,
-                    arguments,
+                    first_argument,
                     pc,
                 } => {
                     let function = &program.functions[function_id];
@@ -1136,34 +1190,35 @@ fn execute_frame(
                     let counted = function.lowering.is_none()
                         && input.enter(function_id, origin).map_err(fault)?;
                     if let Some(name) = &function.external {
-                        let site = origin.ok_or_else(|| {
-                            fault(VmErrorKind::Foreign(
-                                crate::runtime::ffi::Error::InvalidRegistration,
-                            ))
-                        })?;
-                        if let Some(trace) = &mut input.trace {
-                            trace.record(Event::Call {
-                                function: crate::ir::FunctionId(function_id),
-                                site: function_site(call_site, function),
+                        let result = origin
+                            .ok_or(crate::runtime::ffi::Error::InvalidRegistration)
+                            .and_then(|site| {
+                                if let Some(trace) = &mut input.trace {
+                                    trace.record(Event::Call {
+                                        function: crate::ir::FunctionId(function_id),
+                                        site: function_site(call_site, function),
+                                    });
+                                }
+                                crate::runtime::ffi::call_vm(
+                                    input.ffi.as_deref_mut(),
+                                    input.trace.as_mut(),
+                                    name,
+                                    &function.return_type,
+                                    &current.buffers.stack[first_argument..],
+                                    site,
+                                )
                             });
-                        }
-                        let result = crate::runtime::ffi::call_vm(
-                            input.ffi.as_deref_mut(),
-                            input.trace.as_mut(),
-                            name,
-                            &function.return_type,
-                            &arguments,
-                            site,
-                        );
+                        current.buffers.stack.truncate(first_argument);
                         if counted {
                             input.calls.as_mut().unwrap().leave();
                         }
                         if let Some(value) = result.map_err(|e| fault(VmErrorKind::Foreign(e)))? {
                             current
+                                .buffers
                                 .stack
                                 .try_reserve(1)
                                 .map_err(|_| fault(VmErrorKind::AllocationFailed))?;
-                            current.stack.push(value);
+                            current.buffers.stack.push(value);
                         }
                         if let Some(trace) = &mut input.trace {
                             trace.record(Event::Return {
@@ -1184,15 +1239,22 @@ fn execute_frame(
                             }
                             *left -= 1;
                         }
-                        Activation::new(program, Frame::Function(function_id), arguments).map_err(
-                            |e| {
-                                if matches!(e.kind, VmErrorKind::AllocationFailed) {
-                                    fault(VmErrorKind::AllocationFailed)
-                                } else {
-                                    e.in_function(function_id)
-                                }
-                            },
+                        // 引数は呼び出し元のスタック末尾に宣言順で並んでいます。
+                        let parent = active.last_mut().unwrap();
+                        let arguments = parent.buffers.stack.drain(first_argument..);
+                        Activation::new(
+                            program,
+                            Frame::Function(function_id),
+                            arguments,
+                            spares.take(),
                         )
+                        .map_err(|e| {
+                            if matches!(e.kind, VmErrorKind::AllocationFailed) {
+                                fault(VmErrorKind::AllocationFailed)
+                            } else {
+                                e.in_function(function_id)
+                            }
+                        })
                     })();
                     match callee {
                         Ok(mut callee) => {
@@ -1222,13 +1284,14 @@ fn execute_frame(
                         input.calls.as_mut().unwrap().leave();
                     }
                     if let Some(parent) = active.last_mut() {
+                        spares.recycle(finished.buffers);
                         if let Some(value) = value {
-                            parent.stack.try_reserve(1).map_err(|_| {
+                            parent.buffers.stack.try_reserve(1).map_err(|_| {
                                 parent
                                     .frame
                                     .at(VmError::new(VmErrorKind::AllocationFailed, parent.pc - 1))
                             })?;
-                            parent.stack.push(value);
+                            parent.buffers.stack.push(value);
                         }
                         if let Some(trace) = &mut input.trace
                             && let Frame::Function(id) = finished.frame
@@ -1326,9 +1389,11 @@ fn execute_until_event(
             return Ok(FrameEvent::StepLimit(pc));
         }
 
-        let stack = &mut activation.stack;
-        let slots = &mut activation.slots;
-        let initializers = &mut activation.initializers;
+        let FrameBuffers {
+            stack,
+            slots,
+            initializers,
+        } = &mut activation.buffers;
         stack
             .try_reserve(1)
             .map_err(|_| VmError::new(VmErrorKind::AllocationFailed, pc))?;
@@ -2159,19 +2224,14 @@ fn execute_until_event(
                     ));
                 }
 
-                let mut arguments = Vec::new();
-                arguments
-                    .try_reserve(*argument_count)
-                    .map_err(|_| VmError::new(VmErrorKind::AllocationFailed, pc))?;
-                for _ in 0..*argument_count {
-                    arguments.push(at_instruction(pop_value(stack), pc)?);
-                }
-                arguments.reverse();
-
+                let first_argument = stack
+                    .len()
+                    .checked_sub(*argument_count)
+                    .ok_or_else(|| VmError::new(VmErrorKind::StackUnderflow, pc))?;
                 activation.pc = pc + 1;
                 return Ok(FrameEvent::Call {
                     function_id: *function_id,
-                    arguments,
+                    first_argument,
                     pc,
                 });
             }
@@ -2390,10 +2450,10 @@ fn execute_until_event(
         pc += 1;
     }
 
-    if !activation.stack.is_empty() {
+    if !activation.buffers.stack.is_empty() {
         return Err(VmError::new(
             VmErrorKind::UnusedStackValues {
-                count: activation.stack.len(),
+                count: activation.buffers.stack.len(),
             },
             pc,
         ));

@@ -9,8 +9,8 @@ Check the answers first, then select the part of the program you want to time. F
 | How do spelling, programming style, compiler stages and execution routes affect a run? | [Inventory queries and four SSA passes](inventory_stages/README.en.md). Inspect stage timings, transformation counts and quartiles in CSV files. |
 | How long does one part of a program take? | [Loops and clocks](#measure-elapsed-time-inside-a-program), [branches](#timing-a-loop-with-a-branch), [lookup and computation](#looking-up-a-packet-size-or-computing-it-on-each-call) |
 | How many copies and how much array storage are needed? | [Two-dimensional arrays](#updating-a-two-dimensional-array), [parcel totals](#borrow-arrays-when-aggregating-records), [search queries](#borrowing-the-array-in-a-search-query) |
-| How does passing an array by value or borrowing it affect VM allocations? | [Passing or borrowing a dynamic array](#dynamic-array-arguments-and-vm-allocations) |
-| How should I choose a lookup or aggregation method? | [Maps and binary search](#record-stock-changes-and-look-up-warehouses), [batch insertion](#verify-batch-insertion-with-whitebase), [repeated lookups](#look-up-each-warehouse-four-times) |
+| How does passing an array by value or borrowing it affect VM allocations? | [Passing or borrowing a dynamic array](#dynamic-array-arguments-and-vm-allocations), [reusing call buffers](#reusing-vm-call-buffers) |
+| How should I choose a lookup or aggregation method? | [Stopping at the first error](#ending-a-scan-of-borrowed-records-at-the-first-error), [Maps and binary search](#record-stock-changes-and-look-up-warehouses), [batch insertion](#verify-batch-insertion-with-whitebase), [repeated lookups](#look-up-each-warehouse-four-times) |
 | How do I check the effect in an application? | [Diff search in Repolarium](#comparing-diff-searches-in-repolarium), [matching exports in Paletta](#match-exported-functions-by-name-in-paletta) |
 
 These experiments use the compiler and examples in this checkout. [Whitebase](https://github.com/Hokutaka/Whitebase) compares the results and timings of the same computation in Rust, C++, assembly and Cerune.
@@ -199,6 +199,43 @@ The [commands above](#checking-array-types-in-the-vm) run three more cases in [`
 The arrows compare `37b5f053` with `e6cc2a1b` on Windows x64, Ryzen 9 5950X, Rust 1.98.0. We linked the same updated benchmark against both versions of the library. For each input, we ran three warmups and ten timed runs per version, alternating which version went first across six pairs. Times are the medians of 60 complete runs divided by 10,000. They include array setup, the call and formatting the output. Each case had a lower median in all six pairs.
 
 Allocation counts include successful reallocations by the Rust implementation of the VM. Borrowing saves a copy of the elements. Each access also checks the index against the slice and computes its position in the original array. Reading two elements repeatedly took less time by value here. To measure the dynamic array storage required by the Cerune program, vary `--array-heap-limit` as in the [parcel example](#borrow-arrays-when-aggregating-records).
+
+### Reusing VM call buffers
+
+The [VM](../../src/vm.rs) takes arguments from the end of the caller’s operand stack in parameter order. On return it clears the values and initialization sites. The next call can reuse the storage for the operand stack, local variables and initialization sites. One execution keeps at most three sets of buffers, each with capacity for at most 64 entries per buffer. The VM releases them when that execution ends.
+
+Reading a borrowed array can nest helper calls for index checks and value transfers. In `borrow_read`, keeping one set of empty buffers reduced allocation requests from 200,041 to 60,024. Keeping three brought the count to 30. Peak additional live bytes reached 5,820 with either reuse policy.
+
+We built the same [driver](vm_arrays.rs) against `9ff33443` and the development compiler with [VM buffer reuse](https://github.com/Cerune-Lang/Cerune/commit/bf8f25732cdd659e0d091f37e22a97a111613ddc). We used Windows x64, a Ryzen 9 5950X and Rust 1.98.0 in release mode. Each process ran three warmups and ten samples per input. We alternated the first version across six pairs and took the median of all 60 samples per version. Timing starts after compilation. It covers initialization inside `vm::run`, array setup, 10,000 iterations and output formatting. Allocation counts and peak increases are medians of ten runs of a separate instrumented binary.
+
+| Operation | Allocations | Peak increase (bytes) | VM run (ms) |
+| --- | ---: | ---: | ---: |
+| Pass a dynamic array by value `owned_read` | 120,043 → 22 | 3,556 → 4,115 | 21.087 → 14.705 |
+| Borrow a dynamic array `borrow_read` | 200,041 → 30 | 5,372 → 5,820 | 36.842 → 25.724 |
+| Borrow part of a dynamic array `slice_read` | 200,052 → 30 | 5,772 → 6,412 | 37.061 → 25.548 |
+| Borrow a fixed array `fixed_borrow_read` | 200,034 → 29 | 5,088 → 5,280 | 36.823 → 25.528 |
+| Borrow part of a fixed array `fixed_slice_read` | 200,045 → 27 | 5,488 → 5,552 | 36.919 → 25.616 |
+| Update a dynamic array `dynamic` | 170,026 → 10,015 | 2,780 → 2,780 | 24.279 → 16.475 |
+
+All six cases had lower median times in every pair. In the three controls that read fixed arrays directly without a function call, the allocation counts stayed the same and times changed by −1.1% to +1.0%. Retaining buffers can increase peak live bytes while reducing allocation requests. To compare how much space the Cerune program needs for dynamic arrays, vary `--array-heap-limit` as in [borrowing or copying a row](../../docs/design/collection-transform.en.md#borrowing-rows-that-contain-arrays).
+
+#### Measuring a program from a file
+
+Pass the source and expected UTF-8 output to the two binaries built [above](#checking-array-types-in-the-vm). Choose a deterministic example that runs without standard input or external services. The driver checks HIR output, generates bytecode once and compares each VM result after stopping the timer. It compares line endings too.
+
+```powershell
+./target/array-time.exe --program examples/layer_chain.ceru tests/fixtures/dynamic-arrays/layer-chain.stdout
+./target/array-count.exe --program examples/layer_chain.ceru tests/fixtures/dynamic-arrays/layer-chain.stdout
+```
+
+We used the same procedure to compare the two VM versions on these two applications with their original sources. Outputs matched on every run.
+
+| Example | Allocations | Peak increase (bytes) | VM run (ms) |
+| --- | ---: | ---: | ---: |
+| [Quantelia numerics](https://github.com/Cerune-Lang/Quantelia/blob/f731944a7cac9e8717fbc273efacb975c3090582/examples/observable_numerics.ceru) | 173,210 → 32,130 | 42,832 → 45,904 | 45.428 → 37.570 |
+| [Nerune inference](https://github.com/Cerune-Lang/Nerune/blob/3770bfb3c82c3951cf6ce9cf3380334579ed83fa/examples/mlp_inference.ceru) | 16,678 → 7,590 | 63,343 → 64,791 | 4.320 → 3.728 |
+
+Nerune’s peak increase varied across samples, from 63,343 to 66,447 bytes before the change and from 63,527 to 67,679 bytes after it. The allocation count was constant within each version.
 
 ## Repeated reads of a string literal
 
@@ -609,6 +646,39 @@ cerune build native experiments/timing/parcel_totals.ceru --target x86_64-pc-win
 | Native | 16.05 µs | 50.05 µs |
 
 For this input, the loop computed the total faster with one pass over the three batches and a zero-byte dynamic array budget. Saving the weights takes three conversion calls and three addition calls per shipment. While `map` returns its result, the three `i64` values occupy 24 bytes and their copy occupies another 24, for a total of 48 bytes. The times include reserving and copying this storage.
+
+## Ending a scan of borrowed records at the first error
+
+The [layer example](layer_checks.ceru) compares a loop calling `connect` directly with passing `fn connect` to `try_fold_rows`. Both borrow each layer and return the first `Err` from `connect`. The [by-value example](../../docs/design/collection-transform.en.md#borrowing-rows-that-contain-arrays) shows the cost of copying the arrays in a record.
+
+Checking the last two layers gives a valid chain of widths 2 → 3 → 1 with 13 parameters. Starting at the first of the four layers, layer 0 has three outputs and layer 1 expects four inputs. The check stops at index 1. Repeating this pair of checks 32 times gives `(416, 32)` for the sum of the parameter counts and the sum of the error indices. An array limit of 216 bytes for 27 `f64` values suffices for both methods.
+
+```sh
+cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --target layer-checks
+cerune run-vm experiments/timing/layer_checks.ceru
+```
+
+`project test` checks the totals and column order on four executors. With the supplied clock readings the program prints `[1, 2]` even as it alternates which method runs first. The `run-vm` command uses a live clock. The columns still show the loop first and `try_fold_rows` second, in nanoseconds per 32 pairs.
+
+To compare with a Native executable on Windows x64, choose a new output directory.
+
+```powershell
+$clang = (Get-Command clang.exe).Source
+cerune build native experiments/timing/layer_checks.ceru --target x86_64-pc-windows-msvc --linker $clang -o target/layer-checks
+.\target\layer-checks\program.exe
+```
+
+We used a Ryzen 9 5950X running Windows x64, a release build of the development compiler and Clang 22.1.8 to link the Native executable. Each process ran three warmups followed by ten samples per method. The program prepared its input before timing and compared both totals afterwards. We launched each route six times, reversing the route order on alternate rounds, and took the median of 60 samples per method.
+
+| Time per 32 pairs | Loop | `try_fold_rows` |
+| --- | ---: | ---: |
+| HIR | 6.610 ms | 7.863 ms |
+| MIR | 4.640 ms | 5.538 ms |
+| SSA | 5.685 ms | 6.809 ms |
+| VM | 2.127 ms | 2.694 ms |
+| Native | 40.60 µs | 46.35 µs |
+
+For this input, the loop had the lower median in all six rounds on each route. `try_fold_rows` lets multiple checks share the code that visits records in order and returns the first `Err`. For repeated short checks, include the cost of calling through a function value in your comparison.
 
 ## Record stock changes and look up warehouses
 
