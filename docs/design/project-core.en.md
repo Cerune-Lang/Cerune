@@ -55,7 +55,7 @@ cerune project list --manifest Cerune.toml --json
 cerune project check --manifest Cerune.toml --allow-read .
 ```
 
-The first command should show `"required"` for both `syntax.let` and `syntax.infer`. The v0.14.0 development compiler also shows the default `"either"` for both `syntax.blocks` and `syntax.conditions`. The check points to `n` on line 2, column 5 and suggests adding `let`. If you change the line to `let n: = value + 1;` and repeat the check, it points to the colon on line 2, column 10 and suggests adding `infer`.
+The first command should show `"required"` for both `syntax.let` and `syntax.infer`. The v0.14.0 development compiler also shows the default `"either"` for `syntax.blocks`, `syntax.conditions` and `syntax.function_bodies`. The check points to `n` on line 2, column 5 and suggests adding `let`. If you change the line to `let n: = value + 1;` and repeat the check, it points to the colon on line 2, column 10 and suggests adding `infer`.
 
 Preview the formatted source, look for `let n: infer = value + 1;` and save with `--write`. After `--check` succeeds, the last command prints `5`.
 
@@ -66,7 +66,7 @@ cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --chec
 cerune project run count --manifest Cerune.toml --allow-read .
 ```
 
-For `let` and `infer`, choose `"required"` to include the word, `"forbidden"` to omit it or `"optional"` to accept both spellings and preserve the original during formatting. These two settings default to `"optional"`. Omitting the entire `[syntax]` table applies all four defaults and omits `syntax` from the JSON returned by `project list`.
+For `let` and `infer`, choose `"required"` to include the word, `"forbidden"` to omit it or `"optional"` to accept both spellings and preserve the original during formatting. These two settings default to `"optional"`. Omitting the entire `[syntax]` table applies all five defaults and omits `syntax` from the JSON returned by `project list`.
 
 Changing these settings moves the addition `value + 1` that can overflow. The column numbers below assume four spaces of indentation.
 
@@ -131,6 +131,28 @@ cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read .
 The diagnostic points to the start of `env::arg_count()` in `src/main.ceru`, line 7, column 8. The `()` in the call encloses the argument list. The formatter wraps the whole comparison, giving `if (env::arg_count() == 0):` on line 7 and `if (env::arg_count() == 1):` on line 10.
 
 Add `--write` to the `project fmt` command to save, then repeat `project check`. Running `project run count` still prints `5`. Set `conditions = "bare"` and format again to get `if env::arg_count() == 0:`. Choose `"either"` to preserve each condition’s spelling. If you use `project lsp`, restart the server after changing the settings.
+
+### Return the counter value with an expression
+
+The earlier `next` has two statements. It creates `n` and then returns it. To try [an expression body](syntax-profile.en.md#writing-a-function-as-an-expression), first edit `src/counter.ceru` so that `return` directly evaluates the addition.
+
+```cerune
+pub fn next(value: i64) -> i64:
+    return value + 1;
+```
+
+Add `function_bodies = "expression"` to `[syntax]` in `Cerune.toml`. The first command points to the colon on line 1, column 31. Look for `pub fn next(value: i64) -> i64 => value + 1;` in the preview and save the change.
+
+```sh
+cerune project check --manifest Cerune.toml --allow-read .
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read .
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --write
+cerune project run count --manifest Cerune.toml --allow-read .
+```
+
+The program still prints `5`. The addition `value + 1` now begins on line 1, column 35. Update `stop` for `next-overflow` in `Cerune.test.toml` to `line = 1, column = 35`. Run `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` to check the overflow position on all four routes.
+
+Formatting with `function_bodies = "block"` and `blocks = "indent"` restores the two lines above. Choose `function_bodies = "either"` to accept both forms.
 
 ## Register an existing application
 

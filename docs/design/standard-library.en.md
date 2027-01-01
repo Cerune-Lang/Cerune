@@ -38,7 +38,7 @@ Prefix the names in this table with `std:`. The linked guides describe OS, linke
 | `num::limits`, `num::float::limits`, `math::constants`, `time::units`, `bytes::units`, `ascii` | Check [constant types and values](../reference/language.en.md#standard-module-constants) and convert to the required units. |
 | `math`, `collections` | `sum` adds in order using the element type and stops on integer overflow. An out-of-range `get` returns `None`. Pass ascending integers to `lower_bound`. [Example](../../examples/sample_window.ceru) |
 | `collections::transform` | The [parcel examples](collection-transform.en.md) use `map` to weigh each batch and `fold` to total the weights. `filter` lists the weights over the limit. `any` checks whether at least one parcel exceeds it and `all` checks whether every parcel does. |
-| `collections::map`, `collections::set` (development) | In the [inventory example](collection-map-set.en.md), a map stores each warehouse’s record count and net change. A set lists IDs in order of first occurrence. |
+| `collections::map`, `collections::set` (development) | In the [inventory example](collection-map-set.en.md), a map stores each warehouse’s record count and net change. A set lists IDs in order of first occurrence. Use `get_by` to find the first of [several declarations with the same name](#looking-up-declarations-with-the-same-name) and `try_index_by` to keep the last for each name. |
 | `collections::select`, `string::edit` | To [find timetable rows containing `港`](#selecting-matching-timetable-rows), test each row with `contains` and collect its index with `positions_if`. |
 | `bytes`, `string`, `string::scalars`, `string::split`, `path` | `bytes::find` returns a [byte offset from the start of the borrowed slice](error-handling.en.md). Use `scalar_count` for Unicode scalar values. Strings preserve NUL, CR and LF. The path function `extension` inspects a string using the selected separators. [Example](../../examples/path_record.ceru) |
 | `bytes::read_le`, `encode_u16_le`, `encode_u32_le`, `encode_u64_le` | Short reads return `None`. Encoders return fixed arrays. [Read ELF fields and write a file](../../examples/files/README.en.md) |
@@ -99,6 +99,22 @@ The [timetable example](../../examples/matching_rows.ceru) imports [`std:collect
 `positions_if` grows the index array on demand as it finds matches. Zero matches give `[]`. An empty slice makes zero predicate calls. The [tests](../../tests/modules/stable_order.rs) check the timetable output after saving and loading both IR and VM images. The [64-row benchmark](../../experiments/timing/README.en.md#collect-indices-of-rows-containing-港) shows how array usage changes with the number of matches.
 
 `replace_all` returns `Result<string, ReplaceError>`. It counts the output bytes first, writes them into a temporary array and converts the result to a string in one step. If UTF-8 validation fails, the `offset` in `InvalidUtf8` gives the byte position in the output. The [heap limit test](../../tests/std_string.rs) replaces each `x` in `"海x\0x\r\n"` with `🚀`, producing 14 bytes. Lowering the array limit from 112 to 111 bytes stops execution while allocating the temporary array.
+
+## Looking up declarations with the same name
+
+In [symbol_keys.ceru](../../examples/symbol_keys.ceru) for the v0.14.0 development build, `add` appears on line 7 of `a.ceru` and line 12 of `b.ceru`. The call `dict::get(borrow files, second)` matches both the name and the line number, returning `Some{value: "b.ceru"}`.
+
+If you know only the name, use `dict::get_by(borrow files, "add", fn named)`. It calls `dict::position_by` to find the first matching index, `Some{value: 0}`, so the result is `Some{value: "a.ceru"}`. The call `set::contains_by(borrow rows[0 .. 2], "add", fn named)` returns `true` because the first two rows include the declaration on line 7.
+
+What changes if the map includes the fourth row as well as the first three? The line numbers in `rows` are 7, 3, 12 and 7 in that order.
+
+| Call | Declarations kept |
+| --- | --- |
+| As written, `dict::try_index_by(borrow rows[0 .. 3], fn name_of, 2)` | `add` on line 12 and `size` on line 3 |
+| With all four rows, `dict::try_index_by(borrow rows, fn name_of, 2)` | The last `add` brings the value back to line 7. `size` stays on line 3. |
+| As written, `set::try_collect(borrow rows, 3)` | Only the fourth row repeats both a name and a line number, so lines 7, 3 and 12 remain in order. |
+
+See [queries and registration keys](collection-map-set.en.md#queries-and-registration-keys) for how `named` compares names and `name_of` extracts one key per row.
 
 ## Looking up symbols by their original numbers
 
@@ -211,6 +227,8 @@ cerune emit-ir examples/lookup_field.ceru
 | Evaluate arguments and borrow a slice | The [language reference](../reference/language.en.md) defines the rules. Compare the output order of functions computing arguments and the location of an invalid slice across routes. |
 | Limit memory for arrays and strings | The caller sets limits at startup. The executor checks them on allocation. This example runs with both limits set to 0 B. |
 | Verify the stock totals | Compare the full scan in `scan` with the totals for the range found by `equal_range`. Warehouses 11 and 12 both have a net change of zero, with zero and two transactions respectively. |
+
+In the v0.14.0 development build, try [five ways to total the same six movements](../../examples/inventory/README.en.md). Use `fold` to carry a count and total to the next row. To display matching rows later, keep them in an array with `filter`. For the three rows of warehouse 10, this example needs a [dynamic array limit](inventory-paradigms.en.md) of 96 bytes.
 
 ### Changing I/O, checks and builds
 

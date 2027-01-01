@@ -2,7 +2,7 @@
 
 [日本語](syntax-profile.ja.md)
 
-A **Syntax Profile** selects which spellings from the [language grammar](../reference/language.en.md#grammar) a project accepts. The [counter walkthrough](project-core.en.md#choose-a-let-spelling-for-a-project) puts these choices in the `[syntax]` table of `Cerune.toml`. Cerune v0.13.0 introduced the `let` and `infer` settings for declarations. The v0.14.0 development compiler adds choices for braces or indentation around bodies and parentheses around conditions.
+A [**Syntax Profile**](https://github.com/Cerune-Lang/Cerune/issues/654) selects which spellings from the [language grammar](../reference/language.en.md#grammar) a project accepts. The [counter walkthrough](project-core.en.md#choose-a-let-spelling-for-a-project) puts these choices in the `[syntax]` table of `Cerune.toml`. Cerune v0.13.0 introduced the `let` and `infer` settings for declarations. The v0.14.0 development compiler adds choices for block delimiters, parentheses around conditions and how to write a function that returns a single expression.
 
 ```toml
 [syntax]
@@ -10,6 +10,7 @@ let = "required"
 infer = "forbidden"
 blocks = "either"
 conditions = "either"
+function_bodies = "either"
 ```
 
 ## Choosing words in declarations
@@ -132,15 +133,48 @@ In `if (a || b) && c`, the parentheses group `a || b` so that it is tested first
 
 In `if (Gate { open: true }.open) { print(1); }`, the parentheses tell the parser that the first `{` starts a value. Every setting accepts this required pair. In `if check(Gate { open: true })`, the call already encloses the value, so the condition is bare. [Try both styles with the formatter](formatting.en.md#converting-condition-parentheses).
 
+## Writing a function as an expression
+
+In the [warehouse example](../../examples/inventory/stock.ceru), `record` counts one more movement in `rows` and adds its change to `net`. Both the [loop](../../examples/inventory/loop.ceru) and the [function passed to `fold`](../../examples/inventory/fold.ceru) use this calculation. Save this program as `stock.ceru` and run `cerune run stock.ceru`.
+
+```cerune
+type Total { rows: i64, net: i64 }
+
+fn record(total: Total, change: i64) -> Total =>
+    Total { rows: total.rows + 1, net: total.net + change };
+
+start: = Total { rows: 0, net: 0 };
+end: = record(record(start, 2), -2);
+print((end.rows, end.net));
+```
+
+The inner call counts one movement and adds 2. The outer call counts a second movement and brings the net change back to 0. The program prints `(2, 0)`. Replacing `record` with this definition produces values of the same type in the same order.
+
+```cerune
+fn record(total: Total, change: i64) -> Total {
+    return Total { rows: total.rows + 1, net: total.net + change };
+}
+```
+
+| `syntax.function_bodies` | Function with one `return expression;` statement | Standalone formatting |
+| --- | --- | --- |
+| `"either"` or omitted | Choose per function | `--function-bodies preserve` |
+| `"block"` | Use `return expression;` in the body | `--function-bodies block` |
+| `"expression"` | Write `=> expression;` after the return type | `--function-bodies expression` |
+
+The choice applies to named `fn` and `const fn` definitions with a value return type and a body consisting of one `return expression;` statement. The expression can include `if` or `match`. In `fn charge(n: i64) -> i64 => if n > 0 { n } else { 0 };`, `conditions` controls the parentheses around `n > 0`. Each call evaluates the returned expression once.
+
+Functions with multiple statements and functions returning `void` use blocks. Closures use braces. With `function_bodies = "expression"` and `blocks = "indent"`, write `record` with `=>` and indent a multi-statement `main`. With `function_bodies = "block"`, `record` follows `blocks` too. [Try converting a file](formatting.en.md#converting-function-bodies).
+
 ## Which files does the setting cover?
 
 The command and the project that owns the file determine which settings apply.
 
 | Operation | Applicable setting |
 | --- | --- |
-| Standalone commands such as `cerune run file.ceru` | Accept all valid combinations, even with a nearby `Cerune.toml`. |
+| Standalone commands such as `cerune run file.ceru` and `cerune repl` | Accept all valid combinations, even with a nearby `Cerune.toml`. |
 | `project check`, `project run`, `project build` and `project pack` | Apply the selected project’s settings to files it owns and the operation loads. |
-| A `pkg:` dependency and its relative imports | Accept the dependency’s own spellings of declarations, blocks and conditions when loading it from a consumer. Select the dependency’s own `Cerune.toml` to check it against its own settings. |
+| A `pkg:` dependency and its relative imports | Accept the dependency’s own spellings of declarations, blocks, conditions and functions when loading it from a consumer. Select the dependency’s own `Cerune.toml` to check it against its own settings. |
 | Bundled standard modules | Use the source supplied with the compiler. |
 
 An application can require indentation while its library uses braces. [`project lock`](../../src/project/dependencies/lock.rs) reads the dependency libraries. `project check` and `project run` check the application’s spelling when they read its entry file. The [project tests](../../tests/modules/project_let.rs) include an example of running with a lock.
@@ -149,7 +183,7 @@ An application can require indentation while its library uses braces. [`project 
 
 ## How the compiler checks a spelling
 
-1. The [parser](../../src/parser.rs) records each binding’s start and any prefix in `BindingSyntax`. For an inferred type it also records the colon and any `infer` keyword. In `let: i64 = 1;`, the variable is named `let`. Adding a prefix gives `let let: i64 = 1;`. For each nonempty block with a choice of spelling, `BlockSyntax` records the opening and closing positions and whether indentation was used. In the Rust API, `parser::BlockSyntax` gains a field `pub binding_else: bool`. It is `true` for the body following `else` in a pattern binding. `ConditionSyntax` records the condition span, the positions of removable parentheses and whether construction of a value requires a pair.
+1. The [parser](../../src/parser.rs) records each binding’s start and any prefix in `BindingSyntax`. For an inferred type it also records the colon and any `infer` keyword. In `let: i64 = 1;`, the variable is named `let`. Adding a prefix gives `let let: i64 = 1;`. For each nonempty block with a choice of spelling, `BlockSyntax` records the opening and closing positions and whether indentation was used. In the Rust API, `parser::BlockSyntax` gains a field `pub binding_else: bool`. It is `true` for the body following `else` in a pattern binding. `ConditionSyntax` records the condition span, the positions of removable parentheses and whether construction of a value requires a pair. For each named function that can use an expression body, `FunctionBodySyntax` records the opening `{`, `:` or `=>`, the semicolon after the value and whether the function uses `=>`.
 2. The [source loader](../../src/modules.rs) selects the setting using [file ownership](../../src/project/dependencies.rs). After checking the file’s syntax and module rules, it reports the first spelling violation with the file ID and position. Checking and building leave the source intact.
 3. Accepted programs share name resolution, type checking and Cerune IR generation. The language determines scope, mutability, evaluation order and stop conditions across executors and code generators.
 
@@ -185,7 +219,9 @@ project forbids 'infer' for an inferred type. Use cerune fmt <file> --infer hide
 
 ## How to verify equivalent spellings
 
-The [project formatting test](../../tests/modules/project_fmt.rs) formats the same function twice with each of the 81 combinations of the four settings and checks that both passes agree. It then runs the function, including a call inside a condition, and checks that the output stays in order, `1`, `2`, `1`, `3`.
+The [project formatting test](../../tests/modules/project_fmt.rs) formats the same program twice with each of the 243 combinations of five settings. It checks that the passes agree and that the calls, including one inside a condition, print `1`, `2`, `1`, `3` and `4` in order. The [division test](../../tests/formatting/cli.rs) checks that braces, indentation and `=>` each print `7` before stopping at `9 / n`, with the reported position pointing to that expression in the corresponding source.
+
+The [inventory overflow test](../../tests/modules/project_fmt.rs) sets the two changes for warehouse 12 to `9223372036854775807` and `1`. Their sum exceeds the `i64` maximum. Both the loop and `fold` print the results for warehouses 10, 4 and 11 before stopping at `total.net + change` in `stock.ceru`. The test locates this addition in each version of `record`, one indented and one with `=>`.
 
 Try the following example as a standalone file first. Keeping `print(7);` and the division on the declaration line shows how its length affects the diagnostic column.
 
@@ -206,6 +242,10 @@ In the first two nested examples above, replace `x = 7;` with `print(7); x = 1 /
 | Where did execution stop? | Check [prior output and the failing expression](../../tests/formatting/cli.rs). Map each file ID, node and range back to its own source. Different source lengths can change bytes in artifacts that include positions. |
 | What does formatting preserve? | Check [comments and tokens](../../src/format/blocks.rs). Format twice with the same options and expect no changes on the second pass. |
 
-## Interactive input is a future design
+## Continuing an if with else at the prompt
 
-[Issue #306](https://github.com/Cerune-Lang/Cerune/issues/306) proposes indentation in files and in an interactive prompt (REPL). The v0.14.0 development compiler reads a complete program from a file or standard input. A future REPL will need a way to signal when input is complete and a rule for how long to wait for an `else` on the next line. The nested examples above can check that a saved program selects the same branches, in keeping with the [Syntax Profile proposal](https://github.com/Cerune-Lang/Cerune/issues/654).
+Start `cerune repl` with the v0.14.0 development compiler. Press Enter to add each line of the [nested example](#which-if-does-an-else-belong-to) above. Enter `:run` on a line of its own after `print(x);`. Blank lines and comments can precede `else`. With braces, you can put `else` on the line after `}`.
+
+The prompt collects one program until `:run` or end of input (EOF). The parser pairs each `else` with the same `if` as it would in a file containing the source lines. Attach `else` to the inner `if` to print `7`, or to the outer `if` to print `0`. The [prompt tests](../../tests/formatting/repl.rs) also compare mixtures of braces and indentation from [issue #306](https://github.com/Cerune-Lang/Cerune/issues/306).
+
+Each run starts with fresh variables and functions. Enter declarations and their uses in one submission. See [how to clear the input or exit](../reference/cli.en.md#run-programs-at-the-prompt).

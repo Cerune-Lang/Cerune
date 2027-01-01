@@ -107,9 +107,10 @@ cerune doctor
 
 ```text
 cerune lsp
+cerune repl
 cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
-cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--check | --write | -o <file>]
+cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--function-bodies preserve|block|expression] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-mir <file> [--ssa [--pass <name>]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -301,7 +302,9 @@ v0.13.0 では、`std:runtime` の `attempt` で整数の二項演算、単項�
 
 上のコマンドの `symbol_order` をすべて `runtime_capture` に替えて、[除算の例](../../examples/runtime_capture.ceru)を実行してみましょう。どちらの形式でも `4`、`division-by-zero`、`continued` を 1 行ずつ表示します。`cerune inspect-image vm runtime_capture.vm.json` で確認すると、`format_version` は `64` です。
 
-[整数変換の例](../../examples/runtime_conversion.ceru)では `convert<u8>(value)` が `0` と `255` を受け取り、`-1` と `256` で範囲外を返します。`attempt` 内で[配列の要素を読む処理](../../examples/runtime_index.ceru)や[浮動小数点数から整数への変換](../design/owned-routes.ja.md#浮動小数点数から整数へ変換する)も保存できます。v0.14.0 開発版では、[`f32` への変換を含む例](../design/owned-routes.ja.md#精度を保てる数だけを変換する)を最後まで保存して実行できます。[範囲を借りる例](../../examples/runtime_slice.ceru)と[添字への代入](../../examples/runtime_assignment.ceru)は `cerune run` でソースから実行してください。
+[整数変換の例](../../examples/runtime_conversion.ceru)では `convert<u8>(value)` が `0` と `255` を受け取り、`-1` と `256` で範囲外を返します。`attempt` 内で[配列の要素を読む処理](../../examples/runtime_index.ceru)や[浮動小数点数から整数への変換](../design/owned-routes.ja.md#浮動小数点数から整数へ変換する)も保存できます。
+
+v0.14.0 開発版では、IR 71・VM 64 で `attempt` の公式例 9 本をすべて保存して実行できます。v0.13.0 でも保存できる 6 本に、[`f32` への変換](../design/owned-routes.ja.md#精度を保てる数だけを変換する)、[範囲を借りて読む例](../design/owned-routes.ja.md#借りた範囲の長さを調べてから読む)、[行と列を指定して書き込む例](../design/owned-routes.ja.md#行と列を確認してから書き込む)が加わりました。この 3 本では `build` と `run-image` の両方に開発版を使ってください。
 
 `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json` で送信長の例を保存します。`cerune inspect-image vm packet.vm.json` を実行すると、`format_version` の行に `58` と表示されます。
 
@@ -322,6 +325,40 @@ IR 47〜54・56〜72 と VM 41〜65 の JSON は最大 8 MiB です。上限を�
 [子プロセスを実行する](../design/owned-routes.ja.md#保存したアプリで子プロセスを実行する)には、`--manifest`、`--target`、`--permissions-sha256` に `--process-config <json>` を追加します。`--file-root` と併用できます。ファイルと子プロセスのうち使う方を指定してください。
 
 IR 48・51〜54・56〜57・59〜72 と VM 42・45〜50・52〜65 では[非同期の子プロセス](../design/owned-routes.ja.md#git-の読取り中に画面を操作する)にも同じ指定が使えます。`--trace` には受付番号と状態遷移が残り、`session.wait_line` の `received` で通知のバイト数を確認できます。
+
+## 対話入力で一つずつ実行する
+
+v0.14.0 開発版で `cerune repl` を起動します。次の行を順に入力すると、`:run` の後に `7` が表示されます。
+
+```text
+mut x: = 0;
+if x == 0:
+    if false {
+        x = 42;
+    }
+
+    else {
+        x = 7;
+    }
+print(x);
+:run
+:quit
+```
+
+Enter を押すたびに改行が入り、`}` の後も、空行やコメントの後も入力を続けられます。上の例で `else` は内側の `if false` に続きます。[字下げを変えて外側の条件に続ける例](../design/syntax-profile.ja.md#対話入力で-else-を続ける)も試せます。
+
+| 入力 | 動作 |
+| --- | --- |
+| `:run` だけの行 | 入力済みのプログラムを 1 回実行し、次のプログラムの入力を始める |
+| `:reset` だけの行 | 入力中のプログラムを消して先頭から書き直す |
+| `:quit` だけの行 | 入力中のプログラムを破棄して終了する |
+| 入力の終わり（EOF） | 残ったプログラムを 1 回実行して終了する |
+
+端末には先頭で `cerune>`、続きで `...` が表示されます。プログラムごとに変数と関数を定義し、`print` で結果を表示します。診断の行番号は入力の先頭から数えます。ブロックコメントの中に書いた `:run` などはコメントの一部です。
+
+1 回の入力は改行を含む UTF-8 で最大 1 MiB です。`import` で読めるのは同梱の標準モジュールです。実行中のプログラムから読む標準入力は最初から EOF で、コマンド引数は 0 件です。ファイル、子プロセス、DB、TCP、FFI の接続は未設定です。
+
+パイプやファイルから入力すると、案内を省き、プログラムの出力を標準出力、診断を標準エラーに書きます。`:run` で確定したプログラムにエラーがあっても、次の入力を処理します。パイプやファイルから入力した場合は、すべて成功すると終了コード 0、途中でエラーがあれば 1 です。
 
 ## 標準入力からソースを実行する
 
@@ -357,12 +394,13 @@ cerune run-vm --source-stdin --diagnostic-format runtime-v1 < example.ceru
 | --- | --- |
 | `--let preserve` / `show` / `hide` | 宣言の接頭辞をそのまま残す／付ける／省く |
 | `--infer preserve` / `show` / `hide` | 型推論のキーワードをそのまま残す／付ける／省く。明記した型や変数名の `infer` はそのまま |
-| `--blocks preserve` / `braces` / `indent` | ブロックごとの書き方を保つ／波括弧にそろえる／`:` と字下げで書く。名前付き関数、`if` 文の各分岐、ループ、`binding-else` の `else` 節のうち、文を含む本体が対象。クロージャの本体には波括弧を使う |
+| `--blocks preserve` / `braces` / `indent` | ブロックごとの書き方を保つ／波括弧にそろえる／`:` と字下げで書く。名前付き関数、`if` 文の各分岐、ループ、`binding-else` の `else` 節のうち、文を含むブロックが対象。`=>` で書いた関数はそのまま。クロージャの本体には波括弧を使う |
 | `--conditions preserve` / `parenthesized` / `bare` | `if`、`else if`、`while` の条件全体を囲む丸括弧を元のままにする／付ける／省けるものを外す。文と式の両方の `if` に適用する |
+| `--function-bodies preserve` / `block` / `expression` | [一つの式を返す名前付き関数](../design/formatting.ja.md#関数の戻り値の書き方を変換する)を元のままにする／`return` を使うブロックにする／`=> 式;` にする |
 | `--check` | 整形済みなら終了0、差分があれば終了1。差分は空白と改行も含む |
 | `--write` / `-o <file>` | 入力を置換／指定先へ保存。出力方法は `--check` を含めて一つ選ぶ |
 
-v0.14.0 開発版では `--blocks` と `--conditions` が加わり、表記を選ぶ 4 項目の既定値はすべて `preserve` です。例えば `cerune fmt file.ceru --let hide --infer show` は `let n: = 1;` を `n: infer = 1;` に整えます。読込み上限は 8 MiB です。構文・UTF-8・保存エラーも終了1です。
+v0.14.0 開発版では `--blocks`、`--conditions`、`--function-bodies` が加わり、表記を選ぶ 5 項目の既定値はすべて `preserve` です。例えば `cerune fmt file.ceru --let hide --infer show` は `let n: = 1;` を `n: infer = 1;` に整えます。読込み上限は 8 MiB です。構文・UTF-8・保存エラーも終了1です。
 
 ```sh
 cerune fmt examples/formatting/blocks.ceru --blocks braces --conditions parenthesized
@@ -372,9 +410,9 @@ cerune fmt examples/formatting/blocks.ceru --blocks braces --conditions parenthe
 
 ### プロジェクトの設定で整える
 
-[構文プロファイル](../design/syntax-profile.ja.md)の設定は [`Cerune.toml` の `[syntax]`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) に書きます。`[syntax]` を書くと、`cerune project list --manifest Cerune.toml --json` の `syntax` に既定値を含む 4 項目が表示されます。
+[構文プロファイル](../design/syntax-profile.ja.md)の設定は [`Cerune.toml` の `[syntax]`](../design/project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ) に書きます。`[syntax]` を書くと、`cerune project list --manifest Cerune.toml --json` の `syntax` に既定値を含む 5 項目が表示されます。
 
-`blocks` と `conditions` の既定値はどちらも `"either"` です。`project check` は両方の書き方を受け付け、整形では元の書き方を保ちます。表記をそろえるときは `blocks` に `"braces"` か `"indent"`、`conditions` に `"parenthesized"` か `"bare"` を指定します。`let` と `infer` は次の表からそれぞれ選びます。
+`blocks`、`conditions`、`function_bodies` の既定値はすべて `"either"` です。`project check` は両方の書き方を受け付け、整形では元の書き方を保ちます。表記をそろえるときは `blocks` に `"braces"` か `"indent"`、`conditions` に `"parenthesized"` か `"bare"`、`function_bodies` に `"block"` か `"expression"` を指定します。[カウンタの例](../design/project-core.ja.md#カウンタの戻り値を式で書く)では、`function_bodies = "expression"` で `return value + 1;` を `=> value + 1;` に整形します。`let` と `infer` は次の表からそれぞれ選びます。
 
 | 値 | `project check` | `project fmt` とエディタの整形 |
 | --- | --- | --- |
@@ -451,7 +489,7 @@ cerune emit-sources examples/modules/main.ceru -o sources.json
 | 開く・編集する | 構文や型の最初の誤り。修正するとその版の診断一覧が空になります。 |
 | 文書内のシンボルを表示する | 編集中の文書に書いた関数の名前と位置。開発版ではレコード、列挙型、型の別名も宣言した順に並びます。 |
 | 型の別名の定義へ移動・参照を検索（開発版） | カーソルがある型名の宣言や、その別名を直接使う箇所を表示します。 |
-| 文書を整形する | `cerune lsp` は宣言、ブロック、条件の表記を保ちます。`project lsp` はプロジェクトのソースディレクトリ内で [`[syntax]` の 4 項目](../design/formatting.ja.md#プロジェクトでの表記の検査)に沿った編集案を返します。編集案の適用と保存はエディタで行います。 |
+| 文書を整形する | `cerune lsp` は宣言、ブロック、条件、関数の表記を保ちます。`project lsp` はプロジェクトのソースディレクトリ内で [`[syntax]` の 5 項目](../design/formatting.ja.md#プロジェクトでの表記の検査)に沿った編集案を返します。編集案の適用と保存はエディタで行います。 |
 | 閉じる | 保存していた本文を解放し、診断を消します。 |
 
 たとえば `print("青🌙");print(missing);` の診断は `missing` に付きます。先頭を 0 として UTF-16 で 19 から 26 の手前までです。古い版が遅れて届いた場合は新しい版を維持します。

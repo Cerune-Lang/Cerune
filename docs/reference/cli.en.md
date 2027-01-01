@@ -107,9 +107,10 @@ cerune doctor
 
 ```text
 cerune lsp
+cerune repl
 cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
-cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--check | --write | -o <file>]
+cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--function-bodies preserve|block|expression] [--check | --write | -o <file>]
 cerune run <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-ir <file> [--trace <new-file> [--trace-db] [--trace-tcp]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
 cerune run-mir <file> [--ssa [--pass <name>]] [--db-config <json>] [--tcp-config <json>] [--ffi-config <json>] [--trace <new-file> [--trace-db] [--trace-tcp]] [--trace-event-limit <count>] [--trace-byte-limit <bytes>] [--file-root <directory>] [--process-config <json>] [--diagnostic-format runtime-v1] [-- <arguments...>]
@@ -301,7 +302,9 @@ Cerune v0.13.0 saves programs that use `attempt` from `std:runtime` with binary 
 
 Replace every `symbol_order` in the commands above with `runtime_capture` to try the [division example](../../examples/runtime_capture.ceru). Both formats print `4`, `division-by-zero` and `continued`, each on its own line. Run `cerune inspect-image vm runtime_capture.vm.json` to see `64` in the `format_version` row.
 
-In the [integer conversion example](../../examples/runtime_conversion.ceru), `convert<u8>(value)` accepts `0` and `255` and reports `-1` and `256` as out of range. You can also save [array reads](../../examples/runtime_index.ceru) and [floating-point to integer conversions](../design/owned-routes.en.md#convert-floating-point-values-to-integers) inside `attempt`. With the v0.14.0 development build, you can save and replay [the full example with conversions to `f32`](../design/owned-routes.en.md#which-values-keep-their-precision). Use `cerune run` from source for the examples that [borrow a slice](../../examples/runtime_slice.ceru) or [assign to an index](../../examples/runtime_assignment.ceru).
+In the [integer conversion example](../../examples/runtime_conversion.ceru), `convert<u8>(value)` accepts `0` and `255` and reports `-1` and `256` as out of range. You can also save [array reads](../../examples/runtime_index.ceru) and [floating-point to integer conversions](../design/owned-routes.en.md#convert-floating-point-values-to-integers) inside `attempt`.
+
+The v0.14.0 development build saves and replays all nine `attempt` examples in IR 71 and VM 64. In addition to the six examples supported in v0.13.0, you can now [convert to `f32`](../design/owned-routes.en.md#which-values-keep-their-precision), [read a borrowed range](../design/owned-routes.en.md#check-the-length-of-a-borrowed-range-before-reading) and [write to a row and column](../design/owned-routes.en.md#check-the-row-and-column-before-writing). Use the development build for both `build` and `run-image` on these three examples.
 
 Save the packet example with `cerune build vm examples/packet_sizes.ceru --include-sources -o packet.vm.json`. Run `cerune inspect-image vm packet.vm.json` and look for `58` in the `format_version` row.
 
@@ -322,6 +325,40 @@ To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved
 To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
 
 Formats IR 48, 51–54, 56–57, 59–72 and VM 42, 45–50, 52–65 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
+
+## Run programs at the prompt
+
+Start `cerune repl` with the v0.14.0 development compiler. Enter the lines below. The program prints `7` when you submit it with `:run`.
+
+```text
+mut x: = 0;
+if x == 0:
+    if false {
+        x = 42;
+    }
+
+    else {
+        x = 7;
+    }
+print(x);
+:run
+:quit
+```
+
+Press Enter to add a line. You can continue after `}`, blank lines or comments. Here `else` belongs to the inner `if false`. Try [changing the indentation to attach it to the outer condition](../design/syntax-profile.en.md#continuing-an-if-with-else-at-the-prompt).
+
+| Input | Action |
+| --- | --- |
+| `:run` on its own line | Run the current program once, then start a new program. |
+| `:reset` on its own line | Clear the current program and start over. |
+| `:quit` on its own line | Discard the current program and exit. |
+| End of input (EOF) | Run any remaining program once and exit. |
+
+On a terminal, `cerune>` marks the first line and `...` marks subsequent lines. Define variables and functions in each program. Use `print` to show results. Diagnostics count lines from the start of the current program. Commands inside block comments remain part of the comment.
+
+Each program accepts up to 1 MiB of UTF-8 including line endings. Imports can use bundled standard modules. The running program starts with stdin at EOF and zero arguments. File, process, database, TCP and FFI connections are unconfigured.
+
+With input from a pipe or file, the CLI omits prompts, sends program output to stdout and diagnostics to stderr, and continues after an error in a submitted program. A piped or redirected session exits with status 0 when all programs succeed and 1 if any fail.
 
 ## Run source from standard input
 
@@ -357,12 +394,13 @@ Standalone `cerune fmt <file>` reads one file's syntax and prints the result to 
 | --- | --- |
 | `--let preserve` / `show` / `hide` | Keep, insert or omit the declaration prefix |
 | `--infer preserve` / `show` / `hide` | Keep, insert or omit the inference keyword. Explicit types and identifiers named `infer` stay intact |
-| `--blocks preserve` / `braces` / `indent` | Keep each block’s spelling, use braces, or indent after `:`. Applies to nonempty bodies of named functions, `if` statement branches, loops and the `else` clause of a `binding-else`. Closure bodies keep their braces. |
+| `--blocks preserve` / `braces` / `indent` | Keep each block’s spelling, use braces, or indent after `:`. Applies to nonempty blocks of named functions, `if` statement branches, loops and the `else` clause of a `binding-else`. Expression bodies keep their arrows. Closures keep their braces. |
 | `--conditions preserve` / `parenthesized` / `bare` | Keep, add or remove optional parentheses around the whole condition of `if`, `else if` and `while`. Applies to both `if` statements and `if` expressions. |
+| `--function-bodies preserve` / `block` / `expression` | [Named functions returning a single expression](../design/formatting.en.md#converting-function-bodies) can keep their spelling, use a `return` block or use `=> expression;`. |
 | `--check` | Exit 0 for formatted input, 1 for differences including spaces and line endings |
 | `--write` / `-o <file>` | Replace the input or save to a named file. Choose one output action, including `--check` |
 
-The v0.14.0 development compiler adds `--blocks` and `--conditions`. All four spelling options default to `preserve`. For example, `cerune fmt file.ceru --let hide --infer show` turns `let n: = 1;` into `n: infer = 1;`. Input is limited to 8 MiB. Syntax, UTF-8 and save errors also exit 1.
+The v0.14.0 development compiler adds `--blocks`, `--conditions` and `--function-bodies`. All five spelling options default to `preserve`. For example, `cerune fmt file.ceru --let hide --infer show` turns `let n: = 1;` into `n: infer = 1;`. Input is limited to 8 MiB. Syntax, UTF-8 and save errors also exit 1.
 
 ```sh
 cerune fmt examples/formatting/blocks.ceru --blocks braces --conditions parenthesized
@@ -372,9 +410,9 @@ This example changes `if free >= group:` to `if (free >= group) {`. Use `--condi
 
 ### Apply project settings
 
-Set the [Syntax Profile](../design/syntax-profile.en.md) in [the `[syntax]` table in `Cerune.toml`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). With `[syntax]` present, `cerune project list --manifest Cerune.toml --json` shows all four settings, including defaults, under `syntax`.
+Set the [Syntax Profile](../design/syntax-profile.en.md) in [the `[syntax]` table in `Cerune.toml`](../design/project-core.en.md#choose-a-let-spelling-for-a-project). With `[syntax]` present, `cerune project list --manifest Cerune.toml --json` shows all five settings, including defaults, under `syntax`.
 
-Both `blocks` and `conditions` default to `"either"`. With this setting, `project check` accepts either spelling and formatting keeps the original choice. To require a particular style, set `blocks` to `"braces"` or `"indent"` and `conditions` to `"parenthesized"` or `"bare"`. Choose a value for each of `let` and `infer` from this table.
+The `blocks`, `conditions` and `function_bodies` settings default to `"either"`. With this setting, `project check` accepts either spelling and formatting keeps the original choice. To require a particular style, set `blocks` to `"braces"` or `"indent"`, `conditions` to `"parenthesized"` or `"bare"`, and `function_bodies` to `"block"` or `"expression"`. In the [counter example](../design/project-core.en.md#return-the-counter-value-with-an-expression), `function_bodies = "expression"` converts `return value + 1;` to `=> value + 1;`. Choose a value for each of `let` and `infer` from this table.
 
 | Value | `project check` | `project fmt` and editor formatting |
 | --- | --- | --- |
@@ -451,7 +489,7 @@ Configure an [LSP 3.17](https://microsoft.github.io/language-server-protocol/spe
 | Open or change | The first syntax or type error, or an empty list for a corrected revision. |
 | Show document symbols | Names and locations of functions declared in the open document. The development compiler also lists records, enums and type aliases in declaration order. |
 | Go to Definition or Find References on a type alias (development build) | Jump to the declaration or list the places that use the alias directly. |
-| Format document | `cerune lsp` preserves the spelling of declarations, blocks and conditions. For files in the project’s source directories, `project lsp` suggests edits using [all four `[syntax]` settings](../design/formatting.en.md#checking-project-spelling). The editor applies and saves the edits. |
+| Format document | `cerune lsp` preserves the spelling of declarations, blocks, conditions and functions. For files in the project’s source directories, `project lsp` suggests edits using [all five `[syntax]` settings](../design/formatting.en.md#checking-project-spelling). The editor applies and saves the edits. |
 | Close | Release the text and clear the diagnostics. |
 
 For example, in `print("青🌙");print(missing);` the underline covers `missing`, from offset 19 up to but excluding 26 in zero-based UTF-16 units. A late notification carrying an older revision leaves the newer text in place.

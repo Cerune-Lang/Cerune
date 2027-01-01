@@ -17,7 +17,7 @@ pub(in crate::ir::image) fn verify(
     records: &[records::Record],
     sources: Option<&SourceMap>,
     pending: HashSet<NodeId>,
-    literal_stops: &HashSet<NodeId>,
+    captures: &attempt::Checked,
 ) -> Check {
     let functions = &program.function_definitions;
     let mut reads = HashMap::new();
@@ -32,14 +32,16 @@ pub(in crate::ir::image) fn verify(
         },
         &mut |s| match s.kind {
             S::ArrayOpenSlot { .. } => push = true,
-            S::ArrayIndexCheck { .. } => index_checks += 1,
+            S::ArrayIndexCheck { .. } if !captures.index_checks.contains(&s.id) => {
+                index_checks += 1
+            }
             _ => (),
         },
     );
     let copies = copies::Copies::inspect(program, records, layouts, pending)?;
     let frame = Frame {
         static_iteration,
-        literal_stops,
+        captures,
         copies: &copies,
         function: None,
         sources,
@@ -70,7 +72,11 @@ pub(in crate::ir::image) fn verify(
                 .zip(types)
                 .map(|(p, ty)| (p.name.as_str(), ty, p.borrow.is_some())),
         )?;
-        if helper == Some(Helper::SliceView) {
+        if helper == Some(Helper::SliceView)
+            && f.parameters
+                .last()
+                .is_none_or(|p| p.name != "$capture_failures")
+        {
             check_slice(f, functions)?;
             if matches!(f.body[0].kind, S::ArrayIndexCheck { .. }) {
                 index_checks -= 1;
@@ -345,7 +351,7 @@ fn decode_range(
 
 struct Frame<'a> {
     static_iteration: bool,
-    literal_stops: &'a HashSet<NodeId>,
+    captures: &'a attempt::Checked,
     copies: &'a copies::Copies,
     function: Option<&'a FunctionDefinition>,
     sources: Option<&'a SourceMap>,
@@ -390,7 +396,7 @@ impl Frame<'_> {
                 }
                 if self.managed(&e.ty) {
                     let count = fields.iter().filter(|f| self.managed(&f.value.ty)).count();
-                    if self.literal_stops.contains(&e.id) {
+                    if self.captures.literal_stops.contains(&e.id) {
                         state.literal_stop()?;
                     } else {
                         state.record(base.is_some(), count)?;
@@ -403,7 +409,11 @@ impl Frame<'_> {
                     self.expr(state, index)?;
                 }
                 if self.managed(&base.ty) {
-                    state.project(self.managed(&e.ty))?;
+                    if self.captures.result_fields.contains(&e.id) {
+                        state.take_result(self.managed(&e.ty))?;
+                    } else {
+                        state.project(self.managed(&e.ty))?;
+                    }
                 }
             }
             E::BorrowFixed {

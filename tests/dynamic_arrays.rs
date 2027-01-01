@@ -1188,6 +1188,19 @@ fn symbol_lookup_matches_generated_programs() {
 }
 
 #[test]
+fn symbol_keys_match_generated_programs() {
+    success(
+        include_str!("../examples/symbol_keys.ceru"),
+        include_str!("fixtures/dynamic-arrays/symbol-keys.stdout"),
+    );
+    let src = r#"import "std:collections::map" as dict;
+        fn key(n:i64)->i64 { print(n); return 12 / n; }
+        items:[i64;3]=[4,0,2];
+        print(dict::try_index_by(borrow items, fn key, 3));"#;
+    failure(src, 48, "division-by-zero", "4\n0\n");
+}
+
+#[test]
 fn inventory_map_matches_generated_programs() {
     let stock = include_str!("../examples/inventory_map.ceru");
     success(

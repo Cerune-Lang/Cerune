@@ -18,6 +18,7 @@
 | [行のバイト数と配布計画](project_line_size/Cerune.release.toml) | `line-size` に `桜\r\n` を渡し、改行を含む5バイトを数える。[計画の読み方](../docs/design/project-core.ja.md) |
 | [配列と文字列の上限](project_limits/Cerune.test.toml) | [配列のコピーと文字列の連結](project_limits/src/main.ceru)に必要な量から1バイト減らし、止まる式とそれまでの出力を比べる。[手順](../docs/design/project-core.ja.md#配列と文字列の上限を試す) |
 | [最適化と時計の再生](project_timing/Cerune.test.toml) | [合計を求めるアプリ](project_timing/src/main.ceru)を時刻列 `0,77` と `0` で試し、計算結果と停止位置を比べる。[手順](../docs/design/project-core.ja.md#最適化の前後で同じ時刻を読む) |
+| [入出庫 6 件を集計する](inventory/README.md) | 同じ 4 件の問い合わせに、ループ、値を先に書く呼出し、`fold`、倉庫番号と増減の 2 列、`filter` で答える（開発版） |
 | [recursion](recursion/README.md) | 直接・相互再帰、genericの再利用、所有値と深さ上限 |
 | [call_frames](call_frames/README.md) | 入れ子呼出し、コピーの独立性、早期return、WATの呼出し領域を観測 |
 | [host_calls](host_calls/README.md) | 外部ホスト呼出しの比較にも使う小さな数値関数と、通常のCerune実行例 |
@@ -271,6 +272,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [parcel_types.ceru](parcel_types.ceru) | [型の別名](../docs/design/type-aliases.ja.md)を使い、500 g より重い荷物をループで数え、同じ条件で重さを集める |
 | [parcel_limits.ceru](parcel_limits.ceru) | 同じ判定を [`filter`、`any`、`all`](../docs/design/collection-transform.ja.md) に渡し、該当する重さ、1 個でもあるか、すべて当てはまるかを調べる |
 | [symbol_lookup.ceru](symbol_lookup.ceru) | 名前順の一覧で[文字列とレコードを比較](../docs/design/ordered-lookup.ja.md)し、同じ名前を定義した行をすべて読む |
+| [symbol_keys.ceru](symbol_keys.ceru) | 同じ名前の宣言を[先頭から探す方法と名前をキーに登録する方法](../docs/design/collection-map-set.ja.md#検索条件と登録キー)を比べる（開発版） |
 | [parcel_totals.ceru](parcel_totals.ceru) | 3 組の荷物をループで合計し、各組の重さを [`map` で配列に残して `fold` で足した結果](../docs/design/collection-transform.ja.md)と比べる |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | 同じ分に届いた荷物を二分探索でまとめて探し、重さを合計する |
 | [symbol_order.ceru](symbol_order.ceru) | 名前順に添字をたどり、同じ名前の行番号を出現順に表示する |
@@ -378,12 +380,14 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `parcel_types.ceru` | `3 → [550, 700, 550] → 3`。数えた個数と配列の長さが一致する |
 | `parcel_limits.ceru` | `[550, 700, 550] → true → false`。500 g ちょうどは含まれない |
 | `symbol_lookup.ceru` | `(3, 5) → 3 → 10 → (3, 3)`。`size` は 3 行目と 10 行目、`remove` の一致は 0 件 |
+| `symbol_keys.ceru` | 12 行目の `add` を指定すると `b.ceru`、名前だけで探すと `a.ceru`。先頭 2 件を調べると、12 行目の宣言には `false`、名前 `add` には `true` を返す。[辞書と集合の出力](../tests/fixtures/dynamic-arrays/symbol-keys.stdout) |
 | `parcel_totals.ceru` | `1650 → [500, 550, 500] → 1650`。どちらの合計にも外箱の 100 g が入る |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `packet_fifo.ceru` | `("full", 9) → (7, 2) → (8, 1) → (9, 3)` |
 | `packet_log.ceru` | `packet=0007 flags=0x0a delta=-003`。64 バイトから 61 バイトに減ったので、増減は `-003` |
 | `lookup_field.ceru` | `{warehouse: 10, rows: 3, net: 9} → ("invalid format", 5, 11) → {warehouse: 11, rows: 0, net: 0} → ("out of range", 19, 39) → {warehouse: 12, rows: 2, net: 0}` |
+| `inventory_map.ceru` | `[10, 4, 12]` は倉庫番号の初出順。11 番は `None{}`、12 番は `Some{value: (2, 0)}`。[5 通りの集計](inventory/README.md)では 4 番の 1 件も表示する |
 | `lookup_binding.ceru` | `Some{value: (2, 30)} → Some{value: (0, 10)} → Some{value: (1, 30)} → None{}` |
 | `sample_window.ceru` | `59 → 80 → 0 → 4294967295 → 2 → 12 → 1 → 64538327 → 1478294467` |
 | `path_record.ceru` | `12 → src/星.ceru → none → 星.ceru → ceru → true → true → true` |

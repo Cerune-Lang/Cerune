@@ -363,7 +363,7 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             .into_iter()
             .map(Item::TypeDefinition),
     );
-    expander.callables.finish(&mut output)?;
+    expander.callables.finish(&mut output, &expander.evidence)?;
     // Inferring a field and expanding its declaration can visit the same
     // spelling. Keep source order and count that use once per concrete type.
     for (_, origin) in &mut expander.type_origins {
@@ -455,34 +455,51 @@ struct Expander<'a> {
     pending: VecDeque<Pending<FunctionDefinition>>,
     substitutions: HashMap<String, Argument>,
 }
-fn type_keys(types: &[TypeRef]) -> String {
-    types.iter().map(type_key).collect::<Vec<_>>().join(", ")
+fn type_key(ty: &TypeRef) -> String {
+    type_spelling(ty, &mut str::to_owned)
 }
 
-fn type_key(ty: &TypeRef) -> String {
+fn applied_spelling(
+    name: &str,
+    arguments: &[TypeRef],
+    render: &mut impl FnMut(&str) -> String,
+) -> String {
+    let args = arguments
+        .iter()
+        .map(|ty| type_spelling(ty, render))
+        .collect::<Vec<_>>()
+        .join(", ");
+    match name {
+        TUPLE if arguments.len() == 1 => format!("({args},)"),
+        TUPLE => format!("({args})"),
+        _ => format!("{}<{args}>", render(name)),
+    }
+}
+
+// Specialization keys keep the compiler's names. Diagnostics can resolve
+// the very same tuple, array and function notation back to source types.
+fn type_spelling(ty: &TypeRef, render: &mut impl FnMut(&str) -> String) -> String {
     match &ty.kind {
-        TypeRefKind::Named(n) => n.clone(),
-        TypeRefKind::DynamicArray { element } => format!("[{}]", type_key(element)),
-        TypeRefKind::Array { element, length } => format!("[{}; {length}]", type_key(element)),
-        // A diagnostic for an alias can precede specialization. Preserve
-        // the individual components even for a one-element tuple.
+        TypeRefKind::Named(n) => render(n),
+        TypeRefKind::DynamicArray { element } => format!("[{}]", type_spelling(element, render)),
+        TypeRefKind::Array { element, length } => {
+            format!("[{}; {length}]", type_spelling(element, render))
+        }
         TypeRefKind::Function { parameters, result } => {
+            let inputs = parameters
+                .iter()
+                .map(|ty| type_spelling(ty, render))
+                .collect::<Vec<_>>()
+                .join(", ");
             let result = match result.as_ref() {
                 ReturnTypeRef::Void(_) => "void".into(),
-                ReturnTypeRef::Value(value) => type_key(value),
+                ReturnTypeRef::Value(value) => type_spelling(value, render),
             };
-            format!("fn({}) -> {result}", type_keys(parameters))
+            format!("fn({inputs}) -> {result}")
         }
-        TypeRefKind::Applied(t) => {
-            let args = type_keys(&t.arguments);
-            match t.name.as_str() {
-                TUPLE if t.arguments.len() == 1 => format!("({args},)"),
-                TUPLE => format!("({args})"),
-                name => format!("{name}<{args}>"),
-            }
-        }
+        TypeRefKind::Applied(t) => applied_spelling(&t.name, &t.arguments, render),
         TypeRefKind::ArrayConstant { element, constant } => {
-            format!("[{}; {}]", type_key(element), constant.name)
+            format!("[{}; {}]", type_spelling(element, render), constant.name)
         }
     }
 }
@@ -685,7 +702,9 @@ impl Expander<'_> {
                 span,
                 argument_spans,
             });
-            return Ok(name.clone());
+            let name = name.clone();
+            self.callback_arguments(&call.name, &name, &call.arguments)?;
+            return Ok(name);
         }
         if self.origins.len() + self.type_origins.len() >= 256 || self.active.len() >= 64 {
             return Err(Diagnostic::new(
@@ -695,6 +714,7 @@ impl Expander<'_> {
         }
         let index = self.origins.len();
         let name = format!("$generic_{index}_{}", call.name);
+        self.callback_arguments(&call.name, &name, &call.arguments)?;
         self.keys.insert(key, index);
         self.origins.push((
             name.clone(),
@@ -1172,6 +1192,7 @@ impl Expander<'_> {
                             element = self.value_type(arg)?.and_then(tuples::element_type);
                         }
                     }
+                    self.callback_arguments(name, name, arguments)?;
                 }
             }
             ExprKind::Array(arguments) => {

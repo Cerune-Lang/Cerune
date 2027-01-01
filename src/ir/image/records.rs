@@ -7,7 +7,7 @@ use functions::SourceRange;
 // IR 21 and VM 16 readers reject larger declaration tables.
 const LEGACY_RECORDS: usize = 64;
 const LEGACY_FIELDS: usize = 64;
-const MAX_DEPTH: usize = 8;
+pub(super) const MAX_DEPTH: usize = 8;
 mod display;
 mod variants;
 pub(super) use display::{Part, check_display};
@@ -230,24 +230,24 @@ impl Record {
         let [tag, ok, err] = self.fields.as_slice() else {
             return false;
         };
-        let ValueType::Scalar(ty) = ok.ty else {
-            return false;
-        };
+
         let qualified = crate::modules::qualified_name(
             crate::source::SourceId::from_index(self.span.file as usize),
             "Result",
         );
         let internal = self.name.strip_prefix("$protected_result_");
-        let result = match internal {
-            Some(name) => name == <&'static str>::from(ty),
-            None => self
+        let result = match (internal, ok.ty) {
+            (Some("slice_window"), ty) => ty.is_window(),
+            (_, ValueType::Scalar(Scalar::String)) => false,
+            (Some(name), ValueType::Scalar(ty)) => name == <&'static str>::from(ty),
+            (None, ValueType::Scalar(_)) => self
                 .name
                 .strip_prefix("$enum_")
                 .and_then(|s| s.split_once('_'))
                 .is_some_and(|(n, name)| n.parse::<usize>().is_ok() && name == qualified),
+            _ => false,
         };
         result
-            && ty != Scalar::String
             && matches!(self.variants.as_deref(),Some([a,b]) if a=="Ok" && b=="Err")
             && tag.name == "$tag"
             && tag.ty == Scalar::I64.into()

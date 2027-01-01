@@ -5,6 +5,151 @@ use super::{
 use cerune_lang::{compile_to_ir, modules};
 
 #[test]
+fn symbol_keys_preserve_original_order_and_choose_the_last_row_per_name() {
+    check_saved(
+        &modules::from_source(include_str!("../../examples/symbol_keys.ceru")).unwrap(),
+        include_str!("../fixtures/dynamic-arrays/symbol-keys.stdout"),
+        8,
+    );
+}
+
+#[test]
+fn queries_visit_keys_in_order_and_stop_at_the_first_match() {
+    let src = r#"import "std:collections::map" as dict;
+        import "std:collections::set" as set;
+        fn test(key:i64, query:u8)->bool { print(key); return key >= i64(query); }
+        fn query()->u8 { print("query"); return 2; }
+        values:[i64;4]=[9,1,3,5];
+        entries: = [dict::Entry::<i64,string>{key:9,value:"ignored"},
+                    dict::Entry::<i64,string>{key:1,value:"a"},
+                    dict::Entry::<i64,string>{key:3,value:"b"},
+                    dict::Entry::<i64,string>{key:5,value:"c"}];
+        print(dict::position_by(borrow entries[1..4],query(),fn test));
+        print(dict::get_by(borrow entries[1..4],query(),fn test));
+        print(set::contains_by(borrow values[1..4],query(),fn test));
+        print(dict::get_by(borrow entries[2..2],query(),fn test));
+        print(set::contains_by(borrow values[1..2],query(),fn test));"#;
+    let module = modules::from_source(src).unwrap();
+    let mut ir = module.to_ir().unwrap();
+    ir.array_heap_limit = 0;
+    let expected = "query\n1\n3\nSome{value: 1}\nquery\n1\n3\nSome{value: \"b\"}\nquery\n1\n3\ntrue\nquery\nNone{}\nquery\n1\nfalse\n";
+    check_output(&ir, expected);
+    let (result, trace) = cerune_lang::ir_executor::run_with_trace(&ir, 4096);
+    assert_eq!(result.unwrap(), expected);
+    assert_eq!(trace.incomplete(), None);
+    let stop = src.replace("key >= i64(query)", "1 / (key - 3) >= i64(query)");
+    let module = modules::from_source(&stop).unwrap();
+    check_stop(
+        &module,
+        &module.to_ir().unwrap(),
+        "division-by-zero",
+        "1 / (key - 3)",
+        "query\n1\n3\n",
+    );
+}
+
+#[test]
+fn bulk_registration_checks_limits_before_projecting_more_keys() {
+    let src = r#"import "std:collections::map" as dict;
+        import "std:collections::set" as set;
+        fn key(n:i64)->i64 { print(n); return n % 3; }
+        items:[i64;5]=[4,3,7,2,9];
+        print(dict::try_index_by(borrow items,fn key,-1));
+        print(dict::try_index_by(borrow items[0..0],fn key,0));
+        print(dict::try_index_by(borrow items,fn key,0));
+        print(dict::try_index_by(borrow items[0..3],fn key,2));
+        print(dict::try_index_by(borrow items,fn key,2));
+        keys: [i64;5] = [1,0,1,2,0];
+        print(set::try_collect(borrow keys,-1));
+        print(set::try_collect(borrow keys[0..0],0));
+        print(set::try_collect(borrow keys,0));
+        print(set::try_collect(borrow keys[0..3],2));
+        print(set::try_collect(borrow keys,2));
+        print(set::try_collect(borrow keys,9223372036854775807));
+        print(items);
+        print(keys);"#;
+    check_saved(
+        &modules::from_source(src).unwrap(),
+        concat!(
+            "Err{error: InvalidLimit{}}\nOk{value: []}\n4\nErr{error: Full{}}\n",
+            "4\n3\n7\nOk{value: [{key: 1, value: 7}, {key: 0, value: 3}]}\n",
+            "4\n3\n7\n2\nErr{error: Full{}}\n",
+            "Err{error: InvalidLimit{}}\nOk{value: []}\nErr{error: Full{}}\n",
+            "Ok{value: [1, 0]}\nErr{error: Full{}}\nOk{value: [1, 0, 2]}\n",
+            "[4, 3, 7, 2, 9]\n[1, 0, 1, 2, 0]\n",
+        ),
+        8,
+    );
+}
+
+#[test]
+fn bulk_registration_preserves_the_first_key_and_detects_non_reflexive_keys() {
+    let src = r#"import "std:collections::map" as dict;
+        import "std:collections::set" as set;
+        fn key(n:f64)->f64 { return n; }
+        values:[f64;3]=[-0.0,0.0,0.0/0.0];
+        print(dict::try_index_by(borrow values[0..2],fn key,1));
+        print(set::try_collect(borrow values[0..2],1));
+        print(dict::try_index_by(borrow values,fn key,1));
+        print(set::try_collect(borrow values,1));"#;
+    check_saved(
+        &modules::from_source(src).unwrap(),
+        "Ok{value: [{key: -0, value: 0}]}\nOk{value: [-0]}\nErr{error: InvalidKey{}}\nErr{error: InvalidKey{}}\n",
+        8,
+    );
+}
+
+#[test]
+fn batch_insertion_and_projected_lookup_preserve_nested_array_values() {
+    let src = r#"import "std:collections::map" as dict;
+        import "std:collections::set" as set;
+        import "std:option" as opt;
+        import "std:collections" as col;
+        import "std:result" as res;
+        type Row { id: i64, payload: [i64] }
+        type Lookup = res::Result<dict::Map<i64, Row>, col::InsertError>;
+        type Members = res::Result<set::Set<Row>, col::InsertError>;
+        fn key(row: Row) -> i64 { return row.id; }
+        fn matches(id: i64, query: u8) -> bool { return id == i64(query); }
+        fn main() -> void {
+            mut rows: [Row; 2] = [Row {id:3, payload:array_copy([1])}, Row {id:3, payload:array_copy([2])}];
+            Lookup::Ok {value: table} = dict::try_index_by(borrow rows, fn key, 1) else { return; };
+            Members::Ok {value: saved} = set::try_collect(borrow rows, 2) else { return; };
+            rows[1] = Row {id:4, payload:array_copy([9])};
+            opt::Option::<Row>::Some {value: hit} = dict::get_by(borrow table,3u8,fn matches) else { return; };
+            mut copy: [i64] = hit.payload;
+            copy[0] = 8;
+            print(rows[1].payload);
+            print(table[0].value.payload);
+            print(saved[1].payload);
+            print(copy);
+        }"#;
+    check_saved(
+        &modules::from_source(src).unwrap(),
+        "[9]\n[2]\n[2]\n[8]\n",
+        8,
+    );
+}
+
+#[test]
+fn key_extraction_stops_before_the_next_row_when_reserving_storage_fails() {
+    let src = r#"import "std:collections::map" as dict;
+        fn key(n:i64)->i64 { print(n); return n; }
+        items:[i64;3]=[4,0,2];
+        print(dict::try_index_by(borrow items, fn key, 3));"#;
+    let module = modules::from_source(src).unwrap();
+    let mut ir = module.to_ir().unwrap();
+    ir.array_heap_limit = 47;
+    check_stop(
+        &module,
+        &ir,
+        "allocation-limit-exceeded",
+        "array_reserve(result, if size < limit { size } else { limit })",
+        "4\n",
+    );
+}
+
+#[test]
 fn inventory_distinguishes_missing_rows_from_zero_and_propagates_full() {
     let source = include_str!("../../examples/inventory_map.ceru");
     check_saved(

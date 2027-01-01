@@ -333,6 +333,13 @@ fn missing_entries_need_no_dummy_record_or_tuple() {
 const REPORT: &str = r#"type Row { id: i64, parameters: [string] }
 enum Reply { Found{rows:[Row]}, Missing }
 a:=Reply::Missing{}; b:=a; print(b);"#;
+const PUSH_NESTED: &str = r#"type Row { values:[i64] }
+type Pair { left:Row, right:Row }
+pair:=Pair{left:Row{values:array_copy([2])}, right:Row{values:array_copy([8])}};
+mut pairs:[Pair]=array_empty::<Pair>();
+array_reserve(pairs,1);
+print(array_try_push(pairs,pair));print(array_try_push(pairs,pair));print(pairs);"#;
+
 const PUSH_RECORD: &str = r#"type Row { id: i64, code: i64, name: string, parameters: [string], tags: [string] }
 row:=Row{id:7, code:8, name:concat("f","n"), parameters:array_copy(["x"]), tags:array_copy(["a"])};
 mut rows:[Row]=array_repeat::<Row>(row,0);
@@ -359,6 +366,10 @@ fn saved_rows_preserve_push_capacity_and_parameter_values() {
             array_reserve(rows,1);
             print(array_try_push(rows,row));print(rows);"#,
             "true\n[{values: [1, 2]}]\n",
+        ),
+        (
+            PUSH_NESTED,
+            "true\nfalse\n[{left: {values: [2]}, right: {values: [8]}}]\n",
         ),
         (
             PUSH_FIXED,
@@ -422,6 +433,39 @@ fn pushed_record_preserves_distinct_fixed_fields_of_the_same_type() {
     let (head, tail) = ops.as_array_mut().unwrap().split_at_mut(77);
     std::mem::swap(&mut head[76]["op"], &mut tail[0]["op"]);
     reject_edits(&vm, &[("/entry/instructions", ops)]);
+}
+
+#[test]
+fn nested_rows_must_stay_in_their_original_fields() {
+    let (ir, vm) = images(PUSH_NESTED);
+    // The two rows have identical types. Swapping the completed copies
+    // preserves the number of allocations and releases, but changes the pair.
+    let arm = "/entry/top_level/6/op/if/then_body";
+    let fields = format!("{arm}/15/op/bind/value/op/construct/fields");
+    let mut swapped = ir.pointer(&fields).unwrap().clone();
+    let (left, right) = swapped.as_array_mut().unwrap().split_at_mut(1);
+    std::mem::swap(
+        &mut left[0]["value"]["op"]["read"],
+        &mut right[0]["value"]["op"]["read"],
+    );
+    reject_edits(
+        &ir,
+        &[
+            (&format!("{arm}/1/op/bind/value/op/field/field"), json!(1)),
+            (&fields, swapped),
+        ],
+    );
+
+    let mut instructions = vm["entry"]["instructions"].clone();
+    let (left, right) = instructions.as_array_mut().unwrap().split_at_mut(129);
+    std::mem::swap(&mut left[128]["op"], &mut right[0]["op"]);
+    reject_edits(
+        &vm,
+        &[
+            ("/entry/instructions/23/op/field/field", json!(1)),
+            ("/entry/instructions", instructions),
+        ],
+    );
 }
 
 #[test]

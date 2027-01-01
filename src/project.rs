@@ -42,6 +42,16 @@ pub struct Syntax {
     pub infer: LetPolicy,
     pub blocks: BlockPolicy,
     pub conditions: ConditionPolicy,
+    pub function_bodies: FunctionBodyPolicy,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FunctionBodyPolicy {
+    #[default]
+    Either,
+    Block,
+    Expression,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
@@ -90,14 +100,23 @@ impl TryFrom<BTreeMap<String, String>> for Syntax {
             Some("bare") => ConditionPolicy::Bare,
             _ => return Err("syntax.conditions must be either, parenthesized or bare"),
         };
+        let function_bodies = match fields.remove("function_bodies").as_deref() {
+            None | Some("either") => FunctionBodyPolicy::Either,
+            Some("block") => FunctionBodyPolicy::Block,
+            Some("expression") => FunctionBodyPolicy::Expression,
+            _ => return Err("syntax.function_bodies must be either, block or expression"),
+        };
         if !fields.is_empty() {
-            return Err("unknown syntax option, expected let, infer, blocks or conditions");
+            return Err(
+                "unknown syntax option, expected let, infer, blocks, conditions or function_bodies",
+            );
         }
         Ok(Self {
             let_prefix,
             infer,
             blocks,
             conditions,
+            function_bodies,
         })
     }
 }
@@ -126,7 +145,7 @@ impl LetPolicy {
 impl Syntax {
     /// Convert manifest rules to formatter settings for a project source.
     pub fn format_style(self) -> crate::format::Style {
-        use crate::format::{BlockStyle, ConditionStyle};
+        use crate::format::{BlockStyle, ConditionStyle, FunctionBodyStyle};
         crate::format::Style {
             let_prefix: self.let_prefix.format_style(),
             infer: self.infer.format_style(),
@@ -134,6 +153,11 @@ impl Syntax {
                 BlockPolicy::Either => BlockStyle::Preserve,
                 BlockPolicy::Braces => BlockStyle::Braces,
                 BlockPolicy::Indent => BlockStyle::Indent,
+            },
+            function_bodies: match self.function_bodies {
+                FunctionBodyPolicy::Either => FunctionBodyStyle::Preserve,
+                FunctionBodyPolicy::Block => FunctionBodyStyle::Block,
+                FunctionBodyPolicy::Expression => FunctionBodyStyle::Expression,
             },
             conditions: match self.conditions {
                 ConditionPolicy::Either => ConditionStyle::Preserve,
@@ -148,6 +172,11 @@ impl Syntax {
         id: crate::source::SourceId,
         syntax: &crate::parser::SourceSyntax,
     ) -> Result<(), crate::diagnostic::Diagnostic> {
+        let bodies = syntax.function_bodies.iter().filter_map(|body| match (self.function_bodies, body.expression) {
+            (FunctionBodyPolicy::Block, true) => Some((body.open, "project requires a return block for this function. Use cerune fmt <file> --function-bodies block")),
+            (FunctionBodyPolicy::Expression, false) => Some((body.open, "project requires an expression body for this function. Use cerune fmt <file> --function-bodies expression")),
+            _ => None,
+        });
         let block = syntax.blocks.iter().filter_map(|b| match (self.blocks, b.indented) {
             (BlockPolicy::Braces, true) => Some((b.open, "project requires braces for this block. Use cerune fmt <file> --blocks braces")),
             (BlockPolicy::Indent, false) => Some((b.open, "project requires indentation for this block. Use cerune fmt <file> --blocks indent")),
@@ -166,7 +195,8 @@ impl Syntax {
         });
         // An inner block is closed before its parent. Diagnose the earliest
         // offending spelling, including a binding in a for header.
-        if let Some((span, message)) = block
+        if let Some((span, message)) = bodies
+            .chain(block)
             .chain(conditions)
             .chain(self.binding_mismatch(&syntax.bindings))
             .min_by_key(|(span, _)| span.start())

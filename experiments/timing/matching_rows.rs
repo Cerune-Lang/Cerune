@@ -1,8 +1,8 @@
 //! Compare complete executions with fixed fictional rows and one nonempty UTF-8 query.
 use cerune_lang::{
     bytecode, compile_to_ir,
-    ir::DEFAULT_ARRAY_HEAP_LIMIT,
-    ir_executor, mir, mir_executor, run_bytecode,
+    ir::{DEFAULT_ARRAY_HEAP_LIMIT, Program},
+    ir_executor, mir, mir_executor, modules, run_bytecode,
     runtime::{FailureCode, RuntimeFailure},
     ssa_executor,
 };
@@ -131,21 +131,28 @@ fn minimum(expected: &str, mut run: impl FnMut(u64) -> Run) -> u64 {
     lo
 }
 
-fn compare(case: &str, route: &str, expected: &str, mut run: impl FnMut(usize, u64) -> Run) {
-    // Rotate the warm-up, then measure every permutation twice.
-    const ORDERS: [[usize; 3]; 6] = [
-        [0, 1, 2],
-        [1, 2, 0],
-        [2, 0, 1],
-        [2, 1, 0],
-        [1, 0, 2],
-        [0, 2, 1],
-    ];
+const ORDERS: [[usize; 3]; 6] = [
+    [0, 1, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+    [1, 0, 2],
+    [0, 2, 1],
+];
+// Rotate the order during warm-up and give each method the same number of first runs.
+fn compare<const N: usize>(
+    case: &str,
+    route: &str,
+    expected: &str,
+    names: [&str; N],
+    orders: &[[usize; N]],
+    mut run: impl FnMut(usize, u64) -> Run,
+) {
     const WARMUP: usize = 3;
-    const SAMPLES: usize = 2 * ORDERS.len();
-    let mut samples = [[0; SAMPLES]; METHODS.len()];
+    const SAMPLES: usize = 12;
+    let mut samples = [[0; SAMPLES]; N];
     for round in 0..WARMUP + SAMPLES {
-        for method in ORDERS[round % ORDERS.len()] {
+        for method in orders[round % orders.len()] {
             let start = Instant::now();
             let output = run(method, DEFAULT_ARRAY_HEAP_LIMIT);
             let ns = start.elapsed().as_nanos();
@@ -155,7 +162,7 @@ fn compare(case: &str, route: &str, expected: &str, mut run: impl FnMut(usize, u
             }
         }
     }
-    for (method, (name, _)) in METHODS.into_iter().enumerate() {
+    for (method, name) in names.into_iter().enumerate() {
         let bytes = minimum(expected, |limit| run(method, limit));
         let mut sorted = samples[method];
         sorted.sort_unstable();
@@ -167,14 +174,58 @@ fn compare(case: &str, route: &str, expected: &str, mut run: impl FnMut(usize, u
     }
 }
 
+fn measure<const N: usize>(
+    case: &str,
+    expected: &str,
+    mut hir: [Program; N],
+    names: [&str; N],
+    orders: &[[usize; N]],
+) {
+    let mut mir = hir.each_ref().map(|p| mir::lower(p).unwrap());
+    let mut ssa = mir.each_ref().map(|p| mir::ssa::construct(p).unwrap());
+    let mut vm = hir.each_ref().map(|p| bytecode::lower(p).unwrap());
+
+    compare(case, "hir", expected, names, orders, |i, limit| {
+        hir[i].array_heap_limit = limit;
+        ir_executor::run(&hir[i]).map_err(|e| e.runtime_failure().unwrap())
+    });
+    compare(case, "mir", expected, names, orders, |i, limit| {
+        mir[i].array_heap_limit = limit;
+        mir_executor::run(&mir[i]).map_err(|e| e.runtime_failure().unwrap())
+    });
+    compare(case, "ssa", expected, names, orders, |i, limit| {
+        ssa[i].original.array_heap_limit = limit;
+        ssa_executor::run(&ssa[i]).map_err(|e| e.runtime_failure().unwrap())
+    });
+    compare(case, "vm", expected, names, orders, |i, limit| {
+        vm[i].array_heap_limit = limit;
+        run_bytecode(&vm[i]).map_err(|e| e.runtime_failure().unwrap())
+    });
+}
+
 fn main() -> io::Result<()> {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
         [] => {}
         [flag, dir] if flag == "--export" => return export(Path::new(dir)),
+        [flag, before, after] if flag == "--compare" => {
+            // Each entry imports its own copy of the real application modules.
+            // Run the application's independent expected-output test before comparing.
+            let programs = [before, after]
+                .map(|file| modules::load(Path::new(file)).unwrap().to_ir().unwrap());
+            let expected = ir_executor::run(&programs[0]).unwrap();
+            measure(
+                "review",
+                &expected,
+                programs,
+                ["before", "after"],
+                &[[0, 1], [1, 0]],
+            );
+            return Ok(());
+        }
         _ => {
             return Err(io::Error::other(
-                "usage: matching-rows [--export <new-dir>]",
+                "usage: matching-rows [--export <new-dir> | --compare <before.ceru> <after.ceru>]",
             ));
         }
     }
@@ -185,27 +236,8 @@ fn main() -> io::Result<()> {
         ("dense", 64, (0..64).collect()),
     ] {
         let expected = format!("{hits:?}\n");
-        let mut hir = programs(count, &hits).map(|text| compile_to_ir(&text).unwrap());
-        let mut mir = hir.each_ref().map(|p| mir::lower(p).unwrap());
-        let mut ssa = mir.each_ref().map(|p| mir::ssa::construct(p).unwrap());
-        let mut vm = hir.each_ref().map(|p| bytecode::lower(p).unwrap());
-
-        compare(case, "hir", &expected, |i, limit| {
-            hir[i].array_heap_limit = limit;
-            ir_executor::run(&hir[i]).map_err(|e| e.runtime_failure().unwrap())
-        });
-        compare(case, "mir", &expected, |i, limit| {
-            mir[i].array_heap_limit = limit;
-            mir_executor::run(&mir[i]).map_err(|e| e.runtime_failure().unwrap())
-        });
-        compare(case, "ssa", &expected, |i, limit| {
-            ssa[i].original.array_heap_limit = limit;
-            ssa_executor::run(&ssa[i]).map_err(|e| e.runtime_failure().unwrap())
-        });
-        compare(case, "vm", &expected, |i, limit| {
-            vm[i].array_heap_limit = limit;
-            run_bytecode(&vm[i]).map_err(|e| e.runtime_failure().unwrap())
-        });
+        let hir = programs(count, &hits).map(|text| compile_to_ir(&text).unwrap());
+        measure(case, &expected, hir, METHODS.map(|(name, _)| name), &ORDERS);
     }
     Ok(())
 }

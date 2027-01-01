@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | 1. 試験の再現 [#755](https://github.com/Cerune-Lang/Cerune/issues/755)・[#700](https://github.com/Cerune-Lang/Cerune/issues/700) | [生成結果の比較](verification.ja.md)で、34 例 × 5 形式の期待値を展開し、全文を比較する。配列のコピーを乱数の種と例番号で再現する。 | 命令やソース位置を 1 か所変えると、どの行が違うか分かる。元の配列を更新してもコピーには更新前の値が残る。 |
 | 2. コード生成先 [#742](https://github.com/Cerune-Lang/Cerune/issues/742)・[#732](https://github.com/Cerune-Lang/Cerune/issues/732) | QBE を組み込む場合と省く場合で `cerune backends --json`、`emit-qbe`、`observe` を試す。 | 一覧で生成形式、対象環境、必要なツール、リンクと実行の確認状況が分かる。組込みを省いた QBE の要求は入力や出力を開く前に診断し、共通の生成先は同じ結果になる。 |
-| 3. プロジェクトの表記 | [#646](https://github.com/Cerune-Lang/Cerune/issues/646)・[#654](https://github.com/Cerune-Lang/Cerune/issues/654) の `let` と `infer`、[#306](https://github.com/Cerune-Lang/Cerune/issues/306) の[ブロックの書き方](syntax-profile.ja.md)、[条件を囲む丸括弧の有無](syntax-profile.ja.md#条件全体を丸括弧で囲むか選ぶ)を CLI とエディタで比べる。 | `let` と `infer` の設定 9 組で 4 通りの宣言を試し、出力 `7` と `1 / x` の停止位置を確認する。ブロックと条件の指定を加えた [81 通り](../../tests/modules/project_fmt.rs)で、関数が `1`、`2`、`1` の順に表示し、最後の出力が `3` になることと、再整形しても同じコードになることを確認する。 |
+| 3. プロジェクトの表記 | [#646](https://github.com/Cerune-Lang/Cerune/issues/646)・[#654](https://github.com/Cerune-Lang/Cerune/issues/654) の `let` と `infer`、[#306](https://github.com/Cerune-Lang/Cerune/issues/306) の[ブロックの書き方](syntax-profile.ja.md)、[条件を囲む丸括弧の有無](syntax-profile.ja.md#条件全体を丸括弧で囲むか選ぶ)、[関数本体の式表記](syntax-profile.ja.md#関数の戻り値を式で書く)を CLI とエディタで比べる。 | `let` と `infer` の設定 9 組で 4 通りの宣言を試し、出力 `7` と `1 / x` の停止位置を確認する。ブロック、条件、関数本体の指定を加えた [243 通り](../../tests/modules/project_fmt.rs)で、呼出し順を表す `1`、`2`、`1`、合計の `3`、`else` 節の `4` が順に出ることと、再整形しても同じコードになることを確認する。 |
 | 4. 標準 API [#671](https://github.com/Cerune-Lang/Cerune/issues/671)・[#675](https://github.com/Cerune-Lang/Cerune/issues/675)・[#694](https://github.com/Cerune-Lang/Cerune/issues/694) | 架空の時刻表で `港` を含む行をバイト列で探す方法、`contains` を直接呼ぶ方法、`positions_if` に `contains` を使う判定関数を渡す方法を比べる。 | 空の入力と 64 行中 0・4・64 件の一致で、添字が元の順に並ぶ。4 実行器で時間と必要な配列上限を記録する。 |
 | 5. 更新と配布 [#498](https://github.com/Cerune-Lang/Cerune/issues/498)・[#729](https://github.com/Cerune-Lang/Cerune/issues/729) | [旧版の入力](#更新前のプログラムを試す)と展開した候補で、登録アプリと保存したファイルを試す。 | 出力と停止位置を照合し、古い許可、破損、読み手の対応版を確認する。[公開判断](#リリース判定に残す記録)に必要な修正と判断待ちの件数を記録する。 |
 
@@ -63,7 +63,7 @@ cerune inspect-image vm thresholds.vm.json --json
 | 課題 | 次の試験と判断 |
 | --- | --- |
 | [#729 配布内容と対応版](https://github.com/Cerune-Lang/Cerune/issues/729) | [配布と受取時の検査](owned-routes.ja.md#保存したプログラムを配布する)で、保存ファイル、目録、検査用ハッシュを照合する。実行器は梱包時に読み込めた版と SHA-256 を記録し、保存時のコンパイラは配布者のビルド記録で確かめる。[欠落、改変、許可の不一致](../../tests/main_entry/image_release.rs) と [旧版の実行器による再生](../../tests/modules/upgrade_v012.rs) を試す。配布元の認証には信頼できる署名が必要。 |
-| [#734 関数値と `attempt`](https://github.com/Cerune-Lang/Cerune/issues/734#issuecomment-8193181852) | IR 71・VM 64 で [6 例](owned-routes.ja.md#ゼロ除算を受け取って処理を続ける) を再実行。配列の要素読取りと浮動小数点数から整数への変換で、停止位置・先行出力・回復後の分岐を照合した。残る `runtime_assignment`・`runtime_slice` では一時変数の受渡しと解放順、`runtime_float` では `f32` への変換時の精度検査を確認する。 |
+| [#734 関数値と `attempt`](https://github.com/Cerune-Lang/Cerune/issues/734) | v0.14.0 開発版で [`attempt` の公式例 9 本](owned-routes.ja.md#ゼロ除算を受け取って処理を続ける)を IR 71・VM 64 に保存し、ソースから実行したときと出力・観測記録が一致した。配布前に[配列の試験](../../src/ir/image/tests/runtime_attempt/arrays.rs)を使って、借りた範囲の外を読んだときの停止位置と、代入が失敗した後も次の呼出しが 32 バイトの上限内で動くことを確認する。 |
 | [#733 通信・DB・外部 C 関数](https://github.com/Cerune-Lang/Cerune/issues/733) | 保存時と検査時には外部操作を起こさず、起動時に登録名、型、許可を照合する方法を確認する。試験用の応答、実行ごとの一時 DB、試験用 C 関数を使って、途中までの更新と解放の順序を比べる。 |
 
 ### 保存前後の実行を比べる
@@ -114,7 +114,7 @@ Windows x64 で v0.12.0 と [開発版 17f5318f](https://github.com/Cerune-Lang/
 | 最適化と観測 | 下表の SSA 変換 4 種から 1 つを指定。[変換前後を保存](observation-bundle.ja.md)できる。 | 必須 | #60・#94・#131 で入力、変換理由、出自と反例を保存。新しい変換の採用には[速度とメモリの比較](compiler-roadmap.ja.md)も使う。 |
 | GUI・描画 | [入力と再生](gui-interaction.ja.md)、[CPU/GPU 比較](gpu-rendering.ja.md)を実装。実機確認は一部。 | 目標 | #472 の IME、倍率の異なる画面、Retina、WSLg を実機で試す。安定対象に選ぶ操作には回帰試験を付ける。 |
 | 開発と配布 | [CPS](project-core.ja.md) の依存固定、テスト、[Native ビルド](native-build.ja.md)と配布は実装済み | 必須 | #338〜#340 で旧プロジェクトを読み込み、依存の変更、権限不足、破損した配布物を検出する。外部から呼べる [共有ライブラリの配布](https://github.com/Cerune-Lang/Cerune/issues/738) は検討中。 |
-| 保存した計算 | [IR・VM](owned-routes.ja.md)で単一ファイルと登録アプリを保存。数値、真偽値、文字列、最大 8 次元の配列、`type`、`enum` に対応。v0.13.0 ではタプル、関数値の呼出し、一部の `attempt` も保存できる。 | 目標 | [読込み試験](../../tests/main_entry/images.rs)で型、参照先、停止位置を比較。[VM の初期化検査](../../experiments/lean/README.md#分岐の後で読める変数)で各経路の代入を確認。[配布時の試験](#保存したアプリを検証する順序)で読み手の対応版を記録する。 |
+| 保存した計算 | [IR・VM](owned-routes.ja.md)で単一ファイルと登録アプリを保存。数値、真偽値、文字列、最大 8 次元の配列、`type`、`enum` に対応。v0.13.0 ではタプル、関数値の呼出し、`attempt` の公式例 6 本を保存できる。v0.14.0 開発版では [9 本すべて](owned-routes.ja.md#ゼロ除算を受け取って処理を続ける)を保存できる。 | 目標 | [読込み試験](../../tests/main_entry/images.rs)で型、参照先、停止位置を比較。[VM の初期化検査](../../experiments/lean/README.md#分岐の後で読める変数)で各経路の代入を確認。[配布時の試験](#保存したアプリを検証する順序)で読み手の対応版を記録する。 |
 | 編集と調査 | [LSP の起動方法](../reference/cli.ja.md)に応じて単一文書または登録したターゲットの保存前の編集を検査。`debug-trace` で実行記録を DAP からたどれる。 | 目標 | [版と位置](../../tests/support/editor_session.rs)、[参照先の編集と依存の固定](../../tests/support/editor_project.rs)を試験。Tint*・VS Code での編集と REPL は検討中。 |
 | 並列計算 | [CPU 並列実行と WGSL](compute.ja.md)は対象を限定して実装。Metal 実機は未確認。 | 目標 | Nerune・Quantelia で数値誤差、最初の失敗、準備と転送を含む時間を測る。 |
 | 長期研究 | [個別の実験と提案](compiler-roadmap.ja.md) | 研究 | Ouroboros、RISC-V・FPGA、JIT、独自 GPU 接続、学習型最適化、Lean・K、ニューラルネットワーク向け生成。反例は本体の試験に戻す。 |

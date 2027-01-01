@@ -1,0 +1,36 @@
+import "std:collections::map" as dict;
+import "std:collections::set" as set;
+
+type Symbol {
+    name: string,
+    line: i64,
+}
+
+fn named(symbol: Symbol, query: string) -> bool {
+    return symbol.name == query;
+}
+
+fn name_of(symbol: Symbol) -> string {
+    return symbol.name;
+}
+
+fn main() -> void {
+    first: = Symbol { name: "add", line: 7 };
+    second: = Symbol { name: "add", line: 12 };
+    other: = Symbol { name: "size", line: 3 };
+    rows: = [first, other, second, first];
+
+    // Each declaration has its own entry. A name can match several of them.
+    files: = [
+        dict::Entry::<Symbol, string> { key: first, value: "a.ceru" },
+        dict::Entry::<Symbol, string> { key: second, value: "b.ceru" },
+    ];
+    print(dict::get(borrow files, second));
+    print(dict::get_by(borrow files, "add", fn named));
+    print(set::contains(borrow rows[0 .. 2], second));
+    print(set::contains_by(borrow rows[0 .. 2], "add", fn named));
+
+    // Index by name instead. The last declaration of "add" wins.
+    print(dict::try_index_by(borrow rows[0 .. 3], fn name_of, 2));
+    print(set::try_collect(borrow rows, 3));
+}

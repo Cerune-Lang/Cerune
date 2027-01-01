@@ -56,6 +56,29 @@ On success, `try_insert` returns the updated collection in `Ok`. `remove` return
 
 Change `collect(3)` to `collect(2)` in the example. Warehouse 12 is the third distinct key, so `?` returns the error to the caller and `main` prints `Full{}`. You can also use `match` to inspect the original collection, raise the limit and retry.
 
+## Queries and registration keys
+
+[The symbol lookup example](../../examples/symbol_keys.ceru) stores a name and line number in each `Symbol`. The two definitions of `add` occur on line 7 of `a.ceru` and line 12 of `b.ceru`.
+
+| Question | Operation | Result |
+| --- | --- | --- |
+| Where is this particular definition? | `dict::get(borrow files, second)` | `b.ceru` matches both the name and the line number. |
+| Which definition has this name and came first? | `dict::get_by(borrow files, "add", fn named)` | `a.ceru` comes first in insertion order. |
+| Where is it in the array? | `dict::position_by(borrow files, "add", fn named)` | `Some{value: 0}`. The first item in the borrowed range has index 0. |
+| Does either of the first two rows have that name? | `set::contains_by(borrow rows[0 .. 2], "add", fn named)` | `true`. Searching for the exact line 12 definition with `contains` gives `false`. |
+
+For a query of type `Q`, the predicate has type `fn(K, Q) -> bool`. Each search evaluates the query expression once and passes each key and the query to the predicate in order. It stops at the first `true`. With no match, a map returns `None` and a set returns `false`. If evaluation stops inside the predicate, the diagnostic identifies the failing expression and preserves prior output.
+
+## Building from an array
+
+`dict::try_index_by(borrow rows[0 .. 3], fn name_of, 2)` calls `fn(T) -> K` once per visited row in order. The first occurrence determines the position and the key itself. Later occurrences update the value. In the example, `add` stays first and its line number becomes 12. `set::try_collect(borrow rows, 3)` compares all four rows by both name and line number and keeps the first occurrence of each distinct row, in the order 7, 3, 12.
+
+1. A negative limit returns `InvalidLimit` before the first row. An empty input with a nonnegative limit gives an empty collection.
+2. After computing a key, the operation returns `InvalidKey` if `key != key`. An existing key can be updated even at capacity. When the first key is `-0.0`, inserting `0.0` preserves its original sign.
+3. If a new key exceeds the limit, the operation returns `Full` after computing that key. The original input remains available on error.
+
+The first insertion reserves space for the smaller of the input length and the limit. Repeated keys can leave spare capacity. Each row searches the keys in insertion order, so the number of comparisons grows quadratically when all keys are distinct. A batch avoids copying the entire table on every update. The [batch measurements](../../experiments/timing/README.en.md#verify-batch-insertion-with-whitebase) compare run time and array storage with repeated calls to `try_insert`.
+
 ## Using existing arrays
 
 `Map<K, V>` is an alias for `[Entry<K, V>]` and `Set<T>` for `[T]`. An `Entry` has two fields, `key` and `value`. A `for` loop reads entries in array order. Array equality (`==`) also compares order.

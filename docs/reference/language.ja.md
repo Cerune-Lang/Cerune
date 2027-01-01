@@ -8,7 +8,7 @@ Cerune v0.13.0 の式と文を解説します。開発版の例にはその旨�
 
 `let` は通常の宣言、タプルの分解、`for` の初期化、配列を反復するときの宣言と、列挙型の値を取り出す `binding-else` で省略できます。`let mut total: infer = 0;` と `mut total: infer = 0;` は同じ意味です。通常の宣言では変数名の後に `:` を書きます。定数・引数・フィールド・`for` の更新節はそれぞれの文法に従います。`let: i64 = 1;` のように `let` を変数名として使うこともできます。整形での保持・表示・非表示は[fmt](cli.ja.md#ソース整形)を参照してください。
 
-[構文プロファイル](../design/syntax-profile.ja.md)の `[syntax]` で、プロジェクトで使う `let` と `infer` の表記を個別に選べます。v0.14.0 開発版では、ブロックの書き方を `blocks` で、`if`、`else if`、`while` の[条件全体を丸括弧で囲むかどうか](../design/syntax-profile.ja.md#条件全体を丸括弧で囲むか選ぶ)を `conditions` で選べます。例えば `if n > 0` と `if (n > 0)` は同じ条件です。
+[構文プロファイル](../design/syntax-profile.ja.md)の `[syntax]` で、プロジェクトで使う `let` と `infer` の表記を個別に選べます。v0.14.0 開発版では、ブロックの書き方を `blocks` で、`if`、`else if`、`while` の[条件全体を丸括弧で囲むかどうか](../design/syntax-profile.ja.md#条件全体を丸括弧で囲むか選ぶ)を `conditions` で選べます。例えば `if n > 0` と `if (n > 0)` は同じ条件です。名前付き関数で [1 つの式を返すときの書き方](../design/syntax-profile.ja.md#関数の戻り値を式で書く)は `function_bodies` で選べます。
 
 単独実行と設定を省いたプロジェクトでは、有効な表記を混ぜて使えます。どの表記でも、型推論、名前の解決、変数の有効範囲、可変性、評価順、停止条件には同じ規則が適用されます。
 
@@ -47,8 +47,10 @@ external_declaration :=
     "extern" '"C"' "fn" IDENT "(" parameters? ")" "->" return_type ";"
 
 function_definition :=
-    "fn" IDENT generic_parameters? "(" parameters? ")" "->" return_type body
-  | "const" "fn" IDENT "(" parameters? ")" "->" type_ref body
+    "fn" IDENT generic_parameters? "(" parameters? ")" "->" (value_function | "void" body)
+  | "const" "fn" IDENT "(" parameters? ")" "->" value_function
+
+value_function := type_ref (body | "=>" expression ";")
 
 generic_parameters := "<" generic_parameter ("," generic_parameter)* ","? ">"
 generic_parameter := type_parameter | "const" IDENT ":" "i64"
@@ -603,6 +605,8 @@ print(values[1]); // 7
 
 [在庫の例](../../examples/inventory_map.ceru)では、`std:collections::map` の辞書に倉庫番号と集計値の組を保存し、`std:collections::set` の集合に番号だけを保存します。辞書の `get` で記録の有無と値を、集合の `contains` で番号の有無を調べられます。
 
+[宣言の検索例](../../examples/symbol_keys.ceru)では、名前と行番号を持つキーから名前だけを照合します。`get_by` と `contains_by` は、最初に一致した時点で検索を終えます。`try_index_by` で名前をキーに辞書を作ると、同名の宣言は最初の登録位置に最後の値を残します。[辞書と集合](../design/collection-map-set.ja.md)では、件数の上限と比較の規則を説明しています。
+
 `try_insert` は更新後の値を `Ok` に入れて返します。キーの件数が上限に達しても登録済みのキーは更新でき、新しいキーなら `Err` に `Full` が入ります。`remove` は残りの要素を登録順に返します。[配列の検査、コピー、使用量の例](../design/collection-map-set.ja.md)で、上限を変えて実行結果を確かめられます。
 
 ### 配列を待ち行列に使う
@@ -857,9 +861,9 @@ HIR・MIR・SSA・VM・CLI・生成C・LLVM・QBE・WAT・Nativeに対応して�
 
 **HIR・MIR・SSA・VMで、Rust APIの明示接続またはWindows/LinuxのCLI `--file-root <directory>`を使います。生成C・LLVM・QBE・NativeもWindows/Linuxで対応します。WATは版付きhost経由で対応し、Windows/Linuxの[実OS参照host](../../experiments/wat_host/README.md)も利用できます。** 接続未設定は`unconfigured`で停止します。[契約と接続API](../design/file-io.ja.md)・[実行例](../../examples/files/README.md)を参照してください。
 
-## 関数とentry point
+## 関数とプログラムの開始位置
 
-`fn`は、名前を付けた処理を定義します。parameterと戻り値の型は必ず書きます。
+`fn` は、名前を付けて処理を定義します。引数と戻り値には型を明記します。
 
 ```cerune
 fn add(left: i64, right: i64) -> i64 {
@@ -869,9 +873,11 @@ fn add(left: i64, right: i64) -> i64 {
 answer: i64 = add(20, 22);
 ```
 
-値を返す関数では`return expression;`を明示します。blockの最後に式を書いても、暗黙の戻り値にはなりません。どの経路でも値を返すと確認できない場合はエラーになります。
+値を返す関数をブロックで書くときは、`return 式;` で戻り値を指定します。コンパイラは、どの経路を通っても値を返すことを確認します。ブロックの末尾に式を書くだけでは、戻り値を指定したことになりません。
 
-値を返さない関数は`-> void`と書きます。blockの最後まで進むか、`return;`で途中終了できます。値を返す関数の呼び出し結果は式として使い、`void`関数は文として呼び出します。
+v0.14.0 開発版では、名前付き関数の本体が `return 式;` の一文なら、上の例を `fn add(left: i64, right: i64) -> i64 => left + right;` と書けます。どちらも呼び出すたびに和を 1 回計算します。`const fn` でも同じ表記を使えます。無名関数の本体は波括弧で囲みます。
+
+値を返さない関数は `-> void` と書きます。ブロックの最後まで進むか、`return;` で途中終了できます。値を返す関数の呼び出し結果は式として使い、`void` 関数は文として呼び出します。
 
 ```cerune
 fn show(value: i64) -> void {
@@ -881,9 +887,9 @@ fn show(value: i64) -> void {
 show(answer);
 ```
 
-関数名はファイル全体で解決するため、定義より前から呼び出せます。parameterと関数内の束縛は、その関数の外から見えません。関数からトップレベルの実行時束縛を読むこともできません。
+関数名はファイル全体で解決するため、定義より前から呼び出せます。引数と関数内の束縛は、その関数の中だけで使えます。トップレベルで実行時に決まる値を関数で使うときは、引数で渡します。
 
-トップレベルに実行文がある場合、compilerがentry pointを生成します。代わりに`fn main() -> void`を明示できますが、明示的な`main`とトップレベル実行文は同時に書けません。`main`はparameterを受け取れません。
+トップレベルに実行文があるときは、コンパイラがプログラムの開始位置を用意します。開始位置を自分で決めるときは `fn main() -> void` を定義し、実行文は関数の中に書きます。`main` は引数を取りません。
 
 引数と戻り値には、数値、`bool`、`string`、ユーザー定義型、固定長配列、動的配列、関数値を使えます。値で渡した配列の要素を変更しても、呼出し元の値は保たれます。引数の個数は言語仕様で制限していません。
 

@@ -303,6 +303,70 @@ Windows x64 で生成・リンクを済ませ、各方式を3回動かしてか�
 
 Native は Cerune が生成した x64 COFF を Clang 22.1.8 でリンクし、配布先の実行ファイルで測りました。通常版と `--ssa` の両方で、`main` からたどれる関数には `direct` で57か所、`select` で72か所の `Call` 命令があります。これは LIR に書かれた呼出し箇所の数です。実行回数は入力に応じて変わります。配布した実行ファイル、オブジェクト、LIR はビルド時の内容と一致しました。
 
+## Repolarium の差分検索を比べる
+
+[Repolarium #18](https://github.com/Cerune-Lang/Repolarium/pull/18) の前後で、同じ差分を検索して一致行を行き来する時間と、配列に必要な容量を測りました。[変更前](https://github.com/Cerune-Lang/Repolarium/blob/ae17b666408fb1ae5c7fcb3a880c1bd5a73a7ea5/src/review.ceru#L43-L59)の `review::search` は検索語と、それ以上のバイト数がある行を `to_bytes` でバイト列に変換し、`find` で探します。[変更後](https://github.com/Cerune-Lang/Repolarium/blob/666a23326d156bdf32b0c305784cb813340c450e/src/review.ceru#L44-L50)は `contains` で各行を調べ、`positions_if` で一致した行の添字を集めます。
+
+それぞれのコミットから `src/review.ceru` と `src/git.ceru` を読み込み、両方で変更後の[同じ試験プログラム](https://github.com/Cerune-Lang/Repolarium/blob/666a23326d156bdf32b0c305784cb813340c450e/tests/review_search.ceru)を実行します。試験用の差分と名前は次のとおりです。
+
+```cerune
+lines: = ["skip", "+ 港と港", "港", "さいご", "a\0港", "- 港", "outside 港"];
+names: = ["café", "café", "CAFÉ", "café.ceru"];
+```
+
+出力は検索欄の番号、一致した行の添字、選択中の一致が何番目かを示す組です。どちらの添字も 0 から数えます。変更前後の HIR・MIR・SSA・VM で 9 行が一致しました。
+
+```text
+(41, [0, 1, 3, 4], 0)
+(41, [0, 1, 3, 4], 3)
+(41, [0, 1, 3, 4], 0)
+(42, [4], 0)
+(41, [], -1)
+(42, [], 0)
+(42, [], 0)
+(41, [0, 3], 0)
+(41, [0, 1, 3, 4], 0)
+```
+
+- 1〜3 行目は `lines[1 .. 6]` から `港` を探し、前の一致、次の一致へ進んだ結果です。`+ 港と港` は 1 件と数えます。範囲の先頭を 0 とすると一致は `[0, 1, 3, 4]`、選択は `0 → 3 → 0` と移ります。
+- 4〜7 行目は順に、全行から `"\0港"` を検索、検索欄を空にする、`空` を検索、空の範囲 `lines[1 .. 1]` から `港` を検索した結果です。空欄に戻すと選択は `-1`、検索して一致が 0 件なら `0` です。
+- 8 行目は `names` から `é` を探します。添字 0 と 3 が一致します。添字 1 は `e` と結合文字 `U+0301` の組、添字 2 は大文字の `É` です。9 行目は最初の検索結果をもう一度表示します。
+
+### 同じ入力で再現する
+
+Cerune リポジトリの先頭から、[前節](#港を含む行の添字を集める)の手順で `target/matching-rows.exe` を作ります。引数を省くと、時刻表の 4 条件 × 3 方式 × 4 経路の 48 件を測ります。`--compare` には変更前後の試験ファイルを順に渡します。`cerune` コマンドと、両コミットを取得済みの Repolarium を用意してください。次の PowerShell コマンドでは 1 行目でその場所を指定し、一時フォルダーに 2 つの版を取り出します。
+
+```powershell
+$repo = (Resolve-Path ../Repolarium).Path
+$old = 'ae17b666408fb1ae5c7fcb3a880c1bd5a73a7ea5'
+$new = '666a23326d156bdf32b0c305784cb813340c450e'
+$dir = Join-Path ([IO.Path]::GetTempPath()) ("review-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $dir | Out-Null
+git -C $repo archive --format=zip --output="$dir/before.zip" $old src/git.ceru src/review.ceru
+git -C $repo archive --format=zip --output="$dir/after.zip" $new src tests Cerune.toml Cerune.test.toml
+Expand-Archive -LiteralPath "$dir/before.zip" -DestinationPath "$dir/before"
+Expand-Archive -LiteralPath "$dir/after.zip" -DestinationPath "$dir/after"
+New-Item -ItemType Directory -Path "$dir/before/tests" | Out-Null
+Copy-Item -LiteralPath "$dir/after/tests/review_search.ceru" -Destination "$dir/before/tests/"
+
+cerune project test --manifest "$dir/after/Cerune.toml" --tests "$dir/after/Cerune.test.toml" --allow-read "$dir/after" --target review-search
+if ($LASTEXITCODE -ne 0) { throw 'review-search' }
+./target/matching-rows.exe --compare "$dir/before/tests/review_search.ceru" "$dir/after/tests/review_search.ceru"
+```
+
+`cerune project test` は、変更後の出力と停止位置を [Repolarium の期待値](https://github.com/Cerune-Lang/Repolarium/blob/666a23326d156bdf32b0c305784cb813340c450e/Cerune.test.toml#L18-L33)と照合します。動的配列の上限 128 バイトでは全 9 行を表示します。127 バイトでは 1 行目を表示した後、[`report` の `result.rows`](https://github.com/Cerune-Lang/Repolarium/blob/666a23326d156bdf32b0c305784cb813340c450e/tests/review_search.ceru#L4)（4 行 26 列）で `allocation-limit-exceeded` が起きます。
+
+[`--compare`](matching_rows.rs) は変更前の HIR の出力を基準にして、実行ごとに 9 行を照合します。Windows x64 の release ビルドと `rustc -O` を使いました。両方をコンパイルして各経路で 3 回ずつ慣らし、先に実行する方を交互に替えて各 12 回測りました。表は試験プログラム全体の中央値で、入力の用意と出力文字列の作成を含みます。コンパイル、出力の照合、配列上限の探索は計時の外で行います。
+
+| 実行器 | 変更前 (ms) | 変更後 (ms) |
+| --- | ---: | ---: |
+| HIR | 6.97410 | 3.54925 |
+| MIR | 13.85315 | 12.30800 |
+| SSA | 50.91185 | 49.94160 |
+| VM | 3.17280 | 1.48605 |
+
+4 経路とも、最後まで実行できる動的配列の最小上限は 328 バイトから 128 バイトに下がりました。ほかのビルドも並行していたため、時間はこの入力と実行環境での一例です。
+
 ## 入出庫の 8 欄を整数として読む
 
 [計測例](integer_fields.ceru)では、倉庫名に続く入出庫数を集計します。まずコンマの位置をバイト単位で記録します。`check` と `measure` は各欄で [`slice`](../../src/standard/string.ceru) と [`parse_i64`](../../src/standard/num.ceru) を組み合わせた結果を、元の行を [`std:num::range::parse_i64`](../../src/standard/num_range.ceru) で読んだ結果と照合します。
@@ -498,3 +562,45 @@ Windows x64、Ryzen 9 5950X で開発版をデバッグビルドし、VM で測�
 最後のコマンドでは `map` だけを実行します。時計に 0、3、8 を順に渡すと、表示は `[3, 5]` です。表の右端は各方式を単独で実行できる最小の `--array-heap-limit` です。予約した空きやコピー中の配列も含め、同時に使う動的配列の要素領域を数えます。各値から 1 バイト引くと `allocation-limit-exceeded` で止まります。
 
 例えば `map` が 6 行目で 12 番の在庫を更新するとき、表には倉庫 3 件の番号・件数・合計が入っています。1 件あたり 24 バイトで、表一つに 72 バイト使います。更新前の表、`try_insert` の戻り値、`Ok` から取り出した `next`、`stock = next` のコピー先が一時的にそろい、合計 288 バイトになります。
+
+## 一括登録の結果を Whitebase で確かめる
+
+[計測プログラム](whitebase_index.rs)では、[入出庫 6 件](../../examples/inventory/stock.ceru)から倉庫ごとの最新の記録を辞書に、倉庫番号を集合に登録します。最初に現れた順は `[10, 4, 12]`、最後の増減は `[8, 1, -2]` です。10 番の[増減の合計](../../docs/design/inventory-paradigms.ja.md)は +9 ですが、最後の入庫は +8 です。
+
+同じ 6 件を繰り返すたびに倉庫番号に 20 を足します。`limit` は倉庫の数です。毎回 `try_insert` の戻り値で表を更新する場合と、[辞書](../../src/standard/collections_map.ceru)に `try_index_by`、[集合](../../src/standard/collections_set.ceru)に `try_collect` で一括登録する場合を比べます。表の矢印の左が 1 件ずつ、右が一括です。
+
+| 表 | 入力行数 | 倉庫数 | VM 実行 (ms) | 動的配列の最小上限 (バイト) | 要素の初期化回数 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `Map` | 6 | 3 | 0.561 → 0.341 | 288 → 144 | 54 → 9 |
+| `Map` | 24 | 12 | 4.319 → 2.460 | 1,152 → 576 | 594 → 36 |
+| `Map` | 96 | 48 | 43.652 → 23.344 | 4,608 → 2,304 | 8,424 → 144 |
+| `Set` | 6 | 3 | 0.589 → 0.436 | 96 → 48 | 45 → 9 |
+| `Set` | 24 | 12 | 3.644 → 2.431 | 384 → 192 | 504 → 36 |
+| `Set` | 96 | 48 | 27.933 → 18.594 | 1,536 → 768 | 7,200 → 144 |
+
+96 行を一括登録すると、倉庫 48 件分を最初に予約できます。1 件ずつ登録した場合は更新のたびに表をコピーします。一括でも倉庫番号の照合は先頭から順に行います。[計測用の処理](vm_array_cost.rs)は計時後に `array.initialize-next` の実行回数を数えます。追加とコピーによる初期化を含み、登録済みの行の上書きは対象外です。動的配列の上限は 1 バイト下げると `allocation-limit-exceeded` で止まる値を求めました。
+
+HIR と VM で全行を期待値と照合し、順序と辞書のキー、記録にある番号と増減を確認します。次に VM が出力した数値の列を [Whitebase Runner](https://github.com/Hokutaka/Whitebase/blob/1e35e0823f6bb082253eb6de9b7e09368504210c/crates/compute/whitebase-runner/src/runner.rs) の `run_sum_f64` に渡します。`RustScalar` と `RustSimd` は許容誤差 0 で一致しました。6・24・96 行の順に、辞書と集合の番号の合計は 26・464・7,616、辞書の最新の増減の合計は 7・28・112 です。
+
+Windows x64、Ryzen 9 5950X、Rust 1.98.0 の最適化ビルドで測りました。各方式を 3 回ずつ試し、実行順を毎回入れ替えて 10 回ずつ測った中央値です。時間には Cerune の VM での入力配列の作成、登録と出力文字列の作成を含みます。コンパイル、出力の照合と Whitebase の計算は計時の外で行います。ほかのビルドも動く環境で同じ計測を繰り返すと、96 行で辞書は 31.777 → 17.002 ms、集合は 37.600 → 26.265 ms でした。配列の最小上限と初期化回数は 2 回とも同じです。
+
+Cerune の先頭から、[Whitebase の開発環境](https://github.com/Hokutaka/Whitebase/blob/1e35e0823f6bb082253eb6de9b7e09368504210c/CONTRIBUTING.md)を用意した Windows x64 の PowerShell で実行します。最初の行は Whitebase の配置場所に合わせてください。計測時はビルド済みの Runner と Core を使いました。
+
+```powershell
+$whitebase = (Resolve-Path ../../Whitebase).Path
+$release = "$whitebase/target/release"
+& "$whitebase/scripts/ops.bat" c-api-release-build
+cargo build --manifest-path "$whitebase/Cargo.toml" --locked --release -j1 -p whitebase-runner -p whitebase-core
+cargo build --locked --release --lib -j1
+$win = (Get-ChildItem -Path "$HOME/.cargo/registry/src/*/windows_x86_64_msvc-*/lib/windows.0.52.0.lib" | Select-Object -First 1).DirectoryName
+$lib = @('--extern', 'cerune_lang=target/release/libcerune_lang.rlib', '-L', 'dependency=target/release/deps')
+$wb = @(
+    '--extern', "whitebase_runner=$release/libwhitebase_runner.rlib",
+    '--extern', "whitebase_core=$release/libwhitebase_core.rlib",
+    '-L', "dependency=$release/deps",
+    '-L', "native=$whitebase/native/Whitebase.Cpp/x64/Release",
+    '-L', "native=$win"
+)
+rustc --edition 2024 -O @lib @wb -C link-arg=/LTCG experiments/timing/whitebase_index.rs -o target/whitebase-index.exe
+./target/whitebase-index.exe
+```

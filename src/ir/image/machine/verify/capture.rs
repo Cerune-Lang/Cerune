@@ -7,7 +7,7 @@ use super::{HashMap, HashSet, logical};
 use crate::ir::image::attempt;
 mod guards;
 
-fn mode(f: &Procedure) -> Option<usize> {
+pub(super) fn mode(f: &Procedure) -> Option<usize> {
     let i = f.parameter_count.checked_sub(1)?;
     let name = if f.helper == Some(Helper::StopCapture) {
         "$capture"
@@ -47,9 +47,30 @@ pub(super) struct Checked {
     interior: HashSet<usize>,
     returns: HashSet<usize>,
     pub(super) constructors: HashSet<usize>,
+    pub(super) result_fields: HashSet<usize>,
+    releases: HashSet<usize>,
+    cleanup: HashSet<usize>,
     // A source condition can be a call. The VM reads the Ok payload
     // after checking the tag, but the branch still names that call.
     pub(super) condition_origins: HashMap<usize, usize>,
+}
+
+// A local array stays live through the call that produces the return value.
+// Only release helpers may run between that call and the final load.
+fn cleanup_end(steps: &[Step], mut pc: usize, checked: &Checked) -> Result<usize, &'static str> {
+    while checked.releases.contains(&(pc + 1)) {
+        if !matches!(steps[pc].op, Op::Load(_)) || site(&steps[pc])? != site(&steps[pc + 1])? {
+            return Err("invalid VM attempt cleanup");
+        }
+        pc += 2;
+    }
+    Ok(pc)
+}
+
+fn cleanup(steps: &[Step], pc: usize, checked: &mut Checked) -> Result<usize, &'static str> {
+    let end = cleanup_end(steps, pc, checked)?;
+    checked.cleanup.extend((pc + 1..end).step_by(2));
+    Ok(end)
 }
 
 pub(super) fn inspect(
@@ -81,23 +102,43 @@ pub(super) fn inspect(
         {
             return Err("invalid VM attempt parameters or result");
         }
+        for (pc, s) in steps.iter().enumerate() {
+            if let Op::Call {
+                function,
+                arguments: 1,
+            } = s.op
+                && image.functions.get(function).is_some_and(|p| {
+                    p.helper == Some(Helper::Release)
+                        && p.body
+                            .slots
+                            .first()
+                            .is_some_and(|s| matches!(s.ty, ValueType::Dynamic { .. }))
+                })
+            {
+                checked.releases.insert(pc);
+            }
+        }
         if helper {
             let mut names = HashSet::new();
             for slot in &body.slots[..flag.unwrap_or(f.parameter_count)] {
                 let digits = slot
                     .name
-                    .strip_prefix("$capture")
+                    .strip_prefix("$capture_view")
+                    .filter(|_| matches!(slot.ty, ValueType::Dynamic { .. }))
+                    .or_else(|| slot.name.strip_prefix("$capture"))
                     .ok_or("invalid VM attempt capture")?;
                 if !digits
                     .parse::<usize>()
-                    .is_ok_and(|n| n.to_string() == digits && names.insert(n))
+                    .is_ok_and(|n| n.to_string() == digits && names.insert(&slot.name))
                 {
                     return Err("invalid VM attempt capture number");
                 }
             }
+        }
+        if helper || f.helper == Some(Helper::SliceView) {
             success(steps, f, output, stop, &mut checked)?;
         }
-        guards::inspect(body, flag, output, stop, logical, &mut checked)?;
+        guards::inspect(body, f, flag, output, stop, logical, &mut checked)?;
         Some(output)
     } else {
         None
@@ -151,7 +192,56 @@ pub(super) fn inspect(
             return Err("jump into a VM stop check");
         }
     }
+    if checked.releases != checked.cleanup {
+        return Err("VM release outside a protected return");
+    }
     Ok(checked)
+}
+
+// VM slot numbers are local to a procedure. For a captured view, compare
+// the backing slot name with the identifier following the borrow marker.
+fn backing(image: &VmImage, body: &Body, step: &Step, slot: usize, view: bool) -> bool {
+    let Some(local) = body.slots.get(slot) else {
+        return false;
+    };
+    let Ok(span) = site(step) else { return false };
+    let source = if span.file_id() == image.source_id {
+        Some(image.source_text.as_str())
+    } else {
+        image
+            .imports
+            .iter()
+            .find_map(|f| f.source_text(span.file_id()))
+    };
+    let Some(text) = source.and_then(|s| s.get(span.start as usize..span.end as usize)) else {
+        return false;
+    };
+    let Some(mut rest) = text
+        .strip_prefix("borrow")
+        .filter(|s| s.starts_with(char::is_whitespace) || s.starts_with('/'))
+    else {
+        return !view;
+    };
+    loop {
+        rest = rest.trim_start();
+        if rest.starts_with("/*") {
+            let Ok(end) = crate::lexer::block_comment_end(rest.as_bytes(), 0) else {
+                return false;
+            };
+            rest = &rest[end..];
+        } else if rest.starts_with("//") {
+            let Some((_, tail)) = rest.split_once('\n') else {
+                return false;
+            };
+            rest = tail;
+        } else {
+            return rest.strip_prefix(&local.name).is_some_and(|tail| {
+                tail.is_empty()
+                    || tail.starts_with(['[', '/'])
+                    || tail.starts_with(char::is_whitespace)
+            });
+        }
+    }
 }
 
 fn check_captures(f: &Procedure, args: &[Step]) -> Result<(), &'static str> {
@@ -203,9 +293,17 @@ fn call(
             let mut captured = HashSet::new();
             if arguments != callee.parameter_count
                 || site(step)? != &callee.declaration
-                || !args.iter().all(|s| {
-                    matches!(s.op, Op::Load(i) if captured.insert(i))
+                || !args.iter().zip(&callee.body.slots).all(|(s, p)| {
+                    let view = p.name.starts_with("$capture_view");
+                    let slot = match s.op {
+                        Op::Load(i) if !view => i,
+                        Op::BorrowFixed { slot, .. } if view => slot,
+                        _ => return false,
+                    };
+                    captured.insert((slot, view))
                         && site(s).is_ok_and(|span| callee.declaration.contains(span))
+                        && (!matches!(p.ty, ValueType::Dynamic { .. })
+                            || backing(image, body, s, slot, view))
                 })
             {
                 return Err("invalid VM attempt call site");
@@ -213,12 +311,30 @@ fn call(
             check_captures(callee, args)?;
             checked.interior.extend(start + 1..=pc);
             if mode(callee).is_some() {
+                let mut ret = pc + 1;
+                if let Some(Op::Store(slot)) = steps.get(ret).map(|s| &s.op) {
+                    let resume = cleanup(steps, ret + 1, checked)?;
+                    if resume == ret + 1
+                        || !body
+                            .slots
+                            .get(*slot)
+                            .is_some_and(|s| !s.mutable && s.name.starts_with("$owned"))
+                        || !steps.get(resume).is_some_and(|s| {
+                            matches!(s.op,Op::Load(i) if i==*slot) && site(s) == site(step)
+                        })
+                        || site(&steps[ret]) != site(step)
+                    {
+                        return Err("invalid VM protected result transfer");
+                    }
+                    ret = resume + 1;
+                }
                 if !matches!(args.last().map(|s|&s.op),Some(Op::Load(i)) if Some(*i)==flag)
-                    || !matches!(steps.get(pc + 1).map(|s| &s.op), Some(Op::Return(true)))
+                    || !matches!(steps.get(ret).map(|s| &s.op), Some(Op::Return(true)))
                 {
                     return Err("invalid VM attempt return mode");
                 }
-                checked.returns.insert(pc + 1);
+                checked.interior.extend(pc + 1..=ret);
+                checked.returns.insert(ret);
             } else if output.is_some() {
                 return Err("missing VM attempt return mode");
             }
@@ -242,10 +358,19 @@ fn call(
                     .filter(|i| *i < pc)
                     .ok_or("missing VM protected arguments")?;
                 let mut previous = None;
-                for arg in &steps[start..pc - 1] {
+                if arguments != callee.parameter_count {
+                    return Err("invalid protected VM argument count");
+                }
+                for (arg, param) in steps[start..pc - 1].iter().zip(&callee.body.slots) {
                     let Op::Load(i) = arg.op else {
                         return Err("missing VM argument load");
                     };
+                    if param.borrowed {
+                        if !site(step)?.contains(site(arg)?) {
+                            return Err("invalid protected VM slice backing");
+                        }
+                        continue;
+                    }
                     if site(arg)? != site(step)?
                         || previous.is_some_and(|j| j >= i)
                         || !body
@@ -267,6 +392,35 @@ fn call(
                 return Err("invalid VM ordinary call mode");
             } else {
                 checked.interior.extend([pc, pc + 1]);
+                checked.result_fields.insert(pc + 1);
+            }
+        } else if checked.releases.contains(&pc) {
+            // A return or guard verifies the adjacent owner load.
+        } else if output.is_some() && callee.helper == Some(Helper::Expression) {
+            let start = pc
+                .checked_sub(arguments)
+                .ok_or("missing VM array copy arguments")?;
+            let mut previous = None;
+            if flag.is_none()
+                || !matches!(callee.result, Some(ValueType::Dynamic { .. }))
+                || site(step)? != &callee.declaration
+                || !steps[start..pc].iter().all(|s| {
+                    let Op::Load(i) = s.op else { return false };
+                    previous.replace(i).is_none_or(|last| last < i)
+                })
+                || !callee
+                    .body
+                    .instructions
+                    .iter()
+                    .any(|s| matches!(s.op, Op::Allocate(_)))
+                || callee.body.instructions.iter().any(|s| {
+                    matches!(
+                        s.op,
+                        Op::Call { .. } | Op::Print(_) | Op::Write { .. } | Op::Flush
+                    )
+                })
+            {
+                return Err("invalid protected VM array copy");
             }
         } else if output.is_some() {
             return Err("unprotected VM call in attempt");
@@ -314,7 +468,8 @@ fn forward(
     let steps = &body.instructions;
     let span = site(&steps[pc])?;
     let test = pc + 6;
-    let end = test + if input == output { 3 } else { 7 };
+    let arm = cleanup(steps, test + 1, checked)?;
+    let end = arm + if input == output { 2 } else { 6 };
     let Some(window) = steps.get(pc + 1..end) else {
         return Err("incomplete VM error propagation");
     };
@@ -325,7 +480,8 @@ fn forward(
         .slots
         .get(slot)
         .is_some_and(|s| s.name == "$operand" && !s.mutable)
-        || !same(window, span)
+        || !same(&window[..6], span)
+        || !same(&steps[arm..end], span)
         || logical::tag_test(&window[1..5], &image.records) != Some((slot, input, 1))
         || !matches!(steps[test].op,Op::CaptureCheck(to) if to==end)
         || !matches!(steps[end - 1].op, Op::Return(true))
@@ -333,15 +489,16 @@ fn forward(
         return Err("invalid VM protected call test");
     }
     if input != output {
-        if !matches!(steps[test + 1].op, Op::I64(1))
-            || !matches!(steps[test+4].op,Op::Field{record,field:2} if record==input)
-            || !generated(&steps[test + 5], output, 3)
+        if !matches!(steps[arm].op, Op::I64(1))
+            || !matches!(steps[arm+3].op,Op::Field{record,field:2} if record==input)
+            || !generated(&steps[arm + 4], output, 3)
         {
             return Err("invalid VM forwarded stop");
         }
-        checked.constructors.insert(test + 5);
+        checked.constructors.insert(arm + 4);
+        checked.result_fields.insert(arm + 3);
     }
-    let load = if input == output { test + 1 } else { test + 3 };
+    let load = if input == output { arm } else { arm + 2 };
     if !matches!(steps[load].op,Op::Load(i) if i==slot) {
         return Err("invalid VM forwarded result");
     }
@@ -358,6 +515,7 @@ fn forward(
         .as_ref()
         .ok_or("missing VM protected call")?;
     checked.condition_origins.insert(end + relative + 1, *call);
+    checked.result_fields.insert(end + relative + 1);
     checked.checks.insert(test);
     checked.interior.extend(pc + 1..end);
     checked.returns.insert(end - 1);

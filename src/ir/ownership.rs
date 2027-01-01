@@ -78,15 +78,17 @@ fn constant_bodies(program: &Program, compiled: usize, initializer: bool) -> Has
     bodies
 }
 
-// A direct index attempt borrows its captures for the entire call. The
-// result contains a scalar and a Stop with a literal code. Keep the original
-// operands together when there is no local storage to retain or release.
-fn borrowed_index_capture(f: &FunctionDefinition) -> bool {
-    // StopCapture borrows every parameter through its generated calling
-    // convention. Source slice parameters additionally carry a window.
-    if f.lowering != Some(LoweringKind::StopCapture)
-        || f.argument_ownership() != ArgumentOwnership::Borrowed
-        || f.parameters.iter().any(|p| p.borrow.is_some())
+// A protected numeric operation returns only numbers and a literal Stop.
+// Keep the operands, check and return together. A local array_copy still needs
+// its ordinary allocation and a release on every exit from the function.
+fn direct_attempt(f: &FunctionDefinition) -> bool {
+    use ExprKind as E;
+    use StatementKind as S;
+    let capture = f.lowering == Some(LoweringKind::StopCapture);
+    if !capture
+        && f.parameters
+            .last()
+            .is_none_or(|p| p.name != "$capture_failures")
     {
         return false;
     }
@@ -97,54 +99,88 @@ fn borrowed_index_capture(f: &FunctionDefinition) -> bool {
             _ => false,
         }
     }
-    let borrowed = |ty: &Type| matches!(ty, Type::DynamicArray { element } if plain(element));
-    if !f.parameters.iter().all(|p| plain(&p.ty) || borrowed(&p.ty)) {
+    let array = |ty: &Type| matches!(ty, Type::DynamicArray { element } if plain(element));
+    if !f
+        .parameters
+        .iter()
+        .all(|p| plain(&p.ty) || ((capture || p.borrow.is_some()) && array(&p.ty)))
+    {
         return false;
     }
-    let mut index = false;
+    // A copy in a nested block or in an operand needs the full lexical
+    // ownership pass so its storage is available again at the next operand.
+    let copies: HashSet<_> = f
+        .body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            S::Binding {
+                borrowed: false,
+                value,
+                ..
+            } if f.lowering.is_none()
+                && matches!(value.kind, E::ArrayCopy { range: None, .. })
+                && array(&value.ty) =>
+            {
+                Some(value.id)
+            }
+            _ => None,
+        })
+        .collect();
     let mut values = true;
     let mut locals = true;
     super::visit_body(
         &f.body,
         &mut |e| {
-            index |= matches!(e.kind, ExprKind::Index { .. });
             values &= match &e.kind {
-                ExprKind::Variable { .. } => plain(&e.ty) || borrowed(&e.ty),
-                ExprKind::String(_) => true,
-                ExprKind::Construct {
+                E::Variable { .. } => {
+                    plain(&e.ty) || array(&e.ty) || matches!(e.ty, Type::Named(_))
+                }
+                E::String(_) => true,
+                E::Construct {
                     base: None, fields, ..
                 } => fields
                     .iter()
                     .all(|f| matches!(f.origin, FieldValueOrigin::Generated { .. })),
-                ExprKind::Integer(_)
-                | ExprKind::Float { .. }
-                | ExprKind::Boolean(_)
-                | ExprKind::Unary { .. }
-                | ExprKind::Binary { .. }
-                | ExprKind::Logical { .. }
-                | ExprKind::ArrayLength { .. }
-                | ExprKind::Index { .. } => plain(&e.ty),
+                E::ArrayCopy { .. } => copies.contains(&e.id),
+                E::Call { .. } | E::FieldAccess { .. } => true,
+                E::Integer(_)
+                | E::Float { .. }
+                | E::Boolean(_)
+                | E::Unary { .. }
+                | E::Binary { .. }
+                | E::Logical { .. }
+                | E::ArrayLength { .. }
+                | E::Array(_)
+                | E::Constant { .. }
+                | E::Index { .. }
+                | E::ConvertInteger { .. }
+                | E::ConvertNumeric { .. } => plain(&e.ty),
                 _ => false,
-            }
+            };
         },
         &mut |s| {
             locals &= match &s.kind {
-                StatementKind::Binding {
+                S::Binding {
                     ty,
-                    mutable: false,
-                    borrowed: loan,
+                    borrowed,
+                    name,
+                    value,
                     ..
-                } => plain(ty) || (*loan && borrowed(ty)),
-                StatementKind::If {
-                    branch: BranchOrigin::Check,
-                    ..
+                } => {
+                    plain(ty)
+                        || (*borrowed && array(ty))
+                        || copies.contains(&value.id)
+                        || (name == "$operand"
+                            && matches!(ty, Type::Named(_))
+                            && matches!(value.kind, E::Call { .. }))
                 }
-                | StatementKind::Return { .. } => true,
-                _ => false,
-            }
+                S::Assignment { target, .. } => plain(&target.ty),
+                S::While { .. } | S::For { .. } => copies.is_empty(),
+                _ => true,
+            };
         },
     );
-    index && values && locals
+    values && locals
 }
 
 // Check every intermediate value. A boolean comparison can consume two strings,
@@ -263,10 +299,10 @@ fn lower_program(
         }
     }
     let mut l = Lowerer {
-        index_captures: program
+        direct_attempts: program
             .function_definitions
             .iter()
-            .filter(|f| borrowed_index_capture(f))
+            .filter(|f| direct_attempt(f))
             .map(|f| f.id)
             .collect(),
         transfers,
@@ -289,9 +325,11 @@ fn lower_program(
     };
     let constants = constant_bodies(program, compiled, initializer);
     for f in &mut program.function_definitions {
-        if l.index_captures.contains(&f.id)
-            || can_skip_ownership(f, constants.contains(&f.id), &program.type_definitions)
-        {
+        if l.direct_attempts.contains(&f.id) {
+            l.attempt_body(&mut f.body, &mut Vec::new());
+            continue;
+        }
+        if can_skip_ownership(f, constants.contains(&f.id), &program.type_definitions) {
             continue;
         }
         // 利用者の関数は準備済みの所有を受け取ります。入口で再度保持しません。
@@ -326,7 +364,7 @@ struct ReadValue {
     owned: bool,
 }
 struct Lowerer {
-    index_captures: HashSet<FunctionId>,
+    direct_attempts: HashSet<FunctionId>,
     transfers: HashSet<BindingId>,
     node: usize,
     binding: usize,
@@ -711,12 +749,97 @@ impl Lowerer {
         matches!(&value.kind, ExprKind::Variable { id, .. } if self.transfers.contains(id))
     }
 
-    // The capture helper already borrows these variables. A second wrapper
-    // would replace the binding IDs that identify the captured inputs.
-    fn direct_index_capture(&self, value: &Expr) -> bool {
-        matches!(&value.kind, ExprKind::Call { function_id, arguments, .. }
-            if self.index_captures.contains(function_id)
-                && arguments.iter().all(|e| matches!(e.kind, ExprKind::Variable { .. })))
+    // Capture mode uses a scalar or a pair of offsets on success. Both
+    // variants carry a static Stop code. Ordinary callers can project the
+    // successful value directly when every argument is a read or a literal.
+    fn direct_attempt_value(&self, value: &Expr) -> bool {
+        use ExprKind as E;
+        let call = match &value.kind {
+            E::FieldAccess {
+                base,
+                field_id: FieldId(1),
+                ..
+            } => base.as_ref(),
+            _ => value,
+        };
+        let E::Call {
+            function_id,
+            arguments,
+            ..
+        } = &call.kind
+        else {
+            return false;
+        };
+        if !self.direct_attempts.contains(function_id) {
+            return false;
+        }
+        if call.id == value.id {
+            return arguments
+                .iter()
+                .all(|e| matches!(e.kind, E::Variable { .. } | E::BorrowFixed { .. }));
+        }
+        let mut simple = true;
+        for arg in arguments {
+            super::input::visit_expr(arg, &mut |e| {
+                simple &= matches!(
+                    e.kind,
+                    E::Variable { .. }
+                        | E::BorrowFixed { .. }
+                        | E::Array(_)
+                        | E::ArrayLength { .. }
+                        | E::Integer(_)
+                        | E::Boolean(_)
+                        | E::Float { .. }
+                );
+            });
+        }
+        simple
+    }
+
+    fn attempt_body(&mut self, body: &mut Vec<Statement>, arrays: &mut Vec<Parameter>) {
+        use StatementKind as S;
+        for mut s in std::mem::take(body) {
+            match &mut s.kind {
+                S::Binding {
+                    id,
+                    name,
+                    ty,
+                    value,
+                    ..
+                } if matches!(value.kind, ExprKind::ArrayCopy { .. }) => {
+                    *value = self.wrap(value.clone());
+                    arrays.push(Parameter {
+                        id: *id,
+                        name: name.clone(),
+                        ty: ty.clone(),
+                        span: s.span,
+                        borrow: None,
+                    });
+                }
+                S::If {
+                    then_body,
+                    else_body,
+                    ..
+                } => {
+                    self.attempt_body(then_body, arrays);
+                    self.attempt_body(else_body, arrays);
+                }
+                S::Return { value: Some(value) } if !arrays.is_empty() => {
+                    // A successful return may read the array. Evaluate it once
+                    // before releasing the owner. Error returns need only the Stop.
+                    if matches!(value.kind, ExprKind::Call { .. }) {
+                        let result = self.bind(value.clone(), false, body);
+                        *value = self.var(&result);
+                    }
+                    for array in arrays.iter().rev() {
+                        let a = self.var(array);
+                        self.manage(a, false, body);
+                    }
+                }
+                _ => {}
+            }
+            body.push(s);
+        }
     }
 
     fn prepare_transfer(&mut self, value: &mut Expr, out: &mut Vec<Statement>) {
@@ -738,7 +861,7 @@ impl Lowerer {
 
     // 式を値を返す関数にすることで、while/for条件の評価位置を保ちます。
     fn wrap(&mut self, mut value: Expr) -> Expr {
-        if self.direct_index_capture(&value) {
+        if self.direct_attempt_value(&value) {
             return value;
         }
         let span = value.span;
@@ -801,6 +924,12 @@ impl Lowerer {
     }
     // 束縛の読み取りでは所有を増やしません。一時値はconsumer後に解放します。
     fn read(&mut self, mut value: Expr, body: &mut Vec<Statement>) -> ReadValue {
+        if self.direct_attempt_value(&value) {
+            return ReadValue {
+                value: self.owned(value, body),
+                owned: true,
+            };
+        }
         let mut parent = None;
         match &mut value.kind {
             ExprKind::BorrowFixed { .. }
@@ -868,7 +997,7 @@ impl Lowerer {
     }
 
     fn owned(&mut self, mut value: Expr, body: &mut Vec<Statement>) -> Expr {
-        if self.direct_index_capture(&value) {
+        if self.direct_attempt_value(&value) {
             let result = self.bind(value, false, body);
             return self.var(&result);
         }

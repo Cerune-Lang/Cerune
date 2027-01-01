@@ -3,6 +3,7 @@ use super::*;
 use crate::ir::{BranchOrigin, LoweringKind, ReturnType, TypeDefinition};
 use crate::source::SourceKind;
 
+mod arrays;
 mod precision;
 
 #[derive(Serialize, Deserialize)]
@@ -149,6 +150,16 @@ fn parameter(e: &Expr) -> Result<Parameter, &'static str> {
     }
 }
 
+// The only calls allowed before an early return release the local arrays.
+// The ownership pass verifies a single release for every live owner.
+fn return_tail(body: &[Statement]) -> &[Statement] {
+    let first = body
+        .iter()
+        .take_while(|s| matches!(s.kind, S::Call { .. }))
+        .count();
+    &body[first..]
+}
+
 // A protected call must forward its own error before reading the success value.
 fn forward(test: &Statement, id: BindingId, span: Span) -> Check {
     let S::If {
@@ -183,11 +194,11 @@ fn forward(test: &Statement, id: BindingId, span: Span) -> Check {
             kind: S::Return { value: Some(value) },
             ..
         },
-    ] = then_body.as_slice()
+    ] = return_tail(then_body)
     else {
         return Err("missing protected return");
     };
-    if value.span != span || then_body[0].span != span {
+    if value.span != span || return_tail(then_body)[0].span != span {
         return Err("invalid forwarded stop location");
     }
     if read(value) == Some(id) {
@@ -223,6 +234,17 @@ fn guard(
     code: crate::runtime::FailureCode,
     site: &Expr,
 ) -> Check {
+    guard_at(stmt, mode, expected, code, site.id, site.span)
+}
+
+fn guard_at(
+    stmt: &Statement,
+    mode: Option<BindingId>,
+    expected: &mut Expr,
+    code: crate::runtime::FailureCode,
+    node_id: NodeId,
+    at: Span,
+) -> Check {
     let S::If {
         branch: BranchOrigin::Check,
         condition,
@@ -232,7 +254,7 @@ fn guard(
     else {
         return Err("invalid attempt check");
     };
-    if stmt.span != site.span || condition.span != site.span || !else_body.is_empty() {
+    if stmt.span != at || condition.span != at || !else_body.is_empty() {
         return Err("unexpected attempt check position");
     }
     let condition = match mode {
@@ -253,7 +275,7 @@ fn guard(
             span,
             ..
         },
-    ] = then_body.as_slice()
+    ] = return_tail(then_body)
     else {
         return Err("missing failure return");
     };
@@ -264,15 +286,15 @@ fn guard(
     let [name, node, _, _, _] = fields else {
         return Err("missing Stop fields");
     };
-    if *span != site.span
-        || value.span != site.span
-        || tag.value.span != site.span
-        || ok.value.span != site.span
-        || err.value.span != site.span
-        || fields.iter().any(|f| f.value.span != site.span)
+    if *span != at
+        || value.span != at
+        || tag.value.span != at
+        || ok.value.span != at
+        || err.value.span != at
+        || fields.iter().any(|f| f.value.span != at)
         || !matches!(tag.value.kind, E::Integer(1))
         || !matches!(&name.value.kind,E::String(s) if records::failure_code(s)==Some(code))
-        || !matches!(node.value.kind,E::Integer(n) if n==site.id.0 as i128)
+        || !matches!(node.value.kind,E::Integer(n) if n==node_id.0 as i128)
     {
         return Err("Stop does not match the guarded operation");
     }
@@ -382,21 +404,30 @@ struct Context<'a> {
 }
 
 impl Context<'_> {
-    fn calls(&self, body: &[Statement]) -> Check {
+    fn calls(&self, body: &[Statement], result_fields: &mut HashSet<NodeId>) -> Check {
         // A source call uses Ok.value directly in ordinary mode. A protected
         // caller instead binds the Result, then tests the tag in block().
         let mut pending = HashSet::new();
         let mut adapted = HashSet::new();
+        let mut bound = HashSet::new();
+        let mut projections = Vec::new();
         let mut status = Ok(());
+        let mut releases = true;
         crate::ir::visit_body(
             body,
             &mut |e| {
-                if let E::FieldAccess { base, field_id, .. } = &e.kind
-                    && !self.protected
-                    && field_id.0 == 1
-                    && base.span == e.span
-                {
-                    pending.remove(&base.id);
+                if let E::FieldAccess { base, field_id, .. } = &e.kind {
+                    if self.protected && matches!(field_id.0, 1 | 2) {
+                        if let Some(id) = read(base) {
+                            projections.push((id, e.id));
+                        }
+                    } else if !self.protected
+                        && field_id.0 == 1
+                        && base.span == e.span
+                        && pending.remove(&base.id)
+                    {
+                        result_fields.insert(e.id);
+                    }
                 }
                 if let E::Call {
                     function_id,
@@ -415,13 +446,34 @@ impl Context<'_> {
             &mut |stmt| {
                 if self.protected {
                     match &stmt.kind {
+                        S::Call {
+                            function_id,
+                            arguments,
+                            ..
+                        } => {
+                            releases &= self.functions[function_id.0].lowering
+                                == Some(LoweringKind::OwnershipRelease)
+                                && matches!(arguments.as_slice(), [a] if matches!(a.ty, Type::DynamicArray { .. }) && read(a).is_some());
+                        }
                         S::Binding {
+                            id,
                             name,
                             mutable: false,
+                            borrowed: false,
                             value,
                             ..
-                        } if name == "$operand" => {
+                        } if name == "$operand"
+                            || (name.starts_with("$owned")
+                                && matches!(value.kind, E::Call { function_id, .. }
+                                    if self.functions[function_id.0].lowering == Some(LoweringKind::StopCapture))) =>
+                        {
                             adapted.insert(value.id);
+                            if name == "$operand"
+                                && matches!(value.kind, E::Call { function_id, .. }
+                                if flag(&self.functions[function_id.0]).is_some())
+                            {
+                                bound.insert(*id);
+                            }
                         }
                         S::Return { value: Some(e) } => {
                             adapted.insert(e.id);
@@ -432,9 +484,19 @@ impl Context<'_> {
             },
         );
         status?;
+        if !releases {
+            return Err("unexpected call in protected block");
+        }
         if !pending.is_subset(&adapted) {
             return Err("missing attempt result adaptation");
         }
+        // A protected call binds a Result, then selects its success value
+        // or forwards its Stop. Only these projections transfer ownership.
+        result_fields.extend(
+            projections
+                .into_iter()
+                .filter_map(|(id, field)| bound.contains(&id).then_some(field)),
+        );
         Ok(())
     }
 
@@ -449,20 +511,73 @@ impl Context<'_> {
             // from the order in which the source variables were declared.
             let mut seen = HashSet::new();
             for (param, arg) in target.parameters.iter().zip(args) {
-                let id = read(arg).ok_or("expected an attempt capture")?;
+                let expected = match &arg.kind {
+                    E::Variable { id, .. }
+                        if param.name == "$capture" && Some(*id) == self.mode =>
+                    {
+                        param.name.clone()
+                    }
+                    E::Variable { id, .. } => format!("$capture{}", id.0),
+                    E::BorrowFixed { id, path, .. } if path.is_empty() => {
+                        format!("$capture_view{}", id.0)
+                    }
+                    _ => return Err("expected an attempt capture"),
+                };
                 if param.span != arg.span
-                    || !seen.insert(id)
-                    || (param.name != "$capture" && param.name != format!("$capture{}", id.0))
+                    || !seen.insert(expected.clone())
+                    || param.name != expected
                 {
                     return Err("invalid attempt capture reference");
                 }
+            }
+        } else if self.protected && target.lowering == Some(LoweringKind::OwnershipExpression) {
+            let mut previous = None;
+            let mut effects = false;
+            crate::ir::visit_body(
+                &target.body,
+                &mut |e| effects |= matches!(e.kind, E::Call { .. }),
+                &mut |_| {},
+            );
+            let ordered = args.iter().zip(&target.parameters).all(|(arg, param)| {
+                read(arg).is_some_and(|id| previous.replace(id.0).is_none_or(|last| last < id.0))
+                    && arg.span == param.span
+            });
+            let copy = target.body.iter().all(|s| {
+                matches!(
+                    s.kind,
+                    S::Binding { .. }
+                        | S::ArrayRangeCheck { .. }
+                        | S::For { .. }
+                        | S::Return { .. }
+                )
+            }) && target.body.iter().any(|s| {
+                matches!(&s.kind, S::Binding { value, .. }
+                    if matches!(value.kind, E::ArrayAllocate { .. }))
+            });
+            if self.mode.is_none()
+                || !matches!(e.ty, Type::DynamicArray { .. })
+                || target.span != e.span
+                || effects
+                || !copy
+                || !ordered
+            {
+                return Err("invalid protected array copy");
             }
         } else if self.protected {
             let Some((_, values)) = args.split_last().filter(|_| has_flag) else {
                 return Err("unprotected call in attempt");
             };
             let mut prev = None;
-            for arg in values {
+            for (arg, p) in values.iter().zip(&target.parameters) {
+                if p.borrow.is_some() {
+                    if read(arg).is_none()
+                        || !functions::SourceRange::encode(e.span)?
+                            .contains(&functions::SourceRange::encode(arg.span)?)
+                    {
+                        return Err("invalid protected slice backing");
+                    }
+                    continue;
+                }
                 let operand = parameter(arg)?;
                 if prev.is_some_and(|i| i >= operand.id.0) || arg.span != e.span {
                     return Err("invalid protected argument order or origin");
@@ -582,8 +697,19 @@ impl Context<'_> {
     fn block(&self, body: &[Statement]) -> Check {
         let mut guards = std::collections::VecDeque::new();
         let mut sites = HashMap::new();
+        let covered = if self.protected {
+            arrays::writes(body, self.mode)?
+        } else {
+            HashSet::new()
+        };
         let mut steps = body.iter();
         while let Some(statement) = steps.next() {
+            if covered.contains(&statement.id) {
+                if !guards.is_empty() {
+                    return Err("unexpected check before assignment");
+                }
+                continue;
+            }
             match &statement.kind {
                 S::If {
                     branch,
@@ -619,7 +745,7 @@ impl Context<'_> {
                                 );
                             if finite
                                 || matches!(
-                                    then_body.as_slice(),
+                                    return_tail(then_body),
                                     [Statement {
                                         kind: S::Return { .. },
                                         ..
@@ -652,6 +778,27 @@ impl Context<'_> {
                     mutable,
                     ..
                 } => {
+                    if self.protected
+                        && name.starts_with("$owned")
+                        && let E::Call { function_id, .. } = value.kind
+                        && self.functions[function_id.0].lowering == Some(LoweringKind::StopCapture)
+                    {
+                        let tail = steps.as_slice();
+                        let [ret, ..] = return_tail(tail) else {
+                            return Err("missing protected array return");
+                        };
+                        if *mutable
+                            || name != &format!("$owned{}", id.0)
+                            || statement.span != value.span
+                            || tail.len() == return_tail(tail).len()
+                            || !matches!(&ret.kind, S::Return { value:Some(expr) } if read(expr)==Some(*id) && expr.span == value.span)
+                            || !guards.is_empty()
+                        {
+                            return Err("invalid protected array return");
+                        }
+                        steps.nth(tail.len() - return_tail(tail).len());
+                        continue;
+                    }
                     if self.protected && name == "$choice" {
                         choice_initializer(statement, steps.as_slice().first())?;
                         continue;
@@ -718,6 +865,9 @@ impl Context<'_> {
                     }
                     self.arithmetic(value, &mut guards)?;
                 }
+                S::Call { .. } if self.protected => {
+                    return Err("release outside a protected return");
+                }
                 S::ArrayIndexCheck { .. } | S::ArrayRangeCheck { .. } if self.protected => {
                     return Err("unsupported protected array check");
                 }
@@ -743,12 +893,19 @@ impl Context<'_> {
     }
 }
 
+#[derive(Default)]
+pub(super) struct Checked {
+    pub literal_stops: HashSet<NodeId>,
+    pub result_fields: HashSet<NodeId>,
+    pub index_checks: HashSet<NodeId>,
+}
+
 pub(super) fn check(
     program: &Program,
     records: &[records::Record],
     stop: usize,
-) -> Result<HashSet<NodeId>, &'static str> {
-    let mut literal_stops = HashSet::new();
+) -> Result<Checked, &'static str> {
+    let mut checked = Checked::default();
     let functions = &program.function_definitions;
     let entry = Context {
         functions,
@@ -756,7 +913,7 @@ pub(super) fn check(
         success: None,
         mode: None,
     };
-    entry.calls(&program.statements)?;
+    entry.calls(&program.statements, &mut checked.result_fields)?;
     entry.block(&program.statements)?;
     for f in functions {
         let mode = flag(f);
@@ -773,8 +930,12 @@ pub(super) fn check(
                             p.borrow.is_some()
                                 || !p
                                     .name
-                                    .strip_prefix("$capture")
-                                    .is_some_and(|n| n.parse::<usize>().is_ok())
+                                    .strip_prefix("$capture_view")
+                                    .filter(|_| matches!(p.ty, Type::DynamicArray { .. }))
+                                    .or_else(|| p.name.strip_prefix("$capture"))
+                                    .is_some_and(|n| {
+                                        n.parse::<usize>().is_ok_and(|i| i.to_string() == n)
+                                    })
                         }))
                 || mode
                     .is_some_and(|p| p.ty != Type::Bool || p.borrow.is_some() || p.span != f.span)
@@ -788,12 +949,19 @@ pub(super) fn check(
             success: if helper { Some(success(f)?) } else { None },
             mode: mode.map(|p| p.id),
         };
-        cx.calls(&f.body)?;
-        cx.block(&f.body)?;
-        // Only the validated failure and success returns produce a literal
-        // Stop. A forwarded error keeps the lifetime of its source.
-        if helper {
+        cx.calls(&f.body, &mut checked.result_fields)?;
+        if f.lowering == Some(LoweringKind::SliceView)
+            && let Some(flag) = mode
+        {
+            arrays::slice(f, flag.id)?;
+        } else {
+            cx.block(&f.body)?;
+        }
+        if protected {
             crate::ir::visit_body(&f.body, &mut |_| {}, &mut |s| {
+                if matches!(s.kind, S::ArrayIndexCheck { .. }) {
+                    checked.index_checks.insert(s.id);
+                }
                 if let S::Return {
                     value: Some(result),
                 } = &s.kind
@@ -802,10 +970,10 @@ pub(super) fn check(
                     && let Ok([code, ..]) = generated(&error.value, 5)
                     && matches!(code.value.kind, E::String(_))
                 {
-                    literal_stops.insert(error.value.id);
+                    checked.literal_stops.insert(error.value.id);
                 }
             });
         }
     }
-    Ok(literal_stops)
+    Ok(checked)
 }

@@ -224,6 +224,8 @@ The [inference example](../../examples/formatting/infer.ceru) borrows part of a 
 - On a read error the unused list has length zero. The temporary row used to build the empty list must also contain zero parameters.
 - When `array_try_push` finds room, the copy retains the name and copies the entire parameter list. The loader checks which field each value came from and where it goes, catching substitutions even between fields of the same type.
 
+The v0.14.0 development build also follows a copy through nested records. Suppose `Pair.left` and `Pair.right` each hold a `Row` with a dynamic array `values`. Copying the left array produces the left row, and copying the right array produces the right row. The loader checks that each completed row goes back into its own field. The [saved copy tests](../../src/ir/image/tests/enum_arrays.rs) include a pair with its two rows swapped.
+
 To try this in [Luve](https://github.com/Cerune-Lang/Luve/tree/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31), inspect the [launch plan](project-core.en.md#register-an-existing-application) for `luve-exports` and check that it lists `native.json` and `wat.json`. Run these commands from the Luve root to get eight replies to the test requests. Set `$pin` to the SHA-256 of the permissions file you reviewed.
 
 ```sh
@@ -1299,18 +1301,53 @@ The v0.14.0 development build can save and replay the entire [floating-point exa
 
 Both readers check that the conversion uses the tested operand. They also check the constants for each type, the order of the checks, the failure reason and its source location. The last three calls require a development reader.
 
-Swap `ir` and `vm` in the commands to try each supported example on both routes. Both builds use IR 71 and VM 64. The development build also reads the six preceding examples saved by v0.13.0. It also reads the [symbol table example with `invoke`](../../examples/symbol_order.ceru) saved in IR 70 and VM 63.
+Swap `ir` and `vm` in the commands to try the same example in both formats.
 
-#### Checks still needed for saved programs
+#### Check the length of a borrowed range before reading
 
-Use `cerune run` to try the following examples in full from source. The next step in [#734](https://github.com/Cerune-Lang/Cerune/issues/734) covers helpers shared by borrowing and assignment. These helpers retain the string that describes the failure and build `Stop` and `Result` from local variables. The readers need to verify which operation failed, which value the helper returns and which temporaries it releases.
+The v0.14.0 development build also saves and replays the [slice example](../../examples/runtime_slice.ceru) and the [assignment example](../../examples/runtime_assignment.ceru) in IR 71 and VM 64. Try these commands from the repository root.
 
-| Priority | Example to run from source | What to verify on replay |
+```sh
+cerune build ir examples/runtime_slice.ceru --include-sources -o slice.ir.json
+cerune run-image ir slice.ir.json
+cerune build vm examples/runtime_assignment.ceru --array-heap-limit 32 --include-sources -o assignment.vm.json
+cerune run-image vm assignment.vm.json
+```
+
+The array `values` contains `[10, 20, 30, 40]`. The view `borrow values[1 .. 3]` contains `20` and `30`. First, `read` checks the index relative to the start of this view. For a valid index, it adds the starting offset 1 to find the element in the original array.
+
+| Operation | Output | Explanation |
 | --- | --- | --- |
-| 1 | [Read a borrowed range](../../examples/runtime_slice.ceru) | The first element of `values[1 .. 3]` is `20`. Index `2` within that view gives `array-index-out-of-bounds`. The range `1 .. 5` exceeds the original array and gives `array-range-out-of-bounds`. Each check names the original expression. The last read from the original array yields `40`. |
-| 2 | [Assign through an index](../../examples/runtime_assignment.ceru) | Check the row before evaluating the column, then evaluate the right side only if both indices are valid. A bad row prints nothing before the error. A bad column prints `column`. Division by zero follows `column` and `value`. The successful write uses the checked indices and yields `8`. |
+| Read index 0 in the view | `20` | This is index 1 in the original array. |
+| Read index 2 in the view | `array-index-out-of-bounds` | The valid indices in this view are 0 and 1. |
+| Borrow `values[1 .. 5]` | `array-range-out-of-bounds` | The end position 5 exceeds the original length 4. |
+| Read index 3 in the original array | `40` | The caller can still read the original array after handling both errors. |
 
-Compare output, stop locations, branches and call order before and after saving each example. For arrays, reuse the inputs from the [source execution tests](../../tests/dynamic_arrays.rs) and check that both readers reject edits to the indices or the order of the checks before execution.
+#### Check the row and column before writing
+
+Each call to `update` builds two rows of two `i64` values. In `rows[row][column(col)] = replacement(divisor)`, evaluating the column prints `column` and evaluating the right side prints `value`. The output shows how far each call gets.
+
+| Call | Lines before the result | Result |
+| --- | --- | --- |
+| `update(2, 0, 0)` | None | `array-index-out-of-bounds` |
+| `update(0, -1, 0)` | `column` | `array-index-out-of-bounds` |
+| `update(0, 1, 0)` | `column`, `value` | `division-by-zero` |
+| `update(0, 1, 3)` | `column`, `value` | `8` |
+
+On success, the program writes `24 / 3` at the checked row and column, then reads `8` from `rows[0][1]`. The 32-byte limit in the command holds one set of four elements. Each call releases the array before returning, so the next call can run within the same limit.
+
+The [replay tests](../../src/ir/image/tests/runtime_attempt/arrays.rs) compare output, call order, branches and failure locations with source execution. The readers also check the range comparisons, the indices used by the write, the stop code and where the array is released.
+
+#### Choose a Cerune build for saving and replay
+
+We tested nine programs from `examples` on Windows. Both the v0.13.0 release and the v0.14.0 development build reported `cerune 0.13.0` for `cerune --version` and wrote IR 71 and VM 64.
+
+| Examples | Saved with the release and run with the development build | Saved with the development build and run with the release |
+| --- | --- | --- |
+| `runtime_capture`, `runtime_conditions`, `runtime_arithmetic`, `runtime_boolean`, `runtime_conversion`, `runtime_index` | All six matched the output from source | All six matched the output from source |
+| `runtime_float`, `runtime_slice`, `runtime_assignment` | The release reported an error while saving | The release reported a load error before any program output |
+
+For the last three examples, use the path to the development executable for both `build` and `run-image`. Both formats then matched the output from source. The development build also reads the [symbol table example with `invoke`](../../examples/symbol_order.ceru) saved in IR 70 and VM 63.
 
 ### Copy dynamic rows inside fixed arrays
 

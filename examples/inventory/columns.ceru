@@ -1,0 +1,16 @@
+import "stock.ceru" as stock;
+
+fn main() -> void {
+    ids: = stock::IDS;
+    changes: = stock::CHANGES;
+    queries: = stock::QUERIES;
+    for (id: u64 in borrow queries) {
+        mut total: = stock::ZERO;
+        for (i: i64, warehouse: u64 in borrow ids) {
+            if warehouse == id {
+                total = stock::record(total, changes[i]);
+            }
+        }
+        stock::show(id, total);
+    }
+}

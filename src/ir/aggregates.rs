@@ -5,7 +5,7 @@ use crate::source::Span;
 mod recovery;
 pub(in crate::ir) use recovery::{
     PrecisionChecks, float_integer_checks, index_check, integer_checks, integer_conversion_checks,
-    negation_check, precision_checks,
+    negation_check, precision_checks, slice_check,
 };
 
 pub(super) fn lower(program: &mut Program) -> Result<(), crate::diagnostic::Diagnostic> {

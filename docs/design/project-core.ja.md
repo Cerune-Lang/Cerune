@@ -55,7 +55,7 @@ cerune project list --manifest Cerune.toml --json
 cerune project check --manifest Cerune.toml --allow-read .
 ```
 
-最初のコマンドで `syntax.let` と `syntax.infer` がどちらも `"required"` になっていることを確認します。v0.14.0 開発版では、指定を省いた `syntax.blocks` と `syntax.conditions` にも既定値の `"either"` が表示されます。次の検査では、2 行 5 列の `n` に `let` を付けるよう案内が出ます。`let n: = value + 1;` に直してもう一度検査すると、今度は 2 行 10 列の `:` の後に `infer` を付けるよう案内が出ます。
+最初のコマンドで `syntax.let` と `syntax.infer` がどちらも `"required"` になっていることを確認します。v0.14.0 開発版では、指定を省いた `syntax.blocks`、`syntax.conditions`、`syntax.function_bodies` にも既定値の `"either"` が表示されます。次の検査では、2 行 5 列の `n` に `let` を付けるよう案内が出ます。`let n: = value + 1;` に直してもう一度検査すると、今度は 2 行 10 列の `:` の後に `infer` を付けるよう案内が出ます。
 
 最初に整形案を表示し、`let n: infer = value + 1;` を確認してから `--write` で保存します。`--check` が成功したら、最後のコマンドで `5` が表示されます。
 
@@ -66,7 +66,7 @@ cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --chec
 cerune project run count --manifest Cerune.toml --allow-read .
 ```
 
-`let` と `infer` には `"required"`（付ける）、`"forbidden"`（省く）、`"optional"`（どちらも受け付け、整形では元の表記を保つ）を指定できます。既定値はどちらも `"optional"` です。`[syntax]` 全体を省くと、4 項目すべてに既定値が適用され、`project list --json` の出力では `syntax` が省略されます。
+`let` と `infer` には `"required"`（付ける）、`"forbidden"`（省く）、`"optional"`（どちらも受け付け、整形では元の表記を保つ）を指定できます。既定値はどちらも `"optional"` です。`[syntax]` 全体を省くと、5 項目すべてに既定値が適用され、`project list --json` の出力では `syntax` が省略されます。
 
 設定を変えると、桁あふれを起こす式 `value + 1` の位置も変わります。次の列番号は行頭に空白を四つ置いた場合です。
 
@@ -131,6 +131,28 @@ cerune project fmt src/main.ceru --manifest Cerune.toml --allow-read .
 診断が指すのは `src/main.ceru` の 7 行 8 列、`env::arg_count()` の先頭です。呼び出しの `()` は引数を書く場所です。整形案では比較式全体を囲み、7 行目は `if (env::arg_count() == 0):`、10 行目は `if (env::arg_count() == 1):` になります。
 
 `project fmt` に `--write` を付けて保存し、もう一度 `project check` を実行します。`project run count` の出力は `5` です。`conditions = "bare"` に変えて整形すると `if env::arg_count() == 0:` に戻ります。`"either"` では条件ごとの表記を保ちます。`project lsp` で試すときは、設定を変えた後にサーバーを再起動します。
+
+### カウンタの戻り値を式で書く
+
+先ほどの `next` は変数 `n` を作ってから返すため、本体に文が二つあります。[`=>` を使う書き方](syntax-profile.ja.md#関数の戻り値を式で書く)を試すには、`src/counter.ceru` を次のように書き直します。`return` の後に計算式を直接置きます。
+
+```cerune
+pub fn next(value: i64) -> i64:
+    return value + 1;
+```
+
+`Cerune.toml` の `[syntax]` に `function_bodies = "expression"` を加えます。最初のコマンドで 1 行 31 列の `:` に診断が出ます。次のコマンドで `pub fn next(value: i64) -> i64 => value + 1;` を確認し、保存します。
+
+```sh
+cerune project check --manifest Cerune.toml --allow-read .
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read .
+cerune project fmt src/counter.ceru --manifest Cerune.toml --allow-read . --write
+cerune project run count --manifest Cerune.toml --allow-read .
+```
+
+実行結果は `5` です。加算 `value + 1` の先頭は 1 行 35 列に移ります。`Cerune.test.toml` の `next-overflow` の `stop` を `line = 1, column = 35` に直して `cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read .` を実行すると、4 経路とも同じ位置での桁あふれを確認できます。
+
+`function_bodies = "block"` と `blocks = "indent"` で整形すると、上の 2 行に戻ります。`function_bodies = "either"` ではどちらも使えます。
 
 ## 既存のアプリを登録する
 

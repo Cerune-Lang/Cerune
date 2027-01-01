@@ -224,6 +224,8 @@ cerune run-image vm section.vm.json
 - 読取りに失敗した場合、使わない関数一覧の長さは 0 です。空の一覧を作るために用意する仮の行も、引数の数が 0 であることを確認します。
 - `array_try_push` で追加するときは、空きがある場合だけ関数名を保持し、引数を先頭から末尾までコピーします。各フィールドの読取り元と書込み先をたどるため、同じ型の項目を取り違えた保存データも検出できます。
 
+v0.14.0 開発版では、レコードの中にあるレコードも同じ手順でたどれます。例えば `Pair` の `left` と `right` がそれぞれ `Row` で、`Row.values` が動的配列のとき、左の配列をコピーした結果から左の行を作り、右も同じ手順で作ります。読み込み時には、完成した 2 行がそれぞれ元の位置に入ることまで検査します。[行のコピーと保存の試験](../../src/ir/image/tests/enum_arrays.rs)で、左右を入れ替えたデータを検出する方法を確認できます。
+
 [Luve](https://github.com/Cerune-Lang/Luve/tree/cb0c8cd7034e6da5be87bbb58fb1c9ebe8077b31) の `luve-exports` で試すには、[起動計画](project-core.ja.md#既存のアプリを登録する)で `native.json` と `wat.json` を確認します。Luve のルートで次のコマンドを実行すると、テスト用の要求に対して8件の応答が返ります。`$pin` は確認した許可一覧の SHA-256 です。
 
 ```sh
@@ -1299,18 +1301,53 @@ v0.14.0 開発版では[浮動小数点数の例](../../examples/runtime_float.c
 
 読込み時には、変換の対象と検査した値、型ごとの定数、検査を通る順序、停止理由と式の位置を照合します。この例の後半には開発版の読込み処理が必要です。
 
-保存できる例はコマンドの `ir` と `vm` を入れ替えて試せます。IR 71・VM 64 を使います。v0.13.0 で保存した上記の 6 例も開発版で読み込めます。従来の IR 70・VM 63 で保存した [`invoke` を使うシンボル表](../../examples/symbol_order.ceru)も読み込めます。
+コマンドの `ir` と `vm` を入れ替えると、同じ例を両方の形式で試せます。
 
-#### 保存に向けて残る検査
+#### 借りた範囲の長さを調べてから読む
 
-次の例全体は `cerune run` でソースから試せます。[#734](https://github.com/Cerune-Lang/Cerune/issues/734) では、まず借用と代入に共通する処理を調べます。コンパイラが作る補助関数は、停止理由の文字列を保持し、一時変数から `Stop` と `Result` を組み立てます。読込み時に、失敗した式の位置と、戻り値を作ってから一時変数を解放する順序を確かめる必要があります。
+v0.14.0 開発版では、[スライスの例](../../examples/runtime_slice.ceru)と[配列への代入の例](../../examples/runtime_assignment.ceru)も IR 71・VM 64 に保存して実行できます。リポジトリの先頭で次のコマンドを試してみましょう。
 
-| 確認する順序 | ソースから実行できる例 | 保存後にも確かめること |
+```sh
+cerune build ir examples/runtime_slice.ceru --include-sources -o slice.ir.json
+cerune run-image ir slice.ir.json
+cerune build vm examples/runtime_assignment.ceru --array-heap-limit 32 --include-sources -o assignment.vm.json
+cerune run-image vm assignment.vm.json
+```
+
+`values` の中身は `[10, 20, 30, 40]` です。`borrow values[1 .. 3]` で借りた範囲には `20` と `30` が入ります。`read` はまず、この範囲の先頭を 0 として添字を調べます。添字が有効なら、元の配列での開始位置 1 を足して値を読みます。
+
+| 操作 | 表示 | 理由 |
 | --- | --- | --- |
-| 1 | [範囲を借りて読む](../../examples/runtime_slice.ceru) | `values[1 .. 3]` の先頭は `20`。借用範囲内の添字 `2` は `array-index-out-of-bounds`、元の配列を超える範囲 `1 .. 5` は `array-range-out-of-bounds` になる。各検査は元の式を指し、最後に元の配列から `40` を読める。 |
-| 2 | [添字を指定して代入する](../../examples/runtime_assignment.ceru) | 行を調べてから列を求め、両方が有効なら右辺を評価する。行が範囲外ならすぐに停止理由が表示される。列が範囲外ならその前に `column`、ゼロ除算なら `column` と `value` が表示される。検査した位置に書き込み、成功時は `8` を得る。 |
+| 借りた範囲の添字 0 を読む | `20` | 元の配列の添字 1 にあたります。 |
+| 借りた範囲の添字 2 を読む | `array-index-out-of-bounds` | この範囲で使える添字は 0 と 1 です。 |
+| `values[1 .. 5]` を借りる | `array-range-out-of-bounds` | 終了位置 5 が元の配列の長さ 4 を超えています。 |
+| 元の配列の添字 3 を読む | `40` | 失敗を受け取った後も元の配列を読めます。 |
 
-各例で通常実行と保存後の出力、停止位置、分岐、呼出し順を比べます。配列の例では[通常実行の試験](../../tests/dynamic_arrays.rs)と同じ入力を使い、検査する添字や順序を書き換えたデータを読込み時に拒否できるかも確かめます。
+#### 行と列を確認してから書き込む
+
+`update` は毎回、2 行 2 列の `i64` 配列を作ります。`rows[row][column(col)] = replacement(divisor)` では、列を求めると `column`、右辺を計算すると `value` が表示されます。出力を追うと、各呼出しがどこまで進んだか分かります。
+
+| 呼出し | 結果より先に表示する行 | 結果 |
+| --- | --- | --- |
+| `update(2, 0, 0)` | なし | `array-index-out-of-bounds` |
+| `update(0, -1, 0)` | `column` | `array-index-out-of-bounds` |
+| `update(0, 1, 0)` | `column`、`value` | `division-by-zero` |
+| `update(0, 1, 3)` | `column`、`value` | `8` |
+
+成功時は検査した行と列に `24 / 3` を書き込み、`rows[0][1]` から `8` を読みます。上のコマンドで指定した 32 バイトは 4 要素 1 組の容量です。各呼出しが配列を解放してから戻るので、次の呼出しも同じ上限で実行できます。
+
+[保存と読込みの試験](../../src/ir/image/tests/runtime_attempt/arrays.rs)で、ソースと保存後の出力、呼出し順、分岐、失敗した式の位置を比較します。読込み時には、比較する範囲、書き込む添字、停止理由、配列を解放する位置も検査します。
+
+#### 保存と実行に使う Cerune を選ぶ
+
+Windows で `examples` の 9 本を試しました。配布版 v0.13.0 と v0.14.0 開発版は、どちらも `cerune --version` で `cerune 0.13.0` と表示し、保存形式には IR 71・VM 64 を使いました。
+
+| 例 | 配布版で保存し、開発版で実行 | 開発版で保存し、配布版で実行 |
+| --- | --- | --- |
+| `runtime_capture`、`runtime_conditions`、`runtime_arithmetic`、`runtime_boolean`、`runtime_conversion`、`runtime_index` | 6 本ともソースから実行したときと同じ出力 | 6 本とも同じ出力 |
+| `runtime_float`、`runtime_slice`、`runtime_assignment` | 配布版が保存時にエラーを報告 | 配布版が出力前に読込みエラーを報告 |
+
+下段の 3 本は、開発版の実行ファイルをパスで指定して `build` と `run-image` を実行してください。どちらの形式でもソースから実行したときと同じ出力を確認しました。開発版では、IR 70・VM 63 で保存した [`invoke` を使うシンボル表](../../examples/symbol_order.ceru)も読み込めます。
 
 ### 固定長配列の中の動的な行をコピーする
 

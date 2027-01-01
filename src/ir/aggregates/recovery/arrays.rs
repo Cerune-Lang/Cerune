@@ -13,6 +13,15 @@ pub(in crate::ir) fn index_check(
     )
 }
 
+pub(in crate::ir) fn slice_check(
+    length: &Parameter,
+    start: &Parameter,
+    end: Option<&Parameter>,
+    span: Span,
+) -> (Expr, FailureCode) {
+    Lowerer::default().slice_outside(length, start, end, span)
+}
+
 pub(super) fn named_backing(mut source: &Expr) -> bool {
     while let ExprKind::FieldAccess { base, .. } = &source.kind {
         source = base;
@@ -80,13 +89,24 @@ impl Lowerer {
         let length = bind(length);
         let start = bind(start);
         let end = end.map(bind);
-        let negative = self.compare_integer(&start, BinaryOp::Less, 0, span);
-        let first = self.var(&start, span);
-        let limit = self.var(&length, span);
+        let (outside, code) = self.slice_outside(&length, &start, end.as_ref(), span);
+        self.return_if_failure(outside, code, (check.id, span), capture, body)
+    }
+
+    fn slice_outside(
+        &mut self,
+        length: &Parameter,
+        start: &Parameter,
+        end: Option<&Parameter>,
+        span: Span,
+    ) -> (Expr, FailureCode) {
+        let negative = self.compare_integer(start, BinaryOp::Less, 0, span);
+        let first = self.var(start, span);
+        let limit = self.var(length, span);
         let (invalid, code) = if let Some(end) = end {
-            let last = self.var(&end, span);
+            let last = self.var(end, span);
             let reversed = self.binary(Type::Bool, BinaryOp::Greater, first, last, span);
-            let last = self.var(&end, span);
+            let last = self.var(end, span);
             let past = self.binary(Type::Bool, BinaryOp::Greater, last, limit, span);
             (
                 self.combine_checks(LogicalOp::Or, reversed, past, span),
@@ -98,8 +118,10 @@ impl Lowerer {
                 FailureCode::ArrayIndexOutOfBounds,
             )
         };
-        let outside = self.combine_checks(LogicalOp::Or, negative, invalid, span);
-        self.return_if_failure(outside, code, (check.id, span), capture, body)
+        (
+            self.combine_checks(LogicalOp::Or, negative, invalid, span),
+            code,
+        )
     }
 
     pub(super) fn protected_array(

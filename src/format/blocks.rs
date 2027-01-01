@@ -110,12 +110,14 @@ print(fee(Ticket::Valid { value: 6 }, false));"#;
         let_prefix: LetStyle::Show,
         infer: LetStyle::Hide,
         conditions: ConditionStyle::Parenthesized,
+        ..Style::default()
     };
     let braces = Style {
         blocks: BlockStyle::Braces,
         let_prefix: LetStyle::Hide,
         infer: LetStyle::Show,
         conditions: ConditionStyle::Bare,
+        ..Style::default()
     };
     let text = format_with_style(src, indent).unwrap();
     let expected = r#"let Ticket::Valid { value: n } = if (ready) { item } else { Ticket::Missing {} } else:
