@@ -250,6 +250,77 @@ fn assignment_and_ordinary_arguments_copy_a_borrowed_record() {
 }
 
 #[test]
+fn an_indexed_record_reaches_a_closure_and_only_the_returned_copy_allocates() {
+    use crate::runtime::array_heap::{ArrayCounts, count_array_ops};
+
+    let (ir, vm) = save(
+        r#"type Cell { values:[i64] }
+        type Row { cell:Cell }
+        fn mark(i:i64)->i64 { print(i); return i; }
+        fn visit(borrow rows:[Row], f:fn(borrow Cell,i64)->i64)->i64 {
+            return invoke(f, borrow rows[mark(0)].cell, mark(2));
+        }
+        fn snapshot(borrow cell:Cell)->Cell { return cell; }
+        mut rows: = [Row{cell:Cell{values:array_copy([3])}},
+                     Row{cell:Cell{values:array_copy([39])}}];
+        bias: i64 = 1;
+        read: = fn [bias:i64](borrow cell:Cell, n:i64)->i64 {
+            return cell.values[0] + bias + n;
+        };
+        print(visit(borrow rows[1..2], read));
+        saved: = snapshot(borrow rows[1].cell);
+        rows[1] = Row{cell:Cell{values:array_empty::<i64>()}};
+        print(array_len(rows[1].cell.values));
+        print(saved.values[0]);"#,
+    );
+    let ir = load_ir(&ir[..]).unwrap();
+    let vm = load_vm(&vm[..]).unwrap();
+    // Each row allocates once. Returning the snapshot adds one independent array.
+    let expected = (
+        "0\n2\n42\n0\n39\n".to_owned(),
+        ArrayCounts {
+            allocations: 3,
+            retains: 0,
+            releases: 3,
+            frees: 3,
+        },
+    );
+    assert_eq!(
+        count_array_ops(|| ir_executor::run(ir.program()).unwrap()),
+        expected
+    );
+    assert_eq!(
+        count_array_ops(|| crate::run_bytecode(vm.program()).unwrap()),
+        expected
+    );
+}
+
+#[test]
+fn an_invalid_record_index_stops_before_the_next_index_and_argument() {
+    // Index 1 fits the backing array, but the slice [1..2] has only index 0.
+    let (ir, vm) = save(
+        r#"type Cell { n:i64 }
+        fn mark(i:i64)->i64 { print(i); return i; }
+        fn read(borrow cell:Cell, n:i64)->i64 { return cell.n + n; }
+        fn visit(borrow rows:[[Cell;1]])->i64 {
+            return read(borrow rows[mark(1)][mark(0)], mark(9));
+        }
+        rows: = [[Cell{n:3}], [Cell{n:4}], [Cell{n:5}]];
+        print(visit(borrow rows[1..2]));"#,
+    );
+    let ir = load_ir(&ir[..]).unwrap();
+    let vm = load_vm(&vm[..]).unwrap();
+    let error = ir_executor::run(ir.program()).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "array-index-out-of-bounds");
+    assert_eq!(ir.sources().slice(stop.span), Some("rows[mark(1)]"));
+    assert_eq!(error.output(), "1\n");
+    let other = crate::run_bytecode(vm.program()).unwrap_err();
+    assert_eq!(other.runtime_failure(), Some(stop));
+    assert_eq!(other.vm_error().output(), error.output());
+}
+
+#[test]
 fn an_alias_and_a_generic_function_borrow_the_original_nested_record() {
     let (ir, vm) = replay(
         r#"type Bag<T> { items:[T] }

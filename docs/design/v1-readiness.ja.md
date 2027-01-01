@@ -190,7 +190,7 @@ v1.0.0 より前は、同じ働きに同じ書き方を使えることを重視�
 - **Rust で構文木を読む場合**　[`ast::Item`](../../src/ast.rs) の全項目を `match` するコードに `Item::TypeAlias(alias)` を加えます。`alias.name` は別名、`alias.target` はその名前が指す型です。
 - **Rust からの整形**　`format::Style` と `project::Syntax` に `blocks` と `conditions` が加わりました。`..Default::default()` を使うと、条件には整形で `ConditionStyle::Preserve`、プロジェクトで `ConditionPolicy::Either` が入ります。`modules::ProjectInput` で `let_policy` と `infer_policy` を実装していた場合は、`syntax_for(path)` からそのファイルの `project::Syntax` を返します。
 - **ツールで JSON を読む場合**　`Cerune.toml` に `[syntax]` を書くと、`cerune project list --manifest Cerune.toml --json` の `syntax` に `blocks` と `conditions` が加わります。型の別名があるときは `emit-sources` の `type_aliases` で宣言と使用箇所を確認できます。
-- **保存した IR・VM**　v0.13.0 から本文が変わった標準モジュールは `std:collections`、`std:collections::ordered`、`std:collections::select`、`std:string`、`std:num::format` です。以前の v0.14.0 開発版で保存した場合は `std:collections::transform` も確認します。ほかのモジュールから読み込む場合も、保存した本文と同梱の本文が違うと `inspect-image` と `run-image` が再作成を案内します。元のソースを確認し、古いファイルを残して新しい名前に保存します。
+- **保存した IR・VM**　v0.13.0 から本文が変わった標準モジュールは `std:collections`、`std:collections::ordered`、`std:collections::search`、`std:collections::select`、`std:string`、`std:num::format` です。以前の v0.14.0 開発版で保存した場合は `std:collections::transform` も確認します。ほかのモジュールから読み込む場合も、保存した本文と同梱の本文が違うと `inspect-image` と `run-image` が再作成を案内します。元のソースを確認し、古いファイルを残して新しい名前に保存します。
 
 ```sh
 cerune build ir app.ceru --include-sources -o app-new.ir.json
@@ -199,7 +199,7 @@ cerune build vm app.ceru --include-sources -o app-new.vm.json
 cerune run-image vm app-new.vm.json
 ```
 
-[移行試験](../../tests/modules/upgrade_v013.rs)には公開版の実行ファイルの絶対パスを `CERUNE_V013_BIN` に設定し、`cargo test --locked --test modules upgrade_v013:: -- --ignored` を実行します。4 件の直接読み込みと `std:string::edit` 経由の 1 件は再作成後の出力を照合します。`std:option` だけを使う例と、モジュールを読み込まない配列の例では、旧版の保存ファイルをそのまま実行できます。
+[移行試験](../../tests/modules/upgrade_v013.rs)には公開版の実行ファイルの絶対パスを `CERUNE_V013_BIN` に設定し、`cargo test --locked --test modules upgrade_v013:: -- --ignored` を実行します。本文が変わった 6 件の直接読み込みと `std:string::edit` 経由の 1 件は、再作成後の出力を照合します。`std:option` だけを使う例と、標準モジュールを使わない 2 例では、旧版の保存ファイルをそのまま実行できます。
 
 ### 変更を知らせるときの書き方（案）
 

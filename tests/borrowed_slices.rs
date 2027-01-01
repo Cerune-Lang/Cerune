@@ -114,12 +114,69 @@ fn projected_records_infer_the_declaring_types_arguments() {
 }
 
 #[test]
+fn indexed_record_borrows_check_the_inner_index_before_later_arguments() {
+    use cerune_lang::{bytecode, ir_executor, run_bytecode};
+    let prefix = r#"
+        type Row<T> { value: T }
+        type Block { rows: [Row<i64>; 2] }
+        fn mark(n: i64) -> i64 { print(n); return n; }
+        fn read<T>(borrow row: Row<T>, n: i64) -> T { return row.value; }
+        fn pick(borrow blocks: [Block], i: i64) -> i64 {
+            return read(borrow blocks[mark(0)].rows[mark(i)], mark(9));
+        }
+        a: = Row::<i64> { value: 10 };
+        b: = Row::<i64> { value: 20 };
+        blocks: = [Block { rows: [a, a] }, Block { rows: [a, b] }];
+    "#;
+    let src = format!("{prefix}print(pick(borrow blocks[1 .. 2], 1));");
+    let expected = "0\n1\n9\n20\n";
+    assert_eq!(cerune_lang::run_ir(&src).unwrap(), expected);
+    assert_eq!(cerune_lang::run_vm(&src).unwrap(), expected);
+
+    let src = format!("{prefix}print(pick(borrow blocks[1 .. 2], 2));");
+    let ir = compile_to_ir(&src).unwrap();
+    let direct = ir_executor::run(&ir).unwrap_err();
+    let vm = run_bytecode(&bytecode::lower(&ir).unwrap()).unwrap_err();
+    let stop = direct.runtime_failure().unwrap();
+    assert_eq!(stop.code.name(), "array-index-out-of-bounds");
+    assert_eq!(
+        &src[stop.span.start()..stop.span.end()],
+        "blocks[mark(0)].rows[mark(i)]"
+    );
+    assert_eq!(direct.output(), "0\n2\n");
+    assert_eq!(vm.runtime_failure(), Some(stop));
+    assert_eq!(vm.vm_error().output(), direct.output());
+}
+
+#[test]
+fn a_callback_can_borrow_a_record_and_its_field_and_return_a_snapshot() {
+    let src = r#"
+        type Row { values: [i64] }
+        fn snapshot(borrow row: Row, borrow tail: [i64]) -> Row {
+            print(tail[0]);
+            return row;
+        }
+        get: fn(borrow Row, borrow [i64]) -> Row = fn snapshot;
+        mut rows: = array_copy([Row { values: array_copy([1, 2]) }]);
+        saved: = invoke(get, borrow rows[0], borrow rows[0].values[1 .. 2]);
+        rows[0] = Row { values: array_copy([3]) };
+        print(saved.values);
+        print(rows[0].values);
+    "#;
+    let expected = "2\n[1, 2]\n[3]\n";
+    assert_eq!(cerune_lang::run_ir(src).unwrap(), expected);
+    assert_eq!(cerune_lang::run_vm(src).unwrap(), expected);
+}
+
+#[test]
 fn borrow_checks_record_types_mutation_and_call_lifetime_at_the_source() {
     let prefix = r#"type Box<T>{ value:T }
         fn show(borrow b:Box<i64>)->void {print(b.value);}
         data: = Box::<i64>{value:7};
         other: = Box::<bool>{value:true};
         rows: = [data];"#;
+    let src = format!("{prefix}show(borrow rows[0]);");
+    assert_eq!(cerune_lang::run_vm(&src).unwrap(), "7\n");
     for (call, message, at) in [
         ("show(data);", "requires an explicit borrow", "data"),
         (
@@ -133,10 +190,11 @@ fn borrow_checks_record_types_mutation_and_call_lifetime_at_the_source() {
             "borrow data[0..1]",
         ),
         (
-            "show(borrow rows[0]);",
-            "bind the record to a local",
-            "rows[0]",
+            "show(borrow rows[0].value);",
+            "expects Box<i64>, found i64",
+            "rows[0].value",
         ),
+        ("show(borrow rows[true]);", "index must be i64", "true"),
         (
             "defer show(borrow data);",
             "lasts only for the call",
@@ -356,10 +414,13 @@ fn field_borrow_validates_the_field_and_keeps_the_owner_live() {
 fn indexed_borrow_keeps_the_owner_live_and_checks_the_selected_type() {
     let prefix = "type Row { values: [i64], fixed: [i64;1] }
         fn count(borrow values: [i64], b:bool) -> i64 { return array_len(values); }
+        fn inspect(borrow row: Row, b:bool) -> void {}
         fn choose(b:bool) -> i64 { return 0; }
         row: = Row { values: array_copy([2, 3]), fixed: [4] };
         mut rows: = array_copy([row]);";
     for expr in [
+        "inspect(borrow rows[choose(array_try_push(rows, row))], true);",
+        "invoke(fn inspect, borrow rows[0], array_try_push(rows, row));",
         "print(count(borrow rows[0].values, array_try_push(rows, row)));",
         "print(count(borrow rows[0].values[0 .. choose(array_try_push(rows, row))], true));",
         "print(count(borrow rows[choose(array_try_push(rows, row))].values, true));",

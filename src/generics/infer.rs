@@ -179,6 +179,16 @@ impl Expander<'_> {
                     element: Box::new(element.clone()),
                 }
             }
+            // A copy preserves known element types. Do not infer a type from
+            // an untyped numeric literal or from the item appended at the end.
+            E::Call {
+                name, arguments, ..
+            } if is_array_copy(name) => {
+                let source = self.evidence(arguments.first()?)?;
+                TypeRefKind::DynamicArray {
+                    element: Box::new(super::tuples::element_type(source)?),
+                }
+            }
             E::Call { name, .. } => self.evidence.results.get(name)?.kind.clone(),
             E::BorrowSlice(slice) => {
                 borrowed_kind(self.evidence(&slice.source)?.kind, slice.bounds.is_none())?

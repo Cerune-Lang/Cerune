@@ -163,6 +163,54 @@ fn searches_stop_at_the_first_match_and_need_no_array_copies() {
 }
 
 #[test]
+fn record_searches_visit_each_row_once_until_the_first_match_in_each_direction() {
+    check(
+        r#"import "std:collections::search" as search;
+        type Row { id: i64, key: u8 }
+        fn query() -> u8 { print("query"); return 7; }
+        fn has_key(borrow row: Row, key: u8) -> bool {
+            print(row.id);
+            return row.key == key;
+        }
+        rows: = [
+            Row { id: 10, key: 7 }, Row { id: 11, key: 2 }, Row { id: 12, key: 7 },
+            Row { id: 13, key: 7 }, Row { id: 14, key: 9 }, Row { id: 15, key: 7 },
+        ];
+        print(search::position_by(borrow rows[1..5], query(), fn has_key));
+        print(search::rposition_by(borrow rows[1..5], query(), fn has_key));
+        print(search::position_by(borrow rows[2..2], query(), fn has_key));
+        print(search::rposition_by(borrow rows[2..2], query(), fn has_key));
+        print(search::position_by(borrow rows[1..5], 8u8, fn has_key));
+        print(search::rposition_by(borrow rows[1..5], 8u8, fn has_key));"#,
+        concat!(
+            "query\n11\n12\nSome{value: 1}\n",
+            "query\n14\n13\nSome{value: 2}\n",
+            "query\nNone{}\nquery\nNone{}\n",
+            "11\n12\n13\n14\nNone{}\n",
+            "14\n13\n12\n11\nNone{}\n",
+        ),
+        &["--array-heap-limit", "0"],
+    );
+}
+
+#[test]
+fn record_searches_require_a_predicate_that_borrows_the_row() {
+    for name in ["position_by", "rposition_by"] {
+        let source = format!(
+            r#"import "std:collections::search" as search;
+            type Row {{ key: u8 }}
+            fn by_value(row: Row, key: u8) -> bool {{ return row.key == key; }}
+            rows: = [Row {{ key: 7 }}];
+            print(search::{name}(borrow rows, 7u8, fn by_value));"#
+        );
+        let err = cerune_lang::compile_to_ir(&source).unwrap_err();
+        let span = err.primary_span().unwrap();
+        assert_eq!(&source[span.start()..span.end()], "fn by_value", "{err:?}");
+        assert!(err.message().contains("fn(borrow "), "{err:?}");
+    }
+}
+
+#[test]
 fn find_range_reports_the_first_match_relative_to_each_borrowed_slice() {
     check(
         r#"import "std:collections::search" as items;

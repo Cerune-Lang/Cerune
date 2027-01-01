@@ -71,6 +71,45 @@ fn declared_fields_supply_evidence_without_evaluating_the_index() {
 }
 
 #[test]
+fn copied_arrays_keep_the_declared_type_of_a_borrowed_element() {
+    let src = r#"
+        type Row<T> { value: T }
+        fn read<T>(borrow row: Row<T>) -> T { return row.value; }
+        fn key<T: Record>(borrow row: T) -> u8 { return row.value; }
+        fn mark() -> i64 { print(5); return 0; }
+        rows: = array_copy([Row::<u8> { value: 7 }]);
+        tail: = array_copy_range(rows, 0, 1);
+        both: = array_append(tail, Row::<u8> { value: 8 });
+        print(read(borrow rows[mark()]));
+        print(read(borrow tail[0]));
+        print(key(borrow both[1]));
+    "#;
+    let ir = compile_to_ir(src).unwrap();
+    assert_eq!(run_vm(src).unwrap(), "5\n7\n7\n8\n");
+    let read = ir
+        .function_definitions
+        .iter()
+        .filter_map(|f| f.generic_origin.as_ref())
+        .find(|o| o.template == "read")
+        .unwrap();
+    assert_eq!(read.arguments, ["u8"]);
+    let sites: Vec<_> = read
+        .calls
+        .iter()
+        .map(|c| {
+            let span = c.argument_spans[0];
+            &src[span.start()..span.end()]
+        })
+        .collect();
+    assert_eq!(sites, ["borrow rows[mark()]", "borrow tail[0]"]);
+
+    let untyped = "fn first<T>(borrow xs: [T]) -> T { return xs[0]; }
+        xs: = array_copy([1, 2]); print(first(borrow xs));";
+    let error = compile_to_ir(untyped).unwrap_err();
+    assert!(error.message().contains("cannot infer T"), "{error:?}");
+}
+
+#[test]
 fn shared_argument_and_fixed_length_are_checked_at_the_conflicting_value() {
     for (expr, culprit, expected) in [
         (

@@ -39,3 +39,25 @@ pub fn rposition_if<T>(borrow items: [T], matches: fn(T) -> bool) -> opt::Option
     }
     return opt::Option::<i64>::None {};
 }
+
+// Borrow each record for the comparison. The caller supplies the search key.
+pub fn position_by<T: Record, Q>(borrow items: [T], query: Q, matches: fn(borrow T, Q) -> bool) -> opt::Option<i64> {
+    size: i64 = array_len(items);
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        if invoke(matches, borrow items[index], query) {
+            return opt::Option::<i64>::Some { value: index };
+        }
+    }
+    return opt::Option::<i64>::None {};
+}
+
+pub fn rposition_by<T: Record, Q>(borrow items: [T], query: Q, matches: fn(borrow T, Q) -> bool) -> opt::Option<i64> {
+    mut end: i64 = array_len(items);
+    while end > 0 {
+        end = end - 1;
+        if invoke(matches, borrow items[end], query) {
+            return opt::Option::<i64>::Some { value: end };
+        }
+    }
+    return opt::Option::<i64>::None {};
+}

@@ -1,0 +1,16 @@
+import "std:collections::search" as search;
+
+type Parcel {
+    weights: [i64]
+}
+
+fn contains_at_least(borrow parcel: Parcel, count: i64) -> bool {
+    return array_len(parcel.weights) >= count;
+}
+
+parcels: = [Parcel { weights: array_copy([500]) }, Parcel { weights: array_copy([300, 200, 400]) }];
+
+print(search::position_by(borrow parcels, 3, fn contains_at_least));
+print(search::position_by(borrow parcels, 1, fn contains_at_least));
+print(search::rposition_by(borrow parcels, 1, fn contains_at_least));
+print(search::position_by(borrow parcels, 4, fn contains_at_least));

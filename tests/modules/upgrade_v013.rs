@@ -63,6 +63,10 @@ print(select::positions_if(borrow values, fn positive));"#;
     let ordered = r#"import "std:collections::ordered" as ord;
 keys: = [10, 10, 12];
 print(ord::equal_range(borrow keys, 10i64));"#;
+    let search = r#"import "std:collections::search" as items;
+fn positive(x: i64) -> bool { return x > 0; }
+data: = [-1, 2, 5];
+print(items::position_if(borrow data, fn positive));"#;
     let text = r#"import "std:string" as text; print(text::to_bytes(""));"#;
     let num = r#"import "std:num::format" as fmt; print(fmt::decimal_i64(-3));"#;
     // std:string::edit brings in std:string even though the entry only names edit.
@@ -74,6 +78,7 @@ print(ord::equal_range(borrow keys, 10i64));"#;
         (rows, "None{}\n", None),
         (select, "[1, 2]\n", Some("std:collections::select")),
         (ordered, "(0, 2)\n", Some("std:collections::ordered")),
+        (search, "Some{value: 1}\n", Some("std:collections::search")),
         (text, "[]\n", Some("std:string")),
         (num, "-3\n", Some("std:num::format")),
         (indirect, "true\n", Some("std:string")),

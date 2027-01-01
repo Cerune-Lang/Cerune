@@ -975,8 +975,8 @@ impl Lowerer {
             owned,
         }
     }
-    // A borrowed argument precedes its window. Resolve the length after
-    // reading the selected array and before evaluating either bound.
+    // Only a borrowed array precedes a window. Resolve its length after
+    // selecting the array and before evaluating either bound.
     fn call_arguments(
         &mut self,
         arguments: &mut [Expr],
@@ -989,7 +989,9 @@ impl Lowerer {
             if borrowed && self.transferred(arg) {
                 continue;
             }
-            let selected = (borrowed && arg.indexed_path()).then_some(arg.id);
+            let selected =
+                (borrowed && matches!(arg.ty, Type::DynamicArray { .. }) && arg.indexed_path())
+                    .then_some(arg.id);
             evaluate(self, arg, borrowed);
             if let Some(source) = selected
                 && let Some((_, window)) = args.peek_mut()
