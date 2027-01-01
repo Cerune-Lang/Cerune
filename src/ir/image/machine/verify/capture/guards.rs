@@ -7,6 +7,7 @@ use crate::{
     source::Span,
 };
 
+mod arrays;
 mod precision;
 
 fn binary(op: &Op) -> Option<(BinaryOp, Scalar)> {
@@ -169,21 +170,30 @@ impl Guard<'_> {
         checked: &mut Checked,
     ) -> Result<usize, &'static str> {
         let steps = &self.body.instructions;
-        let end = test + 11;
+        let begin = cleanup(steps, test + 1, checked)?;
+        let offset = if matches!(steps.get(begin+3).map(|s| &s.op), Some(Op::Array(a)) if ValueType::Array(*a).is_window())
+        {
+            2
+        } else {
+            0
+        };
+        let tag = begin + offset;
+        let end = tag + 10;
         if end > self.target
             || !matches!(steps[test].op,Op::CaptureCheck(to) if to==end)
-            || !matches!(steps[test + 1].op, Op::I64(1))
-            || !matches!(&steps[test+3].op,Op::String(s) if s==reason.name())
-            || !matches!(steps[test+4].op,Op::Integer(i) if i.ty==Scalar::Integer(IntegerType::U64)&&i.value==self.node as i128)
-            || !generated(&steps[test + 8], self.stop, 5)
-            || !generated(&steps[test + 9], self.output, 3)
-            || !matches!(steps[test + 10].op, Op::Return(true))
+            || !matches!(steps[begin].op, Op::I64(1))
+            || !matches!(&steps[tag+2].op,Op::String(s) if s==reason.name())
+            || !matches!(steps[tag+3].op,Op::Integer(i) if i.ty==Scalar::Integer(IntegerType::U64)&&i.value==self.node as i128)
+            || !generated(&steps[tag + 7], self.stop, 5)
+            || !generated(&steps[tag + 8], self.output, 3)
+            || !matches!(steps[tag + 9].op, Op::Return(true))
+            || !same(&steps[begin..end], site(&steps[test])?)
         {
             return Err("invalid VM stop return");
         }
         checked.checks.insert(test);
-        checked.constructors.extend([test + 8, test + 9]);
-        checked.returns.insert(test + 10);
+        checked.constructors.extend([tag + 7, tag + 8]);
+        checked.returns.insert(tag + 9);
         Ok(end)
     }
 }
@@ -232,6 +242,7 @@ fn check_gap(steps: &[Step]) -> Result<(), &'static str> {
 
 pub(super) fn inspect(
     body: &Body,
+    procedure: &Procedure,
     mode: Option<usize>,
     output: usize,
     stop: usize,
@@ -239,10 +250,22 @@ pub(super) fn inspect(
     checked: &mut Checked,
 ) -> Result<(), &'static str> {
     let steps = &body.instructions;
-    if steps.iter().any(|s| unsupported(&s.op)) {
-        return Err("unsupported protected VM operation");
+    if procedure.helper == Some(Helper::SliceView) {
+        return arrays::slice(procedure, output, stop, logical, checked);
     }
     let mut verified = HashSet::new();
+    if let Some(flag) = mode
+        && steps.iter().any(|s| matches!(s.op, Op::IndexCheck))
+    {
+        arrays::writes(body, flag, output, stop, logical, checked, &mut verified)?;
+    }
+    if steps
+        .iter()
+        .enumerate()
+        .any(|(pc, s)| unsupported(&s.op) && !verified.contains(&pc))
+    {
+        return Err("unsupported protected VM operation");
+    }
     let operations: HashMap<_, _> = steps
         .iter()
         .enumerate()
@@ -252,7 +275,10 @@ pub(super) fn inspect(
         if !matches!(step.op, Op::CaptureCheck(_)) || checked.checks.contains(&pc) {
             continue;
         }
-        let Some([code, node]) = steps.get(pc + 3..pc + 5) else {
+        // A failed read on the right side of a write releases the local
+        // array before constructing Err. Guard::failure verifies that return.
+        let begin = cleanup_end(steps, pc + 1, checked)?;
+        let Some([code, node]) = steps.get(begin + 2..begin + 4) else {
             continue;
         };
         let Op::String(_) = code.op else { continue };
@@ -263,7 +289,7 @@ pub(super) fn inspect(
         let target = operations
             .get(&node)
             .copied()
-            .filter(|&i| i >= pc + 11)
+            .filter(|&i| i >= begin + 10)
             .ok_or("missing VM guarded instruction")?;
         let span = site(&steps[target])?;
         let guard = Guard {
@@ -401,7 +427,9 @@ pub(super) fn inspect(
                     return Err("invalid VM arithmetic guard mode");
                 }
             }
-            if previous.is_some_and(|end| start != end) || !same(&steps[start..end], span) {
+            // The condition identifies the operation. failure() checks the
+            // matching Stop and the release at the array declaration site.
+            if previous.is_some_and(|end| start != end) || !same(&steps[start..=test], span) {
                 return Err("invalid VM guard order or origin");
             }
             if previous.is_none() {

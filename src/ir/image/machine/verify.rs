@@ -209,7 +209,7 @@ pub(super) fn program(
                 dispatch_origins.extend(wrappers);
             }
         }
-        if f.helper == Some(Helper::SliceView) {
+        if f.helper == Some(Helper::SliceView) && capture::mode(f).is_none() {
             check_slice(f, image)?;
         }
         check_size(&f.body, Some(id))?;
@@ -541,10 +541,15 @@ fn body(
         s.ty.check_record(&image.records)?;
         records::check_unpack(&image.records, &s.name, s.ty, s.mutable)?;
     }
-    if procedure.is_none_or(|f| f.helper != Some(Helper::SliceView))
-        && steps.iter().any(|step| matches!(step.op, Op::IndexCheck))
-    {
-        return Err("VM slice index check outside its helper");
+    if steps.iter().any(|step| matches!(step.op, Op::IndexCheck)) {
+        if image.vm_format_version < super::super::VM_SLICES {
+            return Err("VM index check requires the slice instruction format");
+        }
+        if procedure
+            .is_none_or(|f| f.helper != Some(Helper::SliceView) && capture::mode(f).is_none())
+        {
+            return Err("VM index check outside a slice or protected assignment");
+        }
     }
     let display = procedure.filter(|f| f.helper == Some(Helper::Display));
     if display.is_some() && image.vm_format_version < 12 {
@@ -916,7 +921,11 @@ fn body(
                 if let Some(owners) = &mut state.strings
                     && !layouts[record].managed_fields.is_empty()
                 {
-                    owners.project(ty.managed(layouts))?;
+                    if captures.result_fields.contains(&pc) {
+                        owners.take_result(ty.managed(layouts))?;
+                    } else {
+                        owners.project(ty.managed(layouts))?;
+                    }
                 }
             }
             Op::MonotonicNs => state.push(Scalar::Integer(crate::types::IntegerType::U64)),

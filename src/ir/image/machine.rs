@@ -1259,7 +1259,10 @@ impl Body {
             Op::ReadLine => super::VM_STDIN,
             Op::DecodeUtf8 => super::VM_UTF8,
             Op::BorrowFixedField { .. } => super::VM_FIXED_FIELD_SLICES,
-            Op::IndexCheck | Op::BorrowFixed { .. } => super::VM_SLICES,
+            Op::BorrowFixed { .. } => super::VM_SLICES,
+            // A protected assignment can check a fixed row without allocating
+            // any storage. The procedure and verifier check the image version.
+            Op::IndexCheck => 7,
             Op::RetainArray => super::VM_ARRAY_FIELDS,
             Op::Reserve(_) | Op::Capacity(_) | Op::OpenSlot => 13,
             Op::RangeCheck => {

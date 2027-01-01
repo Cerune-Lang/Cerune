@@ -126,6 +126,16 @@ impl Helper {
                 ([w, a, b], Some(r)) if w.is_window() && *a == int && *b == int && r == *w => {
                     "range"
                 }
+                ([w, i, ValueType::Scalar(Scalar::Bool)], Some(ValueType::Record { .. }))
+                    if w.is_window() && *i == int =>
+                {
+                    "index"
+                }
+                ([w, a, b, ValueType::Scalar(Scalar::Bool)], Some(ValueType::Record { .. }))
+                    if w.is_window() && *a == int && *b == int =>
+                {
+                    "range"
+                }
                 ([a @ ValueType::Dynamic { .. }, w], Some(r)) if w.is_window() && r == *a => "copy",
                 _ => return Err("invalid slice signature"),
             };
@@ -262,7 +272,7 @@ pub(super) fn check_windows<'a>(
 }
 
 impl ValueType {
-    fn is_window(self) -> bool {
+    pub(super) fn is_window(self) -> bool {
         matches!(self, Self::Array(a) if a.length == 2 && Self::from(a.element) == Self::Scalar(Scalar::I64))
     }
 
@@ -456,6 +466,16 @@ impl Owners {
         } else {
             Err("missing owner for array update")
         }
+    }
+
+    // Checked attempts own only the Stop. A successful read consumes
+    // the static empty code. Forwarding Err transfers the entire Stop.
+    pub fn take_result(&mut self, error: bool) -> Result<(), &'static str> {
+        self.transfer()?;
+        if error {
+            self.stack.push(Operand::Fresh);
+        }
+        Ok(())
     }
 
     pub fn project(&mut self, managed: bool) -> Result<(), &'static str> {

@@ -559,9 +559,12 @@ fn push_record(
     ends: &[Option<usize>],
     copies: &Copies,
     allowed: &mut Vec<usize>,
+    depth_left: usize,
 ) -> Result<usize, &'static str> {
+    let next_depth = depth_left
+        .checked_sub(1)
+        .ok_or("VM push record is too deep")?;
     let [
-        Op::Load(input),
         Op::Borrow(src),
         body @ ..,
         Op::Construct {
@@ -581,10 +584,7 @@ fn push_record(
             .filter(|s| !s.mutable && records::temporary(&s.name))
             .map(|s| s.ty)
     };
-    if b.slots.get(*input).is_none_or(|s| s.mutable || s.ty != ty)
-        || temporary(*src) != Some(ty)
-        || temporary(*output) != Some(ty)
-    {
+    if temporary(*src) != Some(ty) || temporary(*output) != Some(ty) {
         return Err("invalid VM push record slots");
     }
     let (mut steps, operands) = body.split_at(
@@ -645,6 +645,33 @@ fn push_record(
                 if temporary(out) != temporary(*row) {
                     return Err("wrong VM push row type");
                 }
+                steps = tail;
+                has_row = true;
+                out
+            }
+            [Op::Borrow(inner), ..] => {
+                let Some(ValueType::Record { record: child }) = temporary(*inner) else {
+                    return Err("invalid VM push field copy");
+                };
+                // A record cannot contain itself by value. The first constructor
+                // of this type must finish this field before its next sibling.
+                let count = rest
+                    .iter()
+                    .position(|op| matches!(op, Op::Construct { record, .. } if *record == child))
+                    .ok_or("missing nested VM push constructor")?
+                    + 2;
+                let (nested, tail) = rest
+                    .split_at_checked(count)
+                    .ok_or("incomplete nested VM push record")?;
+                let out = push_record(
+                    b,
+                    nested,
+                    fields_end - tail.len(),
+                    ends,
+                    copies,
+                    allowed,
+                    next_depth,
+                )?;
                 steps = tail;
                 has_row = true;
                 out
@@ -713,8 +740,25 @@ fn push(
         }
         [Op::Load(_), Op::Store(s)] => *s,
         [Op::Load(_), Op::Store(s), Op::Load(t), op] if s == t && retains(op, functions) => *s,
-        [.., Op::Construct { .. }, Op::Store(_)] => {
-            push_record(b, copy, before.len(), ends, copies, &mut allowed)?
+        [
+            Op::Load(input),
+            ..,
+            Op::Construct { record, .. },
+            Op::Store(_),
+        ] => {
+            let ty = ValueType::Record { record: *record };
+            if b.slots.get(*input).is_none_or(|s| s.mutable || s.ty != ty) {
+                return Err("invalid VM push record source");
+            }
+            push_record(
+                b,
+                &copy[1..],
+                before.len(),
+                ends,
+                copies,
+                &mut allowed,
+                records::MAX_DEPTH,
+            )?
         }
         [Op::Load(_), row @ ..] => row_copy(row, before.len(), ends, copies, &mut allowed)?,
         _ => return Err("invalid VM push copy"),

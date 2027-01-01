@@ -427,10 +427,26 @@ fn binding(s: &Statement, borrow: bool) -> Check<(BindingId, &Expr)> {
 // every array in full and constructs one new value before opening a slot.
 pub(super) fn pushed_record(
     read: &Statement,
-    mut steps: &[Statement],
+    steps: &[Statement],
     last: &Statement,
 ) -> Check<BindingId> {
     let (source, input) = binding(read, true)?;
+    if variable(input).is_none() {
+        return Err("invalid push record source");
+    }
+    copied_record(source, &input.ty, steps, last, records::MAX_DEPTH)
+}
+
+// Each nested record borrows its own field, copies its arrays, then binds
+// the completed constructor. Record validation bounds the nesting depth.
+fn copied_record(
+    source: BindingId,
+    input: &Type,
+    mut steps: &[Statement],
+    last: &Statement,
+    depth: usize,
+) -> Check<BindingId> {
+    let remaining = depth.checked_sub(1).ok_or("push record copy too deep")?;
     let (result, record) = binding(last, false)?;
     let E::Construct {
         type_id,
@@ -441,7 +457,7 @@ pub(super) fn pushed_record(
     else {
         return Err("missing push record");
     };
-    if variable(input).is_none() || input.ty != record.ty {
+    if input != &record.ty {
         return Err("invalid push record source");
     }
     let mut copied_array = false;
@@ -450,9 +466,11 @@ pub(super) fn pushed_record(
             return Err("missing push field");
         };
         steps = rest;
-        let array = matches!(field.value.ty, Type::DynamicArray { .. });
-        let (id, projection) = binding(select, array)?;
+        let output = variable(&field.value).ok_or("wrong push field value")?;
+        let borrowed = matches!(field.value.ty, Type::DynamicArray { .. } | Type::Named(_));
+        let (id, projection) = binding(select, borrowed)?;
         if field.id.0 != index
+            || projection.ty != field.value.ty
             || !matches!(field.origin, crate::ir::FieldValueOrigin::Generated { .. })
             || !matches!(&projection.kind, E::FieldAccess { type_id: ty, field_id, base, .. }
                 if ty == type_id && *field_id == field.id && variable(base) == Some(source.0))
@@ -473,6 +491,19 @@ pub(super) fn pushed_record(
                 copied_array = true;
                 row_copy(id, range, count, alloc, cycle)?
             }
+            Type::Named(_) => {
+                // Entry.value, for example, must use the Row built from that
+                // very field. Consume exactly its copy before the next field.
+                let end = steps
+                    .iter()
+                    .position(|s| matches!(&s.kind, S::Binding { id, .. } if id.0 == output))
+                    .ok_or("missing nested push record")?;
+                let copied =
+                    copied_record(id, &projection.ty, &steps[..end], &steps[end], remaining)?;
+                steps = &steps[end + 1..];
+                copied_array = true;
+                copied
+            }
             Type::String => {
                 let Some((retain, rest)) = steps.split_first() else {
                     return Err("missing push field retain");
@@ -489,7 +520,7 @@ pub(super) fn pushed_record(
             Type::Array { element, .. } if Element::from_ir(element)?.plain_values() => id,
             _ => return Err("unsupported push record field"),
         };
-        if variable(&field.value) != Some(copied.0) {
+        if output != copied.0 {
             return Err("wrong push field value");
         }
     }

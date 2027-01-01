@@ -2517,12 +2517,24 @@ impl<'a> Decoder<'a> {
                 let branch = attempt::Origin::decode(origin, self.stop.is_some())?;
                 self.checking_failure = branch == crate::ir::BranchOrigin::Check
                     && else_body.is_empty()
-                    && then_body.len() == 1
-                    && match &then_body[0].op {
-                        Operation::Return(_) => true,
-                        Operation::Assign { target, .. } => {
-                            self.protected_return && target.name == "$bias"
+                    && match then_body.as_slice() {
+                        [
+                            cleanup @ ..,
+                            Node {
+                                op: Operation::Return(_),
+                                ..
+                            },
+                        ] => {
+                            cleanup.is_empty()
+                                || (self.protected_return
+                                    && cleanup.iter().all(|s| matches!(s.op, Operation::Call(_))))
                         }
+                        [
+                            Node {
+                                op: Operation::Assign { target, .. },
+                                ..
+                            },
+                        ] => self.protected_return && target.name == "$bias",
                         _ => false,
                     };
                 let condition = self.typed_value(condition, Scalar::Bool)?;
@@ -3148,9 +3160,9 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         f.generic_origin = origins.remove(&f.name);
     }
     functions::check_helpers(&program, image.format_version, &image.records)?;
-    let literal_stops = match stop {
+    let captures = match stop {
         Some(stop) => attempt::check(&program, &image.records, stop)?,
-        None => HashSet::new(),
+        None => attempt::Checked::default(),
     };
     if format == Some(IR_PROCESS_SESSIONS)
         || (image.format_version >= IR_EXPANDED_IDS && process::has_session_wrapper(&sources))
@@ -3215,7 +3227,7 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
             &image.records,
             (image.format_version >= IR_UTF8).then_some(&sources),
             pending_copies,
-            &literal_stops,
+            &captures,
         )?;
     }
     // Validate every ownership operation before executing saved functions.

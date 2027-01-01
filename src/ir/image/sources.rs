@@ -66,6 +66,10 @@ pub(super) fn bundled_lookup(map: &SourceMap, span: super::Span) -> bool {
 }
 
 impl ImportedFile {
+    pub(super) fn source_text(&self, id: usize) -> Option<&str> {
+        (self.id == id).then_some(&self.text)
+    }
+
     pub(super) fn standard_source(&self, id: usize, module: &str) -> Option<&str> {
         (self.id == id && self.is_standard() && self.name == module).then_some(&self.text)
     }

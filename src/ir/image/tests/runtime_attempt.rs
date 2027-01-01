@@ -7,6 +7,7 @@ use crate::{
     },
 };
 
+mod arrays;
 mod float;
 
 const CAPTURE: &str = include_str!("../../../../examples/runtime_capture.ceru");

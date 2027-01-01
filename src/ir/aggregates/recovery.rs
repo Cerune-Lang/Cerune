@@ -11,7 +11,7 @@ mod calls;
 mod conditions;
 mod conversions;
 pub(in crate::ir) use arithmetic::integer_checks;
-pub(in crate::ir) use arrays::index_check;
+pub(in crate::ir) use arrays::{index_check, slice_check};
 use calls::ProtectedCalls;
 pub(in crate::ir) use conversions::{
     PrecisionChecks, float_integer_checks, integer_conversion_checks, precision_checks,
