@@ -24,6 +24,7 @@ For the v0.14.0 development compiler, add these checks to stages 3 and 4.
 
 - The [search example](../../tests/formatting/routes.rs) keeps `Samples<Reading>` while formatting the branch as `if (reading > 18) {` or `if reading > 18:`. Both the loop and `position_if` visit 17 and 19 in that order and return index 1 as `Some{value: 1}`.
 - Compare [parcel weights](../../examples/parcel_limits.ceru) with 500 g. The `filter` result is `[550, 700, 550]`. The `any` test ends at the second parcel and `all` ends at the first. For [entries sorted by name](../../examples/symbol_lookup.ceru), `ordered::equal_range_by` returns the range `(3, 5)` for `size` and the insertion position `(3, 3)` for `remove`.
+- Check that `fold_rows` and `try_zip_fold` both give 1,650 g for [five boxes and the crate](collection-transform.en.md#get-the-same-total-from-batch-records-and-two-columns). In the [array tests](../../tests/dynamic_arrays.rs), `fold_rows` borrows each row and finishes with a 40-byte array budget. Passing the row by value to `fold` takes 16 more bytes to copy two weights at a time, for a total of 56 bytes.
 
 Measure [compilation time and memory](compiler-roadmap.en.md) throughout. For standard APIs, try empty input, NUL, truncated data and capacity limits when reading Git records in Repolarium and ELF files in Symnexa.
 

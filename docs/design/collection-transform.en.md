@@ -2,7 +2,7 @@
 
 [日本語](collection-transform.ja.md) · [Standard library](standard-library.en.md)
 
-The [parcel example](../../examples/parcel_totals.ceru) adds 50 g of wrapping to each box and includes a 100 g crate in the total. A loop can add each batch’s weight directly to the running total. To display the individual weights as well, use `map` to keep them in an array and `fold` to add them up.
+The [parcel example](../../examples/parcel_totals.ceru) adds 50 g of wrapping to each box and includes a 100 g crate in the total. In v0.13.0, use a `for` loop to add each batch’s weight to the running total. The v0.14.0 development compiler provides `std:collections::transform`. To display the individual weights as well, use `map` to keep them in an array and `fold` to add them up.
 
 ```sh
 cerune run examples/parcel_totals.ceru --array-heap-limit 48 --call-depth-limit 2
@@ -30,6 +30,8 @@ Use `import "std:collections::transform" as transform;` to load [the array funct
 | --- | --- | --- |
 | `map<T, U>(borrow items: [T], apply: fn(T) -> U) -> [U]` | Collect each `apply(item)` result in input order | An array of type `[U]` with length and capacity zero |
 | `fold<T, A>(borrow items: [T], initial: A, step: fn(A, T) -> A) -> A` | Pass the result of `step(previous, item)` to the next call | The initial value `initial` |
+| `fold_rows<T: Record, A>(borrow items: [T], initial: A, step: fn(A, borrow T) -> A) -> A` | Pass the previous result and a borrowed row to `step` | The initial value `initial` |
+| `try_zip_fold<L, R, A>(borrow left: [L], borrow right: [R], initial: A, step: fn(A, L, R) -> A) -> res::Result<A, LengthMismatch>` | Combine values at matching positions and return the result in `Ok`. Unequal lengths give `Err` | `Ok` with the initial value if both slices are empty |
 | `filter<T>(borrow items: [T], matches: fn(T) -> bool) -> [T]` | Collect the items for which `matches(item)` returns `true`, in input order | An array of type `[T]` with length and capacity zero |
 | `any<T>(borrow items: [T], matches: fn(T) -> bool) -> bool` | Return `true` on the first match, otherwise `false` | `false` |
 | `all<T>(borrow items: [T], matches: fn(T) -> bool) -> bool` | Return `false` on the first failed test, otherwise `true` | `true` |
@@ -61,9 +63,9 @@ The type of `fn math::max::<u64>` is `fn(u64, u64) -> u64`. The maximum goes fro
 
 ## Checking execution order and memory use
 
-Each callback receives one element by value at a time, in order. Equal elements get a call each. An empty slice makes zero calls. In this example `map` finishes all three calls before `fold` starts. A failure such as division by zero stops at the failing expression and preserves earlier output.
+In `parcel_totals.ceru`, the callbacks for `map` and `fold` receive the elements by value, one at a time in input order. Equal elements get a call each. An empty slice makes zero calls. In this example `map` finishes all three calls before `fold` starts. A failure such as division by zero stops at the failing expression and preserves earlier output.
 
-The [implementation](../../src/standard/collections_transform.ceru) creates an empty array with `array_empty::<U>()`, then reserves one slot per input before the first call. The three `i64` slots cost 24 bytes. Copying the return value requires another 24 bytes while the original array is still live. Change `--array-heap-limit` in the command above to see both allocations.
+The [implementation](../../src/standard/collections_transform.ceru) creates an empty array with `array_empty::<U>()`, then reserves one slot per input before the first call. The three `i64` slots cost 24 bytes. Copying the return value requires another 24 bytes while the original array is still live. Change `--array-heap-limit` when running `parcel_totals.ceru` to see both allocations.
 
 | Array budget | Result |
 | --- | --- |
@@ -75,9 +77,49 @@ Both stops report `allocation-limit-exceeded`. Run `cerune emit-ir examples/parc
 
 For n elements, `map` and `fold` each call their callback n times. With constant-time callbacks and copies, both take O(n) time. `map` uses O(n) slots. `fold` with a numeric total needs O(1) extra space. When an element or intermediate result is a record containing a dynamic array, passing it by value also copies that array. Include its length in the estimate.
 
-The [order and failure tests](../../tests/modules/collection_transform.rs) compare IR, MIR, SSA, each SSA optimization and the VM. They also run both parcel examples from saved IR and VM images. The [code generation tests](../../tests/dynamic_arrays.rs) compare the 48-byte and 47-byte cases using the available tools for C, LLVM, QBE, WAT, x86-64 assembly and object files.
+The [order and failure tests](../../tests/modules/collection_transform.rs) compare IR, MIR, SSA, each SSA optimization and the VM. They also run `parcel_totals.ceru` and `parcel_limits.ceru` from saved IR and VM images. The [code generation tests](../../tests/dynamic_arrays.rs) compare the 48-byte and 47-byte cases using the available tools for C, LLVM, QBE, WAT, x86-64 assembly and object files.
 
 The [timing example](../../experiments/timing/README.en.md#summing-the-weights-of-32-shipments) checks that both paths give 52,800 g for 32 shipments before measuring elapsed time. The results include reserving storage and copying the return value of `map`.
+
+## Get the same total from batch records and two columns
+
+The [rows and columns example](../../examples/parcel_columns.ceru) weighs the same five boxes twice, first from batch records and then from two columns. Each weight already includes the wrapping. Both HIR and the VM start with the 100 g crate and print the following three lines.
+
+```sh
+cerune run examples/parcel_columns.ceru --array-heap-limit 40
+cerune run-vm examples/parcel_columns.ceru --array-heap-limit 40
+```
+
+```text
+1650
+Ok{value: 1650}
+Err{error: {left_len: 3, right_len: 2}}
+```
+
+- On line 1, `fold_rows` reads one record per batch. Each `Batch` has a `weights: [i64]` field. The type of `weigh_batch` is `fn(i64, borrow Batch) -> i64`. It takes the total by value and borrows the batch for reading. For the first batch it adds 100 + 250 + 250 = 600 g without copying `[250, 250]`.
+- On line 2, `try_zip_fold` pairs each box count with the weight per box at the same position. The type of `weigh_group` is `fn(i64, u8, i64) -> i64`. It takes the running total, count and weight by value. The first pair gives 100 + 2 × 250 = 600 g. The final total goes in the `value` field of `Ok`.
+- On line 3, `borrow weights[0 .. 2]` selects only two weights for three counts. The function calls `weigh_group` zero times. The `error` field of `Err` holds a `LengthMismatch` record. Its `left_len` and `right_len` fields give the lengths of the selected slices as `i64` values.
+
+Add `import "std:result" as res;` at the top of the file and replace the last `print` with this code to extract the lengths and print `(3, 2)`.
+
+```cerune
+result: res::Result<i64, transform::LengthMismatch> =
+    transform::try_zip_fold(borrow counts, borrow weights[0 .. 2], crate_grams, fn weigh_group);
+match result {
+    res::Result::<i64, transform::LengthMismatch>::Ok { value: grams } => { print(grams); },
+    res::Result::<i64, transform::LengthMismatch>::Err { error: lengths } => {
+        print((lengths.left_len, lengths.right_len));
+    },
+}
+```
+
+The arguments to `try_zip_fold` are evaluated from left to right. If the right slice extends past the end of the array, execution stops before evaluating the initial value. With valid slices, `try_zip_fold` receives the initial value and function value before comparing lengths. For equal lengths it calls `step` once per pair in order. A failure such as division by zero during a step stops at that expression and preserves earlier output.
+
+With constant-time steps and copies, both folds take O(n) time for n batches. Comparing lengths takes O(1) time. In this example `weigh_batch` visits each box as well, so m boxes across n batches take O(n + m) time.
+
+A numeric total takes O(1) extra space. The two columns are read directly, without building an array of pairs. The only array heap storage in the example holds the five weights in the batch records, at 8 bytes per `i64` for 40 bytes total. Both folds pass the initial value and running total by value. Include the cost of copying any dynamic arrays in the accumulator or column elements.
+
+**IR and VM images saved with earlier development builds.** The loader compares embedded standard module sources with the bundled versions. If an image includes an older `std:collections::transform`, [rebuild it from the original source](../reference/cli.en.md#run-a-saved-program) with the new development compiler.
 
 ## Find parcels over 500 g
 

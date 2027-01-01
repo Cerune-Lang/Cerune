@@ -1,3 +1,5 @@
+import "std:result" as res;
+
 // Reserve one result slot per input before the first call to apply.
 pub fn map<T, U>(borrow items: [T], apply: fn(T) -> U) -> [U] {
     size: i64 = array_len(items);
@@ -17,6 +19,37 @@ pub fn fold<T, A>(borrow items: [T], initial: A, step: fn(A, T) -> A) -> A {
         state = invoke(step, state, items[index]);
     }
     return state;
+}
+
+// Only the accumulator is passed by value. The step reads one row at a time.
+pub fn fold_rows<T: Record, A>(borrow items: [T], initial: A, step: fn(A, borrow T) -> A) -> A {
+    size: i64 = array_len(items);
+    mut state: A = initial;
+    for (mut index: i64 = 0; index < size; index = index + 1) {
+        state = invoke(step, state, borrow items[index]);
+    }
+    return state;
+}
+
+pub type LengthMismatch {
+    left_len: i64,
+    right_len: i64
+}
+
+// Check both lengths before visiting any pair.
+pub fn try_zip_fold<L, R, A>(borrow left: [L], borrow right: [R], initial: A, step: fn(A, L, R) -> A) -> res::Result<A, LengthMismatch> {
+    left_len: i64 = array_len(left);
+    right_len: i64 = array_len(right);
+    if left_len != right_len {
+        lengths: = LengthMismatch { left_len: left_len, right_len: right_len };
+        return res::Result::<A, LengthMismatch>::Err { error: lengths };
+    }
+    // Read directly from the two slices.
+    mut state: A = initial;
+    for (mut index: i64 = 0; index < left_len; index = index + 1) {
+        state = invoke(step, state, left[index], right[index]);
+    }
+    return res::Result::<A, LengthMismatch>::Ok { value: state };
 }
 
 // Grow only after a match. A record can contain arrays, so check

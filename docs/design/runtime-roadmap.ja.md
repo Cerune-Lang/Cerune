@@ -28,7 +28,7 @@
 | 受け取った順に取り出す | `collections::fifo` | [送信待ちの 2 枠](../../examples/packet_fifo.ceru)を繰り返し使い、満杯のときは先頭を届けてから追加をやり直す。 |
 | 文字列を区切る | `string::split` | [項目ごとのバイト数](../../examples/split_fields.ceru)を求め、連続する区切りの間と末尾の空の項目も数える。 |
 | 一覧から行を抽出し、文章を整える | `collections::select`, `string::edit` | [検索した行の位置](../../examples/matching_rows.ceru)を保存し、検索語を消すと選択を解除する。 |
-| 重さを集計して条件に合う荷物を探す（v0.14.0 開発版） | `collections::transform` | [各組の重さ](../../examples/parcel_totals.ceru)を `map` で求め、`fold` で外箱の重さに加える。[500 g を超える荷物](../../examples/parcel_limits.ceru)を `filter` で集め、`any` と `all` が何個目まで調べるかを比べる。 |
+| 重さを集計して条件に合う荷物を探す（v0.14.0 開発版） | `collections::transform` | [各組の重さ](../../examples/parcel_totals.ceru)を `map` で求め、`fold` で外箱の重さに加える。[行と列の例](../../examples/parcel_columns.ceru)で `fold_rows` と `try_zip_fold` の合計を比べ、片方の列を短くして `Err` から両方の長さを読み取る。[500 g を超える荷物](../../examples/parcel_limits.ceru)を `filter` で集め、`any` と `all` が何個目まで調べるかを比べる。 |
 | [倉庫ごとに入出庫を集計する](collection-map-set.ja.md)（v0.14.0 開発版） | `collections::map`, `collections::set` | [在庫の例](../../examples/inventory_map.ceru)で、倉庫 11 は記録がなく、倉庫 12 は 2 件で増減の合計が 0 個だと確かめる。 |
 | [名前から宣言を引く](collection-hash.ja.md)（v0.14.0 開発版） | `collections::hash` | [宣言と参照の例](../../examples/symbol_index.ceru)で、同じ名前なら最後の宣言を返す。異なる名前が同じ枠から探索を始めても両方を引ける。 |
 | 整数を表示用の文字列にする | `num::format` | [コードの位置と大きさ](../../examples/integer_format.ceru)を16進と10進で1行にまとめる。 |

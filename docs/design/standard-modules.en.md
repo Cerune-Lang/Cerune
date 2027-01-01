@@ -74,7 +74,9 @@ index in this window         0    1    2    3       → first 12 at position 1
 
 For a `borrow` argument the compiler uses the original element type. Index evaluation, range checks and the actual call follow the same order as with explicit type arguments. An item returned from `get` follows ordinary copy rules.
 
-The [parcel example](collection-transform.en.md) passes a function that weighs each batch to `map`, then passes the crate weight and an addition function to `fold`.
+In v0.13.0, use a `for` loop to add each batch’s weight to the crate weight. In the v0.14.0 development build, the [parcel example](collection-transform.en.md) uses `map` to weigh each batch, then passes the crate weight and an addition function to `fold`.
+
+If you only need the total, [choose a fold to suit the input](collection-transform.en.md#get-the-same-total-from-batch-records-and-two-columns). If each batch record holds an array of box weights, `fold_rows` borrows the record to read the weights. For two columns of counts and weights per box, `try_zip_fold` pairs the values at each position.
 
 ### Look up stock movements by warehouse ID
 

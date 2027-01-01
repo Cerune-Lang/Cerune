@@ -1446,6 +1446,77 @@ fn inventory_map_matches_generated_programs() {
 }
 
 #[test]
+fn parcel_rows_borrow_the_weights_while_a_value_step_copies_the_largest_row() {
+    let source = include_str!("../examples/parcel_columns.ceru");
+    let expected = "1650\nOk{value: 1650}\nErr{error: {left_len: 3, right_len: 2}}\n";
+    // The five input weights occupy 40 bytes. The callback can borrow each row.
+    assert_eq!(compare(source, 40).unwrap(), expected);
+    let error = compare(source, 39).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "");
+    assert_eq!(stop.code.name(), "allocation-limit-exceeded");
+    assert_eq!(stop.span.source_id().index(), 1);
+    assert_eq!(
+        stop.span.start(),
+        source.rfind("array_copy([250, 250])").unwrap()
+    );
+
+    // With a value parameter the two longest rows each need 16 bytes, one at a time.
+    let owned = source
+        .replace("fold_rows(", "fold(")
+        .replace("borrow batch: Batch", "batch: Batch");
+    assert_eq!(compare(&owned, 56).unwrap(), expected);
+    let error = compare(&owned, 55).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    let module = include_str!("../src/standard/collections_transform.ceru");
+    assert_eq!(error.output(), "");
+    assert_eq!(stop.code.name(), "allocation-limit-exceeded");
+    assert_eq!(stop.span.source_id().index(), 2);
+    assert_eq!(&module[stop.span.start()..stop.span.end()], "items[index]");
+}
+
+#[test]
+fn zip_fold_accumulates_floating_point_products_from_left_to_right() {
+    // The 1 is lost when added to 10^16. Cancelling the large terms first would give 1.
+    let source = r#"import "std:collections::transform" as t;
+        fn add_product(sum: f64, x: f64, y: f64) -> f64 { return sum + x * y; }
+        x: = [1.0, 10000000000000000.0, -10000000000000000.0];
+        y: = [1.0, 1.0, 1.0];
+        print(t::try_zip_fold(borrow x, borrow y, 0.0, fn add_product));
+        a: = [1.5, -2.0, 3.0];
+        b: = [4.0, 5.0, 0.5];
+        print(t::try_zip_fold(borrow a, borrow b, 0.0, fn add_product));"#;
+    assert_eq!(
+        compare(source, 0).unwrap(),
+        "Ok{value: 0}\nOk{value: -2.5}\n"
+    );
+}
+
+#[test]
+fn zip_fold_reports_unequal_lengths_then_stops_only_at_the_failing_pair() {
+    let source = r#"import "std:collections::transform" as t;
+        fn add(n: i64, a: i64, b: i64) -> i64 {
+            print((n, a, b));
+            return n + a / b;
+        }
+        left: = [6, 4, 9];
+        right: = [2, 0, 3];
+        print(t::try_zip_fold(borrow left[0 .. 2], borrow right, 1, fn add));
+        print(t::try_zip_fold(borrow left[0 .. 0], borrow right[3 .. 3], 1, fn add));
+        print(t::try_zip_fold(borrow left, borrow right, 1, fn add));
+        print(99);"#;
+    let error = compare(source, 0).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(
+        error.output(),
+        "Err{error: {left_len: 2, right_len: 3}}\nOk{value: 1}\n(1, 6, 2)\n(4, 4, 0)\n"
+    );
+    assert_eq!(stop.code.name(), "division-by-zero");
+    assert_eq!(stop.span.source_id().index(), 1);
+    assert_eq!(&source[stop.span.start()..stop.span.end()], "a / b");
+}
+
+#[test]
 fn parcel_limits_match_generated_programs() {
     let source = include_str!("../examples/parcel_limits.ceru");
     assert_eq!(

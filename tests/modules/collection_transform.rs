@@ -41,6 +41,16 @@ fn transform_parcel_totals_preserve_the_captured_weight_in_saved_programs() {
 }
 
 #[test]
+fn row_and_column_folds_keep_the_same_weight_and_report_the_short_column_in_saved_programs() {
+    let module = modules::from_source(include_str!("../../examples/parcel_columns.ceru")).unwrap();
+    check_saved(
+        &module,
+        "1650\nOk{value: 1650}\nErr{error: {left_len: 3, right_len: 2}}\n",
+        2,
+    );
+}
+
+#[test]
 fn transform_parcel_limits_keep_the_captured_predicate_in_saved_programs() {
     let module = modules::from_source(include_str!("../../examples/parcel_limits.ceru")).unwrap();
     check_saved(&module, "[550, 700, 550]\ntrue\nfalse\n", 4);
@@ -103,6 +113,67 @@ fn transform_empty_and_scalar_fold_need_no_dynamic_storage() {
     .unwrap();
     ir.array_heap_limit = 0;
     check_output(&ir, "[]\n0\n7\n(7, 2)\n(72, 5)\n(725, 2)\n7252\n");
+}
+
+#[test]
+fn transform_fold_rows_borrows_only_the_selected_records() {
+    let mut ir = compile_to_ir(
+        r#"import "std:collections::transform" as t;
+        type Row { data: [i64] }
+        fn append(total: i64, borrow row: Row) -> i64 {
+            print((total, row.data[0]));
+            return total * 10 + row.data[0];
+        }
+        rows: = [
+            Row { data: array_empty::<i64>() },
+            Row { data: array_copy([3, 8]) },
+            Row { data: array_copy([1]) },
+            Row { data: array_empty::<i64>() },
+        ];
+        print(t::fold_rows(borrow rows[2 .. 2], 7, fn append));
+        print(t::fold_rows(borrow rows[1 .. 3], 7, fn append));
+        print(rows[1].data);"#,
+    )
+    .unwrap();
+    // Only the three i64 values in the input fit.
+    ir.array_heap_limit = 3 * 8;
+    check_output(&ir, "7\n(7, 3)\n(73, 1)\n731\n[3, 8]\n");
+}
+
+#[test]
+fn transform_try_zip_fold_checks_lengths_before_visiting_pairs_in_order() {
+    let mut ir = compile_to_ir(
+        r#"import "std:collections::transform" as t;
+        import "std:result" as res;
+        fn mark(n: i64) -> i64 { print(n); return n; }
+        fn charge(total: i64, price: u8, count: i64) -> i64 {
+            print((total, price, count));
+            return total + i64(price) * count;
+        }
+        prices: [u8; 4] = [255, 4, 8, 255];
+        counts: = array_copy([2, 3, 0]);
+        print(t::try_zip_fold(borrow prices[mark(1) .. mark(3)],
+                              borrow counts[mark(0) .. mark(2)], mark(7), fn charge));
+        print(t::try_zip_fold(borrow prices[2 .. 2], borrow counts[3 .. 3], 11, fn charge));
+        short: res::Result<i64, t::LengthMismatch> =
+            t::try_zip_fold(borrow prices[1 .. 2], borrow counts[0 .. 2], mark(9), fn charge);
+        print(short);
+        print(t::try_zip_fold(borrow prices[1 .. 3], borrow counts[1 .. 2], 0, fn charge));
+        print(array_capacity(counts));
+        print(counts);"#,
+    )
+    .unwrap();
+    ir.array_heap_limit = 3 * 8;
+    check_output(
+        &ir,
+        concat!(
+            "1\n3\n0\n2\n7\n(7, 4, 2)\n(15, 8, 3)\nOk{value: 39}\n",
+            "Ok{value: 11}\n",
+            "9\nErr{error: {left_len: 1, right_len: 2}}\n",
+            "Err{error: {left_len: 2, right_len: 1}}\n",
+            "3\n[2, 3, 0]\n",
+        ),
+    );
 }
 
 #[test]
@@ -295,6 +366,8 @@ fn transform_stops_at_the_first_failing_callback() {
     for call in [
         "t::map(borrow data, fn invert)",
         "t::fold(borrow data, 1, fn add)",
+        "t::fold_rows(borrow rows, 1, fn add_row)",
+        "t::try_zip_fold(borrow data, borrow data, 1, fn add_pair)",
         "t::filter(borrow data, fn positive)",
         "t::any(borrow data, fn negative)",
         "t::all(borrow data, fn positive)",
@@ -305,6 +378,10 @@ fn transform_stops_at_the_first_failing_callback() {
             fn negative(n: i64) -> bool {{ print(n); return 6 / n < 0; }}
             fn invert(n: i64) -> i64 {{ print(n); return 6 / n; }}
             fn add(total: i64, n: i64) -> i64 {{ print(n); return total + 6 / n; }}
+            type Row {{ n: i64 }}
+            fn add_row(total: i64, borrow row: Row) -> i64 {{ return add(total, row.n); }}
+            fn add_pair(total: i64, a: i64, b: i64) -> i64 {{ return add(total + a, b); }}
+            rows: = [Row {{ n: 3 }}, Row {{ n: 2 }}, Row {{ n: 0 }}, Row {{ n: 1 }}];
             data: = [3, 2, 0, 1];
             print({call});"#
         );
@@ -340,22 +417,91 @@ fn transform_saved_records_keep_their_arrays_after_a_tuple_fold() {
 }
 
 #[test]
-fn transform_checks_the_slice_before_evaluating_the_initial_value() {
+fn transform_steps_keep_the_original_factor_and_do_not_change_the_initial_record() {
     let module = modules::from_source(
         r#"import "std:collections::transform" as t;
-        fn mark(n: i64) -> i64 { print(n); return n; }
-        fn add(total: i64, n: i64) -> i64 { print(n); return total + n; }
-        data: = [1, 2, 3];
-        print(t::fold(borrow data[mark(1) .. mark(4)], mark(7), fn add));"#,
+        type Row<T> { n: T }
+        type Total { items: [i64] }
+        mut factor: = 3;
+        row: = fn [factor: i64](s: Total, borrow r: Row<u8>) -> Total {
+            return Total { items: array_copy([s.items[0] + i64(r.n) * factor]) };
+        };
+        pair: = fn [factor: i64](s: Total, n: u8, weight: i64) -> Total {
+            return Total { items: array_copy([s.items[0] + i64(n) * weight * factor]) };
+        };
+        factor = 99;
+        rows: = [Row::<u8> { n: 2 }, Row::<u8> { n: 1 }];
+        counts: = [2u8, 1u8];
+        weights: = [1, 1];
+        initial: = Total { items: array_copy([5]) };
+        print(t::fold_rows::<Row<u8>, Total>(borrow rows, initial, row));
+        print(t::try_zip_fold::<u8, i64, Total>(borrow counts, borrow weights, initial, pair));
+        print(initial);"#,
     )
     .unwrap();
-    check_stop(
+    check_saved(
         &module,
-        &module.to_ir().unwrap(),
-        "array-range-out-of-bounds",
-        "borrow data[mark(1) .. mark(4)]",
-        "1\n4\n",
+        "{items: [14]}\nOk{value: {items: [14]}}\n{items: [5]}\n",
+        2,
     );
+}
+
+#[test]
+fn transform_checks_the_slice_before_evaluating_the_initial_value() {
+    for (call, prior) in [
+        (
+            "t::fold(borrow data[mark(1) .. mark(4)], mark(7), fn add)",
+            "1\n4\n",
+        ),
+        (
+            "t::try_zip_fold(borrow data[mark(0) .. mark(2)], borrow data[mark(1) .. mark(4)], mark(7), fn add_pair)",
+            "0\n2\n1\n4\n",
+        ),
+    ] {
+        let source = format!(
+            r#"import "std:collections::transform" as t;
+            fn mark(n: i64) -> i64 {{ print(n); return n; }}
+            fn add(total: i64, n: i64) -> i64 {{ print(n); return total + n; }}
+            fn add_pair(total: i64, a: i64, b: i64) -> i64 {{ return total + a + b; }}
+            data: = [1, 2, 3];
+            print({call});"#
+        );
+        let module = modules::from_source(&source).unwrap();
+        check_stop(
+            &module,
+            &module.to_ir().unwrap(),
+            "array-range-out-of-bounds",
+            "borrow data[mark(1) .. mark(4)]",
+            prior,
+        );
+    }
+}
+
+#[test]
+fn transform_fold_steps_distinguish_borrowed_and_owned_rows() {
+    for (call, args) in [
+        ("t::fold_rows(borrow rows, 0, fn wrong)", "row: Row"),
+        (
+            "t::try_zip_fold(borrow rows, borrow rows, 0, fn wrong)",
+            "borrow left: Row, right: Row",
+        ),
+        (
+            "t::try_zip_fold(borrow rows, borrow rows, 0, fn wrong)",
+            "left: Row, borrow right: Row",
+        ),
+    ] {
+        let source = format!(
+            r#"import "std:collections::transform" as t;
+            type Row {{ n: i64 }}
+            fn wrong(total: i64, {args}) -> i64 {{ return total; }}
+            rows: = [Row {{ n: 7 }}];
+            print({call});"#
+        );
+        let err = compile_to_ir(&source).unwrap_err();
+        let span = err.primary_span().unwrap();
+        assert_eq!(&source[span.start()..span.end()], "fn wrong", "{err:?}");
+        assert!(err.message().starts_with("expected fn("), "{err:?}");
+    }
 }
 
 #[test]
@@ -368,6 +514,10 @@ fn transform_checks_the_loan_and_callback_signatures() {
         "t::fold(borrow data, false, fn add)",
         "t::fold(borrow data, 0, fn even)",
         "t::fold(borrow data, 0, fn larger)",
+        "t::fold_rows(borrow data, 0, fn add)",
+        "t::fold_rows(rows, 0, fn add_row)",
+        "t::try_zip_fold(data, borrow data, 0, fn add_pair)",
+        "t::try_zip_fold(borrow data, data, 0, fn add_pair)",
         "t::filter(data, fn even)",
         "t::any(data, fn even)",
         "t::all(data, fn even)",
@@ -382,6 +532,10 @@ fn transform_checks_the_loan_and_callback_signatures() {
             fn even(n: i64) -> bool {{ return n % 2 == 0; }}
             fn add(total: i64, n: i64) -> i64 {{ return total + n; }}
             fn larger(total: i64, n: i64) -> bool {{ return total > n; }}
+            type Row {{ n: i64 }}
+            fn add_row(total: i64, borrow row: Row) -> i64 {{ return total + row.n; }}
+            fn add_pair(total: i64, a: i64, b: i64) -> i64 {{ return total + a + b; }}
+            rows: = [Row {{ n: 1 }}];
             data: [i64] = array_copy([1, 2, 3]);
             print({call});"#
         );
