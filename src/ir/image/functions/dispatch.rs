@@ -439,8 +439,15 @@ impl Dispatch<'_> {
             || target
                 .parameters
                 .iter()
-                .zip(candidate.types.iter().chain(self.inputs))
-                .any(|(p, ty)| p.borrow.is_some() || p.ty != ty.ir())
+                .zip(
+                    candidate.types.iter().map(|ty| (ty, false)).chain(
+                        self.inputs
+                            .iter()
+                            .zip(inputs)
+                            .map(|(ty, p)| (ty, p.borrow.is_some())),
+                    ),
+                )
+                .any(|(p, (ty, borrowed))| p.borrow.is_some() != borrowed || p.ty != ty.ir())
             || args
                 .iter()
                 .zip(
@@ -485,8 +492,7 @@ pub(super) fn check(
         || f.span.start() >= f.span.end()
         || f.parameters
             .iter()
-            .enumerate()
-            .any(|(i, p)| p.borrow.is_some() || p.span != f.span || p.name != format!("$arg_{i}"))
+            .any(|p| p.borrow.is_none() && !p.name.starts_with("$window_") && p.span != f.span)
     {
         return Err("invalid dispatch declaration");
     }
@@ -495,11 +501,19 @@ pub(super) fn check(
         .iter()
         .map(|p| ValueType::from_ir(&p.ty))
         .collect::<Check<Vec<_>>>()?;
-    let ValueType::Record { record } = params[0] else {
+    let ValueType::Record { record: id } = params[0] else {
         return Err("missing dispatch type");
     };
-    let record = records.get(record).ok_or("missing dispatch type")?;
-    let candidates = owners::check_dispatch(&params, result, records)?;
+    let record = records.get(id).ok_or("missing dispatch type")?;
+    let candidates = owners::check_dispatch(
+        id,
+        params[1..]
+            .iter()
+            .zip(&f.parameters[1..])
+            .map(|(&ty, p)| (ty, p.borrow.is_some())),
+        result,
+        records,
+    )?;
     let (last, branches) = candidates
         .split_last()
         .ok_or("missing dispatch candidate")?;

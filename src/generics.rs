@@ -4,18 +4,33 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 mod callable;
-pub(crate) use callable::{check_callable_value, dispatch_name, signature_name};
+pub(crate) use callable::{
+    CallableMode, Input as CallableInput, check_callable_value, check_slice_element, dispatch_name,
+    has_borrowed_inputs, signature_name,
+};
 mod infer;
 mod tuples;
 mod types;
 
-pub(crate) type Applications = HashMap<String, (String, Vec<TypeRef>)>;
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Applications {
+    pub(crate) types: HashMap<String, (String, Vec<TypeRef>)>,
+    pub(crate) functions: HashMap<String, callable::Signature>,
+}
 
 // The same specialized type can occur many times inside another type.
 // Bound expansion so a diagnostic on nested pairs stays readable.
 pub(crate) fn display_name(applications: &Applications, name: &str, at: Span) -> String {
     fn expand(env: &Applications, name: &str, local: &str, remaining: &mut usize) -> String {
-        let Some((template, args)) = env.get(name) else {
+        if let Some(sig) = env.functions.get(name) {
+            let count = sig.inputs.len() + 1;
+            if count > *remaining {
+                return "…".into();
+            }
+            *remaining -= count;
+            return sig.render(|n| expand(env, n, local, remaining));
+        }
+        let Some((template, args)) = env.types.get(name) else {
             return name.strip_prefix(local).unwrap_or(name).to_owned();
         };
         if args.len() > *remaining {
@@ -280,13 +295,15 @@ pub(crate) fn lower(program: &Program) -> Result<(Lowered, Applications), Diagno
             continue;
         };
         for p in d.parameters.iter().filter(|p| p.borrow.is_some()) {
-            let record = match &p.type_ref.kind {
-                TypeRefKind::DynamicArray { .. } => continue,
-                TypeRefKind::Named(name) => declared_types.get(name.as_str()),
-                TypeRefKind::Applied(ty) => declared_types.get(ty.name.as_str()),
-                _ => None,
-            };
-            if record.is_none_or(|r| r.variants.is_some()) {
+            if matches!(p.type_ref.kind, TypeRefKind::DynamicArray { .. }) {
+                continue;
+            }
+            if !declared_record(&p.type_ref, &declared_types, None)
+                && !d.generic_parameters.iter().any(|g| {
+                    p.type_ref.is_named(&g.name)
+                        && matches!(g.constraint, Some((TypeConstraint::Record, _)))
+                })
+            {
                 return Err(Diagnostic::new(
                     "borrowed slice parameters use [T]. You can also borrow a named record",
                     p.type_ref.span,
@@ -333,8 +350,16 @@ pub(crate) fn lower(program: &Program) -> Result<(Lowered, Applications), Diagno
             // Applied types get concrete names such as $tuple_0. Both the
             // declaration and references must use the same name.
             for p in &mut d.parameters {
-                if matches!(p.type_ref.kind, TypeRefKind::Applied(_)) {
+                if matches!(p.type_ref.kind, TypeRefKind::Applied(_))
+                    || (p.borrow.is_some()
+                        && matches!(p.type_ref.kind, TypeRefKind::DynamicArray { .. }))
+                {
                     expander.ty(&mut p.type_ref)?;
+                    if p.borrow.is_some() {
+                        expander
+                            .array_length_uses
+                            .extend(callable::resolve_row_lengths(program, &mut p.type_ref)?);
+                    }
                 }
             }
             let header = expander.functions.get_mut(d.name.as_str()).unwrap();
@@ -411,7 +436,9 @@ pub(crate) fn lower(program: &Program) -> Result<(Lowered, Applications), Diagno
             .into_iter()
             .map(Item::TypeDefinition),
     );
-    expander.callables.finish(&mut output, &expander.evidence)?;
+    expander
+        .callables
+        .finish(&mut output, &mut expander.evidence)?;
     // Inferring a field and expanding its declaration can visit the same
     // spelling. Keep source order and count that use once per concrete type.
     for (_, origin) in &mut expander.type_origins {
@@ -547,7 +574,14 @@ fn type_spelling(ty: &TypeRef, render: &mut impl FnMut(&str) -> String) -> Strin
         TypeRefKind::Function { parameters, result } => {
             let inputs = parameters
                 .iter()
-                .map(|ty| type_spelling(ty, render))
+                .map(|p| {
+                    let ty = type_spelling(&p.type_ref, render);
+                    if p.borrow.is_some() {
+                        format!("borrow {ty}")
+                    } else {
+                        ty
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             let result = match result.as_ref() {
@@ -563,13 +597,50 @@ fn type_spelling(ty: &TypeRef, render: &mut impl FnMut(&str) -> String) -> Strin
     }
 }
 
-pub(crate) fn check_constraint(
+// Resolve the declaration both before specialization (aliases) and after
+// specialization (generic arguments). Generated tuples and callbacks have no record declaration.
+pub(crate) fn declared_record(
+    ty: &TypeRef,
+    declarations: &HashMap<&str, &TypeDefinition>,
+    applications: Option<&Applications>,
+) -> bool {
+    let name = match &ty.kind {
+        TypeRefKind::Named(n) => applications
+            .and_then(|apps| apps.types.get(n))
+            .map_or(n, |(template, _)| template),
+        TypeRefKind::Applied(t) => &t.name,
+        _ => return false,
+    };
+    declarations
+        .get(name.as_str())
+        .is_some_and(|d| d.variants.is_none())
+}
+
+pub(crate) fn check_alias_constraint(
     parameter: &GenericParameter,
     ty: &TypeRef,
+    declarations: &HashMap<&str, &TypeDefinition>,
+) -> Result<(), Diagnostic> {
+    check_constraint(
+        parameter,
+        ty,
+        || declared_record(ty, declarations, None),
+        || type_key(ty),
+    )
+}
+
+fn check_constraint(
+    parameter: &GenericParameter,
+    ty: &TypeRef,
+    is_record: impl FnOnce() -> bool,
+    display: impl FnOnce() -> String,
 ) -> Result<(), Diagnostic> {
     let Some((constraint, at)) = parameter.constraint else {
         return Ok(());
     };
+    if constraint == TypeConstraint::Record && is_record() {
+        return Ok(());
+    }
     if let TypeRefKind::Named(name) = &ty.kind
         && let Some(scalar) = Type::from_name(name)
         && constraint.accepts(scalar)
@@ -581,7 +652,7 @@ pub(crate) fn check_constraint(
             "{} requires {}, found {} (constraint at source={} bytes={}..{})",
             parameter.name,
             constraint.name(),
-            type_key(ty),
+            display(),
             at.source_id().index(),
             at.start(),
             at.end(),
@@ -590,6 +661,23 @@ pub(crate) fn check_constraint(
     ))
 }
 impl Expander<'_> {
+    fn check_constraint(
+        &self,
+        parameter: &GenericParameter,
+        ty: &TypeRef,
+    ) -> Result<(), Diagnostic> {
+        check_constraint(
+            parameter,
+            ty,
+            || self.is_record(ty),
+            || self.callables.describe(ty, &self.evidence, ty.span),
+        )
+    }
+
+    fn is_record(&self, ty: &TypeRef) -> bool {
+        declared_record(ty, &self.declared_types, Some(&self.evidence.applications))
+    }
+
     fn binding(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
         if self.substitutions.contains_key(name) {
             return Err(Diagnostic::new(
@@ -604,13 +692,26 @@ impl Expander<'_> {
             TypeRefKind::Function { parameters, result } => {
                 // Check the concrete callback signature, including a generic result.
                 for input in parameters.iter_mut() {
-                    self.ty(input)?;
+                    let slice = matches!(input.type_ref.kind, TypeRefKind::DynamicArray { .. });
+                    self.ty(&mut input.type_ref)?;
+                    if input.borrow.is_some() && slice {
+                        self.array_length_uses.extend(callable::resolve_row_lengths(
+                            self.source,
+                            &mut input.type_ref,
+                        )?);
+                    }
+                    if input.borrow.is_some() && !slice && !self.is_record(&input.type_ref) {
+                        return Err(Diagnostic::new(
+                            "a borrowed function input requires a named record or [T]",
+                            input.type_ref.span,
+                        ));
+                    }
                 }
                 if let ReturnTypeRef::Value(output) = result.as_mut() {
                     self.ty(output)?;
                 }
                 ty.kind = TypeRefKind::Named(self.callables.signature(
-                    parameters.iter(),
+                    parameters.iter().map(|p| (p.borrow.is_some(), &p.type_ref)),
                     result,
                     ty.span,
                 )?);
@@ -719,7 +820,7 @@ impl Expander<'_> {
                     self.array_length_uses
                         .extend(crate::array_lengths::resolve_type(self.source, &mut ty)?);
                     self.validate_type(&ty)?;
-                    check_constraint(parameter, &ty)?;
+                    self.check_constraint(parameter, &ty)?;
                     self.types.push(ty.clone());
                     Argument::Type(ty)
                 }
@@ -1264,12 +1365,9 @@ impl Expander<'_> {
                             .and_then(|ty| self.callables.input(ty, index, arg.span));
                         self.expr_expected(arg, hint.as_ref())?;
                     }
-                    *name = self.callables.invoke(
-                        ty,
-                        arguments.len(),
-                        expr.span,
-                        &mut self.evidence,
-                    )?;
+                    *name = self
+                        .callables
+                        .invoke(ty, arguments, expr.span, &mut self.evidence)?;
                     return Ok(());
                 }
                 if self.templates.contains_key(name.as_str()) {

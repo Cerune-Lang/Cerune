@@ -138,6 +138,27 @@ print(invoke(ops.equal, 11u64, 21u64));
 
 v0.14.0 開発版では、`bucket: fn digit` を `bucket: fn same` に替えると、`bucket` に渡した `fn same` を指して ``field `bucket` expects fn(u64) -> u64, found fn(u64, u64) -> bool`` と報告します。`bucket` の欄を省くと、`KeyOps::<u64> { equal: fn same }` 全体を指して ``missing field `bucket` for type `KeyOps<u64>`` と表示します。[診断の試験](../../tests/support/generic_callbacks.rs)では、ほかの式で `fn digit` を使っていても同じ場所を指すことを確かめます。
 
+## レコードの借用と操作の指定
+
+v0.14.0 開発版の `T: Record` は、`T` に名前付きの積型を指定できることを表します。たとえば配送伝票に記入する荷物の個数と総重量は、箱ごとに重さを記録した便と、同じ重さの箱をまとめた便で求め方が変わります。[配送伝票の例](../../examples/borrowed_operations.ceru)では、どちらの便にも必要な二つの関数を `BatchOps<T>` の欄に書きます。
+
+```cerune
+type BatchOps<T: Record> {
+    count: fn(borrow T) -> i64,
+    grams: fn(borrow T) -> i64,
+}
+
+fn manifest<T: Record>(borrow batch: T, ops: BatchOps<T>) -> (i64, i64) {
+    return (invoke(ops.count, borrow batch), invoke(ops.grams, borrow batch));
+}
+```
+
+- `T: Record` と書くと、`borrow batch: T` でレコードを借りて読めます。`Batch<i64>` やその[別名](type-aliases.ja.md)も使えます。必要な欄があるかは、具体的な型を当てはめて関数の本文を検査するときに決まります。
+- `fn(borrow T) -> i64` は、同じ型のレコードを借りて整数を返す関数の型です。`count` に値渡しの関数を指定すると、その関数を渡した位置で引数の違いが分かります。
+- 呼び出し側が便に合わせて関数を選びます。1 便目は `fn count::<i64>` と `fn sum_weights`、2 便目は `fn count_boxes` と `fn weigh_lots` を渡します。`manifest` は配列を借りたまま両方の集計を行い、順に `(3, 900)`、`(5, 1200)` を返します。
+
+`cerune run examples/borrowed_operations.ceru --array-heap-limit 56` で試せます。1 便目の重さ 3 個に 24 バイト、2 便目の箱数と重さ 2 組に 32 バイトを使います。上限を 55 にすると、2 便目の一覧を作る `array_copy` で止まります。[配列の使用量の試験](../../tests/dynamic_arrays.rs)では、二つの集計値と停止位置を確認します。
+
 ## 引数に使える数値型を指定する
 
 [generic_constraints.ceru](../../examples/generic_constraints.ceru) の `low_bit` は整数の一番下のビットを返します。
@@ -158,7 +179,7 @@ false ─→ T = bool ─→ 引数 false の位置と、宣言の Integer の�
 | `T: Float` | `f32`、`f64` | 小数を保つ割算 |
 | `T: Number` | 上の10種 | `type Range<T: Number>` や `enum Reading<T: Number>` |
 
-この三つの名前は型仮引数の `:` の直後で意味を持ちます。関数、`type`、`enum` で同じ書き方を使えます。条件に使える名前は宣言を読むときに検査します。具体的な型が決まると、呼出しや型の使用箇所で条件を検査し、次に本文の演算を検査します。たとえば `T: Number` の関数で `&` を使った場合、`T = f32` では本文の `&` が型エラーになります。
+上の三つの名前は型仮引数の `:` の直後で意味を持ちます。関数、`type`、`enum` で同じ書き方を使えます。条件に使える名前は宣言を読むときに検査します。具体的な型が決まると、呼出しや型の使用箇所で条件を検査し、次に本文の演算を検査します。たとえば `T: Number` の関数で `&` を使った場合、`T = f32` では本文の `&` が型エラーになります。
 
 `emit-ir` の `constraint T: Integer = u8` 行から条件を書いた場所へ、`inferred` 行から型が決まった引数へ戻れます。Rust で AST を作る場合は `GenericParameter.constraint` に条件とその位置を、`GenericOrigin.parameters` に宣言順の仮引数を渡します。条件を省く場合は `None` です。独自の trait や演算子の定義は今後の検討項目です。
 
@@ -186,7 +207,11 @@ print(names.second);
 
 冒頭の `first<T, const N: i64>` では、`const N` は配列の長さを受け取る仮引数です。v0.13.0 では、渡す長さを [`const fn`](constants.ja.md) で計算して `COUNT` と名付けられます。`first::<string, COUNT>` は実行時に呼び出します。自作の関数を定数の初期化式から呼ぶには、`const fn` で宣言し、引数と戻り値に具体的な数値型や `bool` を指定します。
 
-型・長さの引数はコンパイル時の情報です。通常の値引数は左から一度ずつ評価し、短絡で呼び出しを省く場合は評価しません。引数・戻り値は既存の値コピーで渡すため、配列や構造体を変更しても呼び出し元の値へ波及しません。文字列のバイト、不変性、正確な数値変換、異常停止の条件も維持します。
+型引数と長さはコンパイル時に決まります。呼び出すときは引数を左から一度ずつ評価します。短絡評価で呼び出しを飛ばすときは引数も飛ばします。値渡しの引数と戻り値は、受け取った側で配列やレコードを変更しても元の値が保たれます。`borrow` 引数では、呼び出し中に元のレコードや配列の範囲を読み取れます。`invoke` にも同じ規則が適用されます。文字列のバイト列と不変性、数値の正確な変換、異常停止の条件は通常の関数と共通です。
+
+## Rust から関数型を調べる
+
+v0.14.0 開発版で `ast::TypeRefKind::Function` を読むツールは、`parameters` の各要素を `FunctionTypeParameter` として受け取ります。従来の `TypeRef` は `type_ref` にあり、`borrow` には借用を指定した語の位置が入ります。型制約を列挙するコードには `TypeConstraint::Record` を加えます。`parser::SourceSyntax` の `function_type_borrows` を使うと、整形時に関数型の `borrow [T]` と変数を参照する式 `borrow[i]` を見分けられます。
 
 ## 具体化と観測
 

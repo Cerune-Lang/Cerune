@@ -297,11 +297,12 @@ fn format_tokens(source: &str, mut tokens: Vec<Token>, style: Style) -> Result<S
     let tokens = normalized_tokens(tokens, &syntax);
     let mut omitted = BTreeSet::new();
     let tokens = choose_function_bodies(tokens, &syntax.function_bodies, style, &mut omitted);
-    let written = prefixes(&syntax.bindings);
+    let mut written = prefixes(&syntax.bindings);
     let mut removed = omitted.clone();
     if style.let_prefix == LetStyle::Hide {
         removed.extend(written.iter().copied());
     }
+    written.extend(syntax.function_type_borrows.iter().map(|s| s.start()));
     if style.infer == LetStyle::Hide {
         removed.extend(infer_keywords(&syntax.bindings));
     }
@@ -508,7 +509,7 @@ impl Writer {
                     | K::Indent
                     | K::Dot
             );
-        // A declaration reads `let (a, b): ...`; a function call reads `let(a, b);`.
+        // Prefixes need space before a tuple pattern or a borrowed slice type.
         self.put(text, space || after_comment || self.after_prefix);
         self.after_block_comment = false;
         self.tight_after = (angle && *kind == K::Less)

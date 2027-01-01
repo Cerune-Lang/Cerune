@@ -724,8 +724,16 @@ impl Data {
     pub(super) fn formats(
         self,
         records: &[Record],
+        origins: &[generics::Origin],
         owned: impl FnOnce() -> bool,
     ) -> Option<(u16, u16)> {
+        if origins.iter().any(generics::Origin::has_record_constraint)
+            || records
+                .iter()
+                .any(|r| r.is_function_value() && crate::generics::has_borrowed_inputs(r.name()))
+        {
+            return Some((IR_BORROWED_FUNCTION_VALUES, VM_BORROWED_FUNCTION_VALUES));
+        }
         if records.iter().any(|r| {
             r.is_function_value()
                 && r.variants

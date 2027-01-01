@@ -196,14 +196,16 @@ pub(super) struct Candidate<'a> {
     pub(super) types: Vec<ValueType>,
 }
 
-// Check both readers against the same type name produced by the frontend.
-// The target receives the captured fields first, then the invoke arguments.
-pub(super) fn check_dispatch<'a>(
-    params: &[ValueType],
+// A source slice has one element type. Its second parameter carries the
+// bounds at run time and contributes no extra input to the function type.
+pub(super) fn check_signature(
+    id: usize,
+    mut params: impl Iterator<Item = (ValueType, bool)>,
     result: Option<ValueType>,
-    records: &'a [records::Record],
-) -> Result<Vec<Candidate<'a>>, &'static str> {
-    let id = dispatch_record(params)?;
+    records: &[records::Record],
+) -> Result<&records::Record, &'static str> {
+    use crate::generics::CallableMode;
+
     let named = |i: usize| records.get(i).ok_or("missing dispatch type");
     let tag = named(id)?;
     if !tag.is_function_value() {
@@ -228,14 +230,43 @@ pub(super) fn check_dispatch<'a>(
         Ok(part)
     };
     let output = result.map(&mut type_name).transpose()?;
-    let inputs = params[1..]
-        .iter()
-        .copied()
-        .map(type_name)
-        .collect::<Result<Vec<_>, _>>()?;
-    if tag.name() != crate::generics::signature_name(inputs.into_iter(), output) {
+    let mut inputs = Vec::new();
+    while let Some((ty, borrowed)) = params.next() {
+        let (item, mode, dimensions) = match (ty, borrowed) {
+            (ValueType::Dynamic { dynamic }, true) => {
+                if !matches!(params.next(), Some((window, false)) if window.is_window()) {
+                    return Err("missing function value slice bounds");
+                }
+                (
+                    dynamic.item(),
+                    CallableMode::BorrowSlice,
+                    dynamic.dimensions(),
+                )
+            }
+            (ValueType::Record { .. }, true) => (ty, CallableMode::BorrowRecord, Vec::new()),
+            (_, true) => return Err("invalid borrowed function value input"),
+            (_, false) => (ty, CallableMode::Value, Vec::new()),
+        };
+        inputs.push(crate::generics::CallableInput {
+            name: type_name(item)?.to_owned(),
+            mode,
+            dimensions,
+        });
+    }
+    if tag.name() != crate::generics::signature_name(&inputs, output) {
         return Err("invalid function value signature");
     }
+    Ok(tag)
+}
+
+// The target receives the captured fields first, then the invoke arguments.
+pub(super) fn check_dispatch(
+    id: usize,
+    inputs: impl Iterator<Item = (ValueType, bool)>,
+    result: Option<ValueType>,
+    records: &[records::Record],
+) -> Result<Vec<Candidate<'_>>, &'static str> {
+    let tag = check_signature(id, inputs, result, records)?;
     tag.candidate_fields()
         .map(|(name, fields)| {
             let first_field = fields.start;
@@ -256,14 +287,31 @@ pub(super) fn check_windows<'a>(
     parameters: impl IntoIterator<Item = (&'a str, ValueType, bool)>,
 ) -> Result<(), &'static str> {
     let mut need_window = false;
+    let mut argument = 0;
     for (name, ty, borrowed) in parameters {
         let slice = matches!(ty, ValueType::Dynamic { .. });
         if name.starts_with("$window_") != need_window
             || (need_window && !ty.is_window())
             || (borrowed
-                && (helper.is_some() || !(slice || matches!(ty, ValueType::Record { .. }))))
+                && (!matches!(helper, None | Some(Helper::Dispatch))
+                    || !(slice || matches!(ty, ValueType::Record { .. }))))
         {
             return Err("invalid borrowed slice parameter");
+        }
+        if helper == Some(Helper::Dispatch) {
+            if need_window {
+                if !name
+                    .strip_prefix("$window_")
+                    .is_some_and(|n| n.parse::<usize>().is_ok_and(|id| id.to_string() == n))
+                {
+                    return Err("invalid dispatch slice window");
+                }
+            } else {
+                if name != format!("$arg_{argument}") || (argument == 0 && borrowed) {
+                    return Err("invalid dispatch parameter");
+                }
+                argument += 1;
+            }
         }
         need_window = borrowed && slice;
     }

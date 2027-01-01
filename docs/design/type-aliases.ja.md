@@ -41,7 +41,8 @@ print(count(borrow weights, fn above_limit));
 
 ## 型引数と公開範囲
 
-- `type Batch<T> = [T];` の `T` は、使う場所で指定します。右辺にはすべての型引数を使い、型を明記します。`infer` は値から型を決める変数宣言で使えます。数値の制約は、右辺で使うレコードや列挙型、または値を受け取る関数の型引数に書きます。
+- `type Batch<T> = [T];` の `T` は、使う場所で指定します。右辺にはすべての型引数を使い、型を明記します。`infer` は値から型を決める変数宣言で使えます。
+- 型引数の制約はレコード、列挙型、関数の宣言に書きます。たとえば、別名を `type Reader<T> = fn(borrow T) -> i64;` と書くと、[レコードを借りる関数](generic-functions.ja.md#レコードの借用と操作の指定)で `T: Record` を指定し、読み取りに使う関数を `read: Reader<T>` と宣言できます。
 - `pub type Batch<T> = [T];` を `batch.ceru` に置いた場合、ほかのファイルで `import "./batch.ceru" as w;` と書いて `w::Batch<i64>` を参照できます。公開する別名の右辺で使う型も公開します。右辺の型名は宣言したファイルで解決します。
 - `type Boxed = Cell<i64>;` と書けば、レコード `Cell<T>` の値を `Boxed { value: 3 }` のように作れます。列挙型の別名は値の作成にも `match` のパターンにも使えます。`type BoxedOf<T> = Cell<T>;` から値を作るときは `BoxedOf::<i64> { value: 3 }` のように型を指定します。
 

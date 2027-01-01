@@ -4,7 +4,7 @@
 
 This guide covers the Cerune v0.13.0 CLI. Run `cerune --version` to check the installed version.
 
-[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. Cerune v0.12.0 can [save and run images](../design/owned-routes.en.md) through IR 26 and VM 21. Version 0.13.0 extends support through IR 71 and VM 64, and the v0.14.0 development build through IR 74 and VM 67. [Lean output](../design/lean-verification.en.md) remains experimental.
+[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. Cerune v0.12.0 can [save and run images](../design/owned-routes.en.md) through IR 26 and VM 21. Version 0.13.0 extends support through IR 71 and VM 64, and the v0.14.0 development build through IR 75 and VM 68. [Lean output](../design/lean-verification.en.md) remains experimental.
 
 `emit-lir` displays Native LIR with an explicit target and optional `--ssa`. See [LIR observation and validation](../design/lir-observation.en.md). `run-lir` is deferred; independent execution covers HIR, MIR, SSA, and Bytecode.
 
@@ -262,6 +262,7 @@ Read the table from the top and use the first matching row. Start at `attempt` f
 
 | Feature | IR | VM |
 | --- | --- | --- |
+| [Function values with borrowed inputs or a specialization with a `Record` constraint](../design/owned-routes.en.md#saving-function-values-with-borrowed-inputs) (development build) | 75 | 68 |
 | [Take a function as a value with explicit type or length arguments, as in `fn key::<Header>`](../design/owned-routes.en.md#save-a-function-value-with-explicit-generic-arguments) (development build) | 74 | 67 |
 | [Borrow a named record](../design/owned-routes.en.md#borrow-a-named-record) (development build) | 73 | 66 |
 | [Borrow a fixed array field](../design/owned-routes.en.md#borrow-a-fixed-array-field) (development build) | 72 | 65 |
@@ -302,6 +303,8 @@ To capture numbers, booleans or strings in an anonymous function, list each vari
 
 With the v0.14.0 development build, replace every occurrence of `symbol_order` in the commands above with `symbol_keys_by_type`. The [declaration lookup example](../../examples/symbol_keys_by_type.ceru) uses `fn key::<Header>` for function headers and `fn key::<Constant>` for constants. The `format_version` row shows `74` in `cerune inspect-image ir symbol_keys_by_type.ir.json` and `67` in `cerune inspect-image vm symbol_keys_by_type.vm.json`.
 
+Replace the name with `borrowed_operations` to save the [parcel manifest](../../examples/borrowed_operations.ceru) as IR 75 and VM 68. Compare the `borrow` in each function type with the call that lends it a shipment.
+
 Cerune v0.13.0 saves programs that use `attempt` from `std:runtime` with binary integer operations, unary negation (`-n`) and boolean expressions in IR 71 and VM 64. The [examples](../design/owned-routes.en.md#recover-from-division-by-zero-and-continue) also cover function calls, conditions and loops.
 
 Replace every `symbol_order` in the commands above with `runtime_capture` to try the [division example](../../examples/runtime_capture.ceru). Both formats print `4`, `division-by-zero` and `continued`, each on its own line. Run `cerune inspect-image vm runtime_capture.vm.json` to see `64` in the `format_version` row.
@@ -320,7 +323,7 @@ When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds t
 
 Generated helpers can trigger IR 60 and VM 53 even for small sources. For example, a program using operations supported by IR 43 and VM 37 switches at 2,049 functions. See [function and ID limits](../design/owned-routes.en.md#when-function-counts-or-ids-grow).
 
-IR 47–54, 56–74 and VM 41–67 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a compiler that reads the selected format for replay.
+IR 47–54, 56–75 and VM 41–68 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
@@ -328,7 +331,7 @@ To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved
 
 To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
 
-Formats IR 48, 51–54, 56–57, 59–74 and VM 42, 45–50, 52–67 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
+Formats IR 48, 51–54, 56–57, 59–75 and VM 42, 45–50, 52–68 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
 
 ## Run programs at the prompt
 

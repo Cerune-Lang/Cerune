@@ -4,6 +4,7 @@ use serde_json::Value as Json;
 mod arguments;
 mod arrays;
 mod bindings;
+mod borrowed_function_values;
 mod borrowed_records;
 mod branches;
 mod bundled_sources;

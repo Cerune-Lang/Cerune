@@ -37,7 +37,7 @@ pub(super) fn program(
         return Err("record declarations or display do not match the VM format".into());
     }
     let wide_records = image.vm_format_version >= VM_WIDE && !image.records.is_empty();
-    let references = super::generics::References::new(
+    let mut references = super::generics::References::new(
         image.vm_format_version >= super::super::VM_GENERIC_FUNCTION_VALUES,
         &image.generic_origins,
         &image.records,
@@ -102,6 +102,7 @@ pub(super) fn program(
                 .map(|p| (p.ty, p.borrowed)),
         )?;
     }
+    references.check_declarations()?;
     let main = image.functions.iter().position(|f| f.name == "main");
     if let Some(id) = main {
         let f = &image.functions[id];

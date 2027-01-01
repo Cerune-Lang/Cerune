@@ -252,8 +252,12 @@ const VM_BORROWED_RECORDS: u16 = 66;
 // A function value can refer to a concrete generic function even without an invoke.
 const IR_GENERIC_FUNCTION_VALUES: u16 = 74;
 const VM_GENERIC_FUNCTION_VALUES: u16 = 67;
-const MAX_IR_FORMAT: u16 = IR_GENERIC_FUNCTION_VALUES;
-const MAX_VM_FORMAT: u16 = VM_GENERIC_FUNCTION_VALUES;
+// A callable keeps each input's passing mode. Record constraints use the same
+// format even when the specialized function is only called by name.
+const IR_BORROWED_FUNCTION_VALUES: u16 = 75;
+const VM_BORROWED_FUNCTION_VALUES: u16 = 68;
+const MAX_IR_FORMAT: u16 = IR_BORROWED_FUNCTION_VALUES;
+const MAX_VM_FORMAT: u16 = VM_BORROWED_FUNCTION_VALUES;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -1433,7 +1437,9 @@ fn encode(
             .with_functions(program.function_definitions.iter().any(|f| f.is_const)),
     )?;
     let ids = largest_ids(program);
-    let format = data.formats(&records, || operation_version(program).0 >= 13);
+    let format = data.formats(&records, &generic_origins, || {
+        operation_version(program).0 >= 13
+    });
     let format = if format.is_none_or(|(ir, _)| ir < IR_VALUE_SELECTION)
         && exceeds_ir_ids(program, ids, prior_ir_capacity(format.map(|(ir, _)| ir)))
     {
@@ -3039,15 +3045,16 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
         return Err("record declarations or display do not match the IR format");
     }
     let has_records = image.format_version >= IR_GENERICS && !image.records.is_empty();
-    let references = generics::References::new(
+    let mut references = generics::References::new(
         image.format_version >= IR_GENERIC_FUNCTION_VALUES,
         &image.generic_origins,
         &image.records,
     )?;
     let sizes = records::validate(&image.records, record_format || has_records, &references)?;
     for signature in &signatures {
-        signature.check_reference(&references, &image.records)?;
+        signature.check_reference(&mut references, &image.records)?;
     }
+    references.check_declarations()?;
     records::check_closure_sources(
         &image.records,
         &sources,
@@ -3129,7 +3136,9 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     let data = records::program_arrays(&program, Some(&sizes), data)?;
     let (required, nested, static_iteration) = operation_requirements(&program);
     let format = data
-        .formats(&image.records, || split_index || required >= 13)
+        .formats(&image.records, &image.generic_origins, || {
+            split_index || required >= 13
+        })
         .map(|(ir, _)| ir);
     let required_format = if format >= Some(IR_VALUE_SELECTION) {
         // Formats since IR 62 already include the expanded IDs.
@@ -3180,11 +3189,26 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     if image.format_version >= IR_BORROWED_RECORDS {
         let mut declarations = borrows::Declarations::default();
         for f in &program.function_definitions {
+            if f.lowering == Some(super::LoweringKind::FunctionDispatch) {
+                let mut end = f.span.start();
+                for p in f.parameters.iter().filter(|p| p.borrow.is_some()) {
+                    if p.span.start() <= end {
+                        return Err("borrowed arguments out of order");
+                    }
+                    declarations.argument(&sources, f.span, p.span)?;
+                    end = p.span.end();
+                }
+                continue;
+            }
             declarations.check(
                 &sources,
                 &program.type_definitions,
                 f.span,
-                f.lowering.is_none() && !f.is_const && !records::closure_name(&f.name),
+                f.lowering.is_none()
+                    && !f.is_const
+                    && (!records::closure_name(&f.name)
+                        || image.format_version >= IR_BORROWED_FUNCTION_VALUES),
+                f.generic_origin.as_ref(),
                 f.parameters.iter().map(|p| borrows::Parameter {
                     name: &p.name,
                     record: match p.ty {

@@ -144,6 +144,14 @@ fn known_type(mut s: &str, names: &HashSet<&str>) -> bool {
 }
 
 impl Origin {
+    pub(super) fn has_record_constraint(&self) -> bool {
+        self.parameters.iter().any(|p| {
+            p.constraint
+                .as_ref()
+                .is_some_and(|(name, _)| name == "Record")
+        })
+    }
+
     fn decode(
         self,
         sources: &SourceMap,
@@ -170,11 +178,14 @@ impl Origin {
                     "Integer" => TypeConstraint::Integer,
                     "Number" => TypeConstraint::Number,
                     "Float" => TypeConstraint::Float,
+                    "Record" => TypeConstraint::Record,
                     _ => return Err("unknown generic constraint"),
                 };
                 if p.length
                     || !self.definition.contains(&at)
-                    || !crate::ast::Type::from_name(&p.argument).is_some_and(|ty| kind.accepts(ty))
+                    || (kind != TypeConstraint::Record
+                        && !crate::ast::Type::from_name(&p.argument)
+                            .is_some_and(|ty| kind.accepts(ty)))
                 {
                     return Err("invalid constrained argument");
                 }
@@ -246,6 +257,7 @@ pub(super) fn restore<'a>(
     // prefixes are reserved even if a file claims to use an older format.
     let mut table = origins.into_iter();
     let mut references = references::SourceReferences::default();
+    let mut declarations = borrows::Declarations::default();
     let mut result = HashMap::new();
     for (name, span, prefix) in records.chain(functions) {
         if ![RECORD_PREFIX, ENUM_PREFIX, FUNCTION_PREFIX]
@@ -265,6 +277,26 @@ pub(super) fn restore<'a>(
             return Err("generic origin does not match declaration");
         }
         let decoded = origin.decode(sources, &names, span)?;
+        declarations.constraints(sources, &decoded)?;
+        for (i, (p, argument)) in decoded
+            .parameters
+            .iter()
+            .zip(&decoded.arguments)
+            .enumerate()
+        {
+            if let Some((TypeConstraint::Record, _)) = p.constraint {
+                let def = types
+                    .iter()
+                    .find(|d| d.name == *argument)
+                    .ok_or("expected a record type argument")?;
+                declarations.record(sources, def)?;
+                if prefix == FUNCTION_PREFIX {
+                    for site in decoded.calls.iter().filter(|site| !site.inferred) {
+                        declarations.record_argument(sources, site.argument_spans[i], def.span)?;
+                    }
+                }
+            }
+        }
         if decoded.calls.iter().any(|site| site.function_value) {
             references.check(&decoded, sources, &names)?;
         }

@@ -57,7 +57,7 @@ impl<'a> Expander<'a> {
             self.array_length_uses
                 .extend(crate::array_lengths::resolve_type(self.source, ty)?);
             self.validate_type(ty)?;
-            check_constraint(parameter, ty)?;
+            self.check_constraint(parameter, ty)?;
             descriptions.push(type_key(ty));
         }
         let usage = GenericUse {
@@ -105,6 +105,7 @@ impl<'a> Expander<'a> {
             .collect();
         self.evidence
             .applications
+            .types
             .insert(concrete.clone(), (name.to_owned(), arguments.to_vec()));
         self.types.extend(arguments.iter().cloned());
         definition.name = concrete.clone();

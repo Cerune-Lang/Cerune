@@ -126,7 +126,7 @@ impl FunctionDefinition {
     /// 所有展開と表示に使う契約です。実行器は本文の明示操作を実行します。
     pub fn argument_ownership(&self) -> ArgumentOwnership {
         match self.lowering {
-            None => {
+            None | Some(LoweringKind::FunctionDispatch) => {
                 let borrowed_indices: Vec<_> = self
                     .parameters
                     .iter()
@@ -141,11 +141,9 @@ impl FunctionDefinition {
                     ArgumentOwnership::Mixed { borrowed_indices }
                 }
             }
-            Some(
-                LoweringKind::FunctionDispatch
-                | LoweringKind::OwnershipRelease
-                | LoweringKind::OwnershipReplace,
-            ) => ArgumentOwnership::Owned,
+            Some(LoweringKind::OwnershipRelease | LoweringKind::OwnershipReplace) => {
+                ArgumentOwnership::Owned
+            }
             Some(
                 LoweringKind::AggregateEquality
                 | LoweringKind::AggregateDisplay

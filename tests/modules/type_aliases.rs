@@ -155,6 +155,28 @@ fn aliases_keep_conversion_checks_failure_site_and_prior_output() {
 }
 
 #[test]
+fn an_invoked_reader_stops_at_the_end_of_the_slice_inside_a_longer_array() {
+    let app = modules::from_source(
+        r#"type Reader = fn(borrow [i64]) -> i64;
+        fn second(borrow xs: [i64]) -> i64 {
+            print(xs[0]);
+            return xs[1];
+        }
+        read: Reader = fn second;
+        data: = [10, 20, 30];
+        print(invoke(read, borrow data[1 .. 2]));"#,
+    )
+    .unwrap();
+    check_stop(
+        &app,
+        &app.to_ir().unwrap(),
+        "array-index-out-of-bounds",
+        "xs[1]",
+        "20\n",
+    );
+}
+
+#[test]
 fn aliases_do_not_publish_private_declarations_or_hide_unknown_types() {
     let w = Workspace::new();
     let entry = w.put(
@@ -189,6 +211,15 @@ fn invalid_targets_are_diagnosed_even_when_unused() {
         ("type Wrong = infer;", "explicit type"),
         ("type Wrong = fn(infer)->i64;", "explicit type"),
         ("type Wrong = fn([i64])->i64;", "function values require"),
+        (
+            "type Mass = i64; type Wrong = fn(borrow Mass)->i64;",
+            "borrow",
+        ),
+        ("type Wrong = fn(borrow [i64; 2])->i64;", "borrow"),
+        (
+            "type Wrong = fn(borrow [[fn(i64)->i64; 2]])->i64;",
+            "nested function types",
+        ),
         (
             "type Wrong = fn(i64)->fn(i64)->i64;",
             "function values require",
@@ -338,6 +369,65 @@ fn imported_function_values_resolve_the_callers_alias_and_exported_length() {
         .map(|at| app.sources.slice(*at).unwrap())
         .collect::<Vec<_>>();
     assert_eq!(arguments, ["Header", "keys::WIDTH"]);
+}
+
+#[test]
+fn imported_callback_aliases_forward_the_record_and_its_slice_without_copying() {
+    let w = Workspace::new();
+    let manifest = w.put(
+        "Cerune.toml",
+        r#"schema = 1
+[project]
+name = "readings"
+default-target = "total"
+[sources]
+roots = ["src"]
+[targets.total]
+kind = "application"
+entry = "src/entry.ceru"
+"#,
+    );
+    w.put(
+        "src/keys.ceru",
+        r#"pub type Row<T> { id: T, data: [T] }
+        pub type Read<T> = fn(borrow Row<T>) -> T;
+        pub type Slice<T> = [T];
+        pub type Sample<T> = fn(borrow Slice<T>) -> T;
+        pub fn key<T>(borrow row: Row<T>) -> T { return row.id; }"#,
+    );
+    w.put(
+        "src/entry.ceru",
+        r#"import "keys.ceru" as keys;
+        type Header = keys::Row<i64>;
+        fn head(borrow xs: [i64]) -> i64 { return xs[0]; }
+        fn total(borrow row: Header, f: keys::Read<i64>, g: keys::Sample<i64>) -> i64 {
+            return invoke(f, borrow row) + invoke(g, borrow row.data[1 .. 3]);
+        }
+        fn main() -> void {
+            row: = Header { id: 20, data: array_copy([11, 22, 33]) };
+            print(total(borrow row, fn keys::key::<i64>, fn head));
+            print(keys::key(borrow row));
+        }"#,
+    );
+    let targets = cerune_lang::project::read_targets(&manifest).unwrap();
+    let app = targets.load_application(&manifest, &w.0, "total").unwrap();
+    check_saved(&app, "42\n20\n", 3);
+    let mut ir = app.to_ir().unwrap();
+    // Only the three elements in row.data fit in the array heap.
+    ir.array_heap_limit = 3 * 8;
+    check_output(&ir, "42\n20\n");
+    let mut keys = ir
+        .function_definitions
+        .iter()
+        .filter_map(|f| f.generic_origin.as_ref())
+        .filter(|o| o.template.ends_with("_key"));
+    let origin = keys.next().unwrap();
+    assert!(keys.next().is_none());
+    assert_eq!(origin.calls.len(), 2);
+    let usage = origin.calls.iter().find(|u| u.function_value).unwrap();
+    assert_eq!(app.sources.slice(usage.span), Some("fn keys::key::<i64>"));
+    assert_eq!(app.sources.slice(usage.argument_spans[0]), Some("i64"));
+    assert_ne!(usage.span.source_id(), origin.definition.source_id());
 }
 
 #[test]
