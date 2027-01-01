@@ -110,6 +110,8 @@ cerune run examples/parcel_weights.ceru --array-heap-limit 112 --call-depth-limi
 
 いずれの停止理由も `allocation-limit-exceeded` です。作例の上限を 87 バイトにすると、最初の `1650` を表示した後、`weigh` を呼ぶ前の `array_reserve(results, size)` で止まります。
 
+荷物が n 個、中身が合わせて m 点なら、この例では `weigh` を n 回呼び、m 個の重さを 1 回ずつ読みます。空の荷物も明細に 0 g として残ります。VM がレコードの読み取りに使うメモリの量は、[レコードの読み取りと更新](../../experiments/timing/calls.ja.md#レコードの読み取りと更新)で測れます。
+
 `map_rows` は各行の戻り値を配列に残します。途中の集計値を引き継ぎ、最初の `Err` で集計を終えるには [`try_fold_rows`](#最初のエラーで集計を終える) を使います。どちらも渡した関数でゼロ除算が起きると、その式で実行が止まり、それまでの出力が残ります。
 
 ## 箱ごとの記録と 2 列の表から同じ合計を求める

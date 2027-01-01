@@ -110,6 +110,8 @@ The [array storage test](../../tests/dynamic_arrays.rs) runs the same three parc
 
 Each stop reports `allocation-limit-exceeded`. With an 87-byte limit, the original example prints the first `1650`, then stops at `array_reserve(results, size)` before the first call to `weigh`.
 
+With n parcels holding m items in total, this example calls `weigh` n times and reads each of the m weights once. An empty parcel still adds a 0 g entry to the manifest. [Reading and updating records](../../experiments/timing/calls.en.md#reading-and-updating-records) shows how to measure the memory the VM allocates while reading records.
+
 `map_rows` keeps a result for each row. Use [`try_fold_rows`](#returning-the-first-error) to carry a running total and return the first `Err`. In either function, division by zero in the callback stops execution at that expression and preserves prior output.
 
 ## Get the same total from batch records and two columns

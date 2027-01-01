@@ -163,6 +163,8 @@ rustc --edition 2024 -O @lib --cfg count_allocs experiments/timing/vm_arrays.rs 
 ./target/array-count.exe
 ```
 
+Pass `--records` to the same programs to measure [record reads and updates](calls.en.md#reading-and-updating-records) and calls through function values.
+
 Run from the repository root. The timing program reports nanoseconds for each batch. The counting program reports allocation requests, total requested bytes and the largest increase in live allocation bytes over the start of the batch. Process RSS also accounts for other resident pages, including code.
 
 Both tools accept `--route hir`, `--route mir`, `--route ssa` or `--route vm`. The default is the VM. You can also [supply a source file and expected output](#measuring-a-program-from-a-file).
