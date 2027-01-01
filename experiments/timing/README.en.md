@@ -303,6 +303,70 @@ On Windows x64 we emitted and linked the programs before timing, warmed up each 
 
 For Native, we linked Cerune's x64 COFF object with Clang 22.1.8 and timed the packaged executable. In both the default and `--ssa` builds, functions reachable from `main` contained 57 `Call` sites for `direct` and 72 for `select`. These are instruction sites in LIR. How often they execute depends on the input. The distributed executable, object and LIR matched the build outputs.
 
+## Comparing diff searches in Repolarium
+
+We measured the time and array storage needed to search a diff and move between matches before and after [Repolarium #18](https://github.com/Cerune-Lang/Repolarium/pull/18). The [earlier implementation](https://github.com/Cerune-Lang/Repolarium/blob/ae17b666408fb1ae5c7fcb3a880c1bd5a73a7ea5/src/review.ceru#L43-L59) of `review::search` converts the query and each candidate line to byte arrays with `to_bytes` and searches with `find`. The [updated implementation](https://github.com/Cerune-Lang/Repolarium/blob/666a23326d156bdf32b0c305784cb813340c450e/src/review.ceru#L44-L50) checks each line with `contains` and collects matching indices with `positions_if`.
+
+Each version loads its own `src/review.ceru` and `src/git.ceru`. Both use the [same test program](https://github.com/Cerune-Lang/Repolarium/blob/666a23326d156bdf32b0c305784cb813340c450e/tests/review_search.ceru) from the updated version. It supplies a fictional diff and a list of names.
+
+```cerune
+lines: = ["skip", "+ 港と港", "港", "さいご", "a\0港", "- 港", "outside 港"];
+names: = ["café", "café", "CAFÉ", "café.ceru"];
+```
+
+Each output line gives the search field ID, the matching row indices and the index of the selected match. Both kinds of index start at zero. HIR, MIR, SSA and the VM produced the same nine lines for both versions.
+
+```text
+(41, [0, 1, 3, 4], 0)
+(41, [0, 1, 3, 4], 3)
+(41, [0, 1, 3, 4], 0)
+(42, [4], 0)
+(41, [], -1)
+(42, [], 0)
+(42, [], 0)
+(41, [0, 3], 0)
+(41, [0, 1, 3, 4], 0)
+```
+
+- Lines 1–3 show a search for `港` in `lines[1 .. 6]`, followed by a step back and a step forward. The line `+ 港と港` counts once. The matches are `[0, 1, 3, 4]` relative to the slice. The selection wraps from 0 to 3 and back to 0.
+- Lines 4–7 come from searching all rows for `"\0港"`, clearing the query, searching for `空` and searching the empty slice `lines[1 .. 1]` for `港`. Clearing the query sets the selection to `-1`. Searching with no matches gives `0`.
+- Line 8 searches `names` for `é`. Rows 0 and 3 match. Row 1 uses `e` followed by the combining accent `U+0301` and row 2 uses uppercase `É`. Line 9 prints the original search result again.
+
+### Reproduce the comparison
+
+From the Cerune repository root, build `target/matching-rows.exe` as in the [previous section](#collect-indices-of-rows-containing-港). With no arguments it measures the 48 combinations of four timetable inputs, three methods and four executors. With `--compare` it takes the two entry files in order, earlier version first. Have the `cerune` command available and use a Repolarium clone containing both commits. Set the clone path on the first line. These PowerShell commands extract both versions into a temporary directory.
+
+```powershell
+$repo = (Resolve-Path ../Repolarium).Path
+$old = 'ae17b666408fb1ae5c7fcb3a880c1bd5a73a7ea5'
+$new = '666a23326d156bdf32b0c305784cb813340c450e'
+$dir = Join-Path ([IO.Path]::GetTempPath()) ("review-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $dir | Out-Null
+git -C $repo archive --format=zip --output="$dir/before.zip" $old src/git.ceru src/review.ceru
+git -C $repo archive --format=zip --output="$dir/after.zip" $new src tests Cerune.toml Cerune.test.toml
+Expand-Archive -LiteralPath "$dir/before.zip" -DestinationPath "$dir/before"
+Expand-Archive -LiteralPath "$dir/after.zip" -DestinationPath "$dir/after"
+New-Item -ItemType Directory -Path "$dir/before/tests" | Out-Null
+Copy-Item -LiteralPath "$dir/after/tests/review_search.ceru" -Destination "$dir/before/tests/"
+
+cerune project test --manifest "$dir/after/Cerune.toml" --tests "$dir/after/Cerune.test.toml" --allow-read "$dir/after" --target review-search
+if ($LASTEXITCODE -ne 0) { throw 'review-search' }
+./target/matching-rows.exe --compare "$dir/before/tests/review_search.ceru" "$dir/after/tests/review_search.ceru"
+```
+
+The `cerune project test` command checks the updated output and stop location against [Repolarium’s expected results](https://github.com/Cerune-Lang/Repolarium/blob/666a23326d156bdf32b0c305784cb813340c450e/Cerune.test.toml#L18-L33). A dynamic array limit of 128 bytes allows all nine lines. At 127 bytes, the program prints the first line and stops with `allocation-limit-exceeded` at [`result.rows` in `report`](https://github.com/Cerune-Lang/Repolarium/blob/666a23326d156bdf32b0c305784cb813340c450e/tests/review_search.ceru#L4) on line 4, column 26.
+
+The [`--compare` mode](matching_rows.rs) checks each run against the nine lines produced by the earlier version on HIR. We used a Windows x64 release build with `rustc -O`. After compiling both programs, we warmed up each version three times per executor and measured twelve runs each, alternating which version went first. The medians cover the entire test program, including input initialization and output formatting. Compilation, output checks and the search for the minimum array limit happen outside the timed runs.
+
+| Executor | Before (ms) | After (ms) |
+| --- | ---: | ---: |
+| HIR | 6.97410 | 3.54925 |
+| MIR | 13.85315 | 12.30800 |
+| SSA | 50.91185 | 49.94160 |
+| VM | 3.17280 | 1.48605 |
+
+On all four executors the minimum dynamic array limit dropped from 328 bytes to 128. Other builds were running concurrently, so these times describe one run on this input and machine.
+
 ## Read eight inventory changes as integers
 
 The [benchmark](integer_fields.ceru) records the byte positions of the commas after a warehouse name and its stock changes. Both `check` and `measure` first compare each field's result from [`slice`](../../src/standard/string.ceru) followed by [`parse_i64`](../../src/standard/num.ceru) with the result from [`std:num::range::parse_i64`](../../src/standard/num_range.ceru) on the original line.
@@ -498,3 +562,45 @@ The `rows` case sums the changes at lookup time. The `map` case updates the tota
 The last command runs `map` alone. The clock readings 0, 3 and 8 produce `[3, 5]`. The last column shows the smallest `--array-heap-limit` that lets each method run on its own. This counts dynamic array elements held at the same time, including reserved slots and temporary copies. Reducing each limit by one byte stops execution with `allocation-limit-exceeded`.
 
 For example, during the last update to warehouse 12, a `map` with three entries takes 72 bytes. The previous map, the result of `try_insert`, the `next` value extracted from `Ok`, and the destination of `stock = next` briefly coexist, bringing the total to 288 bytes.
+
+## Verify batch insertion with Whitebase
+
+The [measurement program](whitebase_index.rs) starts with [six stock movements](../../examples/inventory/stock.ceru). A map keeps the latest row per warehouse. A set keeps the IDs. Their order of first appearance is `[10, 4, 12]` and the latest changes are `[8, 1, -2]`. Warehouse 10 has a [net change](../../docs/design/inventory-paradigms.en.md) of +9 and a final delivery of +8.
+
+Each new group of six shifts the IDs up by 20. Set `limit` to the number of warehouses. On the left of each arrow, the program replaces the collection with the result of `try_insert` after each row. On the right it calls `try_index_by` for the [map](../../src/standard/collections_map.ceru) or `try_collect` for the [set](../../src/standard/collections_set.ceru) once per batch.
+
+| Collection | Input rows | Warehouses | VM run (ms) | Minimum array limit (bytes) | Elements initialized |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `Map` | 6 | 3 | 0.561 → 0.341 | 288 → 144 | 54 → 9 |
+| `Map` | 24 | 12 | 4.319 → 2.460 | 1,152 → 576 | 594 → 36 |
+| `Map` | 96 | 48 | 43.652 → 23.344 | 4,608 → 2,304 | 8,424 → 144 |
+| `Set` | 6 | 3 | 0.589 → 0.436 | 96 → 48 | 45 → 9 |
+| `Set` | 24 | 12 | 3.644 → 2.431 | 384 → 192 | 504 → 36 |
+| `Set` | 96 | 48 | 27.933 → 18.594 | 1,536 → 768 | 7,200 → 144 |
+
+For 96 rows, the batch can reserve space for 48 warehouses up front. Repeated insertion copies the collection on each update. Both batch operations still scan IDs from the start to find a match. After timing, the [VM measurement code](vm_array_cost.rs) counts executions of `array.initialize-next`. This includes appends and copies and excludes overwriting stored rows. Reducing each minimum array limit by one byte triggers `allocation-limit-exceeded`.
+
+The program first checks every output row in order on HIR and the VM, including the key and both fields of each stored movement. It then passes the numeric columns of VM output to `run_sum_f64` in [Whitebase Runner](https://github.com/Hokutaka/Whitebase/blob/1e35e0823f6bb082253eb6de9b7e09368504210c/crates/compute/whitebase-runner/src/runner.rs). `RustScalar` and `RustSimd` agreed at zero tolerance. For 6, 24 and 96 rows, the sums of IDs were 26, 464 and 7,616 in both collections. The sums of the latest changes in the map were 7, 28 and 112.
+
+We used an optimized build on Windows x64 with a Ryzen 9 5950X and Rust 1.98.0. After three warm-ups, we reversed the order each round and took medians of ten samples per method. Each time covers a Cerune VM run, including constructing the input array, building the collection and formatting the output. Compilation, output checks and the Whitebase calculations take place outside the timer. With other builds active, a second run on 96 rows gave 31.777 → 17.002 ms for the map and 37.600 → 26.265 ms for the set. Both runs gave identical minimum array limits and initialization counts.
+
+Follow the [Whitebase setup guide](https://github.com/Hokutaka/Whitebase/blob/1e35e0823f6bb082253eb6de9b7e09368504210c/CONTRIBUTING.en.md) for Windows x64. Run these PowerShell commands at the Cerune repository root, adjusting the path to Whitebase on the first line. We reused compiled copies of Runner and Core for these measurements.
+
+```powershell
+$whitebase = (Resolve-Path ../../Whitebase).Path
+$release = "$whitebase/target/release"
+& "$whitebase/scripts/ops.bat" c-api-release-build
+cargo build --manifest-path "$whitebase/Cargo.toml" --locked --release -j1 -p whitebase-runner -p whitebase-core
+cargo build --locked --release --lib -j1
+$win = (Get-ChildItem -Path "$HOME/.cargo/registry/src/*/windows_x86_64_msvc-*/lib/windows.0.52.0.lib" | Select-Object -First 1).DirectoryName
+$lib = @('--extern', 'cerune_lang=target/release/libcerune_lang.rlib', '-L', 'dependency=target/release/deps')
+$wb = @(
+    '--extern', "whitebase_runner=$release/libwhitebase_runner.rlib",
+    '--extern', "whitebase_core=$release/libwhitebase_core.rlib",
+    '-L', "dependency=$release/deps",
+    '-L', "native=$whitebase/native/Whitebase.Cpp/x64/Release",
+    '-L', "native=$win"
+)
+rustc --edition 2024 -O @lib @wb -C link-arg=/LTCG experiments/timing/whitebase_index.rs -o target/whitebase-index.exe
+./target/whitebase-index.exe
+```

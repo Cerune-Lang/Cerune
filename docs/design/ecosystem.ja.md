@@ -10,7 +10,7 @@
 | [setup-cerune](https://github.com/Cerune-Lang/setup-cerune) | GitHub Actions で公開キットを入手し、SHA-256 と版を確かめる。[導入時間](ci.ja.md) |
 | [Paletta](https://github.com/Cerune-Lang/Paletta) | 計画に登録した作例を HIR・MIR・SSA・VM で実行し、期待値と4経路の結果を照合する。 |
 | [Luve](https://github.com/Cerune-Lang/Luve) | MCP クライアントで手元の仕様書を引き、Paletta の作例を名前で選ぶ。[実行例と制限](dogfooding-inputs.ja.md) |
-| [Repolarium](https://github.com/Cerune-Lang/Repolarium) | 複数リポジトリの Git 状態を読む。Git CLI と libgit2 の結果、失敗、解放を照合する。[起動時の HEAD と CI が確認したコミット](https://github.com/Cerune-Lang/Repolarium/blob/ad7cc4d87604bc5b52e2a267aa4dc48aa1c0878e/docs/ci.md)も比べる。 |
+| [Repolarium](https://github.com/Cerune-Lang/Repolarium) | 複数リポジトリの Git 状態を読む。Git CLI と libgit2 の結果、失敗、解放を照合する。[起動時の HEAD と CI が確認したコミット](https://github.com/Cerune-Lang/Repolarium/blob/ad7cc4d87604bc5b52e2a267aa4dc48aa1c0878e/docs/ci.md)も比べる。[差分内の行検索](https://github.com/Cerune-Lang/Repolarium/pull/18)で文字列を直接照合し、[4 経路の処理時間と配列の使用量](../../experiments/timing/README.md#repolarium-の差分検索を比べる)を測る。 |
 | [Sashimi](https://github.com/Cerune-Lang/Sashimi) | 型付きの x86-64 命令から ASM・ELF64・COFF を生成。出自ごとに命令とバイト範囲を照合する。 |
 | [Symnexa](https://github.com/Cerune-Lang/Symnexa) | ELF64 リンカ。Cerune で相対アドレスを計算し、リンク後の命令と出自を照合する。 |
 | [Ribuné](https://github.com/Cerune-Lang/Ribune) | Cerune 製の Native コンパイラ。自身の関数を再コンパイルし、命令と元の式、停止理由を比較する。 |
