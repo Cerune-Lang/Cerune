@@ -21,6 +21,27 @@ pub(super) struct Evidence {
     results: HashMap<String, TypeRef>,
 }
 impl Evidence {
+    // The same specialized type can occur many times inside another type.
+    // Bound expansion so a diagnostic on nested pairs stays readable.
+    pub(super) fn display_name(&self, name: &str, at: Span) -> String {
+        fn expand(env: &Evidence, name: &str, local: &str, remaining: &mut usize) -> String {
+            let Some((template, args)) = env.applications.get(name) else {
+                return name.strip_prefix(local).unwrap_or(name).to_owned();
+            };
+            if args.len() > *remaining {
+                return "…".into();
+            }
+            *remaining -= args.len();
+            super::applied_spelling(template, args, &mut |n| expand(env, n, local, remaining))
+        }
+        let local = if at.source_id() == crate::source::SourceId::ANONYMOUS {
+            String::new()
+        } else {
+            crate::modules::qualified_name(at.source_id(), "")
+        };
+        expand(self, name, &local, &mut 64)
+    }
+
     pub fn bind(&mut self, name: &str, ty: Option<TypeRef>) {
         if let Some(scope) = self.scopes.last_mut() {
             scope.insert(name.to_owned(), ty.map(LocalType::Known));
@@ -440,7 +461,16 @@ impl Candidates<'_> {
         if parameters.len() != actual.inputs.len()
             || matches!(result.as_ref(), ReturnTypeRef::Value(_)) != actual.output.is_some()
         {
-            return Ok(());
+            // These two differences are decisive even when the callback is
+            // the only source of evidence for one of the type parameters.
+            return Err(Diagnostic::new(
+                format!(
+                    "expected {}, found {}",
+                    type_key(pattern),
+                    actual.describe(env, span)
+                ),
+                span,
+            ));
         }
         let concrete = |name: &str| TypeRef {
             kind: TypeRefKind::Named(name.to_owned()),

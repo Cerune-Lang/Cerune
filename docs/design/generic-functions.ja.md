@@ -74,6 +74,21 @@ print(apply(fn positive, 7));
 
 判定関数の呼出しは合計 9 回です。`cerune run examples/first_alert.ceru --call-depth-limit 1` では、`position_if` の中で判定関数を呼ぶ `invoke` の位置で停止します。上限 2 で 3 件とも結果を受け取れます。呼出し先を選ぶためにコンパイラが作る補助関数は、深さに加算する対象から外れます。
 
+### 比較関数の型とエラーの位置
+
+`ordered::equal_range_by` は、整列した配列の要素と検索キーを比べます。要素がキーの前なら負の整数、同じ位置なら 0、後なら正の整数を返す関数が必要です。次の例で `fn less` は「前に来るか」だけを返すので、結果の型が合いません。
+
+```cerune
+import "std:collections::ordered" as ordered;
+fn less(a: i64, b: i64) -> bool { return a < b; }
+items: [i64; 3] = [1, 2, 3];
+print(ordered::equal_range_by(borrow items, 2, fn less));
+```
+
+v0.14.0 開発版は 4 行目の `fn less` に ``argument `compare` expects fn(i64, i64) -> i64, found fn(i64, i64) -> bool`` と表示します。整数の昇順なら、[整数の制約](#引数に使える数値型を指定する)を持つ `ordered::equal_range(borrow items, 2)` で `(1, 2)` が得られます。レコードと名前のように型の違う値を比べるには、[シンボル表の比較関数](../../examples/symbol_lookup.ceru)を使えます。
+
+コンパイラは引数を読み取るときに式の位置と型を記録し、型引数が決まった後に、呼び出す関数の仮引数と照合します。同じ型を使う別の関数がプログラム中にあっても、ここに渡した関数を検査します。エディタの[診断の試験](../../tests/support/editor_session.rs)では、日本語や絵文字に続く引数を正しく指すことも確認します。
+
 ## 引数に使える数値型を指定する
 
 [generic_constraints.ceru](../../examples/generic_constraints.ceru) の `low_bit` は整数の一番下のビットを返します。

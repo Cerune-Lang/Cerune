@@ -8,6 +8,52 @@ use std::collections::BTreeMap;
 pub(super) struct Callables {
     signatures: BTreeMap<String, Signature>,
     calls: Vec<(String, Span)>,
+    arguments: Vec<CallbackArgument>,
+}
+
+struct CallbackArgument {
+    function: String,
+    index: usize,
+    ty: TypeRef,
+    span: Span,
+}
+
+impl Expander<'_> {
+    // The caller's bindings are still in scope here. A forward declaration or
+    // pending specialization may not have concrete parameter types until finish.
+    pub(super) fn callback_arguments(
+        &mut self,
+        declaration: &str,
+        function: &str,
+        arguments: &[Expr],
+    ) -> Result<(), Diagnostic> {
+        let Some(header) = self.functions.get(declaration) else {
+            return Ok(());
+        };
+        if arguments.len() != header.parameters.len()
+            || !header
+                .parameters
+                .iter()
+                .any(|p| matches!(p.type_ref.kind, TypeRefKind::Function { .. }))
+        {
+            return Ok(());
+        }
+        for (index, arg) in arguments.iter().enumerate() {
+            if matches!(
+                self.functions[declaration].parameters[index].type_ref.kind,
+                TypeRefKind::Function { .. }
+            ) && let Some(ty) = self.value_type(arg)?
+            {
+                self.callables.arguments.push(CallbackArgument {
+                    function: function.to_owned(),
+                    index,
+                    ty,
+                    span: arg.span,
+                });
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) struct Signature {
@@ -234,14 +280,63 @@ impl Callables {
         Ok(name)
     }
 
-    pub(super) fn finish(self, program: &mut Program) -> Result<(), Diagnostic> {
+    fn check_arguments(
+        &self,
+        program: &Program,
+        evidence: &infer::Evidence,
+    ) -> Result<(), Diagnostic> {
+        if self.arguments.is_empty() {
+            return Ok(());
+        }
+        let parameters: HashMap<_, _> = program
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::FunctionDefinition(f) => Some((&f.name, &f.parameters)),
+                _ => None,
+            })
+            .collect();
+        for arg in &self.arguments {
+            let parameter = &parameters[&arg.function][arg.index];
+            if parameter.type_ref.kind != arg.ty.kind {
+                return Err(Diagnostic::new(
+                    format!(
+                        "argument `{}` expects {}, found {}",
+                        parameter.name,
+                        self.describe(&parameter.type_ref, evidence, arg.span),
+                        self.describe(&arg.ty, evidence, arg.span)
+                    ),
+                    arg.span,
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn describe(&self, ty: &TypeRef, evidence: &infer::Evidence, at: Span) -> String {
+        let TypeRefKind::Named(name) = &ty.kind else {
+            return type_key(ty);
+        };
+        self.lookup(name).map_or_else(
+            || evidence.display_name(name, at),
+            |sig| sig.describe(evidence, at),
+        )
+    }
+
+    pub(super) fn finish(
+        self,
+        program: &mut Program,
+        evidence: &infer::Evidence,
+    ) -> Result<(), Diagnostic> {
+        // A bad argument can leave the requested signature without a target.
+        // Point to that argument first, even if another expression supplies one.
+        self.check_arguments(program, evidence)?;
         for (name, sig) in &self.signatures {
             if sig.targets.is_empty() {
                 return Err(Diagnostic::new(
                     format!(
-                        "no function value matches fn({}) -> {} in this program",
-                        sig.inputs.join(", "),
-                        sig.output.as_deref().unwrap_or("void")
+                        "no function value matches {} in this program",
+                        sig.describe(evidence, sig.span)
                     ),
                     sig.span,
                 ));
@@ -291,6 +386,19 @@ pub(crate) fn dispatch_name(id: usize) -> String {
 }
 
 impl Signature {
+    pub(super) fn describe(&self, evidence: &infer::Evidence, at: Span) -> String {
+        let inputs = self
+            .inputs
+            .iter()
+            .map(|n| evidence.display_name(n, at))
+            .collect::<Vec<_>>();
+        let output = self
+            .output
+            .as_deref()
+            .map_or_else(|| "void".into(), |n| evidence.display_name(n, at));
+        format!("fn({}) -> {output}", inputs.join(", "))
+    }
+
     // A tuple literal may need its sibling callback's input type before
     // expansion. Reading the signature must not register a dispatch target.
     pub(super) fn new<'a>(

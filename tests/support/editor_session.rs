@@ -78,6 +78,37 @@ fn decode(result: Output) -> Vec<Value> {
 }
 
 #[test]
+fn a_wrong_comparator_is_underlined_at_the_use_in_the_editor() {
+    let uri = "untitled:comparison";
+    let line = r#"print("月🌙"); print(ordered::equal_range_by(borrow items, 1, fn less));"#;
+    let src = format!(
+        "import \"std:collections::ordered\" as ordered;\r\n\
+         fn less(a:i64,b:i64)->bool {{return a < b;}}\r\n\
+         items:[i64;2]=[1,2];\r\n{line}"
+    );
+    let fixed = src.replace("->bool {return a < b;}", "->i64 {return a - b;}");
+    let out = session(vec![
+        json!({"id":0,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"method":"initialized","params":{}}),
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"languageId":"cerune","text":src}}}),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":fixed}]}}),
+        json!({"id":1,"method":"shutdown"}),
+        json!({"method":"exit"}),
+    ]);
+    let error = &out[1]["params"]["diagnostics"][0];
+    let start = line.split_once("fn less").unwrap().0.encode_utf16().count();
+    assert_eq!(
+        error["message"],
+        "argument `compare` expects fn(i64, i64) -> i64, found fn(i64, i64) -> bool"
+    );
+    assert_eq!(
+        error["range"],
+        json!({"start":{"line":3,"character":start},"end":{"line":3,"character":start+7}})
+    );
+    assert_eq!(out[2]["params"]["diagnostics"], json!([]));
+}
+
+#[test]
 fn tuple_pattern_diagnostic_marks_the_nested_pattern_until_the_next_edit() {
     let old = "fn pair()->(i64,(i64,bool)){return (1,(2,true));}\r\nprint(\"青🌙\");let(a,(b,c,d)):=pair();";
     assert!(check_tuple_edit(old).ends_with("let (a, (b, _)): = pair();\n"));

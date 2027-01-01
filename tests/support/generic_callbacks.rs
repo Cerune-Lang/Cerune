@@ -2,6 +2,113 @@ use super::value_selection::compare;
 use cerune_lang::{compile, compile_to_ir};
 
 #[test]
+fn comparison_errors_point_to_the_supplied_callback_even_without_another_target() {
+    let declarations = r#"import "std:collections::ordered" as ordered;
+        fn less(a:i64,b:i64)->bool { return a < b; }
+        fn order(a:i64,b:i64)->i64 { if a < b { return -1; } return if a > b { 1 } else { 0 }; }
+        items:[i64;3] = [1,2,3];
+        saved: = fn less;"#;
+    for other in ["", "unrelated: = fn order;"] {
+        for types in ["", "::<i64,i64>"] {
+            for callback in [
+                "fn less",
+                "saved",
+                "fn [](a:i64,b:i64)->bool {return a < b;}",
+            ] {
+                let src = format!(
+                    "{declarations}{other}\nprint(ordered::equal_range_by{types}(borrow items,1,{callback}));"
+                );
+                for err in [compile(&src).unwrap_err(), compile_to_ir(&src).unwrap_err()] {
+                    let span = err.primary_span().unwrap();
+                    assert_eq!(span.start(), src.rfind(callback).unwrap(), "{err:?}");
+                    assert_eq!(&src[span.start()..span.end()], callback, "{err:?}");
+                    assert_eq!(
+                        err.message(),
+                        "argument `compare` expects fn(i64, i64) -> i64, found fn(i64, i64) -> bool"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn callback_diagnostic_uses_the_local_record_and_nested_tuple_names() {
+    let source = r#"import "std:collections::ordered" as ordered;
+        type Hit<T> { key:T }
+        type Line = Hit<(i64, string)>;
+        fn less(a:Line, b:string)->bool { return a.key == (1, b); }
+        rows: = [Hit::<(i64, string)>{key:(1, "x")}];
+        print(ordered::equal_range_by(borrow rows, "x", fn less));"#;
+    let err = compile_to_ir(source).unwrap_err();
+    let span = err.primary_span().unwrap();
+    assert_eq!(&source[span.start()..span.end()], "fn less", "{err:?}");
+    assert_eq!(
+        err.message(),
+        "argument `compare` expects fn(Hit<(i64, string)>, string) -> i64, found fn(Hit<(i64, string)>, string) -> bool"
+    );
+}
+
+#[test]
+fn invalid_callback_shape_is_more_specific_than_missing_inference() {
+    for (declaration, found) in [
+        ("fn wrong(x:i64)->bool {return true;}", "fn(i64) -> bool"),
+        (
+            "fn wrong(x:i64,y:string)->void {}",
+            "fn(i64, string) -> void",
+        ),
+    ] {
+        let src = format!("{declaration} fn test<T,K>(f:fn(T,K)->bool)->void {{}} test(fn wrong);");
+        let err = compile_to_ir(&src).unwrap_err();
+        let span = err.primary_span().unwrap();
+        assert_eq!(&src[span.start()..span.end()], "fn wrong");
+        assert_eq!(
+            err.message(),
+            format!("expected fn(T, K) -> bool, found {found}")
+        );
+    }
+}
+
+#[test]
+fn concrete_and_reused_generic_calls_report_the_actual_callback_type() {
+    for (setup, call, expected, actual) in [
+        (
+            "fn accept(f:fn(i64)->void)->void { invoke(f,1); }",
+            "accept(fn wrong);",
+            "fn(i64) -> void",
+            "fn(i64) -> bool",
+        ),
+        (
+            "fn accept<T>(x:T, f:fn(T)->i64)->void { print(invoke(f,x)); }
+             fn right(x:i64)->i64 { return x; } accept(1i64,fn right);",
+            "accept(2i64,fn wrong);",
+            "fn(i64) -> i64",
+            "fn(i64) -> bool",
+        ),
+        (
+            "fn accept<T>(f:fn(T,T)->bool)->void {}",
+            "accept::<i64>(fn wrong);",
+            "fn(i64, i64) -> bool",
+            "fn(i64) -> bool",
+        ),
+    ] {
+        let src = format!("fn wrong(x:i64)->bool {{return true;}}{setup}{call}");
+        let err = compile_to_ir(&src).unwrap_err();
+        let span = err.primary_span().unwrap();
+        assert_eq!(&src[span.start()..span.end()], "fn wrong", "{err:?}");
+        assert_eq!(
+            err.message(),
+            format!("argument `f` expects {expected}, found {actual}")
+        );
+    }
+    let err = compile_to_ir("fn unused(f:fn(i64)->bool)->void {}").unwrap_err();
+    assert!(
+        err.message()
+            .contains("no function value matches fn(i64) -> bool")
+    );
+}
+
+#[test]
 fn deferred_invocation_keeps_a_signature_from_an_indexed_record_field() {
     compare(
         r#"type Event { id:u64 }

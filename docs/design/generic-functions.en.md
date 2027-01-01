@@ -74,6 +74,21 @@ The [loop and predicate tests](../../tests/support/generic_callbacks.rs) compare
 
 The predicate runs nine times in total. With `cerune run examples/first_alert.ceru --call-depth-limit 1`, execution stops at the `invoke` inside `position_if`. A limit of two allows all three searches to finish. Only the two active source functions count toward this limit. The compiler also generates a helper to select which predicate to call.
 
+### Comparator types and diagnostic locations
+
+`ordered::equal_range_by` compares an element of a sorted array with a search key. Its comparator returns a negative integer for an element before the key, zero for a match and a positive integer for an element after the key. Here `fn less` only answers whether the element comes first, so the result type is wrong.
+
+```cerune
+import "std:collections::ordered" as ordered;
+fn less(a: i64, b: i64) -> bool { return a < b; }
+items: [i64; 3] = [1, 2, 3];
+print(ordered::equal_range_by(borrow items, 2, fn less));
+```
+
+The v0.14.0 development compiler points to `fn less` on line 4 and reports ``argument `compare` expects fn(i64, i64) -> i64, found fn(i64, i64) -> bool``. For ascending integers, use `ordered::equal_range(borrow items, 2)`, which has an [integer constraint](#require-a-numeric-type) and returns `(1, 2)`. The [symbol table](../../examples/symbol_lookup.ceru) shows how to compare different types, such as a record and a name.
+
+The compiler records the supplied expression's type and position while its bindings are in scope. After resolving the type arguments, it checks that expression against the selected function's parameter, even if another function in the program has the required type. The [editor test](../../tests/support/editor_session.rs) also checks the range after Japanese text and an emoji.
+
 ## Require a numeric type
 
 The `low_bit` function in [generic_constraints.ceru](../../examples/generic_constraints.ceru) returns the lowest bit of an integer.
