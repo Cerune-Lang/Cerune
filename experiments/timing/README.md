@@ -303,6 +303,35 @@ Windows x64 で生成・リンクを済ませ、各方式を3回動かしてか�
 
 Native は Cerune が生成した x64 COFF を Clang 22.1.8 でリンクし、配布先の実行ファイルで測りました。通常版と `--ssa` の両方で、`main` からたどれる関数には `direct` で57か所、`select` で72か所の `Call` 命令があります。これは LIR に書かれた呼出し箇所の数です。実行回数は入力に応じて変わります。配布した実行ファイル、オブジェクト、LIR はビルド時の内容と一致しました。
 
+## 検索条件の配列を借りる
+
+[回収対象の検索](../../examples/recall.ceru)で、3 箱から商品 110 または 305 が入った箱を探します。前から探すと添字 1、後ろから探すと 2 です。商品番号を記録した配列を判定のたびにコピーすると、実行時間と同時に必要な配列の容量はどう変わるでしょうか。
+
+[時刻表の計測手順](#港を含む行の添字を集める)で `matching-rows.exe` を作り、リポジトリの先頭で次を実行します。一時ファイルでは判定関数と検索関数の両方に条件を値で渡します。
+
+```powershell
+$source = Get-Content -Raw -Encoding utf8 examples/recall.ceru
+$value = $source.Replace('borrow recall: Recall', 'recall: Recall').Replace('_with(borrow parcels, borrow recall,', '_by(borrow parcels, recall,')
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("recall-" + [guid]::NewGuid() + ".ceru")
+try {
+    [IO.File]::WriteAllText($tmp, $value)
+    ./target/matching-rows.exe --compare $tmp examples/recall.ceru
+} finally {
+    Remove-Item -LiteralPath $tmp
+}
+```
+
+Windows x64、Ryzen 9 5950X、Rust 1.98.0 の release ビルドで、実行順を交互に替えて 3 回ずつ慣らし、各 12 回の中央値を求めました。入力の作成、2 方向の検索、出力文字列の作成を含み、コンパイルと結果の照合は計時の外です。
+
+| 経路 | 値渡し（µs） | 借用（µs） |
+| --- | ---: | ---: |
+| HIR | 595.50 | 507.95 |
+| MIR | 732.05 | 630.85 |
+| SSA | 2,339.10 | 1,952.60 |
+| VM | 236.45 | 201.95 |
+
+4 経路とも、完走できる最小の `--array-heap-limit` は値渡しで 88 バイト、借用で 56 バイトです。条件は `i64` 2 個です。値渡しでは検索関数と実行中の判定関数に各 16 バイト必要です。87 バイトでは判定関数に渡す `query` で、借用して 55 バイトにすると最初に対象の一覧を作る `array_copy([110, 305])` で止まります。容量は Cerune が動的配列に数える量です。時間はこの入力と実行環境での測定値です。
+
 ## Repolarium の差分検索を比べる
 
 [Repolarium #18](https://github.com/Cerune-Lang/Repolarium/pull/18) の前後で、同じ差分を検索して一致行を行き来する時間と、配列に必要な容量を測りました。[変更前](https://github.com/Cerune-Lang/Repolarium/blob/ae17b666408fb1ae5c7fcb3a880c1bd5a73a7ea5/src/review.ceru#L43-L59)の `review::search` は検索語と、それ以上のバイト数がある行を `to_bytes` でバイト列に変換し、`find` で探します。[変更後](https://github.com/Cerune-Lang/Repolarium/blob/666a23326d156bdf32b0c305784cb813340c450e/src/review.ceru#L44-L50)は `contains` で各行を調べ、`positions_if` で一致した行の添字を集めます。
@@ -677,3 +706,7 @@ Windows x64 で v0.14.0 開発版の `--release` ビルドを使うと、3 方�
 | ハッシュ値を 0 に固定 | 32 | 496 | 528 | 1,056 |
 
 名前の比較ごとに 1 行表示し、登録と検索でそれぞれ数えました。FNV-1a では `ops` に `hash::string_keys()` を受け取り、`hash::keys(ops.hash, fn same)` の `same` で表示します。64 枠のうち 32 枠に 1 件ずつ入りました。この表に加えて、[読込み時の重複検査](https://github.com/Cerune-Lang/Paletta/blob/f560b83608a7ab8b92efd65053bbd990d7dedb69/lib/exports.ceru#L132-L135)で各方式とも一覧ごとに 496 回、合計 992 回名前を比べます。実行時間にはハッシュの計算や配列の確保も影響します。
+
+同じコミットで、[検索する行と条件を両方借りる](../../docs/design/standard-library.ja.md#一覧と検索条件の両方を借りる)方法も試しました。Native 側の各行を `borrow left[i]` で渡し、`search::position_with(borrow others, borrow a, fn same_name)` で WAT 側から同名の行を探します。見つけた行も添字で借り、元の順で関数番号、宣言位置、引数、戻り値を調べます。検索時に名前だけを比べると、名前が一致して引数の型が違う場合も、どの欄が違うのかを伝えられます。
+
+元の処理と借用を使う処理で、登録試験 2 件 × 4 経路がそれぞれ通りました。32 件の VM 試験ではどちらも `match`、`32` を表示しました。WAT 側の `step_31` を `step_XY` に替えると `different`、`name`、`31`、元に戻して `step_01` の引数を `i32` に替えると `different`、`parameter`、`1` を同じ順で表示しました。
