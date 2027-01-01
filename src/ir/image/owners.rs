@@ -249,21 +249,23 @@ pub(super) fn check_dispatch<'a>(
         .collect()
 }
 
-// A borrowed source parameter always travels with its half-open window.
-// Both readers check the pair before interpreting any calls.
+// Only a borrowed slice travels with a half-open window. A borrowed record
+// occupies one parameter. Both readers also check its source declaration.
 pub(super) fn check_windows<'a>(
     helper: Option<Helper>,
     parameters: impl IntoIterator<Item = (&'a str, ValueType, bool)>,
 ) -> Result<(), &'static str> {
     let mut need_window = false;
     for (name, ty, borrowed) in parameters {
+        let slice = matches!(ty, ValueType::Dynamic { .. });
         if name.starts_with("$window_") != need_window
             || (need_window && !ty.is_window())
-            || (borrowed && (helper.is_some() || !matches!(ty, ValueType::Dynamic { .. })))
+            || (borrowed
+                && (helper.is_some() || !(slice || matches!(ty, ValueType::Record { .. }))))
         {
             return Err("invalid borrowed slice parameter");
         }
-        need_window = borrowed;
+        need_window = borrowed && slice;
     }
     if need_window {
         return Err("missing slice window");

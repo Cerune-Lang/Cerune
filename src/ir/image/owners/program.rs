@@ -65,13 +65,6 @@ pub(in crate::ir::image) fn verify(
             ReturnType::Value(ty) => Some(ValueType::from_ir(ty)?),
         };
         Helper::check(f.id.0, &f.name, helper, result, &types, layouts)?;
-        check_windows(
-            helper,
-            f.parameters
-                .iter()
-                .zip(types)
-                .map(|(p, ty)| (p.name.as_str(), ty, p.borrow.is_some())),
-        )?;
         if helper == Some(Helper::SliceView)
             && f.parameters
                 .last()

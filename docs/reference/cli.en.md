@@ -4,7 +4,7 @@
 
 This guide covers the Cerune v0.13.0 CLI. Run `cerune --version` to check the installed version.
 
-[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. Cerune v0.12.0 can [save and run images](../design/owned-routes.en.md) through IR 26 and VM 21. Version 0.13.0 extends support through IR 71 and VM 64. The v0.14.0 development build saves programs that borrow fixed array fields in IR 72 and VM 65. [Lean output](../design/lean-verification.en.md) remains experimental.
+[Native build](../design/native-build.en.md) and [Native release](../design/native-release.en.md) are available. Cerune v0.12.0 can [save and run images](../design/owned-routes.en.md) through IR 26 and VM 21. Version 0.13.0 extends support through IR 71 and VM 64. The v0.14.0 development build uses IR 72 and VM 65 for the fixed array field example and IR 73 and VM 66 for programs with a function that borrows a named record. [Lean output](../design/lean-verification.en.md) remains experimental.
 
 `emit-lir` displays Native LIR with an explicit target and optional `--ssa`. See [LIR observation and validation](../design/lir-observation.en.md). `run-lir` is deferred; independent execution covers HIR, MIR, SSA, and Bytecode.
 
@@ -258,10 +258,11 @@ Run the [distance example](../../examples/ffi/hypot.ceru) from source with an [F
 
 `build vm` and `project build vm` count VM instructions and storage slots for parameters, locals and temporary values per function. If either count exceeds the image format's limit, the CLI reports the function name (`entry` for top-level code), counts and limits. For example, if you see `function "summarize" has 257 slots (limit 256)`, move some of the work in `summarize` into a smaller function.
 
-Cerune v0.13.0 uses the first matching row from the top. A `const fn` builds an array of integers in the [packet size example](../../examples/packet_sizes.ceru) (IR 65 and VM 58) and an array of strings in the [packet label example](../../experiments/images/packet_labels.ceru) (IR 67 and VM 60). The [temperature example](../../experiments/images/packet_record.ceru) uses a record to hold both a label and an array of readings, so the compiler selects IR 68 and VM 61.
+Read the table from the top and use the first matching row. Start at `attempt` for v0.13.0 and at the first row for the v0.14.0 development build. A `const fn` builds an array of integers in the [packet size example](../../examples/packet_sizes.ceru) (IR 65 and VM 58) and an array of strings in the [packet label example](../../experiments/images/packet_labels.ceru) (IR 67 and VM 60). The [temperature example](../../experiments/images/packet_record.ceru) uses a record to hold both a label and an array of readings, so the compiler selects IR 68 and VM 61.
 
 | Feature | IR | VM |
 | --- | --- | --- |
+| [Borrow a named record](../design/owned-routes.en.md#borrow-a-named-record) (development build) | 73 | 66 |
 | [Borrow a fixed array field](../design/owned-routes.en.md#borrow-a-fixed-array-field) (development build) | 72 | 65 |
 | [Use `attempt` to read a calculation result or an array element](../design/owned-routes.en.md#recover-from-division-by-zero-and-continue) | 71 | 64 |
 | Call a [named function](../../examples/symbol_order.ceru) or an [anonymous function](../../examples/thresholds.ceru) with `invoke` | 70 | 63 |
@@ -316,7 +317,7 @@ When the compiler tries IR 46 or VM 40 and the function count or an ID exceeds t
 
 Generated helpers can trigger IR 60 and VM 53 even for small sources. For example, a program using operations supported by IR 43 and VM 37 switches at 2,049 functions. See [function and ID limits](../design/owned-routes.en.md#when-function-counts-or-ids-grow).
 
-IR 47–54, 56–72 and VM 41–65 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a compiler that reads the selected format for replay.
+IR 47–54, 56–73 and VM 41–66 allow up to 8 MiB of JSON. If IR 60 exceeds that limit, the compiler tries IR 61. If VM 53 exceeds it, the compiler tries VM 54. Both formats [store column names once per image](../design/owned-routes.en.md#when-ir-60-or-vm-53-exceeds-8-mib). If the result still exceeds 8 MiB, the build stops with `image too large`. Use a compiler that reads the selected format for replay.
 
 For an oversized file, the CLI reports its ID, name, byte count and limit after `source too large`. It lists the first such file and any totals over their limits. For example, `bundled modules total 65537 bytes (limit 65536)` means the bundled standard modules exceed their combined limit by one byte.
 
@@ -324,7 +325,7 @@ To [grant file access](../design/owned-routes.en.md#grant-file-access-to-a-saved
 
 To [run a child process](../design/owned-routes.en.md#run-a-child-process-from-a-saved-application), pass `--process-config <json>` with the same manifest, target and digest. Supply at least one of `--file-root` and `--process-config`. You can use both.
 
-Formats IR 48, 51–54, 56–57, 59–72 and VM 42, 45–50, 52–65 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
+Formats IR 48, 51–54, 56–57, 59–73 and VM 42, 45–50, 52–66 accept the same options for [asynchronous child processes](../design/owned-routes.en.md#keep-the-screen-responsive-while-git-runs). With `--trace`, check ticket IDs and state changes. The `received` field of `session.wait_line` gives the notification size in bytes.
 
 ## Run programs at the prompt
 

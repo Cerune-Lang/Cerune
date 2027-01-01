@@ -606,6 +606,7 @@ pub(super) enum Data {
     FunctionDispatch,
     StopCapture,
     FixedFieldSlices,
+    BorrowedRecords,
 }
 
 impl Data {
@@ -762,6 +763,7 @@ impl Data {
             Self::FunctionDispatch => Some((IR_FUNCTION_DISPATCH, VM_FUNCTION_DISPATCH)),
             Self::StopCapture => Some((IR_STOP_CAPTURE, VM_STOP_CAPTURE)),
             Self::FixedFieldSlices => Some((IR_FIXED_FIELD_SLICES, VM_FIXED_FIELD_SLICES)),
+            Self::BorrowedRecords => Some((IR_BORROWED_RECORDS, VM_BORROWED_RECORDS)),
             Self::ConstantFunctions => Some((IR_CONSTANT_FUNCTIONS, VM_CONSTANT_FUNCTIONS)),
             Self::ConstantOperations => Some((IR_CONSTANT_OPERATIONS, VM_CONSTANT_OPERATIONS)),
             Self::TypedConstants => Some((IR_DATA_CONSTANTS, VM_DATA_CONSTANTS)),
@@ -839,13 +841,18 @@ pub(super) fn program_arrays(
             required = required.max(Data::ValueSelection);
         } else if f.lowering == Some(LoweringKind::AggregateEquality) {
             required = required.max(Data::Equality);
-        } else if f.lowering == Some(LoweringKind::SliceView)
-            || f.parameters.iter().any(|p| p.borrow.is_some())
-        {
+        } else if f.lowering == Some(LoweringKind::SliceView) {
             required = required.max(Data::Slices);
         }
         let display = f.lowering == Some(LoweringKind::AggregateDisplay);
         for p in &f.parameters {
+            if p.borrow.is_some() {
+                required = required.max(match p.ty {
+                    Type::Named(_) => Data::BorrowedRecords,
+                    Type::DynamicArray { .. } => Data::Slices,
+                    _ => return Err("invalid borrowed parameter type"),
+                });
+            }
             check(&p.ty, display)?;
         }
         if let crate::ir::ReturnType::Value(result) = &f.return_type {

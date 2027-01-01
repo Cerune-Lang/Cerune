@@ -1,6 +1,7 @@
 //! Versioned images for programs with scalars, arrays and records.
 //! Load checks references, types, limits and source offsets before returning code.
 mod attempt;
+mod borrows;
 mod branches;
 mod constants;
 mod display;
@@ -245,8 +246,11 @@ const VM_STOP_CAPTURE: u16 = 64;
 // A field borrow addresses the original record and checks each declared field.
 const IR_FIXED_FIELD_SLICES: u16 = 72;
 const VM_FIXED_FIELD_SLICES: u16 = 65;
-const MAX_IR_FORMAT: u16 = IR_FIXED_FIELD_SLICES;
-const MAX_VM_FORMAT: u16 = VM_FIXED_FIELD_SLICES;
+// Named records are passed as one read-only parameter. Only slices carry a window.
+const IR_BORROWED_RECORDS: u16 = 73;
+const VM_BORROWED_RECORDS: u16 = 66;
+const MAX_IR_FORMAT: u16 = IR_BORROWED_RECORDS;
+const MAX_VM_FORMAT: u16 = VM_BORROWED_RECORDS;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -3158,6 +3162,26 @@ fn decode_ir(bytes: &[u8]) -> Result<Loaded<Program>, &'static str> {
     }
     for f in &mut program.function_definitions {
         f.generic_origin = origins.remove(&f.name);
+    }
+    if image.format_version >= IR_BORROWED_RECORDS {
+        let mut declarations = borrows::Declarations::default();
+        for f in &program.function_definitions {
+            declarations.check(
+                &sources,
+                &program.type_definitions,
+                f.span,
+                f.lowering.is_none() && !f.is_const && !records::closure_name(&f.name),
+                f.parameters.iter().map(|p| borrows::Parameter {
+                    name: &p.name,
+                    record: match p.ty {
+                        Type::Named(id) => Some(id.0),
+                        _ => None,
+                    },
+                    borrowed: p.borrow.is_some(),
+                    marker: p.borrow,
+                }),
+            )?;
+        }
     }
     functions::check_helpers(&program, image.format_version, &image.records)?;
     let captures = match stop {
