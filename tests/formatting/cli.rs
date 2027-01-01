@@ -164,6 +164,75 @@ fn condition_style_preview_check_write_and_nesting_failure() {
 }
 
 #[test]
+fn function_body_style_respects_explicit_writes_and_original_error_positions() {
+    let w = Workspace::new();
+    let block =
+        "fn quotient(n: i64) -> i64 {\n    return 9 / n;\n}\nprint(7);\nprint(quotient(0));\n";
+    let short = "fn quotient(n: i64) -> i64 => 9 / n;\nprint(7);\nprint(quotient(0));\n";
+    let indent = "fn quotient(n: i64) -> i64:\n    return 9 / n;\nprint(7);\nprint(quotient(0));\n";
+    let path = w.put("quotient.ceru", block);
+    let fmt = |args: &[&str]| w.cli("fmt", &path, args);
+    for args in [
+        &["--function-bodies"][..],
+        &["--function-bodies", "either"],
+        &[
+            "--function-bodies",
+            "expression",
+            "--function-bodies",
+            "block",
+        ],
+    ] {
+        let out = fmt(args);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("--function-bodies"));
+    }
+    assert_eq!(
+        fmt(&["--function-bodies", "preserve"]).stdout,
+        block.as_bytes()
+    );
+    assert_eq!(
+        fmt(&["--function-bodies", "expression"]).stdout,
+        short.as_bytes()
+    );
+    assert!(
+        !fmt(&["--function-bodies", "expression", "--check"])
+            .status
+            .success()
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), block);
+    assert!(
+        fmt(&["--function-bodies", "expression", "--write"])
+            .status
+            .success()
+    );
+    assert!(
+        fmt(&["--function-bodies", "expression", "--check"])
+            .status
+            .success()
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), short);
+    assert_eq!(
+        fmt(&["--function-bodies", "block"]).stdout,
+        block.as_bytes()
+    );
+    assert_eq!(
+        fmt(&["--function-bodies", "block", "--blocks", "indent"]).stdout,
+        indent.as_bytes()
+    );
+    for text in [short, block, indent] {
+        let file = w.put("saved.ceru", text);
+        let module = modules::load(&file).unwrap();
+        super::route_checks::check_stop(
+            &module,
+            &module.to_ir().unwrap(),
+            "division-by-zero",
+            "9 / n",
+            "7\n",
+        );
+    }
+}
+
+#[test]
 fn formatted_failures_refer_to_their_own_source_positions() {
     let w = Workspace::new();
     let before = "// original\nif true { let x: =0; /* 港\r\n/* nested */ */ print(7);print(1/x);print(99); }";

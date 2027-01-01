@@ -12,12 +12,14 @@ fn all_project_syntax_profiles_preserve_call_order() {
 
     const SOURCE: &str = r#"enum Check { Keep { n: i64 }, Skip }
 fn record(n: i64) -> i64 { print(n); return n; }
+fn add(a: i64, b: i64) -> i64 { return a + b; }
+fn keep(n: i64) -> i64 => n;
 fn main() -> void:
     let a: = record(1);
     b: infer = (a + 1).record();
     if a < b && (a.record() == 1):
         Check::Keep { n: amount } = Check::Keep { n: b } else { return; };
-        print(if (b > a) { a + amount } else { 0 });
+        print(if (b > a) { keep(add(a, amount)) } else { 0 });
     Check::Keep { n: other } = Check::Skip {} else:
         print(4);
         return;
@@ -29,44 +31,95 @@ fn main() -> void:
         for infer in words {
             for blocks in ["either", "braces", "indent"] {
                 for conditions in ["either", "parenthesized", "bare"] {
-                    let rules = format!(
-                        "[syntax]\nlet = '{prefix}'\ninfer = '{infer}'\nblocks = '{blocks}'\nconditions = '{conditions}'\n"
-                    );
-                    let path = w.put("Cerune.toml", &format!("{base}\n{rules}"));
-                    let list = read_targets(&path).unwrap();
-                    let style = list.syntax.unwrap().format_style();
-                    let text = format_with_style(SOURCE, style).unwrap();
-                    assert_eq!(format_with_style(&text, style).unwrap(), text, "{rules}");
-                    assert_eq!(text.contains("let a:"), prefix != "forbidden", "{rules}");
-                    assert_eq!(text.contains("let b:"), prefix == "required", "{rules}");
-                    assert_eq!(text.contains("a: infer"), infer == "required", "{rules}");
-                    assert_eq!(text.contains("b: infer"), infer != "forbidden", "{rules}");
-                    assert_eq!(text.contains("-> i64:"), blocks == "indent", "{rules}");
-                    assert_eq!(text.contains("-> void:"), blocks != "braces", "{rules}");
-                    assert_eq!(
-                        text.contains("if (a < b"),
-                        conditions == "parenthesized",
-                        "{rules}"
-                    );
-                    assert_eq!(text.contains("if (b > a)"), conditions != "bare", "{rules}");
-                    assert_eq!(
-                        text.contains("let Check::Keep"),
-                        prefix == "required",
-                        "{rules}"
-                    );
-                    for (first, expected) in [
-                        ("n: b } else:", blocks == "indent"),
-                        ("Skip {} else:", blocks != "braces"),
-                    ] {
-                        assert_eq!(text.contains(first), expected, "{rules}\n{text}");
-                    }
+                    for bodies in ["either", "block", "expression"] {
+                        let rules = format!(
+                            "[syntax]\nlet = '{prefix}'\ninfer = '{infer}'\nblocks = '{blocks}'\nconditions = '{conditions}'\nfunction_bodies = '{bodies}'\n"
+                        );
+                        let path = w.put("Cerune.toml", &format!("{base}\n{rules}"));
+                        let list = read_targets(&path).unwrap();
+                        let style = list.syntax.unwrap().format_style();
+                        let text = format_with_style(SOURCE, style).unwrap();
+                        assert_eq!(format_with_style(&text, style).unwrap(), text, "{rules}");
+                        assert_eq!(
+                            text.contains("=> a + b;"),
+                            bodies == "expression",
+                            "{rules}"
+                        );
+                        assert_eq!(text.contains("=> n;"), bodies != "block", "{rules}");
+                        assert_eq!(text.contains("let a:"), prefix != "forbidden", "{rules}");
+                        assert_eq!(text.contains("let b:"), prefix == "required", "{rules}");
+                        assert_eq!(text.contains("a: infer"), infer == "required", "{rules}");
+                        assert_eq!(text.contains("b: infer"), infer != "forbidden", "{rules}");
+                        assert_eq!(text.contains("-> i64:"), blocks == "indent", "{rules}");
+                        assert_eq!(text.contains("-> void:"), blocks != "braces", "{rules}");
+                        assert_eq!(
+                            text.contains("if (a < b"),
+                            conditions == "parenthesized",
+                            "{rules}"
+                        );
+                        assert_eq!(text.contains("if (b > a)"), conditions != "bare", "{rules}");
+                        assert_eq!(
+                            text.contains("let Check::Keep"),
+                            prefix == "required",
+                            "{rules}"
+                        );
+                        for (first, expected) in [
+                            ("n: b } else:", blocks == "indent"),
+                            ("Skip {} else:", blocks != "braces"),
+                        ] {
+                            assert_eq!(text.contains(first), expected, "{rules}\n{text}");
+                        }
 
-                    w.put("src/main.ceru", &text);
-                    let app = list.load_application(&path, &w.0, "count").unwrap();
-                    let output = ir_executor::run(&app.to_ir().unwrap()).unwrap();
-                    assert_eq!(output, "1\n2\n1\n3\n4\n", "{rules}");
+                        w.put("src/main.ceru", &text);
+                        let app = list.load_application(&path, &w.0, "count").unwrap();
+                        let output = ir_executor::run(&app.to_ir().unwrap()).unwrap();
+                        assert_eq!(output, "1\n2\n1\n3\n4\n", "{rules}");
+                    }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn inventory_function_bodies_keep_the_failing_addition_in_the_imported_module() {
+    use cerune_lang::{
+        format::{BlockStyle, ConditionStyle, FunctionBodyStyle, Style, format_with_style},
+        modules,
+    };
+    let w = Workspace::new();
+    let stock = include_str!("../../examples/inventory/stock.ceru").replace(
+        "[4, 1, 2, -3, -2, 8]",
+        "[4, 1, 9223372036854775807, -3, 1, 8]",
+    );
+    let expected = include_str!("../../examples/inventory/expected/inventory.stdout");
+    let prior = expected.split_once("(12,").unwrap().0;
+    for function_bodies in [FunctionBodyStyle::Expression, FunctionBodyStyle::Block] {
+        let style = Style {
+            function_bodies,
+            blocks: BlockStyle::Indent,
+            conditions: ConditionStyle::Parenthesized,
+            ..Style::default()
+        };
+        let data = format_with_style(&stock, style).unwrap();
+        assert_eq!(
+            data.contains("=> Total"),
+            function_bodies == FunctionBodyStyle::Expression
+        );
+        w.put("stock.ceru", &data);
+        for source in [
+            include_str!("../../examples/inventory/loop.ceru"),
+            include_str!("../../examples/inventory/fold.ceru"),
+        ] {
+            let file = w.put("main.ceru", &format_with_style(source, style).unwrap());
+            let module = modules::load(&file).unwrap();
+            super::route_checks::check_stop(
+                &module,
+                &module.to_ir().unwrap(),
+                "integer-overflow",
+                "total.net + change",
+                prior,
+            );
         }
     }
 }

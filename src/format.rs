@@ -22,6 +22,15 @@ pub struct Style {
     pub infer: LetStyle,
     pub blocks: BlockStyle,
     pub conditions: ConditionStyle,
+    pub function_bodies: FunctionBodyStyle,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum FunctionBodyStyle {
+    #[default]
+    Preserve,
+    Block,
+    Expression,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +92,7 @@ fn condition_parentheses(syntax: &parser::SourceSyntax) -> impl Iterator<Item = 
         .flat_map(|c| &c.optional)
         .flat_map(|(open, close)| [open.start(), close.start()])
 }
-fn meaning(tokens: &[Token], syntax: &parser::SourceSyntax) -> Vec<K> {
+fn meaning(tokens: &[Token], syntax: &parser::SourceSyntax, omitted: &BTreeSet<usize>) -> Vec<K> {
     // Keep identifiers such as the name in "infer: infer = 1;" in the comparison.
     let mut optional = prefixes(&syntax.bindings);
     optional.extend(infer_keywords(&syntax.bindings));
@@ -91,6 +100,7 @@ fn meaning(tokens: &[Token], syntax: &parser::SourceSyntax) -> Vec<K> {
     tokens
         .iter()
         .filter(|t| !optional.contains(&t.span.start()))
+        .filter(|t| t.kind == K::Eof || !omitted.contains(&t.span.start()))
         .map(|t| t.kind.clone())
         .collect()
 }
@@ -164,6 +174,76 @@ fn choose_blocks(tokens: &mut [Token], blocks: &[parser::BlockSyntax], style: Bl
     }
 }
 
+// A named function has no enclosing function, so edits are disjoint and
+// ordered. Only the parser's single-return bodies can change spelling.
+// Retain skipped tokens until the writer has consumed their comment gaps.
+fn choose_function_bodies(
+    tokens: Vec<Token>,
+    bodies: &[parser::FunctionBodySyntax],
+    style: Style,
+    omitted: &mut BTreeSet<usize>,
+) -> Vec<Token> {
+    let expression = match style.function_bodies {
+        FunctionBodyStyle::Preserve => return tokens,
+        FunctionBodyStyle::Block => false,
+        FunctionBodyStyle::Expression => true,
+    };
+    let indent = style.blocks == BlockStyle::Indent;
+    let mut output = Vec::with_capacity(tokens.len());
+    let mut input = tokens.into_iter();
+    for body in bodies.iter().filter(|body| body.expression != expression) {
+        let mut through = |end: crate::source::Span, output: &mut Vec<Token>| loop {
+            let token = input.next().expect("parser recorded this function body");
+            if token.span == end {
+                break token;
+            }
+            output.push(token);
+        };
+        let mut open = through(body.open, &mut output);
+        if expression {
+            open.kind = K::FatArrow;
+            output.push(open);
+        } else {
+            // Split => into two printing positions before the next comment.
+            let at = open.span;
+            let half = at.start() + 1;
+            output.push(Token {
+                kind: if indent { K::Indent } else { K::LeftBrace },
+                span: crate::source::Span::in_source(at.source_id(), at.start(), half),
+            });
+            output.push(Token {
+                kind: K::Return,
+                span: crate::source::Span::in_source(at.source_id(), half, at.end()),
+            });
+        }
+        let first = output.len();
+        let semi = through(body.semicolon, &mut output);
+        if expression {
+            debug_assert_eq!(output[first].kind, K::Return);
+            omitted.insert(output[first].span.start());
+            output.push(semi);
+            let close = input.next().expect("parser paired the return block");
+            debug_assert!(matches!(close.kind, K::RightBrace | K::Dedent));
+            omitted.insert(close.span.start());
+            output.push(close);
+        } else {
+            // Keep the close inside the old semicolon's span. A binding
+            // immediately after it can have its own let or infer edit.
+            let at = semi.span;
+            output.push(Token {
+                kind: K::Semicolon,
+                span: crate::source::Span::in_source(at.source_id(), at.start(), at.start()),
+            });
+            output.push(Token {
+                kind: if indent { K::Dedent } else { K::RightBrace },
+                span: at,
+            });
+        }
+    }
+    output.extend(input);
+    output
+}
+
 // The parser closes a block immediately after its last statement. When
 // printing a closing brace, keep trailing comments with that statement.
 // A comment on its own line follows the indentation of the enclosing code.
@@ -215,8 +295,10 @@ fn format_tokens(source: &str, mut tokens: Vec<Token>, style: Style) -> Result<S
     choose_blocks(&mut tokens, &syntax.blocks, style.blocks);
     keep_body_comments(source, &mut tokens, &syntax.blocks)?;
     let tokens = normalized_tokens(tokens, &syntax);
+    let mut omitted = BTreeSet::new();
+    let tokens = choose_function_bodies(tokens, &syntax.function_bodies, style, &mut omitted);
     let written = prefixes(&syntax.bindings);
-    let mut removed = BTreeSet::new();
+    let mut removed = omitted.clone();
     if style.let_prefix == LetStyle::Hide {
         removed.extend(written.iter().copied());
     }
@@ -282,6 +364,8 @@ fn format_tokens(source: &str, mut tokens: Vec<Token>, style: Style) -> Result<S
                 K::LeftBrace => "{",
                 K::RightBrace => "}",
                 K::Semicolon => ";",
+                K::FatArrow => "=>",
+                K::Return => "return",
                 _ => &source[token.span.start()..end],
             },
             if close { Some(&K::RightParen) } else { next },
@@ -310,7 +394,7 @@ fn format_tokens(source: &str, mut tokens: Vec<Token>, style: Style) -> Result<S
     let (_, after_syntax) =
         parser::parse_module_with_syntax(after.clone()).map_err(internal_error)?;
     let after = normalized_tokens(after, &after_syntax);
-    if meaning(&tokens, &syntax) != meaning(&after, &after_syntax) {
+    if meaning(&tokens, &syntax, &omitted) != meaning(&after, &after_syntax, &BTreeSet::new()) {
         return Err(Diagnostic::without_span(
             "formatter changed the source token meaning",
         ));

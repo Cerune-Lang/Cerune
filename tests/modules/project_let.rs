@@ -55,6 +55,15 @@ fn list_reports_explicit_policy_and_validates_it_without_sources() {
     assert_eq!(report["syntax"]["infer"], "optional");
     assert_eq!(report["syntax"]["blocks"], "either");
     assert_eq!(report["syntax"]["conditions"], "either");
+    assert_eq!(report["syntax"]["function_bodies"], "either");
+    for bodies in ["block", "expression", "either"] {
+        w.put(
+            "Cerune.toml",
+            &format!("{MANIFEST}\n[syntax]\nfunction_bodies = '{bodies}'\n"),
+        );
+        let report: serde_json::Value = serde_json::from_slice(&list().stdout).unwrap();
+        assert_eq!(report["syntax"]["function_bodies"], bodies);
+    }
     for conditions in ["parenthesized", "bare", "either"] {
         w.put(
             "Cerune.toml",
@@ -94,6 +103,10 @@ fn list_reports_explicit_policy_and_validates_it_without_sources() {
         "[syntax]\nconditions = 'bare'\nconditions = 'either'",
         "[syntax]\nconditions = { bare = {} }",
         "[syntax]\nconditions = true",
+        "[syntax]\nfunction_bodies = 'preserve'",
+        "[syntax]\nfunction_bodies = 'expression'\nfunction_bodies = 'block'",
+        "[syntax]\nfunction_bodies = { block = {} }",
+        "[syntax]\nfunction_bodies = false",
         "[syntax]\ninfer = { required = {} }",
         "[syntax.infer.forbidden]",
         "[syntax]\ninfer = \"show\"",
@@ -169,6 +182,58 @@ fn project_spelling_checks_both_words_and_preserves_each_division_site() {
                 assert_eq!(fs::read_to_string(input).unwrap(), code);
             }
         }
+    }
+}
+
+#[test]
+fn function_body_policy_points_to_the_first_edit_in_the_imported_source() {
+    let w = project();
+    w.put(
+        "src/main.ceru",
+        "import \"math.ceru\" as math;\nfn main() -> void:\n    print(math::answer());\n",
+    );
+    for (policy, form, reason) in [
+        (
+            "expression",
+            "{ return 42; }",
+            "requires an expression body",
+        ),
+        (
+            "expression",
+            ":\n    return 42;",
+            "requires an expression body",
+        ),
+        ("block", "=> 42;", "requires a return block"),
+    ] {
+        let source = format!("pub fn answer() -> i64 {form}\n");
+        let file = w.put("src/math.ceru", &source);
+        w.put(
+            "Cerune.toml",
+            &format!("{MANIFEST}\n[syntax]\nfunction_bodies = '{policy}'\nblocks = 'indent'\n"),
+        );
+        rejected(
+            run(&w, "count"),
+            reason,
+            &format!("--function-bodies {policy}"),
+            "src/math.ceru:1:24",
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        let out = w.cli(
+            "project",
+            Path::new("fmt"),
+            &[
+                "src/math.ceru",
+                "--manifest",
+                "Cerune.toml",
+                "--allow-read",
+                ".",
+                "--write",
+            ],
+        );
+        assert!(out.status.success(), "{out:?}");
+        let out = run(&w, "count");
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"42\n");
     }
 }
 

@@ -102,8 +102,18 @@ impl ConditionSyntax {
     }
 }
 
+/// A named function whose body is exactly one value-returning statement.
+/// The opening token is `{`, `:` or `=>`. Both forms end the value with `;`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FunctionBodySyntax {
+    pub open: Span,
+    pub semicolon: Span,
+    pub expression: bool,
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SourceSyntax {
+    pub function_bodies: Vec<FunctionBodySyntax>,
     pub receiver_calls: Vec<ReceiverSyntax>,
     pub conditions: Vec<ConditionSyntax>,
     /// Closing order, including nested blocks that end at the same byte.
@@ -756,6 +766,8 @@ impl Parser {
         let parameters = self.parse_parameters(TokenKind::RightParen)?;
         self.expect_simple(TokenKind::Arrow)?;
         let return_type = self.parse_result_type()?;
+        let open = self.peek().span;
+        let expression = self.peek().kind == TokenKind::FatArrow;
         let (body, end) = if external.is_some() {
             if !generic_parameters.is_empty() || name == "main" {
                 return Err(Diagnostic::new(
@@ -764,9 +776,43 @@ impl Parser {
                 ));
             }
             (vec![], self.expect_simple(TokenKind::Semicolon)?.end())
+        } else if expression {
+            if matches!(return_type, ReturnTypeRef::Void(_)) {
+                return Err(Diagnostic::new(
+                    "an expression body requires a value return type",
+                    open,
+                ));
+            }
+            self.advance();
+            // Count the same function body depth as the explicit return form.
+            self.block_nesting += 1;
+            let value = self.parse_expression()?;
+            self.block_nesting -= 1;
+            let end = self.expect_simple(TokenKind::Semicolon)?.end();
+            (
+                vec![Stmt {
+                    kind: StmtKind::Return { value: Some(value) },
+                    span: self.span(open.start(), end),
+                }],
+                end,
+            )
         } else {
             self.parse_block_with(Body::Statements, parameters.iter().map(|p| p.name.as_str()))?
         };
+        if matches!(return_type, ReturnTypeRef::Value(_))
+            && let [
+                Stmt {
+                    kind: StmtKind::Return { value: Some(_) },
+                    span,
+                },
+            ] = body.as_slice()
+        {
+            self.syntax.function_bodies.push(FunctionBodySyntax {
+                open,
+                semicolon: self.span(span.end() - 1, span.end()),
+                expression,
+            });
+        }
 
         Ok(FunctionDefinition {
             is_const,

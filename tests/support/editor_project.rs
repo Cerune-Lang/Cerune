@@ -113,7 +113,7 @@ fn project_let_rule_guides_diagnostics_and_requested_edits_in_memory() {
 }
 
 #[test]
-fn block_and_condition_policies_use_unsaved_text_and_offer_edits_on_request() {
+fn block_condition_and_function_body_policies_use_unsaved_text_and_offer_edits_on_request() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     write_project(root);
@@ -122,7 +122,10 @@ fn block_and_condition_policies_use_unsaved_text_and_offer_edits_on_request() {
     let indented = "pub fn one() -> i64 /* 🌊 */:\n    return 1;\n";
     let bare = "pub fn one() -> i64 {\n    return if /* 🌊 */ true { 1 } else { 0 };\n}\n";
     let wrapped = "pub fn one() -> i64 {\n    return if /* 🌊 */ (true) { 1 } else { 0 };\n}\n";
+    let expression = "pub fn one() -> i64 /* 🌊 */ => 1;\n";
     for (option, policy, current, expected, token) in [
+        ("function_bodies", "expression", braced, expression, "{"),
+        ("function_bodies", "block", expression, braced, "=>"),
         ("blocks", "indent", braced, indented, "{"),
         ("blocks", "braces", indented, braced, ":"),
         ("conditions", "parenthesized", bare, wrapped, "true"),
@@ -147,7 +150,7 @@ fn block_and_condition_policies_use_unsaved_text_and_offer_edits_on_request() {
             error["message"]
                 .as_str()
                 .unwrap()
-                .contains(&format!("--{option} {policy}")),
+                .contains(&format!("--{} {policy}", option.replace('_', "-"))),
             "{error}"
         );
         let prefix = current.split_once(token).unwrap().0;

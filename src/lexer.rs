@@ -302,7 +302,8 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             b'>' => {
                 i += 1;
 
-                if bytes.get(i) == Some(&b'=') {
+                // Box<i64>=>value ends the type before the function's arrow.
+                if bytes.get(i) == Some(&b'=') && bytes.get(i + 1) != Some(&b'>') {
                     i += 1;
                     TokenKind::GreaterEqual
                 } else {

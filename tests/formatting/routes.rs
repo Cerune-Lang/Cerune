@@ -1,6 +1,8 @@
 use super::{execute, hir, snapshot};
 use cerune_lang::{
-    format::{BlockStyle, ConditionStyle, LetStyle, Style, format, format_with_style},
+    format::{
+        BlockStyle, ConditionStyle, FunctionBodyStyle, LetStyle, Style, format, format_with_style,
+    },
     ir,
 };
 
@@ -53,9 +55,10 @@ fn first_alert(borrow readings: Samples<Reading>) -> opt::Option<i64> {
     }
     return opt::Option::<i64>::None {};
 }
+fn exceeds(reading: Reading) -> bool { return reading > 18; }
 fn above_limit(reading: Reading) -> bool {
     print(reading);
-    return reading > 18;
+    return exceeds(reading);
 }
 
 fn report(found: opt::Option<i64>) -> void {
@@ -111,6 +114,11 @@ pub(super) fn cases() -> Vec<(ir::Program, &'static str)> {
             let_prefix,
             infer,
             blocks,
+            function_bodies: if blocks == BlockStyle::Braces {
+                FunctionBodyStyle::Expression
+            } else {
+                FunctionBodyStyle::Block
+            },
             conditions: if blocks == BlockStyle::Braces {
                 ConditionStyle::Parenthesized
             } else {
@@ -121,6 +129,11 @@ pub(super) fn cases() -> Vec<(ir::Program, &'static str)> {
             let text = format_with_style(input, style).unwrap();
             if input == FIRST_ALERT {
                 assert!(text.contains("borrow readings: Samples<Reading>"), "{text}");
+                assert_eq!(
+                    text.contains("=> reading > 18;"),
+                    style.function_bodies == FunctionBodyStyle::Expression,
+                    "{text}"
+                );
                 let branch = if style.conditions == ConditionStyle::Parenthesized {
                     "if (reading > 18) {"
                 } else {

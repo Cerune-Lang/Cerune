@@ -1,5 +1,5 @@
 use cerune_lang::{
-    format::{self, BlockStyle, ConditionStyle, LetStyle, Style},
+    format::{self, BlockStyle, ConditionStyle, FunctionBodyStyle, LetStyle, Style},
     source::SourceMap,
 };
 use std::{
@@ -9,7 +9,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-const USAGE: &str = "cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--check | --write | -o <file>]";
+const USAGE: &str = "cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--function-bodies preserve|block|expression] [--check | --write | -o <file>]";
 enum Destination {
     Stdout,
     Check,
@@ -30,6 +30,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
     let mut infer = None;
     let mut blocks = None;
     let mut conditions = None;
+    let mut function_bodies = None;
     let mut destination = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -51,6 +52,18 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
                     _ => return Err("--conditions expects preserve, parenthesized or bare".into()),
                 });
             }
+            "--function-bodies" if function_bodies.is_none() => {
+                function_bodies = Some(match args.next().as_deref() {
+                    Some("preserve") => FunctionBodyStyle::Preserve,
+                    Some("block") => FunctionBodyStyle::Block,
+                    Some("expression") => FunctionBodyStyle::Expression,
+                    _ => {
+                        return Err(
+                            "--function-bodies expects preserve, block or expression".into()
+                        );
+                    }
+                });
+            }
             "--check" if destination.is_none() => destination = Some(Destination::Check),
             "--write" if destination.is_none() => destination = Some(Destination::Write),
             "-o" | "--output" if destination.is_none() => {
@@ -70,6 +83,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> 
         infer: infer.unwrap_or_default(),
         blocks: blocks.unwrap_or_default(),
         conditions: conditions.unwrap_or_default(),
+        function_bodies: function_bodies.unwrap_or_default(),
     };
     let file = fs::File::open(&input).map_err(|e| format!("{}: {e}", input.display()))?;
     let (text, formatted) = format_input(&input, file, style)?;

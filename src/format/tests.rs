@@ -4,6 +4,8 @@ use super::*;
 mod blocks;
 #[path = "conditions.rs"]
 mod conditions;
+#[path = "function_bodies.rs"]
+mod function_bodies;
 const STYLES: [LetStyle; 3] = [LetStyle::Preserve, LetStyle::Show, LetStyle::Hide];
 
 #[test]
@@ -176,6 +178,11 @@ fn all_example_sources_and_standard_modules_format_idempotently() {
             let style = Style {
                 blocks,
                 conditions,
+                function_bodies: if blocks == BlockStyle::Indent {
+                    FunctionBodyStyle::Expression
+                } else {
+                    FunctionBodyStyle::Block
+                },
                 ..Style::default()
             };
             let output = format_with_style(&source, style)

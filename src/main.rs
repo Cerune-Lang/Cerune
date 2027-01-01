@@ -20,6 +20,7 @@ mod program_output;
 #[path = "project/commands.rs"]
 mod project;
 mod project_cli;
+mod repl;
 mod ssa_cli;
 mod tcp_cli;
 mod tool_process;
@@ -97,6 +98,12 @@ fn run() -> Result<(), String> {
     }
     if command == "debug-trace" {
         return debug_trace::run(args);
+    }
+    if command == "repl" {
+        if args.next().is_some() {
+            return Err("usage: cerune repl".into());
+        }
+        return repl::run();
     }
     if command == "lsp" {
         if args.next().is_some() {
@@ -980,6 +987,7 @@ fn print_help() {
            Routes for project plan, run, test and grants: hir (default), mir, ssa, vm, {passes}\n\
            cerune debug-trace <trace.jsonl> [--event <number> | --dap]\n\
            cerune lsp\n\
+           cerune repl    Enter :run, :reset or :quit on its own line.\n\
            cerune check <file>\n\
            cerune project plan <name> --manifest <path> [--route <route>] [--json]\n\
            cerune project grant create <name> --manifest <path> --target <app> --route <route> --allow-read <directory> --file-root <directory> --permissions-sha256 <digest> --valid-for <seconds>\n\
@@ -1014,7 +1022,7 @@ fn print_help() {
            cerune run-image (ir|vm) (<file> [--allow-stdin] [--manifest <path> --target <app> --permissions-sha256 <digest> [--file-root <directory>] [--process-config <json>]]|--image-stdin) [--clock-samples-ns <0,...>] [--diagnostic-format runtime-v1] [--trace <new-file>] [--argument-count-limit <count>] [--argument-byte-limit <bytes>] [-- <arguments...>]\n\
            cerune build native <file> --target <triple> --linker <clang-path> -o <new-directory> [--process-runtime <archive>] [--db-runtime <archive>] [--tcp-runtime <archive>] [--ssa] [--include-sources]\n\
            cerune release native <build-directory> -o <new-directory>\n\
-           cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--check | --write | -o <file>]\n\
+           cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--function-bodies preserve|block|expression] [--check | --write | -o <file>]\n\
          Inspect and generate:\n\
            cerune backends [--json]\n\
            cerune emit-sources <file> [-o <sources.json>]\n\
