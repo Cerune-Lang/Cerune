@@ -1,4 +1,4 @@
-# Function calls and the cost of reading arrays
+# Measuring function calls, arrays and records
 
 [日本語](calls.ja.md) · [Timing examples](README.en.md#compare-call-times-as-the-row-count-grows)
 
@@ -75,3 +75,71 @@ After lowering each input, the harness runs three warmups and ten samples. The i
 Array type checks can read the element type stored in the value. The MIR executor releases local values on return and can reuse the empty slots for another call. This lowered the number of allocations and raised the peak by 1,032 bytes.
 
 Cerune applies `--array-heap-limit` to the dynamic array capacity in use by the program. In the [parcel example](../../docs/design/collection-transform.en.md#weigh-each-parcel-by-borrowing-its-record), the loop that computes just the total needs 64 bytes. Recording each weight takes 112 bytes with `map_rows` and 120 bytes with `map` passing rows by value.
+
+## Reading and updating records
+
+Copying all eight fields of a manifest to read the packaging weight adds up over 1,600 reads. [The VM](../../src/vm/aggregate.rs) can share the fields of records built by bytecode across reads. If an update using `..manifest` must preserve the original, it copies the fields for the new record. For example, after a return shipment swaps the origin and destination, [the original manifest still gives the original destination](../../tests/modules/values.rs).
+
+[Build the measurement programs](README.en.md#checking-array-types-in-the-vm) and run these commands from the repository root.
+
+```powershell
+./target/array-time.exe --route vm --records
+./target/array-count.exe --route vm --records
+```
+
+The first four of the [eight cases](record_cases.rs) alternate between 250 g and 500 g for 1,600 parcels, adding 100 g of packaging per parcel. The output `(42, 100, 760000, 0)` gives the route number, packaging weight, total weight and weight on the original manifest.
+
+| Input | How the loop uses the manifest |
+| --- | --- |
+| `record_read` | Read the packaging weight and keep the total in a variable |
+| `record_update` | Update only the total weight on the previous manifest |
+| `record_create` | Write a new manifest with eight fields in declaration order |
+| `record_reorder` | Write a new manifest with the first four fields in reverse order |
+
+The other four cases count how many of five numbers exceed 18. Over 128 passes, 640 predicate calls yield `512` matches. The prefixes `one` and `two` give the number of possible targets. Both `two` cases select the first target throughout the run. The `plain` predicate contains the literal 18. The `capture` predicate stores the threshold when the program creates the function value.
+
+### VM measurements
+
+We linked the same driver against the libraries built from `b3268af7` and `8aa8bc13`, using Rust 1.98.0 on logical processor 16 of a Ryzen 9 5950X running Windows x64. After lowering each input and warming up three times, we timed ten VM runs, including input array creation, predicate selection and output string formatting. With A for the earlier version and B for the updated one, we repeated the launch sequence ABBA, BAAB, BAAB, ABBA four times. Within each group we took the median of 20 samples per version. The time and percentage columns each report the median of their 16 group values.
+
+| Input | Time (ms) | Change | Faster groups |
+| --- | ---: | ---: | ---: |
+| `record_read` | 1.0286 → 0.8615 | -16.31% | 16/16 |
+| `record_update` | 1.4546 → 1.2400 | -14.90% | 16/16 |
+| `record_create` | 1.4056 → 1.3251 | -6.26% | 16/16 |
+| `record_reorder` | 1.4009 → 1.3800 | -1.84% | 14/16 |
+| `one_plain` | 3.1219 → 3.0830 | -1.35% | 15/16 |
+| `one_capture` | 4.2260 → 3.7250 | -11.89% | 16/16 |
+| `two_plain` | 3.9775 → 3.6559 | -8.21% | 16/16 |
+| `two_capture` | 4.7294 → 4.0550 | -14.60% | 16/16 |
+
+The [allocation counter](allocations.rs) build gave identical counts across ten runs of each version per case. Cumulative bytes include the full requested size after each reallocation. Peak increase measures the largest rise in live bytes over the amount at VM entry.
+
+| Input | Allocations and reallocations | Cumulative bytes | Peak increase in live bytes |
+| --- | ---: | ---: | ---: |
+| `record_read` | 1,654 → 46 | 621,577 → 4,905 | 4,487 → 4,048 |
+| `record_update` | 3,255 → 1,646 | 1,236,361 → 644,905 | 4,487 → 4,448 |
+| `record_create` | 1,655 → 1,646 | 621,961 → 644,905 | 4,487 → 4,448 |
+| `record_reorder` | 1,655 → 1,647 | 621,961 → 644,969 | 4,487 → 4,448 |
+| `one_plain` | 4,389 → 1,311 | 483,107 → 335,379 | 8,304 → 7,792 |
+| `one_capture` | 9,125 → 1,567 | 1,183,539 → 457,987 | 9,968 → 8,544 |
+| `two_plain` | 9,125 → 1,567 | 820,579 → 457,811 | 9,200 → 8,496 |
+| `two_capture` | 10,793 → 1,315 | 1,718,211 → 353,395 | 10,800 → 8,656 |
+
+In `record_read`, reading the packaging weight no longer copies the entire manifest. Both `record_create` and `record_reorder` build a fresh set of fields each time. The reference counts take space, so they requested roughly 23 KB more overall despite making slightly fewer allocations. The additional 64 bytes in `record_reorder` come from one reusable array of positions for the eight fields.
+
+In the [three-parcel example](../../examples/parcel_weights.ceru), allocations and reallocations fell from 166 to 113. A dynamic array limit of 112 bytes still suffices in both versions. At 111 bytes both print the first `1650` and stop at `return results` in `map_rows`.
+
+### Generating drawing commands
+
+[Pulse](../../examples/gallery/pulse.ceru) turns twelve petals drawn with cubic Bézier curves over 96 frames. Save the HIR output to a fresh file, then compare it with the VM output. The following Windows commands use Node.js to preserve the bytes.
+
+```powershell
+cargo build --release --locked --bin cerune
+node -e "const data = require('node:child_process').execFileSync('target/release/cerune.exe', ['run', 'examples/gallery/pulse.ceru'], {maxBuffer: 4194304}); require('node:fs').writeFileSync('target/pulse.stdout', data, {flag: 'wx'})"
+./target/array-count.exe --route vm --program examples/gallery/pulse.ceru target/pulse.stdout
+```
+
+Both versions produced the same 1,770,252 bytes. Allocations and reallocations fell from 7,866,482 to 3,021,170 and cumulative bytes from 1,364,742,515 to 821,109,107. This measurement ends when the VM returns the `gui-v1` command string. Measure `cerune-gui` to time the rendering step.
+
+Fewer allocations can coincide with a higher peak. We also ran [Tides](../../examples/gallery/tides.ceru) three times with no input attached, up to its first input request. Both versions produced identical output and stopped at the same location. The peak increase rose from 1,148,012 to 1,149,276 bytes.

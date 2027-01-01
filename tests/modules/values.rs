@@ -104,6 +104,31 @@ fn zero_length_unsuccessful_search_and_checked_arithmetic() {
 }
 
 #[test]
+fn updating_a_borrowed_record_preserves_the_original_and_evaluates_fields_in_order() {
+    check(
+        r#"type Parcel { origin: i64, destination: i64, weights: [i64] }
+        fn mark(n: i64) -> i64 { print(n); return n; }
+        fn return_to_sender(borrow parcel: Parcel) -> Parcel {
+            return Parcel {
+                ..parcel,
+                destination: mark(parcel.origin),
+                origin: mark(parcel.destination),
+            };
+        }
+        parcels: = [Parcel { origin: 2, destination: 5, weights: array_copy([7, 8]) }];
+        back: = return_to_sender(borrow parcels[mark(0)]);
+        print(parcels[0]);
+        print(back);"#,
+        concat!(
+            "0\n2\n5\n",
+            "{origin: 2, destination: 5, weights: [7, 8]}\n",
+            "{origin: 5, destination: 2, weights: [7, 8]}\n",
+        ),
+        &[],
+    );
+}
+
+#[test]
 fn searches_borrow_the_array_and_copy_only_the_predicate_argument() {
     check(
         r#"import "std:collections::search" as items;

@@ -1,5 +1,5 @@
-#[path = "support/example_compilation.rs"]
-mod example_compilation;
+#[path = "support/example_replay.rs"]
+mod example_replay;
 
 use cerune_lang::{
     compile_to_ir, ir, ir_executor,
@@ -174,57 +174,7 @@ fn compare(hir: &ir::Program) {
 
 #[test]
 fn all_runnable_examples_match_hir_mir_and_vm() {
-    fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for e in std::fs::read_dir(dir).unwrap() {
-            let p = e.unwrap().path();
-            if p.is_dir() {
-                files(&p, out);
-            } else if p.extension().is_some_and(|e| e == "ceru") {
-                out.push(p);
-            }
-        }
-    }
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut all = vec![];
-    files(&root.join("examples"), &mut all);
-    all.sort();
-    let sources = root.join("examples/source_files");
-    all.retain(|file| file.parent() != Some(sources.as_path()));
-
-    // Take one path at a time so the long animation examples can run together.
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
-    let pending = std::sync::Mutex::new(all.iter());
-    let first_failure = std::sync::Mutex::new(None);
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| {
-                loop {
-                    let Some(file) = pending.lock().unwrap().next() else {
-                        break;
-                    };
-                    let example = file.strip_prefix(root).unwrap().display();
-                    eprintln!("SSA comparison: {example}");
-                    let started = std::time::Instant::now();
-                    let result = std::panic::catch_unwind(|| {
-                        compare(&example_compilation::load(file).to_ir().unwrap());
-                    });
-                    if let Err(error) = result {
-                        eprintln!("SSA failed: {example} {:?}", started.elapsed());
-                        first_failure.lock().unwrap().get_or_insert(error);
-                    } else {
-                        eprintln!("SSA elapsed: {example} {:?}", started.elapsed());
-                    }
-                }
-            });
-        }
-    });
-    // Finish checking the other examples, then propagate the original panic.
-    if let Some(error) = first_failure.into_inner().unwrap() {
-        std::panic::resume_unwind(error);
-    }
-    let count = all.len();
-    eprintln!("compared {count} runnable examples");
-    assert!(count >= 115, "coverage: {count}");
+    example_replay::compare_all("SSA", |_, hir| compare(hir));
 }
 #[test]
 fn ssa_bodies_drive_execution_without_running_original_mir() {

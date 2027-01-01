@@ -14,6 +14,8 @@ use crate::runtime::{
     float_output,
 };
 use std::num::NonZeroU32;
+mod aggregate;
+pub(crate) use aggregate::AggregateFields;
 mod constant_fields;
 #[cfg(test)]
 mod frame_tests;
@@ -274,7 +276,7 @@ pub(crate) enum Value {
     F64(f64),
     Aggregate {
         type_id: usize,
-        fields: Vec<Value>,
+        fields: AggregateFields,
     },
     Array {
         element: Type,
@@ -1378,6 +1380,7 @@ fn execute_until_event(
     let mut pc = activation.pc;
     // Reuse the index buffer until the next call or return. Only i64 indices are retained.
     let mut indices = Vec::new();
+    let mut field_positions = Vec::new();
     loop {
         let instruction = instructions
             .get(pc)
@@ -2075,71 +2078,18 @@ fn execute_until_event(
                 fields,
                 has_base,
             } => {
-                let definition = program.type_definitions.get(*type_id).ok_or_else(|| {
-                    VmError::new(VmErrorKind::InvalidType { type_id: *type_id }, pc)
-                })?;
-                let mut values = vec![None; definition.fields.len()];
-
-                for field in fields.iter().rev() {
-                    let value = at_instruction(pop_value(stack), pc)?;
-                    let field_definition =
-                        definition.fields.get(field.field_id).ok_or_else(|| {
-                            VmError::new(
-                                VmErrorKind::InvalidField {
-                                    type_id: *type_id,
-                                    field_id: field.field_id,
-                                },
-                                pc,
-                            )
-                        })?;
-                    at_instruction(value.check_type(&field_definition.ty), pc)?;
-                    values[field.field_id] = Some(value);
-                }
-
-                if *has_base {
-                    let base = at_instruction(pop_value(stack), pc)?;
-                    let actual = base.ty();
-                    if actual != Type::Named(*type_id) {
-                        return Err(VmError::new(
-                            VmErrorKind::TypeMismatch {
-                                expected: Type::Named(*type_id),
-                                actual,
-                            },
-                            pc,
-                        ));
-                    }
-                    let Value::Aggregate {
-                        fields: inherited, ..
-                    } = base
-                    else {
-                        unreachable!("named values are aggregates")
-                    };
-                    // Load/引数受け渡しで複製した値を使い、元のスロットには触れません。
-                    for (slot, value) in values.iter_mut().zip(inherited) {
-                        if slot.is_none() {
-                            *slot = Some(value);
-                        }
-                    }
-                }
-                let values = values
-                    .into_iter()
-                    .enumerate()
-                    .map(|(field_id, value)| {
-                        value.ok_or_else(|| {
-                            VmError::new(
-                                VmErrorKind::InvalidField {
-                                    type_id: *type_id,
-                                    field_id,
-                                },
-                                pc,
-                            )
-                        })
-                    })
-                    .collect::<Result<_, _>>()?;
-                stack.push(Value::Aggregate {
-                    type_id: *type_id,
-                    fields: values,
-                });
+                let value = at_instruction(
+                    aggregate::construct(
+                        program,
+                        *type_id,
+                        fields,
+                        *has_base,
+                        stack,
+                        &mut field_positions,
+                    ),
+                    pc,
+                )?;
+                stack.push(value);
             }
 
             InstructionKind::FieldGet { type_id, field_id } => {
@@ -2147,7 +2097,7 @@ fn execute_until_event(
                 let actual_type = value.ty();
                 let Value::Aggregate {
                     type_id: aggregate_type,
-                    mut fields,
+                    fields,
                 } = value
                 else {
                     return Err(VmError::new(
@@ -2176,8 +2126,7 @@ fn execute_until_event(
                         pc,
                     ));
                 }
-                // この命令で使い切るレコードから、選んだ値をそのままスタックに移します。
-                stack.push(fields.swap_remove(*field_id));
+                stack.push(fields.into_field(*field_id));
             }
 
             InstructionKind::ConstructArray { element, length } => {

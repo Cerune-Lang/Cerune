@@ -1,5 +1,5 @@
-#[path = "support/example_compilation.rs"]
-mod example_compilation;
+#[path = "support/example_replay.rs"]
+mod example_replay;
 
 use cerune_lang::{
     compile_to_ir, ir, ir_executor, mir, mir_executor,
@@ -519,29 +519,11 @@ fn runtime_failure_preserves_prior_output_and_capture_apis() {
 
 #[test]
 fn every_runnable_example_matches_existing_captured_output_in_all_executors() {
-    fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let p = entry.unwrap().path();
-            if p.is_dir() {
-                files(&p, out);
-            } else if p.extension().is_some_and(|e| e == "ceru") {
-                out.push(p);
-            }
-        }
-    }
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut paths = vec![];
-    files(&root.join("examples"), &mut paths);
-    paths.sort();
-    for path in paths {
-        if path.parent() == Some(root.join("examples/source_files").as_path()) {
-            continue;
-        }
-        let hir = example_compilation::load(&path).to_ir().unwrap();
-        let expected = ir_executor::run(&hir);
+    example_replay::compare_all("Output", |path, hir| {
+        let expected = ir_executor::run(hir);
         for route in 0..4 {
             let mut output = Output::new(Vec::new());
-            let result = execute(route, &hir, &mut output);
+            let result = execute(route, hir, &mut output);
             let bytes = match &expected {
                 Ok(text) => {
                     assert!(
@@ -611,7 +593,7 @@ fn every_runnable_example_matches_existing_captured_output_in_all_executors() {
                 path.display()
             );
         }
-    }
+    });
 }
 
 #[test]

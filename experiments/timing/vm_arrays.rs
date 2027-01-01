@@ -5,9 +5,10 @@ use cerune_lang::{
 
 #[cfg(count_allocs)]
 mod allocations;
+mod record_cases;
 
 const USAGE: &str =
-    "usage: vm_arrays [--route hir|mir|ssa|vm] [--program FILE.ceru EXPECTED.stdout]";
+    "usage: vm_arrays [--route hir|mir|ssa|vm] [--records | --program FILE.ceru EXPECTED.stdout]";
 
 #[derive(Clone, Copy)]
 enum Route {
@@ -73,8 +74,13 @@ fn main() {
         }
         args => (Route::Vm, args),
     };
+    let measure = |case: &str, source: &str, expected: &str| {
+        measure_program(route, case, compile_to_ir(source).unwrap(), expected);
+    };
+
     match args {
         [] => {}
+        [flag] if flag == "--records" => return record_cases::measure(measure),
         [flag, file, expected] if flag == "--program" => {
             let hir = modules::load(file.as_ref()).unwrap().to_ir().unwrap();
             let expected = std::fs::read_to_string(expected).unwrap();
@@ -83,10 +89,6 @@ fn main() {
         }
         _ => panic!("{USAGE}"),
     }
-
-    let measure = |case: &str, source: &str, expected: &str| {
-        measure_program(route, case, compile_to_ir(source).unwrap(), expected);
-    };
 
     // The same 10,000 iterations visit an alternating pair for every array length.
     // Keeping a second binding in the write case also checks copy independence.
