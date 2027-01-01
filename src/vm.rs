@@ -319,6 +319,34 @@ impl Value {
         }
     }
 
+    // 固定長配列を借りて渡す場合も、VM はスライスの引数を DynamicArray として照合します。
+    // 型が一致すれば、要素型への参照だけで配列の検査を終えられます。
+    fn check_type(&self, expected: &Type) -> VmResult<()> {
+        let actual = match (self, expected) {
+            (_, Type::Array { element, length }) => {
+                return self.fixed_array(element, *length).map(|_| ());
+            }
+            (
+                Self::BorrowedFixed {
+                    element: actual, ..
+                }
+                | Self::DynamicArray {
+                    element: actual, ..
+                },
+                Type::DynamicArray { element },
+            ) if actual == element.as_ref() => return Ok(()),
+            _ => self.ty(),
+        };
+        if actual == *expected {
+            Ok(())
+        } else {
+            Err(VmErrorKind::TypeMismatch {
+                expected: expected.clone(),
+                actual,
+            })
+        }
+    }
+
     fn ty(&self) -> Type {
         match self {
             Self::BorrowedFixed { element, .. } | Self::DynamicArray { element, .. } => {
@@ -957,7 +985,7 @@ struct Activation<'a> {
     frame: Frame,
     instructions: &'a [crate::bytecode::Instruction],
     slot_info: &'a [crate::bytecode::Slot],
-    return_type: ReturnType,
+    return_type: &'a ReturnType,
     stack: Vec<Value>,
     slots: Vec<Option<Value>>,
     initializers: Vec<Option<usize>>,
@@ -992,7 +1020,7 @@ impl<'a> Activation<'a> {
                 program.instructions.as_slice(),
                 program.slots.as_slice(),
                 0,
-                ReturnType::Void,
+                &ReturnType::Void,
             ),
             Frame::Function(function_id) => {
                 let function = program
@@ -1003,7 +1031,7 @@ impl<'a> Activation<'a> {
                     function.instructions.as_slice(),
                     function.slots.as_slice(),
                     function.parameter_count,
-                    function.return_type.clone(),
+                    &function.return_type,
                 )
             }
         };
@@ -1023,16 +1051,7 @@ impl<'a> Activation<'a> {
         let mut initializers = empty_slots(slot_info.len())?;
 
         for (index, argument) in arguments.into_iter().enumerate() {
-            let expected = slot_info[index].ty.clone();
-            if argument.ty() != expected {
-                return Err(VmError::new(
-                    VmErrorKind::TypeMismatch {
-                        expected,
-                        actual: argument.ty(),
-                    },
-                    0,
-                ));
-            }
+            at_instruction(argument.check_type(&slot_info[index].ty), 0)?;
             slots[index] = Some(argument);
             initializers[index] = Some(usize::MAX);
         }
@@ -1292,7 +1311,7 @@ fn execute_until_event(
     let frame = activation.frame;
     let instructions = activation.instructions;
     let slot_info = activation.slot_info;
-    let return_type = &activation.return_type;
+    let return_type = activation.return_type;
     let mut pc = activation.pc;
     // Reuse the index buffer until the next call or return. Only i64 indices are retained.
     let mut indices = Vec::new();
@@ -1347,15 +1366,7 @@ fn execute_until_event(
             InstructionKind::ArrayInitialize => {
                 let value = at_instruction(pop_value(stack), pc)?;
                 let (element, storage) = at_instruction(pop_dynamic_array(stack), pc)?;
-                if value.ty() != element {
-                    return Err(VmError::new(
-                        VmErrorKind::TypeMismatch {
-                            expected: element,
-                            actual: value.ty(),
-                        },
-                        pc,
-                    ));
-                }
+                at_instruction(value.check_type(&element), pc)?;
                 at_instruction(arrays.initialize(&storage, value).map_err(array_error), pc)?;
             }
             InstructionKind::ArrayRetain
@@ -1879,21 +1890,10 @@ fn execute_until_event(
             InstructionKind::Store(slot) => {
                 let value = at_instruction(pop_value(stack), pc)?;
 
-                let expected = slot_info
+                let slot_definition = slot_info
                     .get(*slot)
-                    .ok_or_else(|| VmError::new(VmErrorKind::InvalidSlot { slot: *slot }, pc))?
-                    .ty
-                    .clone();
-
-                if value.ty() != expected {
-                    return Err(VmError::new(
-                        VmErrorKind::TypeMismatch {
-                            expected,
-                            actual: value.ty(),
-                        },
-                        pc,
-                    ));
-                }
+                    .ok_or_else(|| VmError::new(VmErrorKind::InvalidSlot { slot: *slot }, pc))?;
+                at_instruction(value.check_type(&slot_definition.ty), pc)?;
 
                 let destination = slots
                     .get_mut(*slot)
@@ -1928,17 +1928,7 @@ fn execute_until_event(
                     ));
                 }
 
-                let expected = slot_definition.ty.clone();
-
-                if value.ty() != expected {
-                    return Err(VmError::new(
-                        VmErrorKind::TypeMismatch {
-                            expected,
-                            actual: value.ty(),
-                        },
-                        pc,
-                    ));
-                }
+                at_instruction(value.check_type(&slot_definition.ty), pc)?;
 
                 let destination = slots
                     .get_mut(*slot)
@@ -2027,10 +2017,8 @@ fn execute_until_event(
 
                 for field in fields.iter().rev() {
                     let value = at_instruction(pop_value(stack), pc)?;
-                    let expected = definition
-                        .fields
-                        .get(field.field_id)
-                        .ok_or_else(|| {
+                    let field_definition =
+                        definition.fields.get(field.field_id).ok_or_else(|| {
                             VmError::new(
                                 VmErrorKind::InvalidField {
                                     type_id: *type_id,
@@ -2038,18 +2026,8 @@ fn execute_until_event(
                                 },
                                 pc,
                             )
-                        })?
-                        .ty
-                        .clone();
-                    if value.ty() != expected {
-                        return Err(VmError::new(
-                            VmErrorKind::TypeMismatch {
-                                expected,
-                                actual: value.ty(),
-                            },
-                            pc,
-                        ));
-                    }
+                        })?;
+                    at_instruction(value.check_type(&field_definition.ty), pc)?;
                     values[field.field_id] = Some(value);
                 }
 
@@ -2141,15 +2119,7 @@ fn execute_until_event(
                 let mut values = Vec::with_capacity(*length);
                 for _ in 0..*length {
                     let value = at_instruction(pop_value(stack), pc)?;
-                    if value.ty() != *element {
-                        return Err(VmError::new(
-                            VmErrorKind::TypeMismatch {
-                                expected: element.clone(),
-                                actual: value.ty(),
-                            },
-                            pc,
-                        ));
-                    }
+                    at_instruction(value.check_type(element), pc)?;
                     values.push(value);
                 }
                 values.reverse();
@@ -2215,15 +2185,7 @@ fn execute_until_event(
                     (ReturnType::Void, false) => None,
                     (ReturnType::Value(expected), true) => {
                         let value = at_instruction(pop_value(stack), pc)?;
-                        if value.ty() != *expected {
-                            return Err(VmError::new(
-                                VmErrorKind::TypeMismatch {
-                                    expected: expected.clone(),
-                                    actual: value.ty(),
-                                },
-                                pc,
-                            ));
-                        }
+                        at_instruction(value.check_type(expected), pc)?;
                         Some(value)
                     }
                     _ => return Err(VmError::new(VmErrorKind::InvalidReturn, pc)),
@@ -2820,11 +2782,8 @@ fn assign_array_path(
         return Err(VmErrorKind::StackUnderflow);
     };
     let i = checked_array_slot(current, access, index)?;
-    if rest.is_empty() && replacement.ty() != access.element {
-        return Err(VmErrorKind::TypeMismatch {
-            expected: access.element.clone(),
-            actual: replacement.ty(),
-        });
+    if rest.is_empty() {
+        replacement.check_type(&access.element)?;
     }
     match current {
         Value::Array { values, .. } => {
@@ -3118,6 +3077,112 @@ mod tests {
             }
         );
         assert_eq!(error.instruction_index(), 1);
+    }
+
+    #[test]
+    fn malformed_array_arguments_report_the_callee_and_both_types() {
+        let original = compile_to_bytecode(
+            "fn fixed(row: [i64; 2]) -> void { print(row[0]); }
+             fn owned(row: [i64]) -> void { print(row[1]); }
+             fn view(borrow row: [i64]) -> void { print(row[0]); }
+             xs: = [7, 8]; print(1);
+             fixed(xs); owned(array_copy(xs)); view(borrow xs);",
+        )
+        .unwrap();
+        assert_eq!(run(&original).unwrap(), "1\n7\n8\n7\n");
+
+        let fixed = |length| Type::Array {
+            element: Box::new(Type::Integer(IntegerType::I64)),
+            length,
+        };
+        let dynamic = |element| Type::DynamicArray {
+            element: Box::new(element),
+        };
+        let ints = dynamic(Type::Integer(IntegerType::I64));
+        for (name, expected, actual, prior) in [
+            ("fixed", fixed(1), fixed(2), "1\n"),
+            ("owned", dynamic(Type::Bool), ints.clone(), "1\n7\n"),
+            // A borrowed fixed array reaches a slice parameter as [i64].
+            ("view", fixed(2), ints, "1\n7\n8\n"),
+        ] {
+            let mut program = original.clone();
+            let id = program
+                .functions
+                .iter()
+                .position(|f| f.name == name)
+                .unwrap();
+            program.functions[id].slots[0].ty = expected.clone();
+            let error = run(&program).unwrap_err();
+            assert_eq!(error.kind(), VmErrorKind::TypeMismatch { expected, actual });
+            assert_eq!(error.function_id(), Some(id));
+            assert_eq!(error.instruction_index(), 0);
+            assert_eq!(error.output(), prior);
+        }
+    }
+
+    #[test]
+    fn malformed_array_stores_and_returns_report_the_failing_instruction() {
+        let original = compile_to_bytecode(
+            "fn update() -> [i64; 2] {
+                 print(2);
+                 mut row: = [7, 8];
+                 mut flags: = [true, false];
+                 print(3);
+                 row = [8, 9];
+                 print(4);
+                 return row;
+             }
+             print(1); result: = update(); print(result[1]);",
+        )
+        .unwrap();
+        assert_eq!(run(&original).unwrap(), "1\n2\n3\n4\n9\n");
+        let (id, function) = original
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.name == "update")
+            .unwrap();
+        let slot = |name: &str| function.slots.iter().position(|s| s.name == name).unwrap();
+        let row = slot("row");
+        let flags = slot("flags");
+        let pair = |element| Type::Array {
+            element: Box::new(element),
+            length: 2,
+        };
+        let mut checked = 0;
+        for (pc, instruction) in function.instructions.iter().enumerate() {
+            let (replacement, prior) = match instruction.kind {
+                InstructionKind::Store(i) if i == row => {
+                    (Some(InstructionKind::Store(flags)), "1\n2\n")
+                }
+                InstructionKind::Assign(i) if i == row => {
+                    (Some(InstructionKind::Assign(flags)), "1\n2\n3\n")
+                }
+                InstructionKind::Return { has_value: true } => (None, "1\n2\n3\n4\n"),
+                _ => continue,
+            };
+            let mut program = original.clone();
+            let target = &mut program.functions[id];
+            let expected = pair(Type::Bool);
+            if let Some(kind) = replacement {
+                target.instructions[pc].kind = kind;
+            } else {
+                target.return_type = bytecode::ReturnType::Value(expected.clone());
+            }
+            let error = run(&program).unwrap_err();
+            assert_eq!(
+                error.kind(),
+                VmErrorKind::TypeMismatch {
+                    expected,
+                    actual: pair(Type::Integer(IntegerType::I64))
+                }
+            );
+            assert_eq!(error.function_id(), Some(id));
+            assert_eq!(error.instruction_index(), pc);
+            assert_eq!(error.output(), prior);
+            checked += 1;
+        }
+        assert_eq!(checked, 3);
     }
 
     #[test]
