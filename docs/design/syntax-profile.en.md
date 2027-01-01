@@ -2,7 +2,7 @@
 
 [日本語](syntax-profile.ja.md)
 
-A [**Syntax Profile**](https://github.com/Cerune-Lang/Cerune/issues/654) selects which spellings from the [language grammar](../reference/language.en.md#grammar) a project accepts. The [counter walkthrough](project-core.en.md#choose-a-let-spelling-for-a-project) puts these choices in the `[syntax]` table of `Cerune.toml`. Cerune v0.13.0 introduced the `let` and `infer` settings for declarations. The v0.14.0 development compiler adds choices for block delimiters, parentheses around conditions and how to write a function that returns a single expression.
+A [**Syntax Profile**](https://github.com/Cerune-Lang/Cerune/issues/654) selects which spellings from the [language grammar](../reference/language.en.md#grammar) a project accepts. The [counter walkthrough](project-core.en.md#choose-a-let-spelling-for-a-project) puts these choices in the `[syntax]` table of `Cerune.toml`. Cerune v0.13.0 introduced the `let` and `infer` settings for declarations. The v0.14.0 development compiler adds choices for block delimiters, parentheses around conditions and how to write a function that returns a single expression. You can also save all five settings for your own [REPL sessions](../reference/cli.en.md#choose-spellings-for-the-prompt).
 
 ```toml
 [syntax]
@@ -172,10 +172,13 @@ The command and the project that owns the file determine which settings apply.
 
 | Operation | Applicable setting |
 | --- | --- |
-| Standalone commands such as `cerune run file.ceru` and `cerune repl` | Accept all valid combinations, even with a nearby `Cerune.toml`. |
+| `cerune run file.ceru` and `cerune run --source-stdin` | Accept all valid combinations, even with a nearby `Cerune.toml`. |
+| `cerune repl` | Check submitted programs against the REPL settings read at startup. The default, Freeform, accepts all valid spellings. |
 | `project check`, `project run`, `project build` and `project pack` | Apply the selected project’s settings to files it owns and the operation loads. |
 | A `pkg:` dependency and its relative imports | Accept the dependency’s own spellings of declarations, blocks, conditions and functions when loading it from a consumer. Select the dependency’s own `Cerune.toml` to check it against its own settings. |
 | Bundled standard modules | Use the source supplied with the compiler. |
+
+For example, a project can set `blocks = "braces"` in `Cerune.toml`. Even in that directory, `cerune repl syntax set --blocks indent` selects indentation for your next REPL session. `cerune project check` continues to require braces as specified in `Cerune.toml`.
 
 An application can require indentation while its library uses braces. [`project lock`](../../src/project/dependencies/lock.rs) reads the dependency libraries. `project check` and `project run` check the application’s spelling when they read its entry file. The [project tests](../../tests/modules/project_let.rs) include an example of running with a lock.
 
@@ -184,12 +187,14 @@ An application can require indentation while its library uses braces. [`project 
 ## How the compiler checks a spelling
 
 1. The [parser](../../src/parser.rs) records each binding’s start and any prefix in `BindingSyntax`. For an inferred type it also records the colon and any `infer` keyword. In `let: i64 = 1;`, the variable is named `let`. Adding a prefix gives `let let: i64 = 1;`. For each nonempty block with a choice of spelling, `BlockSyntax` records the opening and closing positions and whether indentation was used. In the Rust API, `parser::BlockSyntax` gains a field `pub binding_else: bool`. It is `true` for the body following `else` in a pattern binding. `ConditionSyntax` records the condition span, the positions of removable parentheses and whether construction of a value requires a pair. For each named function that can use an expression body, `FunctionBodySyntax` records the opening `{`, `:` or `=>`, the semicolon after the value and whether the function uses `=>`.
-2. The [source loader](../../src/modules.rs) selects the setting using [file ownership](../../src/project/dependencies.rs). After checking the file’s syntax and module rules, it reports the first spelling violation with the file ID and position. Checking and building leave the source intact.
+2. The [source loader](../../src/modules.rs) selects the setting using [file ownership](../../src/project/dependencies.rs). After checking the file’s syntax and module rules, it reports the first spelling violation with the file ID and position. Checking and building leave the source intact. At the prompt, `modules::from_repl_source` applies the same rules and points to the line and column of the first spelling violation in the submitted program.
 3. Accepted programs share name resolution, type checking and Cerune IR generation. The language determines scope, mutability, evaluation order and stop conditions across executors and code generators.
 
 ## Reading the diagnostics
 
 Change the [counter settings](project-core.en.md#use-indentation-in-the-counter) to `blocks = "indent"`. The diagnostic points at the opening `{` of the function and suggests `--blocks indent`. With `blocks = "braces"`, the diagnostic points at the colon that starts an indented body and suggests `--blocks braces`. If several spellings need a change, the compiler reports the earliest position in the file. For example, a declaration in a `for` header comes before the delimiter that opens its body.
+
+The [example that sets all five REPL options](../reference/cli.en.md#choose-spellings-for-the-prompt) requires `let` in declarations. Change line 2 to `value: = next(6);` to see `cerune: REPL requires 'let' before this binding at 2:1`. Restore `let value: = next(6);` and submit the whole program again to print `7`.
 
 If your project used `blocks = "indent"` with an earlier development build, the updated compiler also checks the opening brace in `else {` after a pattern binding. Follow the [project formatting steps](../reference/cli.en.md#apply-project-settings) to convert it to `else:`. The braces in the pattern `Value { value: n }` stay in place.
 
@@ -244,7 +249,7 @@ In the first two nested examples above, replace `x = 7;` with `print(7); x = 1 /
 
 ## Continuing an if with else at the prompt
 
-Start `cerune repl` with the v0.14.0 development compiler. Press Enter to add each line of the [nested example](#which-if-does-an-else-belong-to) above. Enter `:run` on a line of its own after `print(x);`. Blank lines and comments can precede `else`. With braces, you can put `else` on the line after `}`.
+Start `cerune repl` with the v0.14.0 development compiler and try the [nested example](#which-if-does-an-else-belong-to) above. The default Freeform mode accepts both braces and indentation. Press Enter to add each line. Once the program is complete, enter `:run` on the next line. For the braced example, include the final `}` that closes `main`. Blank lines and comments can precede `else`, and you can put `else` on the line after `}`.
 
 The prompt collects one program until `:run` or end of input (EOF). The parser pairs each `else` with the same `if` as it would in a file containing the source lines. Attach `else` to the inner `if` to print `7`, or to the outer `if` to print `0`. The [prompt tests](../../tests/formatting/repl.rs) also compare mixtures of braces and indentation from [issue #306](https://github.com/Cerune-Lang/Cerune/issues/306).
 

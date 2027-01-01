@@ -2,7 +2,7 @@
 
 [English](syntax-profile.en.md)
 
-[**構文プロファイル**](https://github.com/Cerune-Lang/Cerune/issues/654)は、[文法](../reference/language.ja.md#文法)で使える書き方からプロジェクトで使うものを選ぶ設定です。[カウンタの例](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ)では `Cerune.toml` に `[syntax]` を書きます。v0.13.0 で宣言の `let` と `infer` を選べるようになり、v0.14.0 開発版では、波括弧と字下げ、条件全体を囲む丸括弧、関数の戻り値の書き方も選べます。
+[**構文プロファイル**](https://github.com/Cerune-Lang/Cerune/issues/654)は、[文法](../reference/language.ja.md#文法)で使える書き方からプロジェクトで使うものを選ぶ設定です。[カウンタの例](project-core.ja.md#プロジェクトで使う-let-の表記を選ぶ)では `Cerune.toml` に `[syntax]` を書きます。v0.13.0 で宣言の `let` と `infer` を選べるようになり、v0.14.0 開発版では、波括弧と字下げ、条件全体を囲む丸括弧、関数の戻り値の書き方も選べます。[対話入力（REPL）](../reference/cli.ja.md#対話入力の表記を設定する)で使う 5 項目は利用者ごとに保存できます。
 
 ```toml
 [syntax]
@@ -172,10 +172,13 @@ fn record(total: Total, change: i64) -> Total {
 
 | 操作 | 検査に使う設定 |
 | --- | --- |
-| 単独の `cerune run file.ceru` や `cerune repl` | 近くに `Cerune.toml` があっても、文法で有効な表記を自由に組み合わせられる |
+| `cerune run file.ceru`、`cerune run --source-stdin` | 近くに `Cerune.toml` があっても、文法で有効な表記を自由に組み合わせられる |
+| `cerune repl` | 起動時に読み込んだ REPL 用の設定で、入力したプログラムを検査する。既定の Freeform ではすべての表記を選べる |
 | `project check`、`project run`、`project build`、`project pack` | 指定したプロジェクトに属し、その操作で読み込むファイルに適用する |
 | `pkg:` で取り込んだ依存先と、その中の相対 import | 宣言、ブロック、条件、関数は元の表記で読める。依存先の表記を検査するときは、そのパッケージの `Cerune.toml` を指定する |
 | 同梱の標準モジュール | コンパイラが提供するソースをそのまま使う |
+
+`Cerune.toml` に `blocks = "braces"` と書いたプロジェクトで、`cerune repl syntax set --blocks indent` を実行したとします。次に `cerune repl` を起動すると、ブロックは字下げで書きます。`cerune project check` は引き続き `Cerune.toml` に従って波括弧を検査します。
 
 例えばアプリで字下げを選んでも、ライブラリには波括弧を使えます。[依存先を固定する `project lock`](../../src/project/dependencies/lock.rs) は依存ライブラリを読みます。アプリの入口の表記は、`project check` や `project run` がそのファイルを読むときに検査します。[固定後の実行例](../../tests/modules/project_let.rs)で確認できます。
 
@@ -184,12 +187,14 @@ fn record(total: Total, change: i64) -> Total {
 ## どこで何を検査するか
 
 1. [パーサー](../../src/parser.rs)は宣言の先頭と接頭辞の位置を `BindingSyntax` に記録します。型を推論する宣言では、`:` と明記した `infer` の位置も記録します。`let: i64 = 1;` の `let` は変数名です。接頭辞を付けると `let let: i64 = 1;` になります。文を含むブロックの開始と終了の位置、字下げを使ったかどうかは `BlockSyntax` に記録します。Rust API の `parser::BlockSyntax` に加わった `pub binding_else: bool` は、`binding-else` の `else` に続く本体で `true` になります。`ConditionSyntax` には条件の範囲と外せる丸括弧の位置、値の組み立てに必要な丸括弧の有無を記録します。`FunctionBodySyntax` には、式で書ける名前付き関数について、`{`・`:`・`=>` の位置、値の後の `;` の位置、`=>` を使ったかどうかを記録します。
-2. [ソースの読込み処理](../../src/modules.rs)が、[ファイルの所属](../../src/project/dependencies.rs)から設定を選びます。そのファイルの構文とモジュールの規則を確かめた後、最初の表記違反にファイル番号と位置を添えて報告します。検査やビルドの後もソースは元のままです。
+2. [ソースの読込み処理](../../src/modules.rs)が、[ファイルの所属](../../src/project/dependencies.rs)から設定を選びます。そのファイルの構文とモジュールの規則を確かめた後、最初の表記違反にファイル番号と位置を添えて報告します。検査やビルドの後もソースは元のままです。対話入力では `modules::from_repl_source` が同じ規則で最初の表記違反を探し、入力したプログラムの行と列を示します。
 3. 検査を通ったプログラムは共通の名前解決、型検査、Cerune IR の生成へ進みます。どの実行器やコード生成先を選んでも、変数の有効範囲、変更の可否、評価順、停止条件は言語の規則で決まります。
 
 ## 診断に合わせて直す
 
 [カウンタの設定](project-core.ja.md#カウンタの関数を字下げで書く)を `blocks = "indent"` に変えて検査すると、関数を開く `{` に `--blocks indent` の案内が出ます。`blocks = "braces"` では、字下げを始める `:` が `--blocks braces` の案内の位置です。複数の指定に合わないときは、ファイル内で最初に直す位置を示します。例えば `for` の丸括弧内の宣言は、本体を開く記号より先に検査します。
+
+[対話入力で 5 項目を指定する例](../reference/cli.ja.md#対話入力の表記を設定する)では、宣言に `let` が必要です。2 行目を `value: = next(6);` にすると、`cerune: REPL requires 'let' before this binding at 2:1` と表示されます。`let value: = next(6);` に直してプログラム全体をもう一度入力すると、`7` が表示されます。
 
 以前の開発版で `blocks = "indent"` を使っていた場合、更新後は `binding-else` の `else {` にある `{` も検査の対象です。[プロジェクトの整形手順](../reference/cli.ja.md#プロジェクトの設定で整える)で `else:` に変換できます。フィールドを選ぶ `Value { value: n }` の波括弧は残ります。
 
@@ -244,7 +249,7 @@ fn main() -> void {
 
 ## 対話入力で else を続ける
 
-v0.14.0 開発版の `cerune repl` では、Enter を押すと次の行を入力できます。上の[入れ子の例](#どの-if-に-else-が対応するか)を入力し、`print(x);` の次の行に `:run` を書いてください。空行とコメントを挟んでも `else` を続けられます。波括弧の例では `}` の次の行に `else` を置けます。
+v0.14.0 開発版の `cerune repl` で、上の[入れ子の例](#どの-if-に-else-が対応するか)を試せます。既定の Freeform では波括弧と字下げの両方を使えます。Enter で改行し、プログラムの最後まで入力してから、次の行に `:run` と書きます。波括弧の例では `main` を閉じる `}` までがプログラムです。空行やコメントを挟んで `else` を続けたり、`}` の次の行に `else` を置いたりできます。
 
 入力した行は `:run` または入力の終わり（EOF）まで一つのプログラムとして扱います。`:run` を除いて保存したファイルと同じ規則で、どの `if` に `else` が続くかが決まります。内側に続けると `7`、外側に続けると `0` が出ます。[対話入力の試験](../../tests/formatting/repl.rs)では、波括弧と字下げが混ざる場合も [#306](https://github.com/Cerune-Lang/Cerune/issues/306) の例に沿って照合します。
 
