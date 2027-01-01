@@ -79,6 +79,9 @@ pub(crate) fn is_tuple_type(name: &str) -> bool {
 pub struct AppliedType {
     pub name: String,
     pub arguments: Vec<TypeRef>,
+    /// Parentheses of a written tuple type. The outer `TypeRef` can point
+    /// to an alias use in a different file.
+    pub tuple_span: Option<Span>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

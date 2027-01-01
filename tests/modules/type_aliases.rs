@@ -65,7 +65,7 @@ fn forward_and_nested_aliases_substitute_the_callers_types_once() {
         print(convert<Octet>(n)); print(b);
         print(array_len(array_empty::<Mass>()));
     "#;
-    check_output(&compile_to_ir(text).unwrap(), "30\ntrue\n0\n");
+    check_saved(&modules::from_source(text).unwrap(), "30\ntrue\n0\n", 8);
 }
 
 #[test]

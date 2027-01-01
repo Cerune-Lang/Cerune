@@ -592,7 +592,11 @@ impl Expander<'_> {
                 )?);
             }
             TypeRefKind::Applied(applied) => {
-                let name = self.instantiate_type(&applied.name, &mut applied.arguments, ty.span)?;
+                let name = self.instantiate_type(
+                    &applied.name,
+                    &mut applied.arguments,
+                    applied.tuple_span.unwrap_or(ty.span),
+                )?;
                 ty.kind = TypeRefKind::Named(name);
             }
             TypeRefKind::Named(n) if self.generic_type(n).is_some() => {

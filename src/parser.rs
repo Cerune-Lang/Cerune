@@ -1353,6 +1353,7 @@ impl Parser {
                     kind: TypeRefKind::Applied(Box::new(crate::ast::AppliedType {
                         name,
                         arguments,
+                        tuple_span: None,
                     })),
                     span: self.span(span.start(), end),
                 });

@@ -54,12 +54,14 @@ impl Parser {
                 arg.span,
             ));
         }
+        let span = self.span(start, end);
         Ok(TypeRef {
             kind: TypeRefKind::Applied(Box::new(AppliedType {
                 name: TUPLE.into(),
                 arguments,
+                tuple_span: Some(span),
             })),
-            span: self.span(start, end),
+            span,
         })
     }
 

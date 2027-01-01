@@ -386,6 +386,7 @@ impl<'a> Expander<'a> {
             kind: TypeRefKind::Applied(Box::new(AppliedType {
                 name: TUPLE.into(),
                 arguments,
+                tuple_span: None,
             })),
             span: values[0].span,
         })
