@@ -233,6 +233,19 @@ cerune project build ir luve-exports --manifest Cerune.toml --allow-read . --inc
 cerune run-image ir exports.ir.json --manifest Cerune.toml --target luve-exports --permissions-sha256 "$pin" --file-root tests/exports --allow-stdin < tests/exports.jsonl
 ```
 
+### 引数一覧を持つ関数の登録
+
+[Ribuné の関数宣言](https://github.com/Cerune-Lang/Ribune/blob/adf36e16ef26448f9a8507c361ab71e2ce01909a/src/model.ceru#L55-L65)を例に、`array_try_push(headers, header)` で関数を一つ登録するときの処理を見てみましょう。`header.parameters` には、引数の名前や型を記録した `Binding` が並びます。空きがあれば、引数を順番にコピーして登録します。その後で元の `header` を書き換えても、登録した関数の引数はそのままです。満杯ならコピーに入る前に `false` が返ります。
+
+v0.14.0 開発版では、保存した IR と VM の両方で、配列から読んだ要素がどの欄に書き込まれるかを検査します。
+
+| 登録する値の欄 | 要素をコピーするときの処理 |
+| --- | --- |
+| `Header.parameters: [Binding]` | 引数を一つコピーするたびに、引数名の文字列を保持する |
+| `Body.code: [Instruction]` | [命令の種類と値](https://github.com/Cerune-Lang/Ribune/blob/adf36e16ef26448f9a8507c361ab71e2ce01909a/src/ir.ceru#L13-L42)をまとめてコピーする。命令が参照する文字列はソース上の位置で表す |
+
+この方法で保存できるのは、配列の要素がさらに動的配列を持たない場合です。[読み込みのテスト](../../src/ir/image/tests/enum_arrays.rs)では、引数のない関数や、同じ型の二つの値を取り違えた保存データも扱います。
+
 ### 保存したアプリにファイル操作を許可する
 
 Windows と Linux で [`copy`](../../examples/project_permissions/src/copy.ceru) を試します。アプリは `note.txt` を読み、`copy.txt` を新規作成して、コピーしたバイト数を表示します。
