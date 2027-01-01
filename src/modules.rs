@@ -802,13 +802,22 @@ pub(crate) fn json(text: &str) -> String {
 
 /// メモリ中の入口と同梱標準モジュールだけを解決し、ファイルI/Oを行いません。
 pub fn from_source(text: &str) -> Result<Compilation, LoadError> {
-    from_tokens("<memory>", text, lexer::lex(text))
+    from_tokens("<memory>", text, lexer::lex(text), None)
+}
+
+/// Check one REPL submission against the selected spellings before resolving bundled imports.
+pub fn from_repl_source(
+    text: &str,
+    syntax: crate::project::Syntax,
+) -> Result<Compilation, LoadError> {
+    from_tokens("<memory>", text, lexer::lex(text), Some(syntax))
 }
 
 fn from_tokens(
     name: &str,
     text: &str,
     tokens: Result<Vec<lexer::Token>, Diagnostic>,
+    repl_syntax: Option<crate::project::Syntax>,
 ) -> Result<Compilation, LoadError> {
     let mut sources = SourceMap::new();
     let id = sources.add(name, text);
@@ -822,7 +831,13 @@ fn from_tokens(
                 token.span = token.span.with_source(id);
             }
         }
-        let module = parser::parse_module(tokens)?;
+        let module = if let Some(profile) = repl_syntax {
+            let (module, syntax) = parser::parse_module_with_syntax(tokens)?;
+            profile.check_repl(&syntax)?;
+            module
+        } else {
+            parser::parse_module(tokens)?
+        };
         if !modular {
             return Ok((resolve_local(module)?, false));
         }
@@ -901,7 +916,7 @@ fn parse_inline_at(name: &str, text: &str) -> Result<(Program, Option<SourceMap>
         .iter()
         .any(|t| matches!(t.kind, lexer::TokenKind::Import))
     {
-        let app = from_tokens(name, text, Ok(tokens))?;
+        let app = from_tokens(name, text, Ok(tokens), None)?;
         Ok((app.program, Some(app.sources)))
     } else {
         Ok((parser::parse(tokens).map_err(error)?, None))

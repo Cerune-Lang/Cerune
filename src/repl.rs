@@ -1,14 +1,24 @@
 //! Each submission is one standalone program. Keeping all lines up to an
 //! explicit command lets the file parser decide which if owns an else.
+pub(super) mod syntax;
+
 use cerune_lang::{
     ir_executor, lexer, modules,
+    project::Syntax,
     runtime::{arguments::Arguments, input::Input, output::Output},
 };
 use std::io::{self, BufRead, IsTerminal, Read, Write};
 
 const MAX_BYTES: usize = 1024 * 1024;
 
-pub(super) fn run() -> Result<(), String> {
+pub(super) fn run(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<(), String> {
+    if let Some(arg) = args.next() {
+        if arg == "syntax" {
+            return syntax::command(args);
+        }
+        return Err(format!("usage: cerune repl\n       {}", syntax::USAGE));
+    }
+    let profile = syntax::load()?;
     let stdin = io::stdin();
     let interactive = stdin.is_terminal();
     let mut input = stdin.lock();
@@ -51,7 +61,7 @@ pub(super) fn run() -> Result<(), String> {
             break;
         }
         if command != ":reset" && !source.trim().is_empty() {
-            if let Err(message) = execute(&source, &mut output) {
+            if let Err(message) = execute(&source, profile, &mut output) {
                 failed = true;
                 eprintln!("cerune: {message}");
             }
@@ -78,8 +88,8 @@ fn in_comment(source: &str) -> bool {
     })
 }
 
-fn execute(text: &str, output: &mut Output<impl Write>) -> Result<(), String> {
-    let source = modules::from_source(text).map_err(|e| e.render())?;
+fn execute(text: &str, profile: Syntax, output: &mut Output<impl Write>) -> Result<(), String> {
+    let source = modules::from_repl_source(text, profile).map_err(|e| e.render())?;
     let ir = source.to_ir().map_err(|e| source.render(&e))?;
     let args = Arguments::capture(&[], Default::default()).map_err(|e| e.to_string())?;
     ir_executor::run_with_io_arguments_and_call_limit(

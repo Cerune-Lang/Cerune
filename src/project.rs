@@ -33,7 +33,7 @@ pub struct Project {
     pub run_permissions: bool,
 }
 
-/// Spellings accepted in source files belonging to the selected project.
+/// Spellings accepted in a project or a REPL submission.
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(try_from = "BTreeMap<String, String>")]
 pub struct Syntax {
@@ -77,31 +77,45 @@ pub enum BlockPolicy {
 impl TryFrom<BTreeMap<String, String>> for Syntax {
     type Error = &'static str;
 
-    fn try_from(mut fields: BTreeMap<String, String>) -> Result<Self, Self::Error> {
-        let mut policy = |name: &str| match fields.remove(name).as_deref() {
-            None | Some("optional") => Some(LetPolicy::Optional),
+    fn try_from(fields: BTreeMap<String, String>) -> Result<Self, Self::Error> {
+        Self::default().with_overrides(fields)
+    }
+}
+
+impl Syntax {
+    /// Apply the supplied `[syntax]` options and keep the current values of omitted fields.
+    pub fn with_overrides(
+        self,
+        mut fields: BTreeMap<String, String>,
+    ) -> Result<Self, &'static str> {
+        let mut policy = |name: &str, current| match fields.remove(name).as_deref() {
+            None => Some(current),
+            Some("optional") => Some(LetPolicy::Optional),
             Some("required") => Some(LetPolicy::Required),
             Some("forbidden") => Some(LetPolicy::Forbidden),
             _ => None,
         };
-        let let_prefix =
-            policy("let").ok_or("syntax.let must be optional, required or forbidden")?;
-        let infer =
-            policy("infer").ok_or("syntax.infer must be optional, required or forbidden")?;
+        let let_prefix = policy("let", self.let_prefix)
+            .ok_or("syntax.let must be optional, required or forbidden")?;
+        let infer = policy("infer", self.infer)
+            .ok_or("syntax.infer must be optional, required or forbidden")?;
         let blocks = match fields.remove("blocks").as_deref() {
-            None | Some("either") => BlockPolicy::Either,
+            None => self.blocks,
+            Some("either") => BlockPolicy::Either,
             Some("braces") => BlockPolicy::Braces,
             Some("indent") => BlockPolicy::Indent,
             _ => return Err("syntax.blocks must be either, braces or indent"),
         };
         let conditions = match fields.remove("conditions").as_deref() {
-            None | Some("either") => ConditionPolicy::Either,
+            None => self.conditions,
+            Some("either") => ConditionPolicy::Either,
             Some("parenthesized") => ConditionPolicy::Parenthesized,
             Some("bare") => ConditionPolicy::Bare,
             _ => return Err("syntax.conditions must be either, parenthesized or bare"),
         };
         let function_bodies = match fields.remove("function_bodies").as_deref() {
-            None | Some("either") => FunctionBodyPolicy::Either,
+            None => self.function_bodies,
+            Some("either") => FunctionBodyPolicy::Either,
             Some("block") => FunctionBodyPolicy::Block,
             Some("expression") => FunctionBodyPolicy::Expression,
             _ => return Err("syntax.function_bodies must be either, block or expression"),
@@ -172,61 +186,102 @@ impl Syntax {
         id: crate::source::SourceId,
         syntax: &crate::parser::SourceSyntax,
     ) -> Result<(), crate::diagnostic::Diagnostic> {
-        let bodies = syntax.function_bodies.iter().filter_map(|body| match (self.function_bodies, body.expression) {
-            (FunctionBodyPolicy::Block, true) => Some((body.open, "project requires a return block for this function. Use cerune fmt <file> --function-bodies block")),
-            (FunctionBodyPolicy::Expression, false) => Some((body.open, "project requires an expression body for this function. Use cerune fmt <file> --function-bodies expression")),
-            _ => None,
-        });
-        let block = syntax.blocks.iter().filter_map(|b| match (self.blocks, b.indented) {
-            (BlockPolicy::Braces, true) => Some((b.open, "project requires braces for this block. Use cerune fmt <file> --blocks braces")),
-            (BlockPolicy::Indent, false) => Some((b.open, "project requires indentation for this block. Use cerune fmt <file> --blocks indent")),
-            _ => None,
-        });
-        let conditions = syntax.conditions.iter().filter_map(|c| match self.conditions {
-            ConditionPolicy::Parenthesized if !c.parenthesized() => Some((
-                c.span,
-                "project requires parentheses around this condition. Use cerune fmt <file> --conditions parenthesized",
-            )),
-            ConditionPolicy::Bare if !c.optional.is_empty() => Some((
-                c.span,
-                "project requires a bare condition. Use cerune fmt <file> --conditions bare",
-            )),
-            _ => None,
-        });
-        // An inner block is closed before its parent. Diagnose the earliest
-        // offending spelling, including a binding in a for header.
-        if let Some((span, message)) = bodies
-            .chain(block)
-            .chain(conditions)
-            .chain(self.binding_mismatch(&syntax.bindings))
-            .min_by_key(|(span, _)| span.start())
-        {
+        if let Some((span, reason, option)) = self.first_mismatch(syntax) {
             return Err(crate::diagnostic::Diagnostic::new(
-                message,
+                format!("project {reason}. Use cerune fmt <file> {option}"),
                 span.with_source(id),
             ));
         }
         Ok(())
     }
 
+    pub(crate) fn check_repl(
+        self,
+        syntax: &crate::parser::SourceSyntax,
+    ) -> Result<(), crate::diagnostic::Diagnostic> {
+        if let Some((span, reason, _)) = self.first_mismatch(syntax) {
+            return Err(crate::diagnostic::Diagnostic::new(
+                format!("REPL {reason}"),
+                span,
+            ));
+        }
+        Ok(())
+    }
+
+    fn first_mismatch(
+        self,
+        syntax: &crate::parser::SourceSyntax,
+    ) -> Option<(crate::source::Span, &'static str, &'static str)> {
+        let bodies = syntax.function_bodies.iter().filter_map(|body| {
+            match (self.function_bodies, body.expression) {
+                (FunctionBodyPolicy::Block, true) => Some((
+                    body.open,
+                    "requires a return block for this function",
+                    "--function-bodies block",
+                )),
+                (FunctionBodyPolicy::Expression, false) => Some((
+                    body.open,
+                    "requires an expression body for this function",
+                    "--function-bodies expression",
+                )),
+                _ => None,
+            }
+        });
+        let block = syntax
+            .blocks
+            .iter()
+            .filter_map(|b| match (self.blocks, b.indented) {
+                (BlockPolicy::Braces, true) => {
+                    Some((b.open, "requires braces for this block", "--blocks braces"))
+                }
+                (BlockPolicy::Indent, false) => Some((
+                    b.open,
+                    "requires indentation for this block",
+                    "--blocks indent",
+                )),
+                _ => None,
+            });
+        let conditions = syntax
+            .conditions
+            .iter()
+            .filter_map(|c| match self.conditions {
+                ConditionPolicy::Parenthesized if !c.parenthesized() => Some((
+                    c.span,
+                    "requires parentheses around this condition",
+                    "--conditions parenthesized",
+                )),
+                ConditionPolicy::Bare if !c.optional.is_empty() => {
+                    Some((c.span, "requires a bare condition", "--conditions bare"))
+                }
+                _ => None,
+            });
+        // An inner block is closed before its parent. Diagnose the earliest
+        // offending spelling, including a binding in a for header.
+        bodies
+            .chain(block)
+            .chain(conditions)
+            .chain(self.binding_mismatch(&syntax.bindings))
+            .min_by_key(|(span, _, _)| span.start())
+    }
+
     fn binding_mismatch(
         self,
         bindings: &[crate::parser::BindingSyntax],
-    ) -> Option<(crate::source::Span, &'static str)> {
+    ) -> Option<(crate::source::Span, &'static str, &'static str)> {
         use LetPolicy::{Forbidden, Optional, Required};
         if self.let_prefix == Optional && self.infer == Optional {
             return None;
         }
         for binding in bindings {
-            let (span, message) = match (self.let_prefix, binding.let_span) {
+            let mismatch = match (self.let_prefix, binding.let_span) {
                 (Required, None) => (
                     binding.start,
-                    "project requires 'let' before this binding. Use cerune fmt <file> --let show",
+                    "requires 'let' before this binding",
+                    "--let show",
                 ),
-                (Forbidden, Some(span)) => (
-                    span,
-                    "project forbids 'let' before this binding. Use cerune fmt <file> --let hide",
-                ),
+                (Forbidden, Some(span)) => {
+                    (span, "forbids 'let' before this binding", "--let hide")
+                }
                 _ => {
                     let Some(site) = binding.inference else {
                         continue;
@@ -234,17 +289,17 @@ impl Syntax {
                     match (self.infer, site.keyword) {
                         (Required, None) => (
                             site.colon,
-                            "project requires 'infer' after ':' for an inferred type. Use cerune fmt <file> --infer show",
+                            "requires 'infer' after ':' for an inferred type",
+                            "--infer show",
                         ),
-                        (Forbidden, Some(span)) => (
-                            span,
-                            "project forbids 'infer' for an inferred type. Use cerune fmt <file> --infer hide",
-                        ),
+                        (Forbidden, Some(span)) => {
+                            (span, "forbids 'infer' for an inferred type", "--infer hide")
+                        }
                         _ => continue,
                     }
                 }
             };
-            return Some((span, message));
+            return Some(mismatch);
         }
         None
     }

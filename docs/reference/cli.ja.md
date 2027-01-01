@@ -108,6 +108,9 @@ cerune doctor
 ```text
 cerune lsp
 cerune repl
+cerune repl syntax show
+cerune repl syntax set [--let optional|required|forbidden] [--infer optional|required|forbidden] [--blocks either|braces|indent] [--conditions either|parenthesized|bare] [--function-bodies either|block|expression]
+cerune repl syntax reset
 cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
 cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--function-bodies preserve|block|expression] [--check | --write | -o <file>]
@@ -335,7 +338,9 @@ IR 48・51〜54・56〜57・59〜75 と VM 42・45〜50・52〜68 では[非同�
 
 ## 対話入力で一つずつ実行する
 
-v0.14.0 開発版で `cerune repl` を起動します。次の行を順に入力すると、`:run` の後に `7` が表示されます。
+v0.14.0 開発版で初めて `cerune repl` を起動すると、文法で使える表記を自由に組み合わせられる Freeform になります。シェルで `cerune repl syntax show` を実行すると、[現在の設定](#対話入力の表記を設定する)を確認できます。
+
+Freeform で `cerune repl` を起動し、次の行を順に入力します。`:run` の後に `7` が表示されます。
 
 ```text
 mut x: = 0;
@@ -344,6 +349,7 @@ if x == 0:
         x = 42;
     }
 
+    // ここで x はまだ 0 です。
     else {
         x = 7;
     }
@@ -357,7 +363,7 @@ Enter を押すたびに改行が入り、`}` の後も、空行やコメント�
 | 入力 | 動作 |
 | --- | --- |
 | `:run` だけの行 | 入力済みのプログラムを 1 回実行し、次のプログラムの入力を始める |
-| `:reset` だけの行 | 入力中のプログラムを消して先頭から書き直す |
+| `:reset` だけの行 | 入力中のプログラムだけを消す。表記の設定はそのまま使う |
 | `:quit` だけの行 | 入力中のプログラムを破棄して終了する |
 | 入力の終わり（EOF） | 残ったプログラムを 1 回実行して終了する |
 
@@ -366,6 +372,48 @@ Enter を押すたびに改行が入り、`}` の後も、空行やコメント�
 1 回の入力は改行を含む UTF-8 で最大 1 MiB です。`import` で読めるのは同梱の標準モジュールです。実行中のプログラムから読む標準入力は最初から EOF で、コマンド引数は 0 件です。ファイル、子プロセス、DB、TCP、FFI の接続は未設定です。
 
 パイプやファイルから入力すると、案内を省き、プログラムの出力を標準出力、診断を標準エラーに書きます。`:run` で確定したプログラムにエラーがあっても、次の入力を処理します。パイプやファイルから入力した場合は、すべて成功すると終了コード 0、途中でエラーがあれば 1 です。
+
+### 対話入力の表記を設定する
+
+シェルで `cerune repl syntax show` を実行すると、[構文プロファイル](../design/syntax-profile.ja.md)の 5 項目が表示されます。初回の出力は次のとおりです。
+
+```toml
+[syntax]
+let = "optional"
+infer = "optional"
+blocks = "either"
+conditions = "either"
+function_bodies = "either"
+```
+
+プロジェクトでも同じ表記を使うときは、表示された 5 項目を `Cerune.toml` の `[syntax]` に転記できます。`cerune repl syntax set` は 1〜5 項目を受け取り、指定した項目だけを REPL 用に保存します。次の例を試す前に `show` の出力を控えておくと、後で `set` に元の値を指定できます。
+
+```sh
+cerune repl syntax set --let required --infer forbidden --blocks indent --conditions bare --function-bodies expression
+cerune repl
+```
+
+この設定では、関数の戻り値を `=>` の後に書き、宣言に `let` を付けて `infer` を省きます。条件全体を囲む丸括弧を省き、`if` の本体を字下げします。次の例は、この設定でも Freeform でも `7` を表示します。
+
+```text
+fn next(n: i64) -> i64 => n + 1;
+let value: = next(6);
+if value > 0:
+    print(value);
+:run
+:quit
+```
+
+シェルに戻って `cerune repl syntax set --blocks either` を実行すると、他の 4 項目を保ったまま、波括弧と字下げの両方を使えるようになります。`let` と `infer` の既定値は `optional`、残りの 3 項目は `either` です。`--function-bodies` は `show` の出力では `function_bodies` と表示されます。
+
+`set` は次の場所に設定ファイルを自動で作ります。`cerune repl` は起動時に一度だけ設定を読み、`:run` または入力の終わりにプログラムの表記を検査します。
+
+| OS | 保存先 |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\cerune\repl-syntax.toml` |
+| macOS、Linux | `XDG_CONFIG_HOME` が絶対パスなら `$XDG_CONFIG_HOME/cerune/repl-syntax.toml`。それ以外は `$HOME/.config/cerune/repl-syntax.toml` |
+
+5 項目すべてを Freeform に戻すときは、シェルで `cerune repl syntax reset` を実行します。設定ファイルの内容に誤りがあるときや、ファイルが 4,096 バイトを超えるときは、入力を実行する前にエラーが出ます。必要な設定を控えてから `reset` で設定ファイルを削除し、`set` で設定し直せます。
 
 ## 標準入力からソースを実行する
 

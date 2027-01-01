@@ -108,6 +108,9 @@ cerune doctor
 ```text
 cerune lsp
 cerune repl
+cerune repl syntax show
+cerune repl syntax set [--let optional|required|forbidden] [--infer optional|required|forbidden] [--blocks either|braces|indent] [--conditions either|parenthesized|bare] [--function-bodies either|block|expression]
+cerune repl syntax reset
 cerune debug-trace <trace.jsonl> [--event <number> | --dap]
 cerune check <file>
 cerune fmt <file> [--let preserve|show|hide] [--infer preserve|show|hide] [--blocks preserve|braces|indent] [--conditions preserve|parenthesized|bare] [--function-bodies preserve|block|expression] [--check | --write | -o <file>]
@@ -335,7 +338,9 @@ Formats IR 48, 51–54, 56–57, 59–75 and VM 42, 45–50, 52–68 accept the 
 
 ## Run programs at the prompt
 
-Start `cerune repl` with the v0.14.0 development compiler. Enter the lines below. The program prints `7` when you submit it with `:run`.
+The v0.14.0 development compiler starts `cerune repl` in Freeform mode on first use. Freeform accepts any combination of spellings allowed by the grammar. Run `cerune repl syntax show` in your shell to check the [current settings](#choose-spellings-for-the-prompt).
+
+Start `cerune repl` in Freeform mode and enter the lines below. The program prints `7` when you submit it with `:run`.
 
 ```text
 mut x: = 0;
@@ -344,6 +349,7 @@ if x == 0:
         x = 42;
     }
 
+    // x is still 0 here.
     else {
         x = 7;
     }
@@ -357,7 +363,7 @@ Press Enter to add a line. You can continue after `}`, blank lines or comments. 
 | Input | Action |
 | --- | --- |
 | `:run` on its own line | Run the current program once, then start a new program. |
-| `:reset` on its own line | Clear the current program and start over. |
+| `:reset` on its own line | Clear the current program and keep the spelling settings. |
 | `:quit` on its own line | Discard the current program and exit. |
 | End of input (EOF) | Run any remaining program once and exit. |
 
@@ -366,6 +372,48 @@ On a terminal, `cerune>` marks the first line and `...` marks subsequent lines. 
 Each program accepts up to 1 MiB of UTF-8 including line endings. Imports can use bundled standard modules. The running program starts with stdin at EOF and zero arguments. File, process, database, TCP and FFI connections are unconfigured.
 
 With input from a pipe or file, the CLI omits prompts, sends program output to stdout and diagnostics to stderr, and continues after an error in a submitted program. A piped or redirected session exits with status 0 when all programs succeed and 1 if any fail.
+
+### Choose spellings for the prompt
+
+Run `cerune repl syntax show` in your shell to see all five [Syntax Profile](../design/syntax-profile.en.md) settings. On first use, the output is as follows.
+
+```toml
+[syntax]
+let = "optional"
+infer = "optional"
+blocks = "either"
+conditions = "either"
+function_bodies = "either"
+```
+
+To use the same spellings in a project, copy the five settings into the `[syntax]` table of `Cerune.toml`. You can pass one to five options to `cerune repl syntax set`. It updates just those options for your REPL sessions. Before trying the example, keep a copy of the `show` output so you can restore the previous values with `set`.
+
+```sh
+cerune repl syntax set --let required --infer forbidden --blocks indent --conditions bare --function-bodies expression
+cerune repl
+```
+
+With these settings, write the return value after `=>`, start the declaration with `let` and omit `infer`. Leave off the parentheses around the whole condition and indent the body of the `if`. This program prints `7` both with these settings and in Freeform mode.
+
+```text
+fn next(n: i64) -> i64 => n + 1;
+let value: = next(6);
+if value > 0:
+    print(value);
+:run
+:quit
+```
+
+Back in your shell, run `cerune repl syntax set --blocks either` to allow both braces and indentation while keeping the other four settings. The default is `optional` for `let` and `infer`, and `either` for the other three options. The `--function-bodies` option appears as `function_bodies` in the output.
+
+The `set` command creates the settings file automatically. `cerune repl` reads it once at startup and checks each program when you enter `:run` or reach the end of input.
+
+| OS | Settings file |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\cerune\repl-syntax.toml` |
+| macOS and Linux | `$XDG_CONFIG_HOME/cerune/repl-syntax.toml` if `XDG_CONFIG_HOME` is an absolute path. Otherwise, `$HOME/.config/cerune/repl-syntax.toml`. |
+
+Run `cerune repl syntax reset` in your shell to restore all five Freeform defaults. Invalid settings or a file larger than 4,096 bytes cause an error before any input runs. Keep a copy of any settings you want to restore, use `reset` to remove the file, then reapply the settings with `set`.
 
 ## Run source from standard input
 
