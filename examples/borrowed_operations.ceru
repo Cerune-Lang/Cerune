@@ -1,0 +1,62 @@
+type Batch<T> { parcels: [T] }
+type Lot { boxes: i64, grams_per_box: i64 }
+type GroupedBatch { lots: [Lot] }
+
+// 配送伝票には荷物の個数と箱を含む総重量を記入します。
+type BatchOps<T: Record> {
+    count: fn(borrow T) -> i64,
+    grams: fn(borrow T) -> i64,
+}
+
+fn manifest<T: Record>(borrow batch: T, ops: BatchOps<T>) -> (i64, i64) {
+    // どちらの関数も呼び出し元の荷物一覧をそのまま読みます。
+    return (invoke(ops.count, borrow batch), invoke(ops.grams, borrow batch));
+}
+
+fn count<T>(borrow batch: Batch<T>) -> i64 {
+    return array_len(batch.parcels);
+}
+
+fn sum_weights(borrow batch: Batch<i64>) -> i64 {
+    mut total: i64 = 0;
+    for (grams: i64 in borrow batch.parcels) {
+        total = total + grams;
+    }
+    return total;
+}
+
+fn count_boxes(borrow batch: GroupedBatch) -> i64 {
+    mut total: i64 = 0;
+    for (lot: Lot in borrow batch.lots) {
+        total = total + lot.boxes;
+    }
+    return total;
+}
+
+fn weigh_lots(borrow batch: GroupedBatch) -> i64 {
+    mut total: i64 = 0;
+    for (lot: Lot in borrow batch.lots) {
+        total = total + lot.boxes * lot.grams_per_box;
+    }
+    return total;
+}
+
+// 1 便目は箱ごとの重さを記録し、2 便目は同じ重さの箱をまとめて記録しました。
+weighed: = Batch::<i64> { parcels: array_copy([300, 200, 400]) };
+grouped: = GroupedBatch {
+    lots: array_copy([
+        Lot { boxes: 2, grams_per_box: 300 },
+        Lot { boxes: 3, grams_per_box: 200 },
+    ]),
+};
+
+weighed_ops: = BatchOps::<Batch<i64>> {
+    count: fn count::<i64>,
+    grams: fn sum_weights,
+};
+grouped_ops: = BatchOps::<GroupedBatch> {
+    count: fn count_boxes,
+    grams: fn weigh_lots,
+};
+print(manifest(borrow weighed, weighed_ops));
+print(manifest(borrow grouped, grouped_ops));

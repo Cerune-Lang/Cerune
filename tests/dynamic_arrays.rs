@@ -1250,6 +1250,19 @@ fn borrowed_record_matches_generated_programs() {
 }
 
 #[test]
+fn borrowed_operations_reuse_both_parcel_arrays() {
+    let source = include_str!("../examples/borrowed_operations.ceru");
+    // Three weights use 24 bytes. Two lots with two i64 fields use another 32.
+    // Both arrays are live when the four callbacks read them.
+    assert_eq!(compare(source, 56).unwrap(), "(3, 900)\n(5, 1200)\n");
+    let error = compare(source, 55).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "");
+    assert_eq!(stop.code.name(), "allocation-limit-exceeded");
+    assert_eq!(stop.span.start(), source.rfind("array_copy(").unwrap());
+}
+
+#[test]
 fn symbol_index_matches_generated_programs() {
     success(
         include_str!("../examples/symbol_index.ceru"),
