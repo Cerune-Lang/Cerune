@@ -40,6 +40,54 @@ fn same_run(actual: &Output, expected: &Output) {
     assert_eq!(actual.stderr, expected.stderr);
 }
 
+const BORROWED_CALLS: &str = r#"
+    type Header { base: i64, data: [i64] }
+    fn mark(n: i64) -> i64 { print(n); return n; }
+    fn fail(borrow row: Header, borrow xs: [i64], n: i64) -> i64 { return 1 / 0; }
+    fn read(borrow row: Header, borrow xs: [i64], n: i64) -> i64 {
+        print(5);
+        return row.base + xs[0] + n;
+    }
+    ops: = [fn fail, fn read];
+    row: = Header { base: 8, data: array_copy([10, 20, 30]) };
+    print(invoke(ops[mark(1)], borrow row, borrow row.data[mark(2) .. mark(3)], mark(4)));
+    print(invoke(ops[mark(0)], borrow row, borrow row.data[mark(1) .. mark(6)], mark(7)));
+"#;
+
+fn check_borrowed_calls(hir: &Output, path: &Path) {
+    assert_eq!(hir.stdout, b"1\n2\n3\n4\n5\n42\n0\n1\n6\n");
+    let log = rows(path);
+    let site = |row: &Value| {
+        let start = row["start"].as_u64().unwrap() as usize;
+        let end = row["end"].as_u64().unwrap() as usize;
+        &BORROWED_CALLS[start..end]
+    };
+    let calls: Vec<_> = log
+        .iter()
+        .filter(|r| r["event"] == "call")
+        .map(|r| (r["function"].as_str().unwrap(), site(r)))
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            ("mark", "mark(1)"),
+            ("mark", "mark(2)"),
+            ("mark", "mark(3)"),
+            ("mark", "mark(4)"),
+            (
+                "read",
+                "invoke(ops[mark(1)], borrow row, borrow row.data[mark(2) .. mark(3)], mark(4))"
+            ),
+            ("mark", "mark(0)"),
+            ("mark", "mark(1)"),
+            ("mark", "mark(6)"),
+        ]
+    );
+    let stop = log.iter().find(|r| r["event"] == "stop").unwrap();
+    assert_eq!(stop["code"], "array-range-out-of-bounds");
+    assert_eq!(site(stop), "borrow row.data[mark(1) .. mark(6)]");
+}
+
 #[test]
 fn aliases_and_exact_jsonl_limits() {
     let temp = test_dir::directory("output-cli-trace-bounds");
@@ -272,10 +320,13 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
          print(invoke(ops[1], 3));",
     )
     .unwrap();
+    let borrowed = dir.join("borrowed-calls.ceru");
+    fs::write(&borrowed, BORROWED_CALLS).unwrap();
     let factorial = Path::new("examples/recursion/factorial.ceru");
     for (i, (src, extra, success)) in [
         (protected.as_path(), &[][..], true),
         (operation.as_path(), &["--call-depth-limit", "1"][..], true),
+        (borrowed.as_path(), &[][..], false),
         (Path::new("examples/split_fields.ceru"), &[][..], true),
         (Path::new("examples/line_sizes.ceru"), &[][..], true),
         (Path::new("examples/first_alert.ceru"), &[][..], true),
@@ -334,6 +385,9 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
         let hir_path = dir.join(format!("{i}-hir"));
         let hir = run("run", src, Some(&hir_path), &flags);
         assert_eq!(hir.status.success(), success, "{src:?}");
+        if src == borrowed {
+            check_borrowed_calls(&hir, &hir_path);
+        }
         let expected = fs::read(hir_path).unwrap();
         if src == guard_stop {
             assert_eq!(hir.stdout, b"17\n");

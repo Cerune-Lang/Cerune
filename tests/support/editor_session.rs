@@ -401,6 +401,45 @@ fn bundled_map_and_set_references_follow_the_qualified_type_names() {
 }
 
 #[test]
+fn borrowed_callback_alias_navigation_recovers_after_an_invalid_type_edit() {
+    let uri = "untitled:callback";
+    let text = concat!(
+        "type Row { id:i64 }\r\n",
+        "type /*🌙*/ Header = Row;\r\n",
+        "fn read<T: Record>(borrow row: T) -> i64 => row.id;\r\n",
+        "borrow: = Row { id: 9 };\r\n",
+        "callback: fn(borrow Header) -> i64 = fn read::<Row>;\r\n",
+        "print(invoke(callback, borrow borrow));",
+    );
+    let invalid = text.replace("Header)", "u8)");
+    let out = session(vec![
+        json!({"id":0,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":text}}}),
+        definition(uri, 1, 4, 20),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":invalid}]}}),
+        definition(uri, 2, 4, 20),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":3},"contentChanges":[{"text":text}]}}),
+        references(uri, 3, 1, 12, false),
+        json!({"id":4,"method":"shutdown"}),
+        json!({"method":"exit"}),
+    ]);
+    assert_eq!(out[1]["params"]["diagnostics"], json!([]));
+    assert_eq!(out[2]["result"], location(uri, 1, 12, 18));
+    let error = &out[3]["params"]["diagnostics"][0];
+    assert_eq!(error["range"], location(uri, 4, 20, 22)["range"]);
+    assert_eq!(
+        error["message"],
+        "a borrowed function input requires a named record or [T]"
+    );
+    assert_eq!(out[4].get("result"), Some(&Value::Null));
+    assert_eq!(
+        out[5]["params"],
+        json!({"uri":uri,"version":3,"diagnostics":[]})
+    );
+    assert_eq!(out[6]["result"], json!([location(uri, 4, 20, 26)]));
+}
+
+#[test]
 fn borrowed_hash_map_alias_links_the_signature_and_function_body() {
     let uri = "untitled:cache";
     let text = concat!(

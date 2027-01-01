@@ -82,6 +82,55 @@ fn main() -> void:
 }
 
 #[test]
+fn project_profiles_keep_borrowed_callback_types_and_ordinary_names() {
+    let w = project();
+    let file = w.put(
+        "src/main.ceru",
+        r#"type Record { id: i64 }
+type First<T> = fn(borrow[T]) -> T;
+fn first<T>(borrow xs: [T]) -> T { return xs[0]; }
+fn read<T: Record>(borrow row: T) -> i64 { return row.id; }
+fn main() -> void {
+    borrow: = [5, 9];
+    get: First<i64> = fn first::<i64>;
+    row: = Record { id: borrow[0] };
+    if row.id > 0 {
+        print((invoke(fn read::<Record>, borrow row), invoke(get, borrow borrow[1 .. 2])));
+    }
+}"#,
+    );
+    let check_result = || {
+        let out = w.cli(
+            "project",
+            Path::new("run"),
+            &["count", "--manifest", "Cerune.toml", "--allow-read", "."],
+        );
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"(5, 9)\n");
+    };
+    check_result();
+    let base = include_str!("../../examples/project/Cerune.toml");
+    for (words, blocks, conditions, bodies) in [
+        ("required", "braces", "parenthesized", "block"),
+        ("forbidden", "indent", "bare", "expression"),
+    ] {
+        let manifest = format!(
+            "{base}\n[syntax]\nlet = '{words}'\ninfer = '{words}'\nblocks = '{blocks}'\nconditions = '{conditions}'\nfunction_bodies = '{bodies}'\n"
+        );
+        w.put("Cerune.toml", &manifest);
+        let edited = run(&w, "src/main.ceru", ".", &["--write"]);
+        assert!(edited.status.success(), "{edited:?}");
+        let text = fs::read_to_string(&file).unwrap();
+        for spelling in ["fn(borrow [T])", "borrow[0]", "fn read::<Record>"] {
+            assert!(text.contains(spelling), "{spelling}\n{text}");
+        }
+        let checked = run(&w, "src/main.ceru", ".", &["--check"]);
+        assert!(checked.status.success(), "{checked:?}");
+        check_result();
+    }
+}
+
+#[test]
 fn inventory_function_bodies_keep_the_failing_addition_in_the_imported_module() {
     use cerune_lang::{
         format::{BlockStyle, ConditionStyle, FunctionBodyStyle, Style, format_with_style},
