@@ -746,7 +746,7 @@ impl Candidates {
                 source
             }
         };
-        let arms = self
+        let mut arms: Vec<_> = self
             .targets
             .iter()
             .map(|(name, target)| {
@@ -789,7 +789,20 @@ impl Candidates {
                 }
             })
             .collect();
-        let value = read(&parameters[0]);
+        // With one target and no captures the arm never reads the tag.
+        // Keep the dispatcher: the caller must still evaluate the function
+        // expression before the other arguments, at this invoke site.
+        let body = if let [only] = arms.as_mut_slice()
+            && only.fields.is_empty()
+        {
+            std::mem::take(&mut only.body)
+        } else {
+            let value = read(&parameters[0]);
+            vec![Stmt {
+                kind: StmtKind::Match { value, arms },
+                span,
+            }]
+        };
         FunctionDefinition {
             is_const: false,
             name: dispatch_name(id),
@@ -804,10 +817,7 @@ impl Candidates {
                 .map_or(ReturnTypeRef::Void(span), |n| {
                     ReturnTypeRef::Value(named(n, span))
                 }),
-            body: vec![Stmt {
-                kind: StmtKind::Match { value, arms },
-                span,
-            }],
+            body,
             span,
         }
     }

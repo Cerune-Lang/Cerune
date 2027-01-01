@@ -374,7 +374,7 @@ The builder keeps unused functions. Importing `std:io` requires at least IR 36 o
 | 36–42 | 31–36 | 1,024 |
 | 43–46, 49, 58 | 37–40, 43, 51 | 2,048 |
 | 47–48, 50–54, 56–57, 59 | 41–42, 44–50, 52 | 4,096 |
-| 60–75 | 53–68 | 8,192 |
+| 60–76 | 53–69 | 8,192 |
 
 [Loader tests](../../src/ir/image/tests/input.rs) check the bundled version and text, the read location, the limit argument and the returned value. [Execution tests](../../tests/main_entry/image_pipe.rs) compare output, stop location, bytes consumed and traces against source execution for blank lines, EOF, CRLF, NUL, invalid UTF-8 and exhausted limits.
 
@@ -575,7 +575,7 @@ cerune run-image ir byte.ir.json
 
 Expressions that use `Option<u8>` refer to file 1. The declaration of `Option<T>` refers to file 2. Its record in `imports` holds `id`, `name` (`std:option`), `standard_version` (1) and `text` (the full source). A module counts once even when [two files import it under different aliases](../../tests/modules/project_images.rs).
 
-The loader checks the name, version and text against the [compiler's bundled sources](../../src/modules.rs) before restoring the module's origin. A mismatch stops loading before execution. If an update changes the bundled text, rebuild the image from the original program with the compiler you intend to use.
+The [loader](../../src/ir/image/sources.rs) compares each saved standard module with the [sources bundled with the compiler](../../src/modules.rs). When the name, version and text all match, it restores the module’s origin. The same check applies [after a compiler update](#run-saved-files-after-updating-the-compiler).
 
 `build ir` and `build vm` read one source from a file or `--source-stdin` and resolve bundled standard modules. The builder checks every loaded function, including unused ones.
 
@@ -815,7 +815,7 @@ cerune run-image vm levels.vm.json
 
 The three output lines are `255`, `true` and `18446744073709551615`. The file stores the last value as an integer. Converting it to a double when inspecting the JSON loses the low bits.
 
-Cerune v0.12.0 writes formats through IR 26 and VM 21. Cerune v0.13.0 supports formats through IR 71 and VM 64, and the v0.14.0 development build supports formats through IR 75 and VM 68. The compiler chooses a format according to the features and space a program needs.
+Cerune v0.12.0 writes formats through IR 26 and VM 21. Cerune v0.13.0 supports formats through IR 71 and VM 64, and the v0.14.0 development build supports formats through IR 76 and VM 69. The compiler chooses a format according to the features and space a program needs.
 
 | Features in the program | IR format | VM format |
 | --- | --- | --- |
@@ -883,12 +883,13 @@ Cerune v0.12.0 writes formats through IR 26 and VM 21. Cerune v0.13.0 supports f
 | [A `const fn` uses a string or a fixed array of strings in a parameter, result or expression](#reload-an-array-of-packet-labels) | 67 | 60 |
 | [A `const fn` uses a record declared with `type` in a parameter, result or expression](#reload-a-packet-of-temperature-readings) | 68 | 61 |
 | [A `const fn` uses an enum, including one in an array or record](#count-the-missing-bytes-in-a-packet) | 69 | 62 |
-| [Call a function with `invoke`](#pass-and-call-a-function-value) | 70 | 63 |
+| [An `invoke` helper copies the function value into a local variable](#pass-and-call-a-function-value) | 70 | 63 |
 | [Use `attempt` to get a calculation result or an array element](#recover-from-division-by-zero-and-continue) | 71 | 64 |
 | [Borrow a fixed array field](#borrow-a-fixed-array-field) (development build) | 72 | 65 |
 | [Borrow a named record](#borrow-a-named-record) (development build) | 73 | 66 |
 | [Take a function as a value with explicit type or length arguments, as in `fn id::<u8>`](#save-a-function-value-with-explicit-generic-arguments) (development build) | 74 | 67 |
 | [Function values with borrowed inputs or a specialization with a `Record` constraint](#saving-function-values-with-borrowed-inputs) (development build) | 75 | 68 |
+| [An `invoke` helper passes arguments directly to a single target with no captures](#when-there-is-one-target) (development build) | 76 | 69 |
 
 The writer uses the last matching row. For example, a `for` loop that updates `i = i + 1` needs IR 10 or VM 5. Changing the update to `i = i - 1` requires IR 11 or VM 6. The reader must support that format. Select a format for each file from the data it retains. If a record array appears only in an unused field default, the IR keeps that expression (26). The VM retains just its declaration site (18).
 
@@ -961,8 +962,8 @@ In a record the array can come first or follow consecutive field reads from the 
 
 | Files counted | UTF-8 limit | What the reader checks |
 | --- | ---: | --- |
-| Entry, relative imports and packages | 32 KiB in IR 42–45, 58 and VM 36–39, 51, 64 KiB in IR 46, 49 or 50 and VM 40, 43 or 44, 192 KiB in IR 47–48, 51–54, 56–57, 59–75 and VM 41–42, 45–50, 52–68 | File IDs, relative names and the start and end offsets of expressions |
-| Bundled standard modules | 32 KiB each. Combined limit of 32 KiB for IR 42–50, 58 and VM 36–44, 51, 64 KiB for IR 51–54, 56–57, 59–75 and VM 45–50, 52–68 | Identifier, version and text against the compiler’s own copy |
+| Entry, relative imports and packages | 32 KiB in IR 42–45, 58 and VM 36–39, 51, 64 KiB in IR 46, 49 or 50 and VM 40, 43 or 44, 192 KiB in IR 47–48, 51–54, 56–57, 59–76 and VM 41–42, 45–50, 52–69 | File IDs, relative names and the start and end offsets of expressions |
+| Bundled standard modules | 32 KiB each. Combined limit of 32 KiB for IR 42–50, 58 and VM 36–44, 51, 64 KiB for IR 51–54, 56–57, 59–76 and VM 45–50, 52–69 | Identifier, version and text against the compiler’s own copy |
 
 Importing a module under several aliases adds its text only once. IR 42 declares `id,file,start,end,op;read=id,name,ty` in `node_fields`. The reader checks the ID, name and type of each variable read, such as `{"read":[0,"sea","i64"]}`, against its declaration. VM 36 uses the VM 35 instruction order.
 
@@ -1050,7 +1051,7 @@ Source length alone cannot predict the function count. For example, updating Pal
 
 A BindingId of 16,384–32,767 also requires IR 50. The VM assigns slots per function and may still fit VM 40 or 43. [Round-trip tests](../../src/ir/image/tests/project_ids.rs) check both sides of the limits and reject images whose only change is a version number claiming more capacity than needed.
 
-IR 46–54, 56–57 and 59–75 record a variable read as `{"read":3}`. The loader finds declaration 3, recovers its name and type, and checks how the expression uses it. Each node retains its ID, file and byte range. [Loader tests](../../src/ir/image/tests/sources.rs) reject unknown IDs, reads encoded for another version and inputs that would expand to more than 2 MiB of variable names. VM 40–63 keep the VM 39 instruction layout. VM 64 records a branch the compiler adds for `attempt` as `capture_check`.
+IR 46–54, 56–57 and 59–76 record a variable read as `{"read":3}`. The loader finds declaration 3, recovers its name and type, and checks how the expression uses it. Each node retains its ID, file and byte range. [Loader tests](../../src/ir/image/tests/sources.rs) reject unknown IDs, reads encoded for another version and inputs that would expand to more than 2 MiB of variable names. VM 40–63 keep the VM 39 instruction layout. VM 64 records a branch the compiler adds for `attempt` as `capture_check`.
 
 Each [Luve](https://github.com/Cerune-Lang/Luve/tree/4858a6791583f1689fdff4943eb6ddfe12db34fd) application uses seven user files and seven bundled modules (12,889 bytes). These sizes in bytes were measured with `project build` and `--include-sources` on Windows.
 
@@ -1210,7 +1211,7 @@ fn entry(line: i64, name: string) -> (i64, string) { return (line, name); }
 print(invoke(fn entry, invoke(fn first_line), "add"));
 ```
 
-In the [symbol table example](../../examples/symbol_order.ceru), `sort::stable_indices_by(borrow symbols, fn by_name)` returns the indices in name order. `by_name` takes two `Symbol` values and returns `true` when the first name comes before the second in UTF-8 byte order. Run these commands from the repository root with Cerune v0.13.0.
+In the [symbol table example](../../examples/symbol_order.ceru), `sort::stable_indices_by(borrow symbols, fn by_name)` returns the indices in name order. `by_name` takes two `Symbol` values and returns `true` when the first name comes before the second in UTF-8 byte order. Run these commands from the repository root with Cerune v0.13.0 or the v0.14.0 development build.
 
 ```sh
 cerune build ir examples/symbol_order.ceru --include-sources -o symbols.ir.json
@@ -1221,7 +1222,25 @@ cerune run-image vm symbols.vm.json
 
 Both runs start with `(1, "add", 7)` and `(4, "add", 12)`. The two entries for `add` keep their original order at indices 1 and 4. The last line prints `symbols[0]`, showing that `size` from line 3 is still the first entry.
 
-The compiler can save 1–16 targets per function type. In this example the only function passed as a `fn(Symbol, Symbol) -> bool` is `by_name`. IR 70 and VM 63 store the candidate name and the helper `$invoke_0` that forwards the arguments. Entering `by_name` adds one level of call depth.
+#### When there is one target
+
+The compiler collects the functions used as values throughout the program and saves 1–16 targets per function type. Here `by_name` is the only target of type `fn(Symbol, Symbol) -> bool`. The helper `$invoke_0` passes both `Symbol` arguments to `by_name`. Use these commands to check `format_version` in each report.
+
+```sh
+cerune inspect-image ir symbols.ir.json --json
+cerune inspect-image vm symbols.vm.json --json
+```
+
+The same symbol table produces different helper code and format numbers depending on which compiler saved it.
+
+| Compiler used to save the file | IR | VM | What `$invoke_0` does |
+| --- | --- | --- | --- |
+| v0.13.0 | 70 | 63 | Copy the function value into a local variable whose name starts with `$match`, then call `by_name` |
+| v0.14.0 development build | 76 | 69 | Pass both arguments directly to `by_name` and return its result |
+
+The development build forwards arguments directly when there is just one target and it captures no values. The helper contains a single statement that returns the result of the call. For a `void` function the statement is just the call. This applies to named functions and to anonymous functions with an empty capture list, written `fn []`. Saving even one such helper selects IR 76 or VM 69 for the whole file.
+
+Even with a single target, `invoke(choose(), mark(2), mark(3))` evaluates `choose()`, `mark(2)` and `mark(3)` once each, in that order. The helper and its target together account for one level of call depth. In the symbol table, the depth increases by one on entry to `by_name`.
 
 Both arguments have type `Symbol`. Swapping them would still pass a type check, but would reverse the name order. Each reader checks that the helper calls the named function and passes all arguments in the order it received them. The [loader and execution tests](../../src/ir/image/tests/named_dispatch.rs) check that changing the target or reversing the arguments stops loading before execution.
 
@@ -1237,7 +1256,7 @@ print(invoke(f, 2));
 print(id(3u8));
 ```
 
-Saving only the first two lines still produces IR 25 and VM 20. Adding the third line takes `fn id::<u8>` as a value, so the v0.14.0 development build selects IR 74 and VM 67 even before you add `invoke`. These formats also apply when the program includes a direct call to a function that [borrows a named record](#borrow-a-named-record).
+The v0.14.0 development build saves the first two lines alone as IR 25 and VM 20. Adding the third line takes `fn id::<u8>` as a value and selects IR 74 and VM 67. Extending those three lines with a direct call to a function that [borrows a named record](#borrow-a-named-record) keeps those formats. Line four adds `invoke(f, 2)`. Its only target is `id` specialized for `u8`, so the compiler selects IR 76 and VM 69. The fifth line keeps those formats.
 
 In the saved JSON, `generic_origins` contains one entry for `id` with `T` set to `u8`. Its `calls` list shows where the program took the function as a value and where it called the function directly.
 
@@ -1257,7 +1276,7 @@ In the [round-trip tests](../../src/ir/image/tests/generic_function_values.rs), 
 
 #### Saving function values with borrowed inputs
 
-The [parcel manifest](../../examples/borrowed_operations.ceru) stores a pair of functions in `BatchOps<T>` for each kind of shipment. Both have type `fn(borrow T) -> i64`. One counts the parcels and the other computes their total weight. Each call supplies the shipment. In the v0.14.0 development build, these commands print `(3, 900)` and `(5, 1200)` from both IR 75 and VM 68.
+The [parcel manifest](../../examples/borrowed_operations.ceru) stores a pair of functions in `BatchOps<T>` for each kind of shipment. Both have type `fn(borrow T) -> i64`. One counts the parcels and the other computes their total weight. The targets for `Batch<i64>` are `count::<i64>` and `sum_weights`. For `GroupedBatch` they are `count_boxes` and `weigh_lots`. In each case the helper uses the number in the function value to select one of the two targets. In the v0.14.0 development build, these commands print `(3, 900)` and `(5, 1200)` from both IR 75 and VM 68.
 
 ```sh
 cerune build ir examples/borrowed_operations.ceru --include-sources --array-heap-limit 56 -o manifest.ir.json
@@ -1272,7 +1291,7 @@ A specialization that records a type argument for `T: Record` also uses these fo
 
 #### Use one function body with two thresholds
 
-In the [readings example](../../examples/thresholds.ceru), `above(18)` and `above(22)` create two function values. They share a single closure body, so the same `invoke` can call either one.
+In the [readings example](../../examples/thresholds.ceru), `above(18)` and `above(22)` create two function values. They share a single closure body, so the same `invoke` can call either one. The helper extracts `limit` from the function value and passes it before the reading. The development build still saves this example as IR 70 and VM 63.
 
 ```sh
 cerune build ir examples/thresholds.ceru --include-sources -o thresholds.ir.json
@@ -1423,7 +1442,7 @@ We tested nine programs from `examples` on Windows. Both the v0.13.0 release and
 | `runtime_capture`, `runtime_conditions`, `runtime_arithmetic`, `runtime_boolean`, `runtime_conversion`, `runtime_index` | All six matched the output from source | All six matched the output from source |
 | `runtime_float`, `runtime_slice`, `runtime_assignment` | The release reported an error while saving | The release reported a load error before any program output |
 
-For the last three examples, use the path to the development executable for both `build` and `run-image`. Both formats then matched the output from source. The development build also reads the [symbol table example with `invoke`](../../examples/symbol_order.ceru) saved in IR 70 and VM 63.
+For the last three examples, use the path to the development executable for both `build` and `run-image`. Both formats then matched the output from source. The development build also reads the [symbol table example with `invoke`](../../examples/symbol_order.ceru) saved by v0.13.0 in IR 70 and VM 63.
 
 ### Copy dynamic rows inside fixed arrays
 
@@ -1494,13 +1513,13 @@ Each `print(1);` has one ID for the statement and another for the value. With 64
 | 36–42 | 31–36 | 0–32,767 | 0–8,191 |
 | 43–46, 49, 58 | 37–40, 43, 51 | 0–65,535 | 0–16,383 |
 | 47–48, 50–54, 56–57, 59 | 41–42, 44–50, 52 | 0–131,071 | 0–32,767 |
-| 60–75 | 53–68 | 0–262,143 | 0–65,535 |
+| 60–76 | 53–69 | 0–262,143 | 0–65,535 |
 
 IR assigns binding IDs across the entire program. The VM counts parameters, local variables and compiler temporaries for each function and for the entry code. VM formats through 18 allow 64 slots each. VM 19 and later allow 256.
 
 The [binding tests](../../src/ir/image/tests/origins.rs) spread 65 parameters across 17 functions taking at most four parameters each. This program uses IR 24 and VM 1. A single function with 65 slots requires VM 19. Where branches join, a read is valid only if every incoming path initialized that slot.
 
-JSON limits are 8 MiB for IR 47–54, 56–75 and VM 41–68, 2 MiB for IR 36–46, IR 55 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
+JSON limits are 8 MiB for IR 47–54, 56–76 and VM 41–69, 2 MiB for IR 36–46, IR 55 and VM 31–40, 1 MiB for IR 35 and VM 30, and 512 KiB for IR 34 and VM 29. Earlier formats allow 16 KiB of JSON by default, 32 KiB for dynamic arrays, 64 KiB for displaying a whole one-dimensional array and 128 KiB for nested arrays or records. IR 24 and VM 19 allow up to 128 KiB when extra instructions such as those that retain and release [copied strings](../../examples/ir_stages/owned_values.ceru) push an image past its previous limit. Readers enforce the limits of the recorded version.
 
 The [sample window](../../examples/sample_window.ceru) has 57 functions including bundled modules and generated helpers. Its node IDs exceed 1,023, so it uses IR 34 and VM 29. The [capacity tests](../../src/ir/image/tests/large.rs) cover the increase from 64 to 128 functions and up to 512 KiB of JSON. Each VM body, including the entry, still fits within 2,050 instructions and 256 slots.
 
@@ -1627,6 +1646,16 @@ Cerune v0.11.0 predates `run-image`. Use source files to test that reader.
 
 ## Run saved files after updating the compiler
 
+The v0.14.0 development build reads earlier formats through IR 75 and VM 68 according to the version in each file. For example, the helper in the [symbol table saved by v0.13.0](#when-there-is-one-target) copies the function value into a local variable. The [tests for the earlier formats](../../src/ir/image/tests/legacy_dispatch.rs) check that the loader verifies this copy and that the program runs as saved.
+
+You can reuse an earlier file if it uses no standard modules or if every standard module it uses matches the compiler’s bundled copy in name, version and text. The [check includes indirect imports](../../tests/modules/upgrade_v013.rs).
+
+For example, the [layer connection check](../../examples/layer_chain.ceru) uses `try_fold_rows` from `std:collections::transform`. The file stores the entire module. If you saved the program before the addition of `map_rows`, both `inspect-image` and `run-image` report a difference in the module text with the current compiler.
+
+Use the compiler you intend to run and rebuild from the original trusted sources with `build ir` or `build vm` and `--include-sources`. The current development build selects IR 76 and VM 69 for the layer example because `connect` is the only target and it captures no values.
+
+### Check the output and stop site of earlier files
+
 Use the [IR format 6](../../tests/fixtures/images/next.ir6.json) and [VM format 1](../../tests/fixtures/images/next.vm1.json) files written by [development commit 13ef31b1](https://github.com/Cerune-Lang/Cerune/commit/13ef31b16904cf2863776e8b85264db6f6b0bbab). The first field identifies the format. Both files use semantics version 1.
 
 ```sh
@@ -1649,7 +1678,7 @@ Each emitter consumes IR from the shared frontend and follows Cerune's evaluatio
 
 | Route | Current checks | Next checks |
 | --- | --- | --- |
-| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–75 and VM formats 1–68 | Check copies through multiple fixed dimensions and review which sources to distribute |
+| IR and VM | Compare output, calls and stop sites through the CLI and Rust API for IR formats 6–76 and VM formats 1–69 | Check copies through multiple fixed dimensions and review which sources to distribute |
 | Native | Link with `build` and check package contents, runtime requirements and origins with `release` | When adding I/O, update library dependencies and manifests and compare output and diagnostics on failure. |
 | [Lean and K experiments](lean-k-verification.en.md) | Compare results and stop sites against traces of branches and loops | Cover each new instruction with a working example and a case that detects an incorrect rule. |
 

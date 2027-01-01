@@ -280,6 +280,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [symbol_keys_by_type.ceru](symbol_keys_by_type.ceru) | [型を指定した関数値](../docs/design/generic-functions.ja.md#型と長さを指定した関数値)を使い、関数と定数の宣言をファイル番号と名前で探す（開発版） |
 | [symbol_index.ceru](symbol_index.ceru) | [ハッシュ表](../docs/design/collection-hash.ja.md)に名前ごとの宣言を登録し、参照先が見つからない名前を表示する |
 | [parcel_totals.ceru](parcel_totals.ceru) | 3 組の荷物をループで合計し、各組の重さを [`map` で配列に残して `fold` で足した結果](../docs/design/collection-transform.ja.md)と比べる |
+| [parcel_weights.ceru](parcel_weights.ceru) | [`map_rows` で荷物の記録を 1 件ずつ借り](../docs/design/collection-transform.ja.md#荷物ごとの重さを記録する)、配送伝票に載せる荷物 3 個の重さを求める（v0.14.0 開発版） |
 | [parcel_columns.ceru](parcel_columns.ceru) | [行を借りる `fold_rows` と 2 列を読む `try_zip_fold`](../docs/design/collection-transform.ja.md#箱ごとの記録と-2-列の表から同じ合計を求める) で同じ 5 箱の重さを求め、片方の列が短い場合も試す |
 | [shape_product.ceru](shape_product.ceru) | [`try_fold` で軸の長さを検査し](../docs/design/collection-transform.ja.md#最初のエラーで集計を終える)、最初に負の長さが現れる軸や、要素数が `i64` に収まらなくなる軸を報告する（開発版） |
 | [layer_chain.ceru](layer_chain.ceru) | [`try_fold_rows` で各層の記録を借り](../docs/design/collection-transform.ja.md#最初のエラーで集計を終える)、2 → 3 → 1 とつながる層のパラメーターを数える。出力が 3 個で次の層が入力を 4 個求める場合も試す（開発版） |
@@ -397,6 +398,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `symbol_keys_by_type.ceru` | `l` の `tick` は 6 行目、`limit` は `None{}`。`r` の `tick` は 9 行目、`limit` の値は `30` |
 | `symbol_index.ceru` | `["add", "size"]` の順を保ち、`add` は 12 行目に更新。`unused` は `None{}` で、未登録の名前として 1 回表示する |
 | `parcel_totals.ceru` | `1650 → [500, 550, 500] → 1650`。どちらの合計にも外箱の 100 g が入る |
+| `parcel_weights.ceru` | `1650 → [500, 550, 500] → 1650`。2 個目は 100 + 150 + 200 + 100 = 550 g |
 | `parcel_columns.ceru` | `1650 → Ok{value: 1650} → Err{error: {left_len: 3, right_len: 2}}`。外箱は 100 g。最後は 3 組目の重さが欠けている |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |

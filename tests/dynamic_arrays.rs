@@ -1446,6 +1446,45 @@ fn inventory_map_matches_generated_programs() {
 }
 
 #[test]
+fn parcel_weights_compare_the_loop_and_both_ways_to_pass_a_row() {
+    let source = include_str!("../examples/parcel_weights.ceru");
+    let (loop_only, _) = source.split_once("weights: = transform::map_rows").unwrap();
+    // The loop reads all eight input weights without allocating a result array.
+    assert_eq!(compare(loop_only, 64).unwrap(), "1650\n");
+    let error = compare(loop_only, 63).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "");
+    assert_eq!(stop.code.name(), "allocation-limit-exceeded");
+    assert_eq!(stop.span.source_id().index(), 1);
+    assert_eq!(
+        &loop_only[stop.span.start()..stop.span.end()],
+        "array_copy([250, 250])"
+    );
+
+    // Both maps reserve 24 bytes. Returning the results needs another 24,
+    // while passing the largest parcel by value takes 32 during the call.
+    let owned = source
+        .replace("map_rows(", "map(")
+        .replace("borrow parcel: Parcel", "parcel: Parcel");
+    let module = include_str!("../src/standard/collections_transform.ceru");
+    for (program, limit, site) in [
+        (source, 112, "results"),
+        (owned.as_str(), 120, "items[index]"),
+    ] {
+        assert_eq!(
+            compare(program, limit).unwrap(),
+            "1650\n[500, 550, 500]\n1650\n"
+        );
+        let error = compare(program, limit - 1).unwrap_err();
+        let stop = error.runtime_failure().unwrap();
+        assert_eq!(error.output(), "1650\n");
+        assert_eq!(stop.code.name(), "allocation-limit-exceeded");
+        assert_eq!(stop.span.source_id().index(), 2);
+        assert_eq!(&module[stop.span.start()..stop.span.end()], site);
+    }
+}
+
+#[test]
 fn parcel_rows_borrow_the_weights_while_a_value_step_copies_the_largest_row() {
     let source = include_str!("../examples/parcel_columns.ceru");
     let expected = "1650\nOk{value: 1650}\nErr{error: {left_len: 3, right_len: 2}}\n";

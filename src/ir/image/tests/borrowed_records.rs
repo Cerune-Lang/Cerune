@@ -2,10 +2,14 @@ use super::*;
 use serde_json::json;
 
 fn replay(code: &str, output: &str) -> (Json, Json) {
+    replay_as(code, output, (73, 66))
+}
+
+fn replay_as(code: &str, output: &str, formats: (u16, u16)) -> (Json, Json) {
     let (ir, vm) = save(code);
     let hir = load_ir(&ir[..]).unwrap();
     let machine = load_vm(&vm[..]).unwrap();
-    assert_eq!((hir.format_version(), machine.format_version()), (73, 66));
+    assert_eq!((hir.format_version(), machine.format_version()), formats);
     assert_eq!(ir_executor::run(hir.program()).unwrap(), output);
     assert_eq!(crate::run_bytecode(machine.program()).unwrap(), output);
     (
@@ -76,7 +80,17 @@ fn a_second_record_keeps_its_own_borrow_flag_and_cannot_be_an_enum_or_tuple() {
         p: = (1,true);
         f: = fn same;
         print(invoke(f,0));"#;
-    let (ir, vm) = replay(code, "true\n");
+    // The same borrow checks apply when the only call target is known.
+    let (ir, vm) = replay_as(code, "true\n", (76, 69));
+    reject_edits(&ir, &[("/format_version", json!(73))]);
+    reject_edits(&vm, &[("/vm_format_version", json!(66))]);
+
+    // A second candidate keeps the tag lookup and the earlier image formats.
+    let two = code.replace(
+        "f: = fn same;",
+        "fn other(a:i64)->bool { return a != 0; } g: = fn other; f: = fn same;",
+    );
+    replay(&two, "true\n");
     let first = &ir["functions"][0]["signature"]["parameters"][0];
     let mut replaced = vm["functions"][0]["body"]["slots"][2].clone();
     replaced["borrowed"] = json!(true);

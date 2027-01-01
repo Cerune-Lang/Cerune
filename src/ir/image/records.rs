@@ -622,6 +622,9 @@ pub(super) enum Data {
     StopCapture,
     FixedFieldSlices,
     BorrowedRecords,
+    GenericFunctionValues,
+    BorrowedFunctionValues,
+    DirectDispatch,
 }
 
 impl Data {
@@ -741,26 +744,26 @@ impl Data {
         origins: &[generics::Origin],
         owned: impl FnOnce() -> bool,
     ) -> Option<(u16, u16)> {
+        let mut required = self;
         if origins.iter().any(generics::Origin::has_record_constraint)
             || records
                 .iter()
                 .any(|r| r.is_function_value() && crate::generics::has_borrowed_inputs(r.name()))
         {
-            return Some((IR_BORROWED_FUNCTION_VALUES, VM_BORROWED_FUNCTION_VALUES));
-        }
-        if records.iter().any(|r| {
+            required = required.max(Self::BorrowedFunctionValues);
+        } else if records.iter().any(|r| {
             r.is_function_value()
                 && r.variants
                     .iter()
                     .flatten()
                     .any(|n| n.starts_with(generics::FUNCTION_PREFIX))
         }) {
-            return Some((IR_GENERIC_FUNCTION_VALUES, VM_GENERIC_FUNCTION_VALUES));
+            required = required.max(Self::GenericFunctionValues);
         }
-        if self < Self::ConstantOperations && records.iter().any(Record::is_tuple) {
+        if required < Self::ConstantOperations && records.iter().any(Record::is_tuple) {
             return Some((IR_TUPLES, VM_TUPLES));
         }
-        if self < Self::BundledAllowance && has_enum_arrays(records) {
+        if required < Self::BundledAllowance && has_enum_arrays(records) {
             return Some((IR_ENUM_ARRAYS, VM_ENUM_ARRAYS));
         }
         // A string in one variant requires retain/release guarded by its tag.
@@ -769,15 +772,13 @@ impl Data {
             .flat_map(Record::field_types)
             .any(|ty| ty.managed(&[]))
             && owned();
-        let required = if records
-            .iter()
-            .any(|r| r.variants.is_some() && r.field_types().any(ValueType::enum_strings))
-            && owned
+        if owned
+            && records
+                .iter()
+                .any(|r| r.variants.is_some() && r.field_types().any(ValueType::enum_strings))
         {
-            self.max(Self::Utf8)
-        } else {
-            self
-        };
+            required = required.max(Self::Utf8);
+        }
         match required {
             Self::MultiFile => Some((IR_MULTI_FILE, VM_MULTI_FILE)),
             Self::LargeProject => Some((IR_LARGE_PROJECT, VM_LARGE_PROJECT)),
@@ -793,6 +794,13 @@ impl Data {
             Self::RecordFunctions => Some((IR_RECORD_FUNCTIONS, VM_RECORD_FUNCTIONS)),
             Self::EnumFunctions => Some((IR_ENUM_FUNCTIONS, VM_ENUM_FUNCTIONS)),
             Self::FunctionDispatch => Some((IR_FUNCTION_DISPATCH, VM_FUNCTION_DISPATCH)),
+            Self::GenericFunctionValues => {
+                Some((IR_GENERIC_FUNCTION_VALUES, VM_GENERIC_FUNCTION_VALUES))
+            }
+            Self::BorrowedFunctionValues => {
+                Some((IR_BORROWED_FUNCTION_VALUES, VM_BORROWED_FUNCTION_VALUES))
+            }
+            Self::DirectDispatch => Some((IR_DIRECT_DISPATCH, VM_DIRECT_DISPATCH)),
             Self::StopCapture => Some((IR_STOP_CAPTURE, VM_STOP_CAPTURE)),
             Self::FixedFieldSlices => Some((IR_FIXED_FIELD_SLICES, VM_FIXED_FIELD_SLICES)),
             Self::BorrowedRecords => Some((IR_BORROWED_RECORDS, VM_BORROWED_RECORDS)),
@@ -868,7 +876,11 @@ pub(super) fn program_arrays(
                 .get(id.0)
                 .ok_or("unknown dispatch signature")?;
             check_candidate_count(signature.variants.as_ref().map_or(0, Vec::len))?;
-            required = required.max(Data::FunctionDispatch);
+            required = required.max(if f.direct_dispatch() {
+                Data::DirectDispatch
+            } else {
+                Data::FunctionDispatch
+            });
         } else if f.lowering == Some(LoweringKind::IfValue) {
             required = required.max(Data::ValueSelection);
         } else if f.lowering == Some(LoweringKind::AggregateEquality) {

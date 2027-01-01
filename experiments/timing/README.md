@@ -8,8 +8,10 @@
 | --- | --- |
 | 構文プロファイル、書き方、コンパイルの段階、実行経路を変えるとどうなるか | [在庫の集計と 4 つの SSA 最適化](inventory_stages/README.md)。各段階の所要時間・変換件数・四分位点を CSV で確認 |
 | プログラムの一部分にどれだけ時間がかかるか | [ループと時計](#プログラムの中で経過時間を測る)、[分岐](#分岐を含む例)、[表の参照と計算](#表から送信長を読む場合と毎回計算する場合) |
+| 関数値を使うと行数に応じて時間がどう変わるか | [直接呼び出し、`invoke`、`try_fold_rows` を比べる](#行数を変えて関数の呼び出し時間を比べる) |
 | コピーの回数や必要な容量がどう変わるか | [二次元配列](#二次元配列の書き換え)、[荷物の集計](#集計する行の配列を借りる)、[検索条件](#検索条件の配列を借りる) |
 | 配列の渡し方で VM の確保回数はどう変わるか | [動的配列の値渡しと借用](#動的配列の引数と-vm-の確保回数)、[呼び出し領域の再利用](#vm-の呼び出し領域の再利用) |
+| 同じ入力で HIR・MIR・SSA・VM の実行時間や確保回数を比べるには | [ソースと期待出力を指定して測る](#作例を指定して測る) |
 | 検索・集計の手順をどう選ぶか | [最初のエラーで終える集計](#借りた行の検査を途中で終える)、[辞書と二分探索](#在庫の記録を追加して倉庫番号で引く)、[一括登録](#一括登録の結果を-whitebase-で確かめる)、[繰り返し検索](#倉庫の記録を-4-周引く) |
 | アプリケーションでの効果をどう確かめるか | [Repolarium の差分検索](#repolarium-の差分検索を比べる)、[Paletta の公開関数の照合](#paletta-の公開関数を名前で照合する) |
 
@@ -148,7 +150,7 @@ MIR・SSA・VM の書換え例は約 31〜33% 短縮しました。Waves は全 
 
 ## VM が配列の型を確かめるとき
 
-[計測例](vm_arrays.rs) は、固定長配列の長さを 2、64、1,024 と変えて各操作を1万回繰り返します。読取りでは 2 と 5 を交互に足し、更新では保存したコピーと最後に書いた要素の差を求めます。HIR と VM の出力をそれぞれ 35000、9994 と照合します。二次元配列と動的配列の期待値は 9999 です。
+[計測例](vm_arrays.rs) は、固定長配列の長さを 2、64、1,024 と変えて各操作を1万回繰り返します。読取りでは 2 と 5 を交互に足し、更新では保存したコピーと最後に書いた要素の差を求めます。HIR と選んだ実行経路の両方で、読取りの出力を 35000、更新の出力を 9994 と照合します。二次元配列と動的配列の期待値は 9999 です。
 
 VM は配列の要素型と長さを命令の指定と直接比べ、型が違うときに診断用の型を組み立てます。続けて配列に書き込むときは、前回の添字を消して格納場所を再利用します。関数の呼出しや復帰で実行を中断すると、この領域を解放します。
 
@@ -162,6 +164,8 @@ rustc --edition 2024 -O @lib --cfg count_allocs experiments/timing/vm_arrays.rs 
 ```
 
 リポジトリのルートで実行します。時間版は1万回分のナノ秒、確保版は確保要求の回数、要求したバイト数の合計、開始時からの使用バイト数の増加幅の最大値を出力します。最後の列は測定中に同時に確保していた領域から求めます。OS が測るプロセス全体の常駐メモリには、実行前から存在する領域やコードも含まれます。
+
+どちらも `--route hir`、`--route mir`、`--route ssa`、`--route vm` で実行経路を選べます。省略すると VM を使います。[手元のソースと期待出力](#作例を指定して測る)も指定できます。
 
 Windows x64、Ryzen 9 5950X、Rust 1.98.0 で配列処理の変更前後を比べました。前回は `685fd214` → `1d8d56de`、標準 API 追加後の今回は `7e038082` → `583323a7` です。マージ前にビルドしたライブラリを保存し、両版の計測に同じ `vm_arrays.rs` と `allocations.rs` を使いました。各入力をコンパイル後に 3 回慣らし、10 回測ります。先に動かす版を交互に替えて 6 組実行し、計 60 回の中央値を 1 万で割りました。確保要求の回数と使用量の増加幅は、前回と同じ値になりました。
 
@@ -221,12 +225,17 @@ Windows x64、Ryzen 9 5950X、Rust 1.98.0 で配列処理の変更前後を比�
 
 #### 作例を指定して測る
 
-[上の手順](#vm-が配列の型を確かめるとき)でビルドした 2 本に、実行するソースと UTF-8 の期待出力を渡せます。標準入力や外部サービスを使わず同じ結果を繰り返し得られる作例を選びます。HIR で出力を照合してからバイトコードを 1 回生成し、VM の各回の出力も計時後に照合します。行末の改行も比較に含めます。
+[上の手順](#vm-が配列の型を確かめるとき)でビルドした 2 本に `--program` でソースと期待出力を渡します。入力がソースに書かれていて毎回同じ出力になる作例を選び、期待出力を末尾の改行まで含めて UTF-8 で保存します。次の例ではリポジトリのルートから、[層の接続を調べる作例](../../examples/layer_chain.ceru)と[保存済みの出力](../../tests/fixtures/dynamic-arrays/layer-chain.stdout)を使います。`--route` は `--program` の前に置きます。
 
 ```powershell
-./target/array-time.exe --program examples/layer_chain.ceru tests/fixtures/dynamic-arrays/layer-chain.stdout
-./target/array-count.exe --program examples/layer_chain.ceru tests/fixtures/dynamic-arrays/layer-chain.stdout
+foreach ($route in 'hir', 'mir', 'ssa', 'vm') {
+    Write-Output $route
+    ./target/array-time.exe --route $route --program examples/layer_chain.ceru tests/fixtures/dynamic-arrays/layer-chain.stdout
+    ./target/array-count.exe --route $route --program examples/layer_chain.ceru tests/fixtures/dynamic-arrays/layer-chain.stdout
+}
 ```
+
+各プログラムは最初に HIR の出力を照合し、選んだ経路の命令を 1 回だけ準備します。3 回慣らした後、10 回測ります。1 回の測定はプログラムの実行から出力文字列の作成までで、MIR と SSA では毎回の命令の検査も含みます。期待出力との照合は毎回の測定後に行います。
 
 次の 2 例ではソースを固定し、同じ方法で変更前後の VM を比較しました。各回の出力は変更前後で一致しました。
 
@@ -646,6 +655,18 @@ cerune build native experiments/timing/parcel_totals.ceru --target x86_64-pc-win
 | Native | 16.05 µs | 50.05 µs |
 
 この入力で合計だけが必要なら、ループで 3 組を 1 回ずつ読む方が速く、動的配列の使用量は 0 バイトでした。各組の重さを残す方は、1 件ごとに変換と加算の関数を 3 回ずつ呼びます。`map` の結果を返す間は、3 個の `i64` を入れる 24 バイトと、コピー先の 24 バイトを合わせて 48 バイト使います。表の時間にはこの予約とコピーも含みます。
+
+## 行数を変えて関数の呼び出し時間を比べる
+
+[`call-counts`](call_counts.ceru) は、各層を 1 行ずつ借りて同じ `connect` で検査します。行数を変えながら、ループで直接呼ぶ方法、関数値を `invoke` で呼ぶ方法、`try_fold_rows` に渡す方法を比べます。リポジトリのルートで実行してください。
+
+```sh
+cerune project test --manifest experiments/timing/Cerune.toml --tests experiments/timing/Cerune.test.toml --allow-read experiments/timing --target call-counts
+cerune project run call-counts --manifest experiments/timing/Cerune.toml --allow-read experiments/timing --route vm -- check
+cerune run-vm experiments/timing/call_counts.ceru
+```
+
+`project test` は 4 経路に同じ時刻列を渡し、表示順を確かめます。時刻の個数や配列の容量が足りない場合の停止位置も検査します。`-- check` は 4 行だけを実時計で試し、結果がそろうと `all checks passed` と表示します。最後のコマンドで行数ごとの時間を測ります。[測定順と結果の読み方](calls.ja.md)も参照してください。
 
 ## 借りた行の検査を途中で終える
 

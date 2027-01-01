@@ -256,8 +256,12 @@ const VM_GENERIC_FUNCTION_VALUES: u16 = 67;
 // format even when the specialized function is only called by name.
 const IR_BORROWED_FUNCTION_VALUES: u16 = 75;
 const VM_BORROWED_FUNCTION_VALUES: u16 = 68;
-const MAX_IR_FORMAT: u16 = IR_BORROWED_FUNCTION_VALUES;
-const MAX_VM_FORMAT: u16 = VM_BORROWED_FUNCTION_VALUES;
+// A dispatch with one target and no captures can forward the arguments
+// without a match binding. Older readers require the explicit tag copy.
+const IR_DIRECT_DISPATCH: u16 = 76;
+const VM_DIRECT_DISPATCH: u16 = 69;
+const MAX_IR_FORMAT: u16 = IR_DIRECT_DISPATCH;
+const MAX_VM_FORMAT: u16 = VM_DIRECT_DISPATCH;
 
 // A missing header means named records. An explicit header must be a string.
 fn read_fields<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {

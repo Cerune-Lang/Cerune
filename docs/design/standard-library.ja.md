@@ -37,7 +37,8 @@ cargo test --locked --lib modules::compatibility
 | --- | --- |
 | `num::limits`、`num::float::limits`、`math::constants`、`time::units`、`bytes::units`、`ascii` | [定数の型と値](../reference/language.ja.md#標準モジュールの定数)を調べ、必要な単位に換算します。 |
 | `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
-| `collections::transform`（v0.14.0 開発版） | [荷物の例](collection-transform.ja.md)では、`map` で各組の重さを求め、`fold` で合計します。`fold_rows` は 1 行ずつ借りて集計結果を返します。`try_zip_fold` は 2 列の長さがそろえば `Ok` に集計結果を、違えば `Err` に両方の長さを入れて返します。`filter` は上限を超えた重さを並べます。`any` で上限を超える荷物があるか、`all` ですべてが超えるかを調べます。 |
+| `collections::transform`（v0.14.0 開発版） | [荷物の例](collection-transform.ja.md)では、`map` で各組の重さを求め、`fold` で合計します。`try_zip_fold` は 2 列の長さがそろえば `Ok` に集計結果を、違えば `Err` に両方の長さを入れて返します。`filter` は上限を超えた重さを並べます。`any` で上限を超える荷物があるか、`all` ですべてが超えるかを調べます。 |
+| `collections::transform` の `map_rows` と `fold_rows`（開発版） | どちらもレコードを 1 件ずつ借ります。作例では、`map_rows` は[荷物ごとの重さ](collection-transform.ja.md#荷物ごとの重さを記録する)を入力順に `[500, 550, 500]` と並べます。`fold_rows` は[外箱を含めた合計](collection-transform.ja.md#箱ごとの記録と-2-列の表から同じ合計を求める)を返します。 |
 | `collections::transform` の `try_fold` と `try_fold_rows`（開発版） | `try_fold` は[軸の長さ](../../examples/shape_product.ceru)を 1 つずつ値で渡し、`try_fold_rows` は[各層のレコード](../../examples/layer_chain.ceru)を 1 行ずつ借りて渡します。どちらも[最初の `Err` で集計を終えます](collection-transform.ja.md#最初のエラーで集計を終える)。範囲が空なら初期値を `Ok` に入れて返します。 |
 | `collections::map`、`collections::set`（開発版） | [在庫の例](collection-map-set.ja.md)では、辞書で倉庫ごとの件数と増減の合計を引き、集合で記録のある倉庫番号を初出順に並べます。[同名の宣言](#同じ名前の宣言を探す)を探すには `get_by`、名前ごとに最後の宣言を残すには `try_index_by` を使います。 |
 | `collections::hash`（開発版） | [ハッシュ表](collection-hash.ja.md)はキーから検索の開始位置を求めます。`try_index_by` は行を名前などで引く辞書を、`try_collect` は最初に現れた順にキーを並べた集合を返します。 |

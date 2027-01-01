@@ -100,6 +100,8 @@ If several types store the same information in the same fields, [specialize one 
 
 The v0.14.0 development compiler lets a record [declare the required operations as fields](generic-functions.en.md#borrowed-records-and-required-operations). `T: Record` restricts the caller to named record types. In the parcel manifest, `BatchOps<T>` declares a count function and a weight function, each of type `fn(borrow T) -> i64`. The compiler can check both operations before the call. They can read the same shipment, including its arrays, on loan.
 
+[`map_rows` weighs each parcel](collection-transform.en.md#weigh-each-parcel-by-borrowing-its-record) using a function of type `fn(borrow T) -> U`. Since `fn weigh` borrows a `Parcel` and returns `i64`, the result is an array of type `[i64]`. When you only need the total, `fold_rows` can add each weight directly.
+
 A return type can also determine an error type. In the [layer example](collection-transform.en.md#borrowing-rows-that-contain-arrays), `fn connect` returns `Check`, an alias for `res::Result<Chain, Mismatch>`. Passing it to `try_fold_rows` fixes `A` to `Chain` and `E` to `Mismatch`. When function types differ and the compiler has source information, a diagnostic names the standard type `std:result::Result`. That name identifies its declaration even if you define an enum called `Result` locally.
 
 Future comparisons with traits or interfaces should ask how a program selects among several candidates, how a caller finds a missing operation and whether a saved program can identify the selected functions.

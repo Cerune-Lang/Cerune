@@ -2,7 +2,7 @@
 
 [日本語](collection-transform.ja.md) · [Standard library](standard-library.en.md)
 
-Use `map` to keep each result in input order and `fold` to carry a result from one element to the next. To [return the first error](#returning-the-first-error), use `try_fold` with your own accumulator and error types. The functions in `transform` below are available in the v0.14.0 development build.
+Use `map` to keep each result in input order, or [`map_rows`](#weigh-each-parcel-by-borrowing-its-record) to borrow one record at a time. A `fold` carries a result from one element to the next. To [return the first error](#returning-the-first-error), use `try_fold` with your own accumulator and error types. The functions in `transform` below are available in the v0.14.0 development build.
 
 ## Individual results and the total
 
@@ -32,7 +32,8 @@ Use `import "std:collections::transform" as transform;` to load [the array funct
 
 | Function | Operation and result | Result for an empty slice |
 | --- | --- | --- |
-| `map<T, U>(borrow items: [T], apply: fn(T) -> U) -> [U]` | Collect each `apply(item)` result in input order | An array of type `[U]` with length and capacity zero |
+| `map<T, U>(borrow items: [T], apply: fn(T) -> U) -> [U]` | Pass each item to `apply` by value and collect the results in order | An array of type `[U]` with length and capacity zero |
+| `map_rows<T: Record, U>(borrow items: [T], apply: fn(borrow T) -> U) -> [U]` | Let `apply` borrow each record and collect the results in order | An array of type `[U]` with length and capacity zero |
 | `fold<T, A>(borrow items: [T], initial: A, step: fn(A, T) -> A) -> A` | Pass the result of `step(previous, item)` to the next call | The initial value `initial` |
 | `fold_rows<T: Record, A>(borrow items: [T], initial: A, step: fn(A, borrow T) -> A) -> A` | Pass the previous result and a borrowed row to `step` | The initial value `initial` |
 | `try_fold<T, A, E>(borrow items: [T], initial: A, step: fn(A, T) -> res::Result<A, E>) -> res::Result<A, E>` | Pass each item by value and return the final accumulator in `Ok` or the first `Err` | `Ok` with the initial value |
@@ -86,6 +87,30 @@ For n elements, `map` and `fold` each call their callback n times. With constant
 The [order and failure tests](../../tests/modules/collection_transform.rs) compare IR, MIR, SSA, each SSA optimization and the VM. They also run `parcel_totals.ceru` and `parcel_limits.ceru` from saved IR and VM images. The [code generation tests](../../tests/dynamic_arrays.rs) compare the 48-byte and 47-byte cases using the available tools for C, LLVM, QBE, WAT, x86-64 assembly and object files.
 
 The [timing example](../../experiments/timing/README.en.md#summing-the-weights-of-32-shipments) checks that both paths give 52,800 g for 32 shipments before measuring elapsed time. The results include reserving storage and copying the return value of `map`.
+
+## Weigh each parcel by borrowing its record
+
+In the [shipping manifest example](../../examples/parcel_weights.ceru), `type Parcel { weights: [i64] }` represents one parcel. The array holds the weight of each item in grams. The second parcel weighs 100 + 150 + 200 + 100 = 550 g.
+
+```sh
+cerune run examples/parcel_weights.ceru --array-heap-limit 112 --call-depth-limit 2
+```
+
+`transform::map_rows(borrow parcels, fn weigh)` calls `weigh` once per parcel in input order and returns `[500, 550, 500]`. An empty slice makes zero calls. The opening loop and the final `fold` both add the 100 g crate and print `1650`.
+
+Both `map` and `map_rows` borrow the input slice. The callback in `map` takes each item by value, including a copy of the array inside each `Parcel`. The constraint `T: Record` in `map_rows` accepts named records such as `Parcel`. The function `fn weigh(borrow parcel: Parcel) -> i64` reads the original array for the duration of the call. If the callback returns a record containing an array, [the result owns a copy of that array](../../tests/modules/collection_transform.rs).
+
+The [array storage test](../../tests/dynamic_arrays.rs) runs the same three parcels through HIR, MIR, SSA and the VM. The table gives the minimum `--array-heap-limit` for each version of this example. The eight item weights occupy 8 × 8 = 64 bytes. The three parcel weights occupy 3 × 8 = 24 bytes.
+
+| Version to run | Array budget | Where execution stops with one byte less |
+| --- | --- | --- |
+| End after the first `print(total);` | 64 bytes for the input | `array_copy([250, 250])` in the third parcel |
+| Run `map_rows` as written | 64 for input + 24 for results + 24 for the returned copy = 112 bytes | `return results` after all three calls |
+| Change `map_rows` to `map` and `borrow parcel: Parcel` to `parcel: Parcel` | 64 for input + 24 for results + 32 to copy the second parcel = 120 bytes | `items[index]` when passing the second parcel |
+
+Each stop reports `allocation-limit-exceeded`. With an 87-byte limit, the original example prints the first `1650`, then stops at `array_reserve(results, size)` before the first call to `weigh`.
+
+`map_rows` keeps a result for each row. Use [`try_fold_rows`](#returning-the-first-error) to carry a running total and return the first `Err`. In either function, division by zero in the callback stops execution at that expression and preserves prior output.
 
 ## Get the same total from batch records and two columns
 

@@ -152,22 +152,24 @@ pub(crate) fn instruction<'a, R: Copy>(
 ) -> Result<()> {
     match i {
         I::Assign { destination, value } => {
-            let ty = frame.ty(*destination)?.clone();
-            let v = operation(executor, value, &ty, frame, origin)?;
-            v.check(&ty)?;
+            let ty = frame.ty(*destination)?;
+            let v = operation(executor, value, ty, frame, origin)?;
+            v.check(ty)?;
             frame.set(*destination, v)?;
         }
         I::Call { .. } => return Err(Fault::invalid("call reached scalar semantics")),
         I::CheckIndex { root, path } => {
             // 最後の要素を読まず、長さで検査します。未初期化要素の読取りとは区別します。
-            let mut v = frame.get(*root)?;
+            let mut array = frame.get_ref(*root)?;
+            let mut nested;
             for (n, id) in path.iter().enumerate() {
                 let index = checked_index(
                     frame.get(*id)?.integer(IntegerType::I64)?,
-                    array_length(&v)?,
+                    array_length(array)?,
                 )?;
                 if n + 1 < path.len() {
-                    v = array_get(v, index)?;
+                    nested = array_get(array, index)?;
+                    array = &nested;
                 }
             }
         }
@@ -284,24 +286,24 @@ pub(crate) fn instruction<'a, R: Copy>(
                 .map_err(Fault::output)?;
         }
         I::ArrayInitialize { array, value } => {
-            let array = dynamic(frame.get(*array)?)?;
+            let array = dynamic(frame.get_ref(*array)?)?;
             executor
                 .state()
                 .arrays
-                .initialize(&array, frame.get(*value)?)?;
+                .initialize(array, frame.get(*value)?)?;
         }
         I::ArrayOpenSlot { value } => executor
             .state()
             .arrays
-            .open_slot(&dynamic(frame.get(*value)?)?)?,
+            .open_slot(dynamic(frame.get_ref(*value)?)?)?,
         I::ArrayRetain { value } => executor
             .state()
             .arrays
-            .retain(&dynamic(frame.get(*value)?)?)?,
+            .retain(dynamic(frame.get_ref(*value)?)?)?,
         I::ArrayFree { value } => executor
             .state()
             .arrays
-            .free(&dynamic(frame.get(*value)?)?)?,
+            .free(dynamic(frame.get_ref(*value)?)?)?,
         I::ArrayIndexCheck { length, index } => {
             let length = frame.get(*length)?.integer(IntegerType::I64)?;
             let index = frame.get(*index)?.integer(IntegerType::I64)?;
@@ -698,7 +700,7 @@ fn operation<'a, R: Copy>(
             }
         }
         O::Field { base, field, .. } => {
-            let Value::Aggregate { fields, .. } = frame.get(*base)? else {
+            let Value::Aggregate { fields, .. } = frame.get_ref(*base)? else {
                 return Err(Fault::invalid("field of non-product"));
             };
             fields
@@ -707,21 +709,21 @@ fn operation<'a, R: Copy>(
                 .ok_or_else(|| Fault::invalid("unknown field"))?
         }
         O::Index { base, index } => {
-            let base = frame.get(*base)?;
+            let base = frame.get_ref(*base)?;
             let index = checked_index(
                 frame.get(*index)?.integer(IntegerType::I64)?,
-                array_length(&base)?,
+                array_length(base)?,
             )?;
             array_get(base, index)?
         }
         O::Call { .. } => return Err(Fault::invalid("call reached scalar semantics")),
         O::BorrowFixed { source, path } => frame.get_ref(*source)?.borrow_fixed(path)?,
         O::ArrayCapacity(v) => Value::Number(Number::Integer(
-            dynamic(frame.get(*v)?)?.capacity() as i128,
+            dynamic(frame.get_ref(*v)?)?.capacity() as i128,
             IntegerType::I64,
         )),
         O::ArrayLength(v) => Value::Number(Number::Integer(
-            array_length(&frame.get(*v)?)? as i128,
+            array_length(frame.get_ref(*v)?)? as i128,
             IntegerType::I64,
         )),
         O::StringByteAt { value, index } => {
@@ -787,11 +789,11 @@ fn operation<'a, R: Copy>(
             executor
                 .state()
                 .arrays
-                .release_owner(&dynamic(frame.get(*v)?)?)?,
+                .release_owner(dynamic(frame.get_ref(*v)?)?)?,
         ),
     })
 }
-fn dynamic(v: Value) -> Result<ArrayValue<Value>> {
+fn dynamic(v: &Value) -> Result<&ArrayValue<Value>> {
     if let Value::DynamicArray { storage, .. } = v {
         Ok(storage)
     } else {
@@ -811,7 +813,7 @@ fn checked_index(index: i128, length: usize) -> Result<usize> {
         .filter(|i| *i < length)
         .ok_or_else(|| Fault::failure(FailureCode::ArrayIndexOutOfBounds))
 }
-fn array_get(v: Value, index: usize) -> Result<Value> {
+fn array_get(v: &Value, index: usize) -> Result<Value> {
     match v {
         Value::Array { values, .. } | Value::BorrowedFixed { values, .. } => values
             .get(index)

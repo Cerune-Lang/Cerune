@@ -77,3 +77,7 @@ entry = "stock_lookup.ceru"
 [targets.layer-checks]
 kind = "application"
 entry = "layer_checks.ceru"
+
+[targets.call-counts]
+kind = "application"
+entry = "call_counts.ceru"

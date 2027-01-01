@@ -292,6 +292,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_DIRECT_DISPATCH => super::IR_DIRECT_DISPATCH,
         super::VM_BORROWED_FUNCTION_VALUES => super::IR_BORROWED_FUNCTION_VALUES,
         super::VM_GENERIC_FUNCTION_VALUES => super::IR_GENERIC_FUNCTION_VALUES,
         super::VM_BORROWED_RECORDS => super::IR_BORROWED_RECORDS,
@@ -343,6 +344,14 @@ fn node_limit(version: u16) -> usize {
         10 => ARRAY_NODES,
         9 => MAX_NODES,
         _ => LEGACY_NODES,
+    }
+}
+
+impl Procedure {
+    // Earlier versions always allocate at least one more slot for the tag.
+    // The verifier checks every instruction and the complete target list.
+    fn direct_dispatch(&self) -> bool {
+        self.helper == Some(Helper::Dispatch) && self.body.slots.len() == self.parameter_count
     }
 }
 
@@ -531,7 +540,11 @@ impl VmImage {
             if f.helper == Some(Helper::StopCapture) {
                 data = data.max(records::Data::StopCapture);
             } else if f.helper == Some(Helper::Dispatch) {
-                data = data.max(records::Data::FunctionDispatch);
+                data = data.max(if f.direct_dispatch() {
+                    records::Data::DirectDispatch
+                } else {
+                    records::Data::FunctionDispatch
+                });
             } else if f.helper == Some(Helper::IfValue) {
                 data = data.max(records::Data::ValueSelection);
             } else if f.helper == Some(Helper::Equality) {

@@ -329,7 +329,11 @@ fn lower_program(
             l.attempt_body(&mut f.body, &mut Vec::new());
             continue;
         }
-        if can_skip_ownership(f, constants.contains(&f.id), &program.type_definitions) {
+        // A single call forwards the prepared values and slice windows.
+        // The tag owns nothing, and the result already belongs to the caller.
+        if f.direct_dispatch()
+            || can_skip_ownership(f, constants.contains(&f.id), &program.type_definitions)
+        {
             continue;
         }
         // 利用者の関数は準備済みの所有を受け取ります。入口で再度保持しません。

@@ -78,10 +78,11 @@ borrow samples[1 .. 5]      10   12   12   25       → sum = 59
 
 合計だけが必要なら、[入力に合わせて集計方法を選べます](collection-transform.ja.md#箱ごとの記録と-2-列の表から同じ合計を求める)。組ごとに箱の重さを配列に記録している場合は、`fold_rows` でその行を借りて読みます。箱数と 1 箱の重さが 2 列に並ぶ場合は、`try_zip_fold` で同じ位置の値を組にして計算できます。
 
-[最初のエラーで集計を終える](collection-transform.ja.md#最初のエラーで集計を終える)には、各要素を調べる関数 `step` から `Result` を返します。`step` の第 1 引数は、初回は初期値、次からは直前の `Ok` に入っていた値です。`Err` が返ると、そのエラーを呼び出し元に返します。
+`map_rows` は 1 行ごとの戻り値を配列に並べます。[最初のエラーで集計を終える](collection-transform.ja.md#最初のエラーで集計を終える)には、`try_fold` や `try_fold_rows` に渡す関数 `step` から `Result` を返します。`step` の第 1 引数は、初回は初期値、次からは直前の `Ok` に入っていた値です。`Err` が返ると、そのエラーを呼び出し元に返します。
 
-| 集計関数 | `step` の型（`res` は `std:result`） | 作例 |
+| `std:collections::transform` の関数 | 渡す関数の型（`res` は `std:result`） | 作例 |
 | --- | --- | --- |
+| `map_rows`（`T: Record`） | `fn(borrow T) -> U` | `weigh` が[荷物のレコード](collection-transform.ja.md#荷物ごとの重さを記録する)を 1 件ずつ借り、中身の重さを足します。 |
 | `try_fold` | `fn(A, T) -> res::Result<A, E>` | [各軸の長さ](../../examples/shape_product.ceru)を値で受け取り、長さが負になる最初の軸の番号を報告します。 |
 | `try_fold_rows`（`T: Record`） | `fn(A, borrow T) -> res::Result<A, E>` | [各層のレコード](../../examples/layer_chain.ceru)を借りて、必要な入力数と直前の層の出力数を比べます。 |
 

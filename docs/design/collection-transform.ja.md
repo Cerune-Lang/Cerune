@@ -2,7 +2,7 @@
 
 [English](collection-transform.en.md) · [標準ライブラリ](standard-library.ja.md)
 
-配列を先頭からたどるとき、要素ごとの結果を保存するには `map`、途中の値を引き継ぐには `fold` を使います。[最初のエラーで集計を終える](#最初のエラーで集計を終える)ときは、途中の値とエラーの型を選べる `try_fold` が使えます。以下の `transform` の関数は v0.14.0 開発版に含まれます。
+要素ごとの結果を配列に残すには `map` を使います。レコードを 1 件ずつ借りて結果を集めるには [`map_rows`](#荷物ごとの重さを記録する)、途中の値を引き継ぐには `fold` を使います。[最初のエラーで集計を終える](#最初のエラーで集計を終える)ときは、途中の値とエラーの型を選べる `try_fold` が使えます。以下の `transform` の関数は v0.14.0 開発版に含まれます。
 
 ## 要素ごとの結果と合計
 
@@ -32,7 +32,8 @@ cerune run examples/parcel_totals.ceru --array-heap-limit 48 --call-depth-limit 
 
 | 関数 | 処理と戻り値 | 空の範囲での戻り値 |
 | --- | --- | --- |
-| `map<T, U>(borrow items: [T], apply: fn(T) -> U) -> [U]` | `apply(要素)` の戻り値を入力と同じ順に並べる | 長さと容量が 0 の `[U]` |
+| `map<T, U>(borrow items: [T], apply: fn(T) -> U) -> [U]` | 各要素を値で `apply` に渡し、戻り値を入力順に並べる | 長さと容量が 0 の `[U]` |
+| `map_rows<T: Record, U>(borrow items: [T], apply: fn(borrow T) -> U) -> [U]` | `apply` がレコードを 1 件ずつ借り、戻り値を入力順に並べる | 長さと容量が 0 の `[U]` |
 | `fold<T, A>(borrow items: [T], initial: A, step: fn(A, T) -> A) -> A` | `step(直前の結果, 要素)` の戻り値を次の呼出しに渡す | 初期値 `initial` |
 | `fold_rows<T: Record, A>(borrow items: [T], initial: A, step: fn(A, borrow T) -> A) -> A` | `step` に直前の結果と借りた行を渡す | 初期値 `initial` |
 | `try_fold<T, A, E>(borrow items: [T], initial: A, step: fn(A, T) -> res::Result<A, E>) -> res::Result<A, E>` | 要素を値で渡し、最後の集計値を入れた `Ok` か最初の `Err` を返す | 初期値を入れた `Ok` |
@@ -86,6 +87,30 @@ print(transform::fold(borrow weights, 0u64, fn math::max::<u64>));
 [実行順と失敗の試験](../../tests/modules/collection_transform.rs)では IR、MIR、SSA、各最適化後の SSA、VM を照合し、`parcel_totals.ceru` と `parcel_limits.ceru` を保存した IR と VM で実行します。[生成コードの試験](../../tests/dynamic_arrays.rs)では、利用できる処理系で C、LLVM、QBE、WAT、x86-64 アセンブリとオブジェクトを実行し、上限 48 バイトと 47 バイトの結果を比べます。
 
 [32 件ずつ測る例](../../experiments/timing/README.md#荷物-32-件の重さを合計する)では、ループの合計と `map` と `fold` の合計がともに 52,800 g になることを確かめてから、処理時間を測ります。表の時間には `map` の予約と戻り値のコピーも含みます。
+
+## 荷物ごとの重さを記録する
+
+[配送伝票の例](../../examples/parcel_weights.ceru)では、荷物 1 個を `type Parcel { weights: [i64] }` で表します。`weights` には中身の重さがグラム単位で入っています。2 個目は 100 + 150 + 200 + 100 = 550 g です。
+
+```sh
+cerune run examples/parcel_weights.ceru --array-heap-limit 112 --call-depth-limit 2
+```
+
+`transform::map_rows(borrow parcels, fn weigh)` は、先頭から荷物ごとに 1 回ずつ `weigh` を呼び、`[500, 550, 500]` を返します。空の範囲なら呼び出しは 0 回です。最初のループと最後の `fold` はどちらも外箱の 100 g を加え、`1650` を表示します。
+
+`map` と `map_rows` はどちらも入力範囲を借ります。`map` が荷物を値で渡すと、中の配列もコピーされます。`map_rows` の `T: Record` には `Parcel` のような名前付きレコードを使えます。`fn weigh(borrow parcel: Parcel) -> i64` は 1 件ずつ借りて、呼び出し中だけ元の配列を読み取ります。関数が配列を持つレコードを返す場合、[戻り値には配列のコピーが残ります](../../tests/modules/collection_transform.rs)。
+
+[配列の使用量を比べる試験](../../tests/dynamic_arrays.rs)では、同じ 3 個の荷物を HIR・MIR・SSA・VM で処理します。表の上限は、この入力で各処理を終えるために必要な `--array-heap-limit` の最小値です。中身 8 点の重さに 8 × 8 = 64 バイト、荷物ごとの結果に 3 × 8 = 24 バイト使います。
+
+| 試す処理 | 配列の上限 | 1 バイト下げたときの停止位置 |
+| --- | --- | --- |
+| 最初の `print(total);` まで | 入力の 64 バイト | 3 個目の `array_copy([250, 250])` |
+| 作例どおりの `map_rows` | 入力 64 + 結果 24 + 戻り値のコピー 24 = 112 バイト | 3 個の計算を終えた後の `return results` |
+| `map_rows` を `map` に、`borrow parcel: Parcel` を `parcel: Parcel` に変更 | 入力 64 + 結果 24 + 2 個目のコピー 32 = 120 バイト | 2 個目を渡す `items[index]` |
+
+いずれの停止理由も `allocation-limit-exceeded` です。作例の上限を 87 バイトにすると、最初の `1650` を表示した後、`weigh` を呼ぶ前の `array_reserve(results, size)` で止まります。
+
+`map_rows` は各行の戻り値を配列に残します。途中の集計値を引き継ぎ、最初の `Err` で集計を終えるには [`try_fold_rows`](#最初のエラーで集計を終える) を使います。どちらも渡した関数でゼロ除算が起きると、その式で実行が止まり、それまでの出力が残ります。
 
 ## 箱ごとの記録と 2 列の表から同じ合計を求める
 

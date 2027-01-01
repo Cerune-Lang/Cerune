@@ -504,6 +504,7 @@ pub(super) fn check(
     let [tag @ ValueType::Record { record }, args @ ..] = params else {
         return Err("missing VM dispatch tag");
     };
+    let direct = f.direct_dispatch();
     let candidates = owners::check_dispatch(
         *record,
         f.body.slots[1..f.parameter_count]
@@ -511,6 +512,7 @@ pub(super) fn check(
             .map(|s| (s.ty, s.borrowed)),
         f.result,
         &image.records,
+        direct,
     )?;
     let strings = candidates.iter().any(|c| c.types.contains(&STRING));
     let site = &f.declaration;
@@ -518,24 +520,28 @@ pub(super) fn check(
     // check_windows has already matched the numbered arguments and windows.
     code.slot = params.len();
 
-    code.load(0, site)?;
-    if ownership_lowered {
-        let (_, mut helper) = code.expression(1, *tag, site)?;
-        let source = helper.slot("$owned", *tag)?;
-        helper.load(source, site)?;
-        let copy = helper.copy(*tag, site)?;
-        if strings {
-            helper.manager(copy, Helper::Retain, site)?;
+    let matched = if direct {
+        0
+    } else {
+        code.load(0, site)?;
+        if ownership_lowered {
+            let (_, mut helper) = code.expression(1, *tag, site)?;
+            let source = helper.slot("$owned", *tag)?;
+            helper.load(source, site)?;
+            let copy = helper.copy(*tag, site)?;
+            if strings {
+                helper.manager(copy, Helper::Retain, site)?;
+            }
+            helper.load(copy, site)?;
+            helper.finish()?;
         }
-        helper.load(copy, site)?;
-        helper.finish()?;
-    }
-    let matched = code.store("$match", *tag, site)?;
+        code.store("$match", *tag, site)?
+    };
     let call = Invocation {
         record: *record,
         matched,
         args,
-        owned: ownership_lowered,
+        owned: ownership_lowered && !direct,
         strings,
     };
     let mut wrappers = Vec::new();

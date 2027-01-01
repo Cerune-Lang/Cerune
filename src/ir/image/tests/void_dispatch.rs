@@ -31,10 +31,16 @@ const EFFECTS: &str = "
 
 #[test]
 fn a_single_nullary_target_returns_to_the_next_statement() {
-    for (source, expected) in [
+    for (source, expected, versions) in [
         (
             "fn tick() -> void { print(1); } invoke(fn tick); print(2);",
             "1\n2\n",
+            (IR_DIRECT_DISPATCH, VM_DIRECT_DISPATCH),
+        ),
+        (
+            "f: = fn []() -> void { print(1); }; invoke(f); print(2);",
+            "1\n2\n",
+            (IR_DIRECT_DISPATCH, VM_DIRECT_DISPATCH),
         ),
         (
             r#"
@@ -43,16 +49,81 @@ fn a_single_nullary_target_returns_to_the_next_statement() {
         invoke(f);
         print(3);"#,
             "東京\n3\n",
+            (IR_FUNCTION_DISPATCH, VM_FUNCTION_DISPATCH),
         ),
     ] {
         let (ir, vm) = save(source);
         let ir = load_ir(&ir[..]).unwrap();
         let vm = load_vm(&vm[..]).unwrap();
-        assert_eq!(ir.format_version(), IR_FUNCTION_DISPATCH);
-        assert_eq!(vm.format_version(), VM_FUNCTION_DISPATCH);
+        assert_eq!((ir.format_version(), vm.format_version()), versions);
         assert_eq!(ir_executor::run(ir.program()).unwrap(), expected);
         assert_eq!(crate::run_bytecode(vm.program()).unwrap(), expected);
     }
+}
+
+#[test]
+fn a_void_dispatcher_must_call_the_only_referenced_target() {
+    let (ir, vm) = images(
+        "fn tick() -> void { print(1); }
+         fn other() -> void { print(2); }
+         invoke(fn tick);",
+    );
+    let call = "/functions/2/body/0/4/call";
+    let mut wrong = ir.pointer(call).unwrap().clone();
+    assert_eq!(wrong["name"], "tick");
+    wrong["name"] = json!("other");
+    wrong["id"] = json!(1);
+    reject_edits(
+        &ir,
+        &[
+            (call, wrong),
+            ("/format_version", json!(IR_FUNCTION_DISPATCH)),
+        ],
+    );
+
+    let steps = "/functions/2/body/instructions";
+    let code = vm.pointer(steps).unwrap();
+    assert_eq!(code.as_array().unwrap().len(), 2);
+    assert_eq!(code[0][2]["call"]["function"], 0);
+    assert_eq!(code[1][2]["return"], false);
+    reject_edits(
+        &vm,
+        &[
+            (&format!("{steps}/0/2/call/function"), json!(1)),
+            ("/vm_format_version", json!(VM_FUNCTION_DISPATCH)),
+        ],
+    );
+}
+
+#[test]
+fn a_single_target_releases_the_first_string_before_the_second_call_stops() {
+    let (mut ir, mut vm) = images(
+        r#"
+        fn show(s: string, n: i64) -> void { print(s); print(u8(n)); }
+        invoke(fn show, concat("a", "b"), 7);
+        invoke(fn show, concat("c", "d"), 256);
+        print(99);"#,
+    );
+    // The two-byte limit fits "cd" only after the first call releases "ab".
+    for image in [&mut ir, &mut vm] {
+        image["string_heap_limit"] = json!(2);
+    }
+    let ir = load_ir(serde_json::to_vec(&ir).unwrap().as_slice()).unwrap();
+    let vm = load_vm(serde_json::to_vec(&vm).unwrap().as_slice()).unwrap();
+    assert_eq!(ir.format_version(), IR_DIRECT_DISPATCH);
+    assert_eq!(vm.format_version(), VM_DIRECT_DISPATCH);
+
+    let error = ir_executor::run(ir.program()).unwrap_err();
+    let other = crate::run_bytecode(vm.program()).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(
+        stop.code,
+        crate::runtime::FailureCode::IntegerConversionOutOfRange
+    );
+    assert_eq!(ir.sources().slice(stop.span), Some("u8(n)"));
+    assert_eq!(error.output(), "ab\n7\ncd\n");
+    assert_eq!(other.runtime_failure(), Some(stop));
+    assert_eq!(other.vm_error().output(), error.output());
 }
 
 #[test]

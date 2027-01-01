@@ -505,6 +505,7 @@ pub(super) fn check(
         return Err("missing dispatch type");
     };
     let record = records.get(id).ok_or("missing dispatch type")?;
+    let direct = f.direct_dispatch();
     let candidates = owners::check_dispatch(
         id,
         params[1..]
@@ -513,6 +514,7 @@ pub(super) fn check(
             .map(|(&ty, p)| (ty, p.borrow.is_some())),
         result,
         records,
+        direct,
     )?;
     let (last, branches) = candidates
         .split_last()
@@ -522,7 +524,11 @@ pub(super) fn check(
         .any(|c| c.types.contains(&ValueType::Scalar(Scalar::String)));
     let mut body = Body::new(f, functions);
     let tag = Slot::parameter(tag);
-    let matched = body.project(tag, None, ownership_expanded, managed)?;
+    let matched = if direct {
+        tag
+    } else {
+        body.project(tag, None, ownership_expanded, managed)?
+    };
     let shared = [matched, tag];
     let outer: &[Slot] = if ownership_expanded && managed {
         &shared
@@ -534,7 +540,7 @@ pub(super) fn check(
         record,
         inputs: &params[1..],
         matched,
-        expanded: ownership_expanded,
+        expanded: ownership_expanded && !direct,
         outer,
     };
 

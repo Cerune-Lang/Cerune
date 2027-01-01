@@ -89,6 +89,12 @@ fn transform_parcel_totals_preserve_the_captured_weight_in_saved_programs() {
 }
 
 #[test]
+fn transform_parcel_weights_keep_each_weight_and_the_total_in_saved_programs() {
+    let module = modules::from_source(include_str!("../../examples/parcel_weights.ceru")).unwrap();
+    check_saved(&module, "1650\n[500, 550, 500]\n1650\n", 2);
+}
+
+#[test]
 fn row_and_column_folds_keep_the_same_weight_and_report_the_short_column_in_saved_programs() {
     let module = modules::from_source(include_str!("../../examples/parcel_columns.ceru")).unwrap();
     check_saved(
@@ -161,6 +167,63 @@ fn transform_empty_and_scalar_fold_need_no_dynamic_storage() {
     .unwrap();
     ir.array_heap_limit = 0;
     check_output(&ir, "[]\n0\n7\n(7, 2)\n(72, 5)\n(725, 2)\n7252\n");
+}
+
+#[test]
+fn transform_map_rows_calls_the_closure_once_per_selected_row_after_reserving_space() {
+    let module = modules::from_source(
+        r#"import "std:collections::transform" as t;
+        type Row { data: [i64] }
+        mut offset: i64 = 10;
+        read: = fn [offset: i64](borrow row: Row) -> i64 {
+            print(row.data[0]);
+            return row.data[0] + offset;
+        };
+        offset = 99;
+        rows: = [
+            Row { data: array_empty::<i64>() },
+            Row { data: array_copy([3, 8]) },
+            Row { data: array_copy([1]) },
+            Row { data: array_empty::<i64>() },
+        ];
+        empty: = t::map_rows(borrow rows[2 .. 2], read);
+        print(empty);
+        print(array_capacity(empty));
+        values: = t::map_rows::<Row, i64>(borrow rows[1 .. 3], read);
+        print(values);
+        print(array_capacity(values));"#,
+    )
+    .unwrap();
+    let mut ir = module.to_ir().unwrap();
+    // Three input values, two results and two slots for the returned copy.
+    ir.array_heap_limit = (3 + 2 + 2) * 8;
+    check_output(&ir, "[]\n0\n3\n1\n[13, 11]\n2\n");
+    for (limit, site, prior) in [
+        (39, "array_reserve(results, size)", "[]\n0\n"),
+        (55, "results", "[]\n0\n3\n1\n"),
+    ] {
+        ir.array_heap_limit = limit;
+        check_stop(&module, &ir, "allocation-limit-exceeded", site, prior);
+    }
+}
+
+#[test]
+fn transform_map_rows_returns_records_that_own_their_arrays() {
+    let module = modules::from_source(
+        r#"import "std:collections::transform" as t;
+        type Row { data: [i64] }
+        fn snapshot(borrow row: Row) -> Row { return row; }
+        mut rows: = [Row { data: array_copy([7, 8]) }, Row { data: array_copy([9]) }];
+        mut saved: = t::map_rows(borrow rows, fn snapshot);
+        rows[0] = Row { data: array_empty::<i64>() };
+        saved[1] = Row { data: array_copy([10]) };
+        print(saved[0].data);
+        print(rows[1].data);
+        print(rows[0].data);
+        print(saved[1].data);"#,
+    )
+    .unwrap();
+    check_saved(&module, "[7, 8]\n[9]\n[]\n[10]\n", 2);
 }
 
 #[test]
@@ -413,6 +476,7 @@ fn transform_copies_the_current_record_for_the_callback() {
 fn transform_stops_at_the_first_failing_callback() {
     for call in [
         "t::map(borrow data, fn invert)",
+        "t::map_rows(borrow rows, fn invert_row)",
         "t::fold(borrow data, 1, fn add)",
         "t::fold_rows(borrow rows, 1, fn add_row)",
         "t::try_zip_fold(borrow data, borrow data, 1, fn add_pair)",
@@ -427,6 +491,7 @@ fn transform_stops_at_the_first_failing_callback() {
             fn invert(n: i64) -> i64 {{ print(n); return 6 / n; }}
             fn add(total: i64, n: i64) -> i64 {{ print(n); return total + 6 / n; }}
             type Row {{ n: i64 }}
+            fn invert_row(borrow row: Row) -> i64 {{ return invert(row.n); }}
             fn add_row(total: i64, borrow row: Row) -> i64 {{ return add(total, row.n); }}
             fn add_pair(total: i64, a: i64, b: i64) -> i64 {{ return add(total + a, b); }}
             rows: = [Row {{ n: 3 }}, Row {{ n: 2 }}, Row {{ n: 0 }}, Row {{ n: 1 }}];
@@ -553,11 +618,30 @@ fn transform_fold_steps_distinguish_borrowed_and_owned_rows() {
 }
 
 #[test]
+fn transform_map_rows_reports_the_owned_parameter_at_the_callback() {
+    let source = r#"import "std:collections::transform" as t;
+        type Row { n: i64 }
+        fn wrong(row: Row) -> i64 { return row.n; }
+        rows: = [Row { n: 7 }];
+        print(t::map_rows(borrow rows, fn wrong));"#;
+    let err = compile_to_ir(source).unwrap_err();
+    let span = err.primary_span().unwrap();
+    assert_eq!(&source[span.start()..span.end()], "fn wrong");
+    assert_eq!(
+        err.message(),
+        "expected fn(borrow T) -> U, found fn(Row) -> i64"
+    );
+}
+
+#[test]
 fn transform_checks_the_loan_and_callback_signatures() {
     for call in [
         "t::map(data, fn even)",
         "t::map::<i64, i64>(borrow data, fn even)",
         "t::map(borrow data, fn add)",
+        "t::map_rows(rows, fn read_row)",
+        "t::map_rows::<i64, bool>(borrow data, fn even)",
+        "t::map_rows::<Row, bool>(borrow rows, fn read_row)",
         "t::fold(data, 0, fn add)",
         "t::fold(borrow data, false, fn add)",
         "t::fold(borrow data, 0, fn even)",
@@ -581,6 +665,7 @@ fn transform_checks_the_loan_and_callback_signatures() {
             fn add(total: i64, n: i64) -> i64 {{ return total + n; }}
             fn larger(total: i64, n: i64) -> bool {{ return total > n; }}
             type Row {{ n: i64 }}
+            fn read_row(borrow row: Row) -> i64 {{ return row.n; }}
             fn add_row(total: i64, borrow row: Row) -> i64 {{ return total + row.n; }}
             fn add_pair(total: i64, a: i64, b: i64) -> i64 {{ return total + a + b; }}
             rows: = [Row {{ n: 1 }}];
