@@ -1,0 +1,6 @@
+true
+[11, 13]
+[4, 5]
+[99, 8]
+Some{value: {number: 21, data: [7, 8]}}
+Some{value: {number: 13, data: [4, 5]}}

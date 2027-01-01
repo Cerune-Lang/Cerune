@@ -1,0 +1,41 @@
+import "std:collections" as col;
+import "std:collections::hash" as hash;
+import "std:result" as res;
+
+type Declaration {
+    name: string,
+    line: i64,
+}
+
+fn name_of(row: Declaration) -> string {
+    return row.name;
+}
+
+fn main() -> void {
+    rows: = [
+        Declaration { name: "add", line: 7 },
+        Declaration { name: "size", line: 3 },
+        Declaration { name: "add", line: 12 },
+    ];
+
+    // Keep the first position and the last declaration of each name.
+    res::Result::<hash::HashMap<string, Declaration>, col::InsertError>::Ok { value: index } = hash::try_index_by(borrow rows, fn name_of, hash::string_keys(), 2) else {
+        print("index failed");
+        return;
+    };
+    print(index.keys.items);
+    print(hash::get(borrow index, "add"));
+    print(hash::get(borrow index, "unused"));
+
+    // Two files refer to "size". Only one declaration is needed.
+    uses: = ["size", "add", "size", "unused"];
+    res::Result::<hash::HashSet<string>, col::InsertError>::Ok { value: names } = hash::try_collect(borrow uses, hash::string_keys(), 3) else {
+        print("set failed");
+        return;
+    };
+    for (name: string in borrow names.items) {
+        if !hash::contains(borrow index.keys, name) {
+            print(name);
+        }
+    }
+}

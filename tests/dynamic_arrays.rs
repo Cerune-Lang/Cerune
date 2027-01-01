@@ -1201,6 +1201,54 @@ fn symbol_keys_match_generated_programs() {
 }
 
 #[test]
+fn borrowed_record_matches_generated_programs() {
+    let source = include_str!("../examples/borrowed_record.ceru");
+    // The two morning readings and their snapshot use 16 bytes each.
+    // Replacing the report allocates 8 more before releasing the old readings.
+    assert_eq!(
+        compare(source, 40).unwrap(),
+        "2\n12\n9\n{name: \"morning\", readings: [12, 17]}\n"
+    );
+    // With room for only the original data, both reads still finish.
+    let error = compare(source, 16).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "2\n12\n");
+    assert_eq!(stop.code.name(), "allocation-limit-exceeded");
+    let start = source.find("return batch;").unwrap() + "return ".len();
+    assert_eq!((stop.span.start(), stop.span.end()), (start, start + 5));
+}
+
+#[test]
+fn symbol_index_matches_generated_programs() {
+    success(
+        include_str!("../examples/symbol_index.ceru"),
+        include_str!("fixtures/dynamic-arrays/symbol-index.stdout"),
+    );
+    success(
+        include_str!("fixtures/dynamic-arrays/hash-records.ceru"),
+        include_str!("fixtures/dynamic-arrays/hash-records.stdout"),
+    );
+
+    // All keys start in slot 5 of 6. After comparing 0 with 3, probing wraps
+    // to slot 0. The equal-parity pair (2, 0) reaches the failing division.
+    let source = r#"import "std:collections::hash" as hash;
+        fn bucket(n:i64)->u64 { print(n); return 5u64; }
+        fn equal(a:i64,b:i64)->bool {
+            if a == b { return true; }
+            print((a,b));
+            return a % 2 == b % 2 && 12 / a == 12 / b;
+        }
+        rows: = [3,2,0,6];
+        set: = hash::try_collect(borrow rows, hash::keys(fn bucket, fn equal), 3);"#;
+    let error = compare(source, 72).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "3\n2\n(3, 2)\n0\n(3, 0)\n(2, 0)\n");
+    assert_eq!(stop.code.name(), "division-by-zero");
+    assert_eq!(stop.span.source_id().index(), 1);
+    assert_eq!(&source[stop.span.start()..stop.span.end()], "12 / b");
+}
+
+#[test]
 fn inventory_map_matches_generated_programs() {
     let stock = include_str!("../examples/inventory_map.ceru");
     success(

@@ -58,6 +58,110 @@ fn rejects(src: &str, message: &str, excerpt: &str) {
 }
 
 #[test]
+fn record_borrows_use_one_parameter_and_copy_stored_results() {
+    use cerune_lang::ir::ArgumentOwnership;
+    let src = include_str!("../examples/borrowed_record.ceru");
+    let ir = compile_to_ir(src).unwrap();
+    let mut borrowed = 0;
+    for function in &ir.function_definitions {
+        if let Some(origin) = &function.generic_origin {
+            if !matches!(origin.template.as_str(), "first" | "snapshot" | "count") {
+                continue;
+            }
+            assert_eq!(function.parameters.len(), 1);
+            assert_eq!(function.argument_ownership(), ArgumentOwnership::Borrowed);
+            assert!(origin.calls.iter().all(|call| call.inferred));
+            borrowed += 1;
+        }
+    }
+    assert_eq!(borrowed, 3);
+    for style in [LetStyle::Preserve, LetStyle::Show, LetStyle::Hide] {
+        let formatted = format(src, style).unwrap();
+        assert_eq!(format(&formatted, style).unwrap(), formatted);
+        assert_eq!(
+            cerune_lang::run_vm(&formatted).unwrap(),
+            "2\n12\n9\n{name: \"morning\", readings: [12, 17]}\n"
+        );
+    }
+}
+
+#[test]
+fn projected_records_infer_the_declaring_types_arguments() {
+    let src = r#"
+        fn first<T>(borrow b:Bag<T>)->T { return b.items[0]; }
+        fn keep<T>(borrow b:Bag<T>)->Bag<T> { return b; }
+        fn id<T>(n:T)->T { return n; }
+        type Bag<T> { items:[T] }
+        type Page<T> { bag:Bag<T> }
+        type Words = Bag<string>;
+        fn read<T>(borrow p:Page<string>, other:T)->string {
+            return first(borrow p.bag);
+        }
+        fn check(borrow b:Words, borrow values:[string])->void {
+            print((first(borrow b),values[1]));
+        }
+        p: = Page::<string>{bag:Bag::<string>{items:array_copy(["a","b"])}};
+        saved: = keep(borrow p.bag);
+        print((id(p.bag.items[0]),p.bag.items[1]));
+        print(first(borrow saved));
+        print(read(borrow p,3u8));
+        check(borrow p.bag,borrow p.bag.items);
+    "#;
+    assert_eq!(
+        cerune_lang::run_vm(src).unwrap(),
+        "(\"a\", \"b\")\na\na\n(\"a\", \"b\")\n"
+    );
+}
+
+#[test]
+fn borrow_checks_record_types_mutation_and_call_lifetime_at_the_source() {
+    let prefix = r#"type Box<T>{ value:T }
+        fn show(borrow b:Box<i64>)->void {print(b.value);}
+        data: = Box::<i64>{value:7};
+        other: = Box::<bool>{value:true};
+        rows: = [data];"#;
+    for (call, message, at) in [
+        ("show(data);", "requires an explicit borrow", "data"),
+        (
+            "show(borrow other);",
+            "expects Box<i64>, found Box<bool>",
+            "other",
+        ),
+        (
+            "show(borrow data[0..1]);",
+            "takes the whole record",
+            "borrow data[0..1]",
+        ),
+        (
+            "show(borrow rows[0]);",
+            "bind the record to a local",
+            "rows[0]",
+        ),
+        (
+            "defer show(borrow data);",
+            "lasts only for the call",
+            "borrow data",
+        ),
+    ] {
+        rejects(&format!("{prefix}{call}"), message, at);
+    }
+    rejects(
+        "type Cell {n:i64} fn edit(borrow x:Cell)->void{x=Cell{n:3};}",
+        "cannot assign to borrowed record",
+        "x",
+    );
+    for (src, at) in [
+        ("enum State { Empty } fn f(borrow x:State)->void{}", "State"),
+        ("fn f<T>(borrow x:T)->void{}", "T"),
+        ("fn f(borrow x:(i64,bool))->void{}", "(i64,bool)"),
+        ("fn f(borrow x:i64)->void{}", "i64"),
+        ("fn f(borrow x:fn(i64)->bool)->void{}", "fn(i64)->bool"),
+    ] {
+        rejects(src, "borrow a named record", at);
+    }
+}
+
+#[test]
 fn a_borrowed_slice_can_be_read_and_explicitly_copied_but_cannot_escape() {
     for body in [
         "saved:infer=x;",
@@ -231,10 +335,15 @@ fn field_borrow_validates_the_field_and_keeps_the_owner_live() {
     for field in ["data", "fixed"] {
         rejects(
             &format!("{prefix}for (v:infer in borrow p.{field}){{p=p;}}"),
-            "borrowed array",
+            "cannot assign to `p` while it contains a borrowed array",
             "p",
         );
     }
+    rejects(
+        "type P { data:[i64] } fn f(borrow p:P)->void {for (n:i64 in borrow p.data){p=p;}}",
+        "cannot assign to `p` while it contains a borrowed array",
+        "p",
+    );
     let source =
         format!("{prefix}print(head(borrow p.data[0 .. 1]));print(head(borrow p.fixed));p=p;");
     let formatted = format(&source, LetStyle::Preserve).unwrap();

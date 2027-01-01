@@ -27,11 +27,12 @@ use super::{
 };
 
 pub fn build(program: &ast::Program) -> Result<Program, Diagnostic> {
-    let lowered = crate::generics::lower(program)?;
+    let (lowered, applications) = crate::generics::lower(program)?;
     let (program, uses) =
         crate::array_lengths::resolve(&lowered.program).map_err(|e| lowered.context(e))?;
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
-    let model = semantic::analyze_lowered(&program).map_err(|e| lowered.context(e))?;
+    let model =
+        semantic::analyze_lowered(&program, applications).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
     let (mut ir, transfers) = lower_typed(&program, &model, lowered, uses)?;
     super::ownership::lower(&mut ir, transfers);
@@ -249,7 +250,9 @@ impl<'a> Builder<'a> {
                     ty: ir_type(parameter.ty.clone()),
                     span: parameter.span,
                 });
-                if parameter.borrow.is_some() {
+                if parameter.borrow.is_some()
+                    && matches!(parameter.ty, semantic::Type::DynamicArray { .. })
+                {
                     let window = self.slice_parameter(
                         &format!("$window_{}", id.0),
                         slices::window_type(),
@@ -1099,7 +1102,7 @@ impl<'a> Builder<'a> {
             }
             ast::ExprKind::BorrowSlice(_) => {
                 return Err(Diagnostic::new(
-                    "borrowed slice call lowering is not available yet",
+                    "borrow requires a matching read-only parameter",
                     expr.span,
                 ));
             }
@@ -1300,6 +1303,10 @@ impl<'a> Builder<'a> {
                 let mut source = self.build_expr(&slice.source, None, bindings)?;
                 if !source.indexed_path() {
                     source.span = argument.span;
+                }
+                if matches!(parameter.ty, semantic::Type::Named(_)) {
+                    lowered.push(source);
+                    continue;
                 }
                 let window =
                     self.borrow_window(&source, slice.bounds.as_deref(), argument.span, bindings)?;

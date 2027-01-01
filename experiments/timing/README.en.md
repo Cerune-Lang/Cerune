@@ -604,3 +604,76 @@ $wb = @(
 rustc --edition 2024 -O @lib @wb -C link-arg=/LTCG experiments/timing/whitebase_index.rs -o target/whitebase-index.exe
 ./target/whitebase-index.exe
 ```
+
+## Look up each warehouse four times
+
+The [measurement program](hash_lookup.rs) uses 1, 4 or 16 groups of the six movements in the batch example above. Adding 20 to the IDs in each successive group creates tables with 3, 12 and 48 warehouses. The first group queries IDs 4, 10, 11 and 12 in that order. Four passes over all groups give 16, 64 and 256 queries respectively.
+
+| Method | How the program builds and searches the table |
+| --- | --- |
+| `linear` | Build with `map::try_index_by`. Start each `map::get` at the first key. |
+| `spread` | Build with `hash::try_index_by`. Start each `hash::get` at the slot chosen for the ID. In the first group, IDs 10, 12 and 4 occupy slots 0, 2 and 4. The search for ID 11 ends at empty slot 1. |
+| `collision` | Keep the same number of keys and slots and set every hash to zero. Search consecutive slots starting at slot 0. |
+
+For these particular IDs, `spread` avoids collisions using `(id / 20) * 6 + id % 5`. Here `/` gives the integer quotient and `%` gives the remainder. The `collision` case applies a bitwise AND with zero to the same calculation. With other data, the number of collisions depends on the IDs and the hash function.
+
+Run these commands at the repository root.
+
+```powershell
+cargo build --release --locked --lib
+$lib = @('--extern', 'cerune_lang=target/release/libcerune_lang.rlib', '-L', 'dependency=target/release/deps')
+rustc --edition 2024 -O @lib experiments/timing/hash_lookup.rs -o target/hash-lookup.exe
+./target/hash-lookup.exe
+```
+
+The program checks insertion order, each key and the warehouse ID in its row, the latest change and every query result on HIR and the VM. The first group has keys `[10, 4, 12]` in that order and latest changes `[8, 1, -2]`. ID 11 is absent.
+
+- `build_ns` covers preparing the key functions for the hash cases, inserting all rows and extracting the table from `Ok`. The `lookup_ns` interval covers four passes and storing the answers in a fixed array. After three warm-ups per method, the VM runs all six orderings twice. Each time is the median of twelve samples in nanoseconds. Preparing the input and answer arrays, printing and checking results happen outside the timed intervals.
+- `min_array_bytes` is the smallest dynamic array budget that lets the program finish. This includes reserved space and temporary copies. After timing, the [array measurement code](vm_array_cost.rs) checks that reducing the budget by one byte stops execution.
+- `initialized_slots` counts executions of `array.initialize-next`. This includes filling vacant slots with `-1`, appending elements and copying arrays. Updating a stored row uses a regular assignment.
+- `build_collisions` and `lookup_collisions` count comparisons of unequal IDs by the equality function `same` during insertion and lookup. The program runs the two hash cases again after timing to collect these counts.
+
+For example, when building the first group in the `collision` case, the six rows pass 0, 1, 2, 0, 2 and 0 other IDs. This predicts five collisions. Queries for 4, 10, 11 and 12 pass 1, 0, 3 and 2 other IDs, giving 24 collisions over four passes. The program checks the observed counts against these predictions for every input size.
+
+### Build and lookup times on the VM
+
+These sample medians come from a v0.14.0 development build compiled with `--release` on Windows x86-64. Each timing cell shows the build time followed by the time for all lookups, in milliseconds. The last column shows the minimum array limit for linear search followed by the limit for either hash table.
+
+| Warehouses | Lookups | Linear (ms) | No collisions (ms) | One starting slot (ms) | Arrays (B) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 16 | 0.220 / 0.648 | 0.357 / 1.056 | 0.430 / 1.432 | 144 / 240 |
+| 12 | 64 | 1.438 / 4.751 | 1.252 / 4.134 | 3.188 / 11.215 | 576 / 960 |
+| 48 | 256 | 16.867 / 57.304 | 5.115 / 17.820 | 40.933 / 144.502 | 2,304 / 3,840 |
+
+Linear search was fastest with three keys. At 48 keys, the [hash table](../../docs/design/collection-hash.en.md) with distinct starting slots was fastest. Starting at the same slot for all 48 keys caused 7,584 comparisons between different numbers during lookup. When choosing a table, measure with the number and distribution of keys you expect to use.
+
+## Match exported functions by name in Paletta
+
+[Paletta’s `compare` at f560b836](https://github.com/Cerune-Lang/Paletta/blob/f560b83608a7ab8b92efd65053bbd990d7dedb69/lib/exports.ceru#L155-L188) searches the WAT list from the beginning for each Native export. Each name is queried once, with at most 32 exports. Cerune added `std:collections::hash` after the v0.13.0 release, so we limited the changes to test copies.
+
+Prepare three copies of this commit. Keep the first unchanged. In `lib/exports.ceru` in the other two, import `std:collections::hash` as `hash` and define `key_of` to return the `name` of a `Function`. After checking that the lists have equal lengths, extract `by_name` from the `Ok` result of this call.
+
+```ceru
+hash::try_index_by(borrow right, fn key_of, hash::string_keys(), 32)
+```
+
+Change the second parameter of `check` to `borrow others: hash::HashMap<string, Function>` and pass `borrow by_name`. Take row `b` from `Some` in `hash::get(borrow others, a.name)` and return `"name"` for `None`. In the third copy use `hash::keys(fn zero, fn same)` in place of `hash::string_keys()`. Have `zero` return `0u64` and `same` compare strings with `==`.
+
+Run the [registered tests](https://github.com/Cerune-Lang/Paletta/blob/f560b83608a7ab8b92efd65053bbd990d7dedb69/Cerune.test.toml#L82-L98) at the root of each copy.
+
+```sh
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --case exports
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --case export-cases
+```
+
+On Windows x64, the v0.14.0 development compiler built with `--release` passed all 24 runs within the ten-second limit per run. We tested three methods, two cases and four routes (HIR, MIR, SSA and VM). In an earlier debug build, the original `export-cases` timed out on HIR after ten seconds.
+
+For the 32-row test, give [`tests/exports.ceru`](https://github.com/Cerune-Lang/Paletta/blob/f560b83608a7ab8b92efd65053bbd990d7dedb69/tests/exports.ceru) two lines of JSON, Native first and WAT second. List `step_00` through `step_31` in Native order and reverse them for WAT. For suffix `i`, both lists use `function` number `3*i+1` and byte range `[16+12*i, 23+12*i)` in file 1. Even suffixes take zero arguments and odd ones take one `f64`. All functions return `i32`. Assign `wrapper` names in WAT row order starting at `cerune_export_0`. Running `cerune run-vm tests/exports.ceru` printed `match` followed by `32` for all three methods.
+
+| Method | Self-comparisons during insertion | Other names compared during insertion | Lookup comparisons | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Linear search | 0 | 0 | 528 | 528 |
+| FNV-1a | 32 | 0 | 32 | 64 |
+| Every hash is zero | 32 | 496 | 528 | 1,056 |
+
+We printed one line per name comparison and counted the lines. For FNV-1a, bind `hash::string_keys()` to `ops` and print inside `same` using `hash::keys(ops.hash, fn same)`. The 32 names occupied 32 distinct starting slots out of 64. Each method also performed [duplicate checks during parsing](https://github.com/Cerune-Lang/Paletta/blob/f560b83608a7ab8b92efd65053bbd990d7dedb69/lib/exports.ceru#L132-L135), with 496 additional name comparisons per list, or 992 in all. Computing hashes and allocating arrays also take time.

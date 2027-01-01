@@ -1,0 +1,33 @@
+type Batch<T> {
+    name: string,
+    readings: [T],
+}
+
+type Report<T> {
+    batch: Batch<T>,
+}
+
+fn first<T>(borrow batch: Batch<T>) -> T {
+    return batch.readings[0];
+}
+
+fn count<T>(borrow report: Report<T>) -> i64 {
+    return array_len(report.batch.readings);
+}
+
+fn snapshot<T>(borrow batch: Batch<T>) -> Batch<T> {
+    return batch;
+}
+
+mut report: = Report::<i64> {
+    batch: Batch::<i64> { name: "morning", readings: array_copy([12, 17]) },
+};
+print(count(borrow report));
+print(first(borrow report.batch));
+
+saved: = snapshot(borrow report.batch);
+report = Report::<i64> {
+    batch: Batch::<i64> { name: "evening", readings: array_copy([9]) },
+};
+print(first(borrow report.batch));
+print(saved);

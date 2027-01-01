@@ -292,6 +292,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_BORROWED_RECORDS => super::IR_BORROWED_RECORDS,
         super::VM_FIXED_FIELD_SLICES => super::IR_FIXED_FIELD_SLICES,
         super::VM_STOP_CAPTURE => super::IR_STOP_CAPTURE,
         super::VM_FUNCTION_DISPATCH => super::IR_FUNCTION_DISPATCH,
@@ -517,6 +518,14 @@ impl VmImage {
             data.include(ty, layouts)?;
         }
         for f in &self.functions {
+            if f.body
+                .slots
+                .iter()
+                .take(f.parameter_count)
+                .any(|s| s.borrowed && matches!(s.ty, ValueType::Record { .. }))
+            {
+                data = data.max(records::Data::BorrowedRecords);
+            }
             if f.helper == Some(Helper::StopCapture) {
                 data = data.max(records::Data::StopCapture);
             } else if f.helper == Some(Helper::Dispatch) {
@@ -1242,7 +1251,7 @@ impl Step {
 impl Body {
     fn required_version(&self, iteration: &mut super::Iteration) -> u16 {
         let slots = self.slots.iter().map(|s| {
-            if s.borrowed {
+            if s.borrowed && !matches!(s.ty, ValueType::Record { .. }) {
                 super::VM_SLICES
             } else {
                 s.ty.vm_version()
@@ -1784,6 +1793,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
     }
     let mut declarations = Vec::new();
     let mut functions = Vec::new();
+    let mut borrows = super::borrows::Declarations::default();
     for f in image.functions {
         if image.vm_format_version >= super::VM_CONSTANT_FUNCTIONS {
             let mut calls = Vec::new();
@@ -1806,6 +1816,26 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
         let source = f
             .declaration
             .function_source(&sources, entry, f.name == "main")?;
+        let declaration = f.declaration.decode(source)?;
+        if image.vm_format_version >= super::VM_BORROWED_RECORDS {
+            borrows.check(
+                &sources,
+                &definitions,
+                declaration,
+                f.helper.is_none() && !f.is_const && !records::closure_name(&f.name),
+                f.body.slots[..f.parameter_count]
+                    .iter()
+                    .map(|s| super::borrows::Parameter {
+                        name: &s.name,
+                        record: match s.ty {
+                            ValueType::Record { record } => Some(record),
+                            _ => None,
+                        },
+                        borrowed: s.borrowed,
+                        marker: None,
+                    }),
+            )?;
+        }
         let (slots, instructions) = f.body.decode(&sources, &layouts)?;
         functions.push(bc::BytecodeFunction {
             slots,
@@ -1817,7 +1847,7 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
                 .map_or(bc::ReturnType::Void, |s| bc::ReturnType::Value(s.machine())),
             external: None,
             lowering: f.helper.map(Helper::kind),
-            declaration: f.declaration.decode(source)?,
+            declaration,
         });
     }
     let (slots, instructions) = image.entry.decode(&sources, &layouts)?;

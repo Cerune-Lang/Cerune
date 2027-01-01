@@ -89,6 +89,24 @@ v0.14.0 開発版は 4 行目の `fn less` に ``argument `compare` expects fn(i
 
 コンパイラは引数を読み取るときに式の位置と型を記録し、型引数が決まった後に、呼び出す関数の仮引数と照合します。同じ型を使う別の関数がプログラム中にあっても、ここに渡した関数を検査します。エディタの[診断の試験](../../tests/support/editor_session.rs)では、日本語や絵文字に続く引数を正しく指すことも確認します。
 
+### キーを比べる関数と格納先を選ぶ関数を一緒に渡す
+
+`KeyOps<K>` に二つの関数を入れると、どちらにも同じ型 `K` のキーを渡せます。次の例では、整数の一の位で 10 個の格納先（バケット）から一つを選び、数そのものを比べてキーの一致を調べます。
+
+```cerune
+type KeyOps<K> { equal: fn(K, K) -> bool, bucket: fn(K) -> u64 }
+fn same(a: u64, b: u64) -> bool { return a == b; }
+fn digit(n: u64) -> u64 { return n % 10u64; }
+
+ops: = KeyOps::<u64> { equal: fn same, bucket: fn digit };
+print(invoke(ops.bucket, 11u64) == invoke(ops.bucket, 21u64));
+print(invoke(ops.equal, 11u64, 21u64));
+```
+
+11 と 21 の一の位はどちらも 1 なので、最初の出力は `true` です。二つ目は整数を比べた結果の `false` です。こうして同じバケットに入るキーを見分けられます。逆に `equal` が `true` を返す二つのキーには、`bucket` が同じ番号を返すようにします。
+
+v0.14.0 開発版では、`bucket: fn digit` を `bucket: fn same` に替えると、`bucket` に渡した `fn same` を指して ``field `bucket` expects fn(u64) -> u64, found fn(u64, u64) -> bool`` と報告します。`bucket` の欄を省くと、`KeyOps::<u64> { equal: fn same }` 全体を指して ``missing field `bucket` for type `KeyOps<u64>`` と表示します。[診断の試験](../../tests/support/generic_callbacks.rs)では、ほかの式で `fn digit` を使っていても同じ場所を指すことを確かめます。
+
 ## 引数に使える数値型を指定する
 
 [generic_constraints.ceru](../../examples/generic_constraints.ceru) の `low_bit` は整数の一番下のビットを返します。

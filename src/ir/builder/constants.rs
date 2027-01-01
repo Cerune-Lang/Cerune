@@ -56,7 +56,7 @@ impl Builder<'_> {
                 match &expr.kind {
                     ast::ExprKind::BorrowSlice(_) => {
                         return Err(Diagnostic::new(
-                            "a borrowed slice cannot be used in a constant expression",
+                            "a borrow argument cannot be used in a constant expression",
                             expr.span,
                         ));
                     }

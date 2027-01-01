@@ -9,6 +9,29 @@ mod infer;
 mod tuples;
 mod types;
 
+pub(crate) type Applications = HashMap<String, (String, Vec<TypeRef>)>;
+
+// The same specialized type can occur many times inside another type.
+// Bound expansion so a diagnostic on nested pairs stays readable.
+pub(crate) fn display_name(applications: &Applications, name: &str, at: Span) -> String {
+    fn expand(env: &Applications, name: &str, local: &str, remaining: &mut usize) -> String {
+        let Some((template, args)) = env.get(name) else {
+            return name.strip_prefix(local).unwrap_or(name).to_owned();
+        };
+        if args.len() > *remaining {
+            return "…".into();
+        }
+        *remaining -= args.len();
+        applied_spelling(template, args, &mut |n| expand(env, n, local, remaining))
+    }
+    let local = if at.source_id() == crate::source::SourceId::ANONYMOUS {
+        String::new()
+    } else {
+        crate::modules::qualified_name(at.source_id(), "")
+    };
+    expand(applications, name, &local, &mut 64)
+}
+
 pub(crate) struct Lowered {
     pub type_origins: Vec<(String, GenericOrigin)>,
     pub program: Program,
@@ -142,7 +165,7 @@ pub(crate) fn check_parameters<'a>(
     }
     Ok(seen)
 }
-pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
+pub(crate) fn lower(program: &Program) -> Result<(Lowered, Applications), Diagnostic> {
     // parser::parse also feeds the public AST API directly, without a module loader.
     let local;
     let program = if program
@@ -196,16 +219,6 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             }
         }
         if let Item::FunctionDefinition(d) = item {
-            for parameter in &d.parameters {
-                if parameter.borrow.is_some()
-                    && !matches!(parameter.type_ref.kind, TypeRefKind::DynamicArray { .. })
-                {
-                    return Err(Diagnostic::new(
-                        "borrowed slice parameters use [T]",
-                        parameter.type_ref.span,
-                    ));
-                }
-            }
             let header = FunctionHeader {
                 external: d.external.is_some(),
                 generic_parameters: &d.generic_parameters,
@@ -244,6 +257,27 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
                 }
             }
             templates.insert(d.name.clone(), d.clone());
+        }
+    }
+    // A record may be declared after its first use. Check every signature,
+    // including generic functions that are never instantiated, in source order.
+    for item in &program.items {
+        let Item::FunctionDefinition(d) = item else {
+            continue;
+        };
+        for p in d.parameters.iter().filter(|p| p.borrow.is_some()) {
+            let record = match &p.type_ref.kind {
+                TypeRefKind::DynamicArray { .. } => continue,
+                TypeRefKind::Named(name) => declared_types.get(name.as_str()),
+                TypeRefKind::Applied(ty) => declared_types.get(ty.name.as_str()),
+                _ => None,
+            };
+            if record.is_none_or(|r| r.variants.is_some()) {
+                return Err(Diagnostic::new(
+                    "borrowed slice parameters use [T]. You can also borrow a named record",
+                    p.type_ref.span,
+                ));
+            }
         }
     }
     let mut expander = Expander {
@@ -372,13 +406,14 @@ pub(crate) fn lower(program: &Program) -> Result<Lowered, Diagnostic> {
             origin.calls.retain(|usage| seen.insert(usage.clone()));
         }
     }
-    Ok(Lowered {
+    let lowered = Lowered {
         type_origins: expander.type_origins,
         program: output,
         origins: expander.origins,
         types: expander.types,
         array_length_uses: expander.array_length_uses,
-    })
+    };
+    Ok((lowered, expander.evidence.applications))
 }
 
 #[derive(Clone)]
@@ -557,7 +592,11 @@ impl Expander<'_> {
                 )?);
             }
             TypeRefKind::Applied(applied) => {
-                let name = self.instantiate_type(&applied.name, &mut applied.arguments, ty.span)?;
+                let name = self.instantiate_type(
+                    &applied.name,
+                    &mut applied.arguments,
+                    applied.tuple_span.unwrap_or(ty.span),
+                )?;
                 ty.kind = TypeRefKind::Named(name);
             }
             TypeRefKind::Named(n) if self.generic_type(n).is_some() => {
@@ -742,11 +781,8 @@ impl Expander<'_> {
                         | TypeRefKind::ArrayConstant { .. }
                         | TypeRefKind::DynamicArray { .. }
                         | TypeRefKind::Function { .. }
-                )
-                || (matches!(ty.kind, TypeRefKind::Applied(_))
-                    && substitutions
-                        .values()
-                        .any(|arg| matches!(arg, Argument::Type(t) if tuples::contains_tuple(t)))))
+                        | TypeRefKind::Applied(_)
+                ))
         {
             let previous = std::mem::replace(&mut self.substitutions, substitutions);
             let result = self.ty(ty);
@@ -898,7 +934,11 @@ impl Expander<'_> {
                     TypeSpec::Infer => None,
                 };
                 self.expr_expected(value, expected)?;
-                if let Some(known) = expected.cloned().or_else(|| self.evidence(value)) {
+                let known = match expected {
+                    Some(ty) => Some(ty.clone()),
+                    None => self.resolved_evidence(value)?,
+                };
+                if let Some(known) = known {
                     self.evidence.bind(name, Some(known));
                 } else {
                     let fallback = self.value_type(value)?;
@@ -1138,10 +1178,11 @@ impl Expander<'_> {
                 if let Some(base) = base {
                     self.expr(base)?;
                 }
-                for field in fields {
+                for field in fields.iter_mut() {
                     let hint = self.field_hint(type_name, &field.name, &field.value)?;
                     self.expr_expected(&mut field.value, hint.as_ref())?;
                 }
+                self.callback_fields(type_name, fields, base.is_some(), expr.span)?;
             }
             ExprKind::Call {
                 name,

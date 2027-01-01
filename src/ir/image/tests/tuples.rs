@@ -55,6 +55,46 @@ fn generic_arguments_reuse_one_tuple_type_and_keep_element_origins() {
 }
 
 #[test]
+fn tuple_aliases_keep_element_spans_next_to_a_record_borrow() {
+    let code = "type Row { n:i64 }
+        type Flag = (bool, i64);
+        type Pair<T> = (T, T);
+        type Marker = (Flag, Pair<i64>);
+        fn show(borrow row:Row, marker:Marker)->void {
+            print(row.n);
+            print(marker);
+        }
+        row: = Row{n:42};
+        show(borrow row, ((true, 3), (4, 5)));";
+    let (ir, vm) = save(code);
+    let ir_json: Json = serde_json::from_slice(&ir).unwrap();
+    let vm_json: Json = serde_json::from_slice(&vm).unwrap();
+    assert_eq!(ir_json["records"], vm_json["records"]);
+
+    let ir = load_ir(&ir[..]).unwrap();
+    let vm = load_vm(&vm[..]).unwrap();
+    let text = |span| ir.sources().slice(span).unwrap();
+    for (declaration, elements) in [
+        ("(bool, i64)", ["bool", "i64"]),
+        ("(T, T)", ["T", "T"]),
+        ("(Flag, Pair<i64>)", ["Flag", "Pair<i64>"]),
+    ] {
+        let tuple = ir
+            .program()
+            .type_definitions
+            .iter()
+            .find(|d| text(d.span) == declaration)
+            .unwrap();
+        let fields: Vec<_> = tuple.fields.iter().map(|f| text(f.span)).collect();
+        assert_eq!(fields, elements);
+        assert!(tuple.fields[0].span.end() < tuple.fields[1].span.start());
+    }
+    let expected = "42\n((true, 3), (4, 5))\n";
+    assert_eq!(ir_executor::run(ir.program()).unwrap(), expected);
+    assert_eq!(crate::run_bytecode(vm.program()).unwrap(), expected);
+}
+
+#[test]
 fn tuple_element_failure_preserves_origin_and_prior_output() {
     let (ir, vm) = save(
         "fn mark(n:i64)->i64 { print(n); return n; }

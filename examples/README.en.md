@@ -270,9 +270,11 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [matching_rows.ceru](matching_rows.ceru) | Collect the indices of timetable rows containing `港` and print those rows in order |
 | [scalar_positions.ceru](scalar_positions.ceru) | `std:string::scalars` in the v0.14.0 development build. Read a café name from the start with `next` and slice out 🌙 by its byte range. Pass a function to `fold` to count Unicode scalar values in the full name |
 | [parcel_types.ceru](parcel_types.ceru) | Use [type aliases](../docs/design/type-aliases.en.md), count parcels heavier than 500 g in a loop and collect their weights with the same test |
+| [borrowed_record.ceru](borrowed_record.ceru) | Read measurements through a [borrowed record](../docs/design/borrowed-records.en.md) and keep a copy of the morning batch |
 | [parcel_limits.ceru](parcel_limits.ceru) | Ask which parcels, any or all, using one predicate with [`filter`, `any` and `all`](../docs/design/collection-transform.en.md) |
 | [symbol_lookup.ceru](symbol_lookup.ceru) | [Compare a string with a record](../docs/design/ordered-lookup.en.md) in a name index and read every line that defines the name |
 | [symbol_keys.ceru](symbol_keys.ceru) | Compare [searching for the first declaration and indexing declarations by name](../docs/design/collection-map-set.en.md#queries-and-registration-keys) (development) |
+| [symbol_index.ceru](symbol_index.ceru) | Index declarations by name in a [hash table](../docs/design/collection-hash.en.md) and report unresolved names |
 | [parcel_totals.ceru](parcel_totals.ceru) | Compare a loop total with [saving three batch weights using `map` and adding them with `fold`](../docs/design/collection-transform.en.md) |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights |
 | [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names |
@@ -378,9 +380,11 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `matching_rows.ceru` | `[1, 3, 4] → -港 08:30 → +港 08:45 → +空港 09:30 → [1, 2] → []` |
 | `scalar_positions.ceru` | `(12, 16) → Some{value: "🌙"} → 8`. The byte range for 🌙 starts at 12 and ends just before 16. The `e` and combining accent `\u{301}` count as two scalar values |
 | `parcel_types.ceru` | `3 → [550, 700, 550] → 3`. The count matches the array length |
+| `borrowed_record.ceru` | `2 → 12 → 9 → {name: "morning", readings: [12, 17]}`. The morning readings survive replacement with the evening batch |
 | `parcel_limits.ceru` | `[550, 700, 550] → true → false`. The test excludes exactly 500 g |
 | `symbol_lookup.ceru` | `(3, 5) → 3 → 10 → (3, 3)`. `size` occurs on lines 3 and 10, with no match for `remove` |
 | `symbol_keys.ceru` | Looking up `add` on line 12 finds `b.ceru`. Searching by name alone finds `a.ceru`. The first two rows give `false` for the line 12 declaration and `true` for the name `add`. [Map and set output](../tests/fixtures/dynamic-arrays/symbol-keys.stdout) |
+| `symbol_index.ceru` | The order stays `["add", "size"]` and `add` moves to line 12. `unused` yields `None{}` and appears once in the unresolved names |
 | `parcel_totals.ceru` | `1650 → [500, 550, 500] → 1650`. Both totals include the 100 g crate |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |

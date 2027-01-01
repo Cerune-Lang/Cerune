@@ -394,6 +394,13 @@ impl Decoder<'_> {
                 self.capture_helpers.remove(&signature.id)
             };
         }
+        owners::check_windows(
+            signature.helper,
+            signature
+                .parameters
+                .iter()
+                .map(|p| (p.binding.name.as_str(), p.binding.ty, p.borrow.is_some())),
+        )?;
         let span = range.decode(self.source)?;
         let mut parameters = Vec::new();
         for (i, p) in signature.parameters.iter().enumerate() {
@@ -409,7 +416,11 @@ impl Decoder<'_> {
             {
                 return Err("invalid borrow marker");
             }
-            if borrow.is_some()
+            if borrow.is_some() && matches!(p.binding.ty, ValueType::Record { .. }) {
+                if self.format_version < IR_BORROWED_RECORDS {
+                    return Err("borrowed records require IR format 73");
+                }
+            } else if borrow.is_some()
                 && signature.parameters.get(i + 1).is_none_or(|next| {
                     next.span != p.span || next.binding.name != format!("$window_{}", p.binding.id)
                 })

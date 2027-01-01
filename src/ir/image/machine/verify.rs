@@ -187,18 +187,18 @@ pub(super) fn program(
         } else if f.helper.is_none() && f.name.starts_with("$match_") {
             return Err("unmarked match helper".into());
         }
+        super::super::owners::check_windows(
+            f.helper,
+            f.body.slots[..f.parameter_count]
+                .iter()
+                .map(|s| (s.name.as_str(), s.ty, s.borrowed)),
+        )?;
         if owned || f.helper.is_some() {
             let types = f.body.slots[..f.parameter_count]
                 .iter()
                 .map(|s| s.ty)
                 .collect::<Vec<_>>();
             Helper::check(id, &f.name, f.helper, f.result, &types, &sizes)?;
-            super::super::owners::check_windows(
-                f.helper,
-                f.body.slots[..f.parameter_count]
-                    .iter()
-                    .map(|s| (s.name.as_str(), s.ty, s.borrowed)),
-            )?;
             if f.helper == Some(Helper::Dispatch) {
                 if f.name != crate::generics::dispatch_name(site) {
                     return Err("unexpected invoke site number".into());

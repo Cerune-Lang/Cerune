@@ -89,6 +89,24 @@ The v0.14.0 development compiler points to `fn less` on line 4 and reports ``arg
 
 The compiler records the supplied expression's type and position while its bindings are in scope. After resolving the type arguments, it checks that expression against the selected function's parameter, even if another function in the program has the required type. The [editor test](../../tests/support/editor_session.rs) also checks the range after Japanese text and an emoji.
 
+### Pass two functions together to choose a bucket and compare keys
+
+A `KeyOps<K>` record holds two functions that accept the same key type `K`. In this example, the last decimal digit of an integer selects one of ten buckets. The second function compares the full numbers.
+
+```cerune
+type KeyOps<K> { equal: fn(K, K) -> bool, bucket: fn(K) -> u64 }
+fn same(a: u64, b: u64) -> bool { return a == b; }
+fn digit(n: u64) -> u64 { return n % 10u64; }
+
+ops: = KeyOps::<u64> { equal: fn same, bucket: fn digit };
+print(invoke(ops.bucket, 11u64) == invoke(ops.bucket, 21u64));
+print(invoke(ops.equal, 11u64, 21u64));
+```
+
+Both 11 and 21 end in 1, so the first line prints `true`. Comparing the full numbers prints `false`. This lets a lookup distinguish keys that land in the same bucket. Whenever `equal` returns `true` for two keys, `bucket` must return the same number for both.
+
+In the v0.14.0 development build, replace `bucket: fn digit` with `bucket: fn same`. The compiler points to the `fn same` supplied for `bucket` and reports ``field `bucket` expects fn(u64) -> u64, found fn(u64, u64) -> bool``. Omit the `bucket` field and it highlights the entire `KeyOps::<u64> { equal: fn same }` expression with ``missing field `bucket` for type `KeyOps<u64>``. The [diagnostic tests](../../tests/support/generic_callbacks.rs) check that using `fn digit` elsewhere preserves both locations.
+
 ## Require a numeric type
 
 The `low_bit` function in [generic_constraints.ceru](../../examples/generic_constraints.ceru) returns the lowest bit of an integer.

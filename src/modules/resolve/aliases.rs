@@ -187,7 +187,20 @@ impl<'a> Aliases<'a> {
             Named(name) => Named(name.clone()),
             Applied(t) => Applied(Box::new(AppliedType {
                 name: t.name.clone(),
-                arguments: t.arguments.iter().map(copy).collect::<Result<_, _>>()?,
+                tuple_span: t.tuple_span,
+                arguments: t
+                    .arguments
+                    .iter()
+                    .map(|arg| {
+                        let mut element = copy(arg)?;
+                        // In Pair<T> = (T, T) the two fields have distinct source
+                        // ranges even when both receive the same type argument.
+                        if t.name == TUPLE {
+                            element.span = arg.span;
+                        }
+                        Ok::<_, Diagnostic>(element)
+                    })
+                    .collect::<Result<_, _>>()?,
             })),
             Function { parameters, result } => Function {
                 parameters: parameters.iter().map(copy).collect::<Result<_, _>>()?,

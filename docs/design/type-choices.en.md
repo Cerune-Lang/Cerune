@@ -41,7 +41,7 @@ Run `cerune run examples/lookup_field.ceru` from the repository root. The [inven
 
 Warehouses 11 and 12 both have a net change of zero. In the [development example](../../examples/inventory_map.ceru), a **set** `Set<T>` holds each recorded ID once and a **map** `Map<K, V>` stores the count and net change for each ID. Looking up 11 returns `None`. Looking up 12 returns `Some{value: (2, 0)}`.
 
-Sorted arrays support binary search. The development [map and set](collection-map-set.en.md) scan keys in insertion order using `==`. In the [six-record comparison](../../experiments/timing/README.en.md#record-stock-changes-and-look-up-warehouses), reading stored totals took less time and copying updates needed more array storage. A future hash table in [#671](https://github.com/Cerune-Lang/Cerune/issues/671) would need equal keys to hash alike and distinct keys to stay accessible when their hashes coincide.
+Sorted arrays support binary search. The development [map and set](collection-map-set.en.md) scan keys in insertion order using `==`. In the [six-record comparison](../../experiments/timing/README.en.md#record-stock-changes-and-look-up-warehouses), reading stored totals took less time and copying updates needed more array storage. A [hash table](collection-hash.en.md) starts a search at a slot computed from the key. The faster choice depends on key distribution and lookup frequency.
 
 The Cerune compiler itself illustrates both uses. Its Rust code uses a map to [associate names with function IDs](../../src/semantic.rs) and a set to [detect repeated enum variants](../../src/sums.rs).
 
@@ -87,10 +87,13 @@ A single `Symbol` can answer several questions. Identifying a particular definit
 | [Look up a sorted range](../../examples/symbol_lookup.ceru) | `compare: fn(T, K) -> i64` orders an item relative to a key. | The signs agree with the sort order and the range includes every duplicate. |
 | [Find a definition by name](collection-map-set.en.md#queries-and-registration-keys) | `matches: fn(K, Q) -> bool` tests a query against a key. | The first match ends the search, so later predicates have no effects. |
 | Record the latest definition of each name | `key_of: fn(T) -> K` selects the key. Registration compares keys with `==`. | Each key keeps its first position and receives the last matching row. |
+| [Look up names repeatedly](../../examples/symbol_index.ceru) | `KeyOps<K>` holds `hash: fn(K) -> u64` and `equal: fn(K, K) -> bool` | Equal keys hash alike. Comparing keys resolves collisions at the same slot |
 
 [Numeric constraints](generic-functions.en.md#require-a-numeric-type) such as `Integer` can restrict the accepted types. `Number` also admits floats, so a numerical sort still needs a policy for `NaN`. The compiler points out a wrong parameter count or result type [at the supplied function](generic-functions.en.md#comparator-types-and-diagnostic-locations). Tests with known answers check that sorting and lookup agree.
 
-These operations each need one function. Passing it explicitly lets one program order the same type by name or by line and trace the selected function back to the call. A future collection might require several related operations together, such as equality and hashing. That would give us a concrete reason to evaluate traits or interfaces. We would check how they report missing or ambiguous implementations at the use site and whether a saved program can identify the implementation it called.
+Sorting takes a single comparison function. A hash table needs a function to choose the starting slot and another to compare keys. Storing both in a `KeyOps<K>` record lets insertion and lookup use the same pair. The compiler checks the required fields and function types. Tests with concrete keys check whether the two functions agree. [Checking stored keys](collection-hash.en.md#checking-stored-keys) illustrates how equal keys can end up in different slots.
+
+Future comparisons with traits or interfaces should ask how a program selects among several candidates, how a caller finds a missing operation and whether a saved program can identify the selected functions.
 
 ## When to consider adding a type
 

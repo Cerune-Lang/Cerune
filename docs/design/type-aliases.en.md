@@ -57,6 +57,10 @@ In `weights.json`, `type_aliases` lists each declaration in order. Each entry gi
 
 The compiler expands the target before type inference. The IR represents a weight as `i64`. Changing the name for the same type preserves function specializations, value copies, loan lifetimes, call depth and conditions for stopping. The [parcel example](../../examples/parcel_types.ceru) passes the same predicate to a loop and to `filter`. If you also need the selected weights, `filter` allocates an array for them.
 
+For example, `type Pair<T> = (T, T);` used as `Pair<i64>` gives two `i64` elements. When the alias introduces that tuple type, both saved IR and VM trace the elements to the first and second `T` on the right-hand side. The alias usage list still points to `Pair<i64>`. See the [nested example and checks](../../src/ir/image/tests/tuples.rs).
+
+Rust code constructing [`ast::AppliedType`](../../src/ast.rs) directly needs to supply the new `tuple_span` field. Use `Some` with the source range including the parentheses for a written tuple type. Use `None` for a regular generic type or an inferred tuple.
+
 ## Checks in the development build
 
 A cycle such as `type A = [B]; type B = A;` produces a diagnostic at the reference before a value is created. Nesting `type Pair<T> = (T, T);` repeatedly can make the expanded type grow rapidly. The current [expansion code](../../src/modules/resolve/aliases.rs) resolves up to 16 declarations at once and applies the parser's nesting limit to expanded types. It copies up to 65,536 type nodes and 4 MiB of names per compilation. A limit diagnostic points to the site requesting expansion.

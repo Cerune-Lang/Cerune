@@ -1,0 +1,44 @@
+import "std:collections" as col;
+import "std:collections::hash" as hash;
+import "std:option" as opt;
+import "std:result" as res;
+
+type Row {
+    number: u64,
+    data: [i64],
+}
+
+fn by_number(row: Row) -> u64 {
+    return row.number;
+}
+
+fn rules(unit: u64) -> hash::KeyOps<u64> {
+    // 11 and 13 collide. 21 replaces the row for 11.
+    return hash::keys(
+        fn [unit: u64](n: u64) -> u64 { return n % unit % 2u64; },
+        fn [unit: u64](a: u64, b: u64) -> bool { return a % unit == b % unit; }
+    );
+}
+
+fn main() -> void {
+    mut rows: = [
+        Row { number: 11u64, data: array_copy([1, 2]) },
+        Row { number: 13u64, data: array_copy([4, 5]) },
+        Row { number: 21u64, data: array_copy([7, 8]) },
+    ];
+    res::Result::<hash::HashMap<u64, Row>, col::InsertError>::Ok { value: index } = hash::try_index_by(borrow rows, fn by_number, rules(10u64), 2) else {
+        return;
+    };
+    print(hash::is_valid_map(borrow index));
+    print(index.keys.items);
+    rows[2] = rows[1];
+    opt::Option::<Row>::Some { value: found } = hash::get(borrow index, 51u64) else {
+        return;
+    };
+    mut copy: = found.data;
+    copy[0] = 99;
+    print(rows[2].data);
+    print(copy);
+    print(hash::get(borrow index, 11u64));
+    print(hash::get(borrow index, 43u64));
+}

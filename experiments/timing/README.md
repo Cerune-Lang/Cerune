@@ -604,3 +604,76 @@ $wb = @(
 rustc --edition 2024 -O @lib @wb -C link-arg=/LTCG experiments/timing/whitebase_index.rs -o target/whitebase-index.exe
 ./target/whitebase-index.exe
 ```
+
+## 倉庫の記録を 4 周引く
+
+[計測例](hash_lookup.rs)は、上の一括登録と同じ入出庫 6 行を 1 組、4 組、16 組ずつ使います。組ごとに倉庫番号を 20 増やし、倉庫 3 件、12 件、48 件の表を作ります。1 組目では 4・10・11・12 番の順に調べます。全組を 4 周するので、検索は合計 16 回、64 回、256 回です。枠の番号は 0 から数えます。
+
+| 方式 | 表の作り方と検索の始め方 |
+| --- | --- |
+| `linear` | `map::try_index_by` で登録し、`map::get` で先頭のキーから比べる |
+| `spread` | `hash::try_index_by` で登録し、`hash::get` で番号ごとに決めた枠から探す。1 組目では 10・12・4 番を枠 0・2・4 に置き、11 番は空いている枠 1 で検索を終える |
+| `collision` | 同じ件数と枠数でハッシュ値をすべて 0 にする。どの番号も枠 0 から順に探す |
+
+`spread` はこの入力で衝突が起きないように、倉庫番号 `id` から `(id / 20) * 6 + id % 5` を計算します。`/` は整数の商、`%` は余りを求めます。`collision` はこの値と 0 のビット AND を取ります。実際のデータでは、番号の並び方やハッシュ関数によって衝突の回数が変わります。
+
+リポジトリの先頭で次のコマンドを実行します。
+
+```powershell
+cargo build --release --locked --lib
+$lib = @('--extern', 'cerune_lang=target/release/libcerune_lang.rlib', '-L', 'dependency=target/release/deps')
+rustc --edition 2024 -O @lib experiments/timing/hash_lookup.rs -o target/hash-lookup.exe
+./target/hash-lookup.exe
+```
+
+HIR と VM で、登録順、各キーと行の倉庫番号、最後の増減、全検索の結果を照合します。1 組目の登録順は `[10, 4, 12]`、最後の増減は `[8, 1, -2]` です。11 番は未登録です。
+
+- `build_ns` は辞書の準備と全行の登録を始めてから `Ok` の中身を受け取るまで、`lookup_ns` は 4 周分の検索と固定長配列への結果の記録にかかった時間です。VM で各方式を 3 回ずつ慣らし、実行順 6 通りを 2 周して各 12 回の中央値をナノ秒で示します。入力と結果を入れる配列の準備、表示、照合は計時の外で行います。
+- `min_array_bytes` はプログラムが完走できる動的配列の最小上限です。予約した空きとコピー中の配列も含みます。計時後に[配列の計測用プログラム](vm_array_cost.rs)で上限を 1 バイト下げたときの停止を確認します。
+- `initialized_slots` は `array.initialize-next` の実行回数です。空き枠に `-1` を入れる処理、要素の追加、配列のコピーを数えます。登録済みの行の更新には通常の代入を使います。
+- `build_collisions` と `lookup_collisions` は、登録時と検索時に等価判定関数 `same` が異なる倉庫番号を比べた回数です。ハッシュを使う 2 方式を計時後にもう一度実行して数えます。
+
+例えば `collision` で 1 組を登録すると、先にある別の番号を順に 0・1・2・0・2・0 件通過するため、衝突は計 5 回と予想できます。検索では 4・10・11・12 番の順に 1・0・3・2 件通過します。4 周では 24 回です。プログラムは各入力で数えた回数を、この手順で計算した予想と照合します。
+
+### VM で測った登録時間と検索時間
+
+Windows x86-64 で v0.14.0 開発版を `--release` でビルドしたときの例です。時間の欄は「登録 / 全検索」の中央値をミリ秒で示します。右端は、動的配列に必要な最小上限を「線形検索 / ハッシュ表」の順に示します。ハッシュ表の 2 方式で上限は同じでした。
+
+| 倉庫数 | 検索回数 | 線形検索 (ms) | 衝突なし (ms) | 全件同じ枠から (ms) | 配列 (B) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 16 | 0.220 / 0.648 | 0.357 / 1.056 | 0.430 / 1.432 | 144 / 240 |
+| 12 | 64 | 1.438 / 4.751 | 1.252 / 4.134 | 3.188 / 11.215 | 576 / 960 |
+| 48 | 256 | 16.867 / 57.304 | 5.115 / 17.820 | 40.933 / 144.502 | 2,304 / 3,840 |
+
+3 件では線形検索が最も短く、48 件では衝突のない[ハッシュ表](../../docs/design/collection-hash.ja.md)が最も短くなりました。48 件をすべて同じ枠から探すと、検索中に異なる番号を 7,584 回比較します。利用するキーが分かっていれば、実際の件数と分布で計測して選べます。
+
+## Paletta の公開関数を名前で照合する
+
+[Paletta の `compare`（f560b836）](https://github.com/Cerune-Lang/Paletta/blob/f560b83608a7ab8b92efd65053bbd990d7dedb69/lib/exports.ceru#L155-L188) は、Native の公開関数ごとに WAT の一覧を先頭から探します。照合は最大 32 件で、各名前を引くのは 1 回です。`std:collections::hash` は配布版 v0.13.0 より後に加わった機能なので、変更は試験用のコピーに限定しました。
+
+同じコミットのコピーを 3 組用意し、1 組目は元のまま使います。残る 2 組の `lib/exports.ceru` で `std:collections::hash` を `hash` として読み込み、`key_of` で `Function` の `name` を返します。行数が一致したら、次の式の `Ok` から索引 `by_name` を取り出します。
+
+```ceru
+hash::try_index_by(borrow right, fn key_of, hash::string_keys(), 32)
+```
+
+`check` の第 2 引数を `borrow others: hash::HashMap<string, Function>` に替え、`borrow by_name` を渡します。`hash::get(borrow others, a.name)` の `Some` から行 `b` を取り出し、`None` なら `"name"` を返します。3 組目では `hash::string_keys()` を `hash::keys(fn zero, fn same)` に替え、`zero` は常に `0u64`、`same` は文字列の `==` の結果を返します。
+
+各コピーの先頭で[登録試験](https://github.com/Cerune-Lang/Paletta/blob/f560b83608a7ab8b92efd65053bbd990d7dedb69/Cerune.test.toml#L82-L98)を実行します。
+
+```sh
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --case exports
+cerune project test --manifest Cerune.toml --tests Cerune.test.toml --allow-read . --case export-cases
+```
+
+Windows x64 で v0.14.0 開発版の `--release` ビルドを使うと、3 方式 × 2 試験 × 4 経路（HIR・MIR・SSA・VM）の 24 件すべてが 1 件 10 秒の制限内に合格しました。先に試したデバッグビルドでは、元の `export-cases` の HIR が 10 秒で時間切れになりました。
+
+32 件の試験では、[`tests/exports.ceru`](https://github.com/Cerune-Lang/Paletta/blob/f560b83608a7ab8b92efd65053bbd990d7dedb69/tests/exports.ceru) に Native と WAT の JSON を 1 行ずつ渡します。Native は `step_00` から `step_31`、WAT は逆順に並べます。名前の末尾の数を `i` とし、両方で `function` を `3*i+1`、宣言位置をファイル 1 のバイト範囲 `[16+12*i, 23+12*i)` とします。偶数の関数は引数 0 個、奇数は `f64` が 1 個で、戻り値はすべて `i32` です。WAT の `wrapper` は行順に `cerune_export_0` から付けます。`cerune run-vm tests/exports.ceru` は 3 方式とも `match`、`32` の順に表示しました。
+
+| 方式 | 登録時にキーを自分自身と比較 | 登録時に他のキーと比較 | 検索時の比較 | 合計 |
+| --- | ---: | ---: | ---: | ---: |
+| 先頭から検索 | 0 | 0 | 528 | 528 |
+| FNV-1a | 32 | 0 | 32 | 64 |
+| ハッシュ値を 0 に固定 | 32 | 496 | 528 | 1,056 |
+
+名前の比較ごとに 1 行表示し、登録と検索でそれぞれ数えました。FNV-1a では `ops` に `hash::string_keys()` を受け取り、`hash::keys(ops.hash, fn same)` の `same` で表示します。64 枠のうち 32 枠に 1 件ずつ入りました。この表に加えて、[読込み時の重複検査](https://github.com/Cerune-Lang/Paletta/blob/f560b83608a7ab8b92efd65053bbd990d7dedb69/lib/exports.ceru#L132-L135)で各方式とも一覧ごとに 496 回、合計 992 回名前を比べます。実行時間にはハッシュの計算や配列の確保も影響します。
