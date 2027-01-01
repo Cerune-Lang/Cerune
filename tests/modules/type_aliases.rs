@@ -297,3 +297,79 @@ fn adding_a_name_does_not_force_unused_single_file_templates_to_run() {
             .contains("missing")
     );
 }
+
+#[test]
+fn imported_function_values_resolve_the_callers_alias_and_exported_length() {
+    let w = Workspace::new();
+    w.put(
+        "keys.ceru",
+        r#"pub type Row<K> { id: K }
+        pub const WIDTH: u8 = 2;
+        pub fn key<T, const N:i64>(row:T)->i64 { return i64(row.id) + N; }"#,
+    );
+    let file = w.put(
+        "entry.ceru",
+        r#"import "keys.ceru" as keys;
+        type Header = keys::Row<u64>;
+        fn apply<T, K>(f:fn(T)->K, x:T)->K { return invoke(f,x); }
+        row: = Header { id: 40 };
+        print(apply(fn keys::key::<Header, keys::WIDTH>, row));
+        print(keys::key::<keys::Row<u64>, 2>(row));"#,
+    );
+    let app = modules::load(&file).unwrap();
+    let ir = app.to_ir().unwrap();
+    check_output(&ir, "42\n42\n");
+    let origin = ir
+        .function_definitions
+        .iter()
+        .filter_map(|f| f.generic_origin.as_ref())
+        .find(|o| o.template.ends_with("_key"))
+        .unwrap();
+    assert_eq!(origin.calls.len(), 2);
+    let value = origin.calls.iter().find(|u| u.function_value).unwrap();
+    assert_ne!(value.span.source_id(), origin.definition.source_id());
+    assert_eq!(
+        app.sources.slice(value.span),
+        Some("fn keys::key::<Header, keys::WIDTH>")
+    );
+    let arguments = value
+        .argument_spans
+        .iter()
+        .map(|at| app.sources.slice(*at).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(arguments, ["Header", "keys::WIDTH"]);
+}
+
+#[test]
+fn imported_function_values_check_visibility_of_the_target_type_and_length() {
+    let w = Workspace::new();
+    w.put(
+        "keys.ceru",
+        r#"type Hidden = u8;
+        const WIDTH: i64 = 2;
+        fn secret<T>(x:T)->T { return x; }
+        pub fn key<T, const N:i64>(x:T)->T { return x; }"#,
+    );
+    for (reference, site, reason) in [
+        ("fn keys::secret::<u8>", "keys::secret", "private function"),
+        (
+            "fn keys::key::<keys::Hidden, 2>",
+            "keys::Hidden",
+            "private type",
+        ),
+        (
+            "fn keys::key::<u8, keys::WIDTH>",
+            "keys::WIDTH",
+            "private constant",
+        ),
+    ] {
+        let entry = w.put(
+            "entry.ceru",
+            &format!(r#"import "keys.ceru" as keys; f: = {reference};"#),
+        );
+        let err = modules::load(&entry).unwrap_err();
+        let at = err.diagnostic.primary_span().unwrap();
+        assert_eq!(err.sources.slice(at), Some(site), "{err:?}");
+        assert!(err.diagnostic.message().contains(reason), "{err:?}");
+    }
+}

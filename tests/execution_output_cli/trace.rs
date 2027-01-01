@@ -264,9 +264,18 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
          print(if false { 6/0 } else { 8/0 });",
     )
     .unwrap();
+    let operation = dir.join("operation.ceru");
+    fs::write(
+        &operation,
+        "fn add<const N: i64>(x: i64) -> i64 { return x + N; }
+         ops: = [fn add::<2>, fn add::<9>];
+         print(invoke(ops[1], 3));",
+    )
+    .unwrap();
     let factorial = Path::new("examples/recursion/factorial.ceru");
     for (i, (src, extra, success)) in [
         (protected.as_path(), &[][..], true),
+        (operation.as_path(), &["--call-depth-limit", "1"][..], true),
         (Path::new("examples/split_fields.ceru"), &[][..], true),
         (Path::new("examples/line_sizes.ceru"), &[][..], true),
         (Path::new("examples/first_alert.ceru"), &[][..], true),
@@ -355,7 +364,20 @@ fn main()->void {print(11);print(fs::read_bytes("private.bin", 16));print(12);}"
             assert_eq!(stop.stop_code(), Some(reason));
             assert_eq!(log.calls_at(stop.sequence()).count(), 2);
         }
-        if depth_flag {
+        if src == operation {
+            // Taking two references is free of calls. The selected body uses
+            // the single allowed frame and the dispatch helper stays invisible.
+            assert_eq!(hir.stdout, b"12\n");
+            let history =
+                cerune_lang::runtime::trace::file::History::read(expected.as_slice()).unwrap();
+            let calls: Vec<_> = history
+                .records()
+                .iter()
+                .filter_map(|r| r.called_function())
+                .collect();
+            assert_eq!(calls, ["$generic_1_add"]);
+        }
+        if depth_flag && !success {
             let log =
                 cerune_lang::runtime::trace::file::History::read(expected.as_slice()).unwrap();
             let stop = log.records().last().unwrap();
