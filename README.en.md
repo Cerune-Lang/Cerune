@@ -152,7 +152,7 @@ The [type system](https://cerune.hokutaka.dev/en/types/overview/) determines wha
 | [Function types](examples/count_matching.ceru) | `fn(i64) -> bool` accepts an integer and returns a Boolean. You can pass a named function or a closure. |
 | [Type aliases](examples/parcel_types.ceru) (development build) | Write `type Mass = i64;` to call a weight `Mass`. It has the same type as `i64`. |
 
-[Type and array length parameters](docs/design/generic-functions.en.md) let you reuse one function with several types or lengths. Use `borrow` for a read-only array parameter and `void` for a function that returns no value.
+[Type and array length parameters](docs/design/generic-functions.en.md) let you reuse one function with several types or lengths. Use `void` for a function that returns no value. With `borrow`, a function can read the caller’s array. The development build also lets you [borrow a record](docs/design/borrowed-records.en.md) containing arrays for repeated [hash table lookups](docs/design/collection-hash.en.md).
 
 [Choosing types](docs/design/type-choices.en.md) shows how to catch a parcel ID passed in place of a warehouse ID at compile time.
 

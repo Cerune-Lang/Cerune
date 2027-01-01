@@ -1,6 +1,6 @@
 # Passing an array range to a function
 
-[日本語](slice-parameters.ja.md)
+[日本語](slice-parameters.ja.md) · [Borrowing named records](borrowed-records.en.md)
 
 `sum(borrow readings[1 .. 3])` reads `readings[1]` and `readings[2]` for the duration of the call. The same function declaration accepts a fixed array such as `[i64; 3]` or a dynamic array such as `[i64]`.
 

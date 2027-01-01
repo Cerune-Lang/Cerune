@@ -270,9 +270,11 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [matching_rows.ceru](matching_rows.ceru) | 時刻表から「港」を含む行の添字を集め、元の行を順に表示する |
 | [scalar_positions.ceru](scalar_positions.ceru) | v0.14.0 開発版の `std:string::scalars` を使う。`next` で店名を先頭から読み、🌙 のバイト範囲を切り出す。`fold` に関数を渡して店名全体の Unicode スカラー値を数える |
 | [parcel_types.ceru](parcel_types.ceru) | [型の別名](../docs/design/type-aliases.ja.md)を使い、500 g より重い荷物をループで数え、同じ条件で重さを集める |
+| [borrowed_record.ceru](borrowed_record.ceru) | [名前付き積型を借りて](../docs/design/borrowed-records.ja.md)測定値を読み、朝の記録をコピーして残す |
 | [parcel_limits.ceru](parcel_limits.ceru) | 同じ判定を [`filter`、`any`、`all`](../docs/design/collection-transform.ja.md) に渡し、該当する重さ、1 個でもあるか、すべて当てはまるかを調べる |
 | [symbol_lookup.ceru](symbol_lookup.ceru) | 名前順の一覧で[文字列とレコードを比較](../docs/design/ordered-lookup.ja.md)し、同じ名前を定義した行をすべて読む |
 | [symbol_keys.ceru](symbol_keys.ceru) | 同じ名前の宣言を[先頭から探す方法と名前をキーに登録する方法](../docs/design/collection-map-set.ja.md#検索条件と登録キー)を比べる（開発版） |
+| [symbol_index.ceru](symbol_index.ceru) | [ハッシュ表](../docs/design/collection-hash.ja.md)に名前ごとの宣言を登録し、参照先が見つからない名前を表示する |
 | [parcel_totals.ceru](parcel_totals.ceru) | 3 組の荷物をループで合計し、各組の重さを [`map` で配列に残して `fold` で足した結果](../docs/design/collection-transform.ja.md)と比べる |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | 同じ分に届いた荷物を二分探索でまとめて探し、重さを合計する |
 | [symbol_order.ceru](symbol_order.ceru) | 名前順に添字をたどり、同じ名前の行番号を出現順に表示する |
@@ -378,9 +380,11 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `matching_rows.ceru` | `[1, 3, 4] → -港 08:30 → +港 08:45 → +空港 09:30 → [1, 2] → []` |
 | `scalar_positions.ceru` | `(12, 16) → Some{value: "🌙"} → 8`。バイト位置 12 から 16 の手前までが 🌙。`e` と結合アクセント `\u{301}` は 2 個のスカラー値として数える |
 | `parcel_types.ceru` | `3 → [550, 700, 550] → 3`。数えた個数と配列の長さが一致する |
+| `borrowed_record.ceru` | `2 → 12 → 9 → {name: "morning", readings: [12, 17]}`。夕方の記録に替えたあとも朝の値を読める |
 | `parcel_limits.ceru` | `[550, 700, 550] → true → false`。500 g ちょうどは含まれない |
 | `symbol_lookup.ceru` | `(3, 5) → 3 → 10 → (3, 3)`。`size` は 3 行目と 10 行目、`remove` の一致は 0 件 |
 | `symbol_keys.ceru` | 12 行目の `add` を指定すると `b.ceru`、名前だけで探すと `a.ceru`。先頭 2 件を調べると、12 行目の宣言には `false`、名前 `add` には `true` を返す。[辞書と集合の出力](../tests/fixtures/dynamic-arrays/symbol-keys.stdout) |
+| `symbol_index.ceru` | `["add", "size"]` の順を保ち、`add` は 12 行目に更新。`unused` は `None{}` で、未登録の名前として 1 回表示する |
 | `parcel_totals.ceru` | `1650 → [500, 550, 500] → 1650`。どちらの合計にも外箱の 100 g が入る |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |

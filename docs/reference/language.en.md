@@ -187,7 +187,9 @@ borrowed_slice := "borrow" IDENT ("." IDENT)* ("[" expression ".." expression "]
 field_value := IDENT ":" expression
 ```
 
-A `borrow` parameter requires `[T]`. The development compiler also accepts a [type alias](../design/type-aliases.en.md) for `[T]`. For example, after `type Batch<T> = [T];`, `borrow weights: Batch<i64>` borrows a slice of integers for reading.
+A parameter such as `borrow weights: [i64]` reads an array. The development build also accepts a [type alias](../design/type-aliases.en.md). After `type Batch<T> = [T];`, write `borrow weights: Batch<i64>`.
+
+The v0.14.0 development build accepts `borrow` on a [named record](../design/borrowed-records.en.md) such as `type Report { readings: [i64] }`. A call such as `count(borrow report)` reads the original array during the call. A function that returns the record with `return report;` produces an independent value. A borrow can select a local, parameter or one of its fields. Bind an array element to a local before borrowing that record.
 
 Bindings are immutable by default. Only a binding declared with `mut` can be reassigned. Expressions may only refer to bindings declared earlier in the file.
 
@@ -601,13 +603,15 @@ Use `in borrow values` or `in borrow values[start..end]` to read the source arra
 
 For ordinary iteration, Cerune IR exposes the snapshot, length, and cursor as internal `$for_in_*` bindings and an existing `for`. Subject/body source locations are retained; generated control expressions point to the header. See the [design](../design/array-iteration.en.md) and [aggregation/search example](../../examples/array_iteration.ceru).
 
-### Using maps and sets (v0.14.0 development build)
+### Maps and sets (v0.14.0 development build)
 
 The [inventory example](../../examples/inventory_map.ceru) uses `std:collections::map` to store a total for each warehouse ID and `std:collections::set` to store the IDs alone. Use `get` to look up a value that may be absent and `contains` to check membership.
 
 For [declarations](../../examples/symbol_keys.ceru), `get_by` and `contains_by` can match a name against a key that also includes a line number. The first match wins. When `try_index_by` builds a map keyed by name, repeated names keep their first position and the last declaration. The [map and set rules](../design/collection-map-set.en.md) explain capacity limits and key comparisons.
 
 `try_insert` returns the updated collection in `Ok`. At the key limit an existing key can still be updated. A new key yields `Err` carrying `Full`. `remove` returns the remaining entries in insertion order. The [array checks, copies and storage example](../design/collection-map-set.en.md) shows how to vary the limit and inspect the result.
+
+The [hash tables](../design/collection-hash.en.md) in `std:collections::hash` support repeated lookups. `try_index_by` builds a `HashMap<K, V>` and `try_collect` builds a `HashSet<K>`. A `KeyOps<K>` value supplies hashing and equality. The first occurrence fixes the key’s position. The last matching row supplies the value.
 
 ### Using an array as a queue
 

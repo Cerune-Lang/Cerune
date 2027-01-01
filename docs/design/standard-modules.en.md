@@ -15,6 +15,7 @@ Use these names in `import` declarations. Modules added since the v0.13.0 releas
 | Read Unicode scalars (v0.14.0 development) | [`std:string::scalars`](standard-library.en.md#reading-one-scalar-at-a-byte-offset) |
 | Transform and summarize arrays (v0.14.0 development) | [`std:collections::transform`](collection-transform.en.md) |
 | [Maps and sets](collection-map-set.en.md) (v0.14.0 development) | [`std:collections::map`](../../src/standard/collections_map.ceru), [`std:collections::set`](../../src/standard/collections_set.ceru) |
+| [Hash tables and key equality](collection-hash.en.md) (v0.14.0 development) | [`std:collections::hash`](../../src/standard/collections_hash.ceru) |
 | Path strings | `std:path` |
 | Values and failures | `std:option`, `std:result`, `std:runtime` |
 | Files | `std:fs`, `std:fs::bytes` |

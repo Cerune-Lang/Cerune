@@ -152,7 +152,7 @@ cd my-counter
 | [関数型](examples/count_matching.ceru) | `fn(i64) -> bool` は整数を受け取って真偽値を返す関数の型。名前付き関数やクロージャを渡せる |
 | [型別名](examples/parcel_types.ceru)（開発版） | `type Mass = i64;` で重さを `Mass` と書ける。`i64` と同じ型 |
 
-[型や配列長を引数にする](docs/design/generic-functions.ja.md)と、同じ関数を複数の型や長さで使えます。`borrow` は配列を借りて読む引数に、`void` は値を返さない関数に使います。
+[型や配列長を引数にする](docs/design/generic-functions.ja.md)と、同じ関数を複数の型や長さで使えます。`void` は値を返さない関数に使います。`borrow` を付けると、関数が呼び出し元の配列を読み取れます。開発版では[配列を持つレコード](docs/design/borrowed-records.ja.md)も借りて、[辞書の索引](docs/design/collection-hash.ja.md)を繰り返し検索できます。
 
 [型の選び方](docs/design/type-choices.ja.md)では、倉庫番号と荷物番号をそれぞれ名前付きの型で表し、取り違えをコンパイル時に見つける例を紹介します。
 

@@ -187,7 +187,9 @@ borrowed_slice := "borrow" IDENT ("." IDENT)* ("[" expression ".." expression "]
 field_value := IDENT ":" expression
 ```
 
-`borrow` を付ける引数には `[T]` を指定します。開発版では `[T]` を指す[型の別名](../design/type-aliases.ja.md)も使えます。例えば `type Batch<T> = [T];` を宣言すると、`borrow weights: Batch<i64>` で整数の並びを借りて読めます。
+配列を借りて読む引数は `borrow weights: [i64]` のように書きます。開発版では `type Batch<T> = [T];` と[型の別名](../design/type-aliases.ja.md)を宣言し、`borrow weights: Batch<i64>` とも書けます。
+
+v0.14.0 開発版では `type Report { readings: [i64] }` のような[名前付き積型](../design/borrowed-records.ja.md)にも `borrow` を付けられます。`count(borrow report)` は呼び出し中に元の配列を読み、`return report;` は呼び出し元に独立した値を返します。変数、引数、そのフィールドを指定できます。配列の要素をレコードとして借りるときは、先に変数に取り出します。
 
 変数束縛は標準では不変です。`mut`を付けた束縛だけが再代入できます。式から参照できるのは、その式より前に宣言された変数束縛だけです。
 
@@ -601,13 +603,15 @@ print(values[1]); // 7
 
 通常の反復では、Cerune IRは対象のコピー・長さ・カーソルを`$for_in_*`の内部束縛と既存の`for`で表します。対象と本文のソース位置を保ち、生成した制御式はヘッダーへ結び付けます。[設計](../design/array-iteration.ja.md)と[集計・検索の例](../../examples/array_iteration.ceru)を参照してください。
 
-### 辞書と集合に登録する（v0.14.0 開発版）
+### 辞書と集合（v0.14.0 開発版）
 
 [在庫の例](../../examples/inventory_map.ceru)では、`std:collections::map` の辞書に倉庫番号と集計値の組を保存し、`std:collections::set` の集合に番号だけを保存します。辞書の `get` で記録の有無と値を、集合の `contains` で番号の有無を調べられます。
 
 [宣言の検索例](../../examples/symbol_keys.ceru)では、名前と行番号を持つキーから名前だけを照合します。`get_by` と `contains_by` は、最初に一致した時点で検索を終えます。`try_index_by` で名前をキーに辞書を作ると、同名の宣言は最初の登録位置に最後の値を残します。[辞書と集合](../design/collection-map-set.ja.md)では、件数の上限と比較の規則を説明しています。
 
 `try_insert` は更新後の値を `Ok` に入れて返します。キーの件数が上限に達しても登録済みのキーは更新でき、新しいキーなら `Err` に `Full` が入ります。`remove` は残りの要素を登録順に返します。[配列の検査、コピー、使用量の例](../design/collection-map-set.ja.md)で、上限を変えて実行結果を確かめられます。
+
+`std:collections::hash` の[ハッシュ表](../design/collection-hash.ja.md)は、何度も照合するキーに向いています。`try_index_by` は辞書 `HashMap<K, V>`、`try_collect` は集合 `HashSet<K>` を作ります。`KeyOps<K>` でハッシュ値の求め方とキーの一致条件を指定します。登録順は最初に現れた順です。同じキーに対応する値は最後の行で更新します。
 
 ### 配列を待ち行列に使う
 

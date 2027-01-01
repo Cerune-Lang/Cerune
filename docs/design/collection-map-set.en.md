@@ -1,6 +1,6 @@
 # Looking up stock changes with a map and a set
 
-[日本語](collection-map-set.ja.md) · [Standard library](standard-library.en.md) · [Passing an array range](slice-parameters.en.md)
+[日本語](collection-map-set.ja.md) · [Standard library](standard-library.en.md) · [Passing an array range](slice-parameters.en.md) · [Hash tables](collection-hash.en.md)
 
 **v0.14.0 development build**
 

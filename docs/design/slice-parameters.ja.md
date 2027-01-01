@@ -1,6 +1,6 @@
 # 配列の範囲を関数に渡す
 
-[English](slice-parameters.en.md)
+[English](slice-parameters.en.md) · [名前付き積型の借用](borrowed-records.ja.md)
 
 `sum(borrow readings[1 .. 3])` は `readings[1]` と `readings[2]` を呼出し中だけ読みます。配列の宣言が `[i64; 3]` でも `[i64]` でも、受け取る関数の書き方は同じです。
 

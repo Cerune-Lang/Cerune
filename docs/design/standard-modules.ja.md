@@ -15,6 +15,7 @@
 | Unicode スカラー値を順に読む（v0.14.0 開発版） | [`std:string::scalars`](standard-library.ja.md#utf-8-の位置から一つ読む) |
 | 配列を変換・集計する（v0.14.0 開発版） | [`std:collections::transform`](collection-transform.ja.md) |
 | [辞書と集合](collection-map-set.ja.md)（v0.14.0 開発版） | [`std:collections::map`](../../src/standard/collections_map.ceru)・[`std:collections::set`](../../src/standard/collections_set.ceru) |
+| [ハッシュ表とキーの照合](collection-hash.ja.md)（v0.14.0 開発版） | [`std:collections::hash`](../../src/standard/collections_hash.ceru) |
 | パスの文字列操作 | `std:path` |
 | 値と失敗の扱い | `std:option`・`std:result`・`std:runtime` |
 | ファイル | `std:fs`・`std:fs::bytes` |

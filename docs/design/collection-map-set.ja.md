@@ -1,6 +1,6 @@
 # 在庫の記録を辞書と集合で調べる
 
-[English](collection-map-set.en.md) · [標準ライブラリ](standard-library.ja.md) · [配列の範囲を渡す](slice-parameters.ja.md)
+[English](collection-map-set.en.md) · [標準ライブラリ](standard-library.ja.md) · [配列の範囲を渡す](slice-parameters.ja.md) · [ハッシュ表](collection-hash.ja.md)
 
 **v0.14.0 開発版**　11 番の倉庫には入出庫の記録がありません。12 番には 2 個入庫して 2 個出庫した記録があります。どちらも増減は 0 です。[在庫の例](../../examples/inventory_map.ceru)で、記録の有無と集計値を調べてみましょう。
 

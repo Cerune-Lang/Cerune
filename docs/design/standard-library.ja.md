@@ -39,6 +39,7 @@ cargo test --locked --lib modules::compatibility
 | `math`、`collections` | `sum` は要素型で先頭から加算し、整数の桁あふれで停止します。`get` は範囲外なら `None`。`lower_bound` には昇順の整数列を渡します。[集計例](../../examples/sample_window.ceru) |
 | `collections::transform` | [荷物の例](collection-transform.ja.md)では、`map` で各組の重さを求め、`fold` で合計します。`filter` は上限を超えた重さを並べます。`any` で上限を超える荷物があるか、`all` ですべてが超えるかを調べます。 |
 | `collections::map`、`collections::set`（開発版） | [在庫の例](collection-map-set.ja.md)では、辞書で倉庫ごとの件数と増減の合計を引き、集合で記録のある倉庫番号を初出順に並べます。[同名の宣言](#同じ名前の宣言を探す)を探すには `get_by`、名前ごとに最後の宣言を残すには `try_index_by` を使います。 |
+| `collections::hash`（開発版） | [ハッシュ表](collection-hash.ja.md)はキーから検索の開始位置を求めます。`try_index_by` は行を名前などで引く辞書を、`try_collect` は最初に現れた順にキーを並べた集合を返します。 |
 | `collections::select`、`string::edit` | [時刻表から「港」を含む行を探す](#時刻表から一致する行を集める)ときは、`contains` で各行を調べ、`positions_if` で添字を集めます。 |
 | `bytes`、`string`、`string::scalars`、`string::split`、`path` | `bytes::find` は[渡した範囲の先頭からのバイト位置](error-handling.ja.md)を返します。文字列では `scalar_count` で Unicode スカラー値を数えます。NUL・CR・LF を保持します。パスの `extension` は区切り方を指定して文字列を調べます。[実行例](../../examples/path_record.ceru) |
 | `bytes::read_le` と `encode_u16_le`・`encode_u32_le`・`encode_u64_le` | 読取りは範囲不足で `None`。書き出す値は固定長配列。[ELF の読取りとファイルへの保存](../../examples/files/README.md) |
