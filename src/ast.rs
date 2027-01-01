@@ -230,18 +230,21 @@ pub struct GenericCall {
 /// Module resolution and the single-file checker must agree on this list.
 pub(crate) fn is_builtin_function(name: &str) -> bool {
     is_array_constructor(name)
+        || is_array_copy(name)
         || matches!(
             name,
             "byte_len"
                 | "concat"
                 | "array_capacity"
                 | "array_len"
-                | "array_copy"
-                | "array_copy_range"
-                | "array_append"
                 | "array_try_push"
                 | "array_reserve"
         )
+}
+
+/// These operations produce a new dynamic array with the first argument's element type.
+pub(crate) fn is_array_copy(name: &str) -> bool {
+    matches!(name, "array_copy" | "array_copy_range" | "array_append")
 }
 
 pub(crate) fn is_array_constructor(name: &str) -> bool {

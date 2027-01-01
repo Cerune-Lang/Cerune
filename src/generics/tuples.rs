@@ -261,24 +261,18 @@ impl<'a> Expander<'a> {
             }
             E::Call {
                 name, arguments, ..
-            } if !self.functions.contains_key(name.as_str())
-                && matches!(
-                    name.as_str(),
-                    "array_copy" | "array_copy_range" | "array_append" | "array_reserve"
-                ) =>
-            {
+            } if is_array_copy(name) => {
                 let Some(first) = arguments.first() else {
                     return Ok(None);
                 };
-                self.value_type(first)?.and_then(|ty| match ty.kind {
-                    TypeRefKind::Array { element, .. }
-                    | TypeRefKind::ArrayConstant { element, .. }
-                    | TypeRefKind::DynamicArray { element } => Some(TypeRef {
-                        kind: TypeRefKind::DynamicArray { element },
+                self.value_type(first)?
+                    .and_then(element_type)
+                    .map(|element| TypeRef {
+                        kind: TypeRefKind::DynamicArray {
+                            element: Box::new(element),
+                        },
                         span,
-                    }),
-                    _ => None,
-                })
+                    })
             }
             E::Call { name, .. } => {
                 if let Some(f) = self.functions.get(name.as_str())

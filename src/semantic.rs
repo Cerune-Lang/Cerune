@@ -2106,7 +2106,7 @@ fn check_call(
             ReturnType::Value(Type::Bool)
         });
     }
-    if matches!(name, "array_copy" | "array_copy_range" | "array_append") {
+    if ast::is_array_copy(name) {
         let count = match name {
             "array_copy" => 1,
             "array_append" => 2,
@@ -2498,25 +2498,31 @@ fn check_call(
     Ok(function.return_type.clone())
 }
 
-// Protect the owner from the first subscript through the bounds and later arguments.
+// The owner must stay live from the first subscript through the remaining
+// arguments. In particular, computing rows[i] may itself try to grow rows.
+fn protect_borrow_owner(
+    bindings: &mut LocalBindings<'_>,
+    source: &Expr,
+    span: Span,
+) -> SemanticResult<BindingInfo> {
+    let root = source.borrow_root();
+    let missing = || Diagnostic::new("borrow requires a local binding or parameter", root.span);
+    let ExprKind::Variable(name) = &root.kind else {
+        return Err(missing());
+    };
+    let mut owner = bindings.lookup(name).cloned().ok_or_else(missing)?;
+    owner.borrowed_at = Some(span);
+    bindings.insert(name.clone(), owner.clone());
+    Ok(owner)
+}
+
 fn borrow_array(
     model: &SemanticModel,
     bindings: &mut LocalBindings<'_>,
     source: &Expr,
     span: Span,
 ) -> SemanticResult<(Type, BindingInfo)> {
-    let ExprKind::Variable(name) = &source.borrow_root().kind else {
-        return Err(Diagnostic::new(
-            "borrow requires a named array binding",
-            source.span,
-        ));
-    };
-    let mut owner = bindings
-        .lookup(name)
-        .cloned()
-        .ok_or_else(|| Diagnostic::new("borrow requires a named array binding", source.span))?;
-    owner.borrowed_at = Some(span);
-    bindings.insert(name.clone(), owner.clone());
+    let owner = protect_borrow_owner(bindings, source, span)?;
     let ty = model.read_array_type(source, bindings)?;
     if !matches!(ty, Type::DynamicArray { .. } | Type::Array { .. })
         && let ExprKind::Index { base, .. } = &source.kind
@@ -2552,10 +2558,6 @@ fn check_borrow_argument(
         ));
     };
     let ast::BorrowedSlice { source, bounds } = slice.as_ref();
-    let mut root = source;
-    while let ExprKind::FieldAccess { base, .. } = &root.kind {
-        root = base;
-    }
     if matches!(parameter.ty, Type::Named(_)) {
         if bounds.is_some() {
             return Err(Diagnostic::new(
@@ -2563,17 +2565,7 @@ fn check_borrow_argument(
                 argument.span,
             ));
         }
-        // A local or its fields remain in scope for the duration of the call.
-        // An indexed element would need a checked read before subsequent arguments.
-        let ExprKind::Variable(name) = &root.kind else {
-            return Err(Diagnostic::new(
-                "bind the record to a local before borrowing it",
-                source.span,
-            ));
-        };
-        let mut owner = bindings.lookup(name).cloned().ok_or_else(|| {
-            Diagnostic::new("borrow requires a local binding or parameter", root.span)
-        })?;
+        protect_borrow_owner(bindings, source, argument.span)?;
         let actual = model.expr_type(source, bindings)?;
         if actual != parameter.ty {
             return Err(Diagnostic::new(
@@ -2586,11 +2578,13 @@ fn check_borrow_argument(
                 source.span,
             ));
         }
-        owner.borrowed_at = Some(argument.span);
-        bindings.insert(name.clone(), owner);
         return Ok(());
     }
     let (array_type, _) = borrow_array(model, bindings, source, argument.span)?;
+    let mut root = source;
+    while let ExprKind::FieldAccess { base, .. } = &root.kind {
+        root = base;
+    }
     if !matches!(root.kind, ExprKind::Variable(_)) && matches!(array_type, Type::Array { .. }) {
         return Err(Diagnostic::new(
             "bind the fixed array field or element to a local before borrowing it as a slice",
