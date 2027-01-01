@@ -193,6 +193,53 @@ fn call_counts_replays_all_six_orders_and_checks_clock_and_array_limits() {
 }
 
 #[test]
+fn call_counts_traces_four_rows_per_method_in_all_six_orders() {
+    use cerune_lang::runtime::trace::file::{History, Status};
+
+    let methods = ["_direct", "_callback", "_try_fold_rows"];
+    let orders = [
+        [0, 1, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [0, 2, 1],
+        [1, 0, 2],
+        [2, 1, 0],
+    ];
+    let expected: Vec<_> = orders.into_iter().flatten().map(|i| (i, 4)).collect();
+    // Equal readings keep this check independent of the displayed durations.
+    let ticks = vec!["0"; 2 * expected.len()].join(",");
+    let source = include_str!("../../experiments/timing/call_counts.ceru");
+    for &(cmd, flags) in ROUTES {
+        let w = Workspace::new();
+        let entry = w.put("calls.ceru", source);
+        let mut args = flags.to_vec();
+        args.extend(["--clock-samples-ns", &ticks]);
+        args.extend(["--trace", "calls.jsonl", "--", "check"]);
+        let out = w.cli(cmd, &entry, &args);
+        assert!(out.status.success(), "{cmd} {flags:?}: {out:?}");
+        let trace = History::read(fs::File::open(w.0.join("calls.jsonl")).unwrap()).unwrap();
+        assert_eq!(trace.status(), Status::Complete);
+
+        let mut visits = Vec::new();
+        for record in trace.records() {
+            let Some(name) = record.called_function() else {
+                continue;
+            };
+            if let Some(i) = methods.iter().position(|suffix| name.ends_with(*suffix)) {
+                visits.push((i, 0));
+            } else if name.ends_with("_connect") {
+                let (method, count) = visits.last_mut().unwrap();
+                let parent = trace.calls_at(record.sequence()).nth(1).unwrap();
+                let caller = parent.called_function().unwrap();
+                assert!(caller.ends_with(methods[*method]), "{caller}");
+                *count += 1;
+            }
+        }
+        assert_eq!(visits, expected, "{cmd} {flags:?}");
+    }
+}
+
+#[test]
 fn packet_sizes_replay_both_orders_and_stop_at_the_last_read() {
     let source = include_str!("../../experiments/timing/packet_sizes.ceru");
     let header = "bytes per batch [table, compute]\n[1280, 1280]\nns per batch [table, compute]\n";

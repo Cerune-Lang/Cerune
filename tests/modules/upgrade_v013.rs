@@ -73,7 +73,12 @@ print(items::position_if(borrow data, fn positive));"#;
     let indirect = r#"import "std:string::edit" as edit; print(edit::contains("sea", "ea"));"#;
     let control = r#"import "std:option" as opt; print(opt::Option::<i64>::Some { value: 3 });"#;
     let array = "a: = array_repeat::<i64>(0, 0); print(array_append(a, 5)); print(a);";
+    // v0.13.0 copies a tag even when there is only one possible callee.
+    let value = "fn id(x:i64)->i64 { return x; } print(invoke(fn id,7));";
+    let action = "fn mark()->void { print(11); } invoke(fn mark); print(12);";
     for (source, expected, changed) in [
+        (value, "7\n", None),
+        (action, "11\n12\n", None),
         (collections, "Some{value: 12}\n", Some("std:collections")),
         (rows, "None{}\n", None),
         (select, "[1, 2]\n", Some("std:collections::select")),
