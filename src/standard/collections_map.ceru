@@ -65,3 +65,47 @@ pub fn remove<K, V>(borrow items: Map<K, V>, key: K) -> Map<K, V> {
     };
     return col::without_at(borrow items, i);
 }
+
+// A query may match several distinct keys. Visit them in insertion order.
+pub fn position_by<K, V, Q>(borrow items: Map<K, V>, query: Q, matches: fn(K, Q) -> bool) -> opt::Option<i64> {
+    for (mut i: i64 = 0; i < array_len(items); i = i + 1) {
+        if invoke(matches, items[i].key, query) {
+            return opt::Option::<i64>::Some { value: i };
+        }
+    }
+    return opt::Option::<i64>::None {};
+}
+
+pub fn get_by<K, V, Q>(borrow items: Map<K, V>, query: Q, matches: fn(K, Q) -> bool) -> opt::Option<V> {
+    opt::Option::<i64>::Some { value: i } = position_by(borrow items, query, matches) else {
+        return opt::Option::<V>::None {};
+    };
+    return opt::Option::<V>::Some { value: items[i].value };
+}
+
+// Build one owned array. A later row replaces the value at the first key's slot.
+pub fn try_index_by<T, K>(borrow rows: [T], key_of: fn(T) -> K, limit: i64) -> res::Result<Map<K, T>, col::InsertError> {
+    if limit < 0 {
+        return res::Result::<Map<K, T>, col::InsertError>::Err { error: col::InsertError::InvalidLimit {} };
+    }
+    mut result: Map<K, T> = empty::<K, T>();
+    size: i64 = array_len(rows);
+    for (mut i: i64 = 0; i < size; i = i + 1) {
+        key: K = invoke(key_of, rows[i]);
+        if key != key {
+            return res::Result::<Map<K, T>, col::InsertError>::Err { error: col::InsertError::InvalidKey {} };
+        }
+        opt::Option::<i64>::Some { value: slot } = position(borrow result, key) else {
+            if array_len(result) == limit {
+                return res::Result::<Map<K, T>, col::InsertError>::Err { error: col::InsertError::Full {} };
+            }
+            if i == 0 {
+                array_reserve(result, if size < limit { size } else { limit });
+            }
+            added: bool = array_try_push(result, Entry::<K, T> { key: key, value: rows[i] });
+            continue;
+        };
+        result[slot] = Entry::<K, T> { key: result[slot].key, value: rows[i] };
+    }
+    return res::Result::<Map<K, T>, col::InsertError>::Ok { value: result };
+}

@@ -77,6 +77,21 @@ In the development build, the [moon example](../../examples/scalar_positions.cer
 
 An editor using zero-based UTF-16 columns selects the same emoji from column 7 up to but excluding column 9. The `e` and the combining mark `\u{301}` each take one code unit, and `🌙` takes two. Counting the whole line with `fold` gives eight Unicode scalar values.
 
+## Choosing operations for a type
+
+A single `Symbol` can answer several questions. Identifying a particular definition requires both name and line number. A search by name can match definitions on different lines. In the v0.14.0 development build the caller can pass a function to say which comparison to use.
+
+| Task | What the type or function specifies | What the example checks |
+| --- | --- | --- |
+| [Sort by name](../../examples/symbol_order.ceru) | `less: fn(T, T) -> bool` asks whether the left value comes before the right one. | Rows with equal names retain their input order. No value precedes itself. |
+| [Look up a sorted range](../../examples/symbol_lookup.ceru) | `compare: fn(T, K) -> i64` orders an item relative to a key. | The signs agree with the sort order and the range includes every duplicate. |
+| [Find a definition by name](collection-map-set.en.md#queries-and-registration-keys) | `matches: fn(K, Q) -> bool` tests a query against a key. | The first match ends the search, so later predicates have no effects. |
+| Record the latest definition of each name | `key_of: fn(T) -> K` selects the key. Registration compares keys with `==`. | Each key keeps its first position and receives the last matching row. |
+
+[Numeric constraints](generic-functions.en.md#require-a-numeric-type) such as `Integer` can restrict the accepted types. `Number` also admits floats, so a numerical sort still needs a policy for `NaN`. The compiler points out a wrong parameter count or result type [at the supplied function](generic-functions.en.md#comparator-types-and-diagnostic-locations). Tests with known answers check that sorting and lookup agree.
+
+These operations each need one function. Passing it explicitly lets one program order the same type by name or by line and trace the selected function back to the call. A future collection might require several related operations together, such as equality and hashing. That would give us a concrete reason to evaluate traits or interfaces. We would check how they report missing or ambiguous implementations at the use site and whether a saved program can identify the implementation it called.
+
 ## When to consider adding a type
 
 These examples compare proposals in [#763](https://github.com/Cerune-Lang/Cerune/issues/763). The last column lists open questions and checks to make before choosing a design.

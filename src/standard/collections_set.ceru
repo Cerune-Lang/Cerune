@@ -48,3 +48,33 @@ pub fn remove<T>(borrow items: Set<T>, key: T) -> Set<T> {
     };
     return col::without_at(borrow items, i);
 }
+
+pub fn contains_by<T, Q>(borrow items: Set<T>, query: Q, matches: fn(T, Q) -> bool) -> bool {
+    for (mut i: i64 = 0; i < array_len(items); i = i + 1) {
+        if invoke(matches, items[i], query) { return true; }
+    }
+    return false;
+}
+
+// Keep the first occurrence of each value, using a single result buffer.
+pub fn try_collect<T>(borrow items: [T], limit: i64) -> res::Result<Set<T>, col::InsertError> {
+    if limit < 0 {
+        return res::Result::<Set<T>, col::InsertError>::Err { error: col::InsertError::InvalidLimit {} };
+    }
+    mut result: Set<T> = empty::<T>();
+    size: i64 = array_len(items);
+    for (mut i: i64 = 0; i < size; i = i + 1) {
+        if items[i] != items[i] {
+            return res::Result::<Set<T>, col::InsertError>::Err { error: col::InsertError::InvalidKey {} };
+        }
+        if contains(borrow result, items[i]) { continue; }
+        if array_len(result) == limit {
+            return res::Result::<Set<T>, col::InsertError>::Err { error: col::InsertError::Full {} };
+        }
+        if i == 0 {
+            array_reserve(result, if size < limit { size } else { limit });
+        }
+        added: bool = array_try_push(result, items[i]);
+    }
+    return res::Result::<Set<T>, col::InsertError>::Ok { value: result };
+}
