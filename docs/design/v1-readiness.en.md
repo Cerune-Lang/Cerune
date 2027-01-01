@@ -190,7 +190,7 @@ Before v1.0.0 we favor consistent notation for operations with the same meaning.
 - **Reading the syntax tree in Rust.** Add `Item::TypeAlias(alias)` to exhaustive matches on [`ast::Item`](../../src/ast.rs). Read the alias name from `alias.name` and the type it denotes from `alias.target`.
 - **Rust formatters.** `format::Style` and `project::Syntax` now include `blocks` and `conditions`. With `..Default::default()`, the formatter uses `ConditionStyle::Preserve` and the project uses `ConditionPolicy::Either`. An implementation of `modules::ProjectInput` that supplied `let_policy` and `infer_policy` now returns the file’s `project::Syntax` from `syntax_for(path)`.
 - **Tools that read JSON.** With `[syntax]` in `Cerune.toml`, the `syntax` field in `cerune project list --manifest Cerune.toml --json` includes `blocks` and `conditions`. For sources with type aliases, `emit-sources` lists declarations and use sites in `type_aliases`.
-- **Saved IR and VM files.** The sources of `std:collections`, `std:collections::ordered`, `std:collections::select`, `std:string` and `std:num::format` have changed since v0.13.0. For files saved with an earlier v0.14.0 development compiler, also check `std:collections::transform`. If a saved module differs from the bundled source, `inspect-image` and `run-image` ask for a rebuild, including for indirect imports. Check the original sources and write new files alongside the old ones.
+- **Saved IR and VM files.** The sources of `std:collections`, `std:collections::ordered`, `std:collections::search`, `std:collections::select`, `std:string` and `std:num::format` have changed since v0.13.0. For files saved with an earlier v0.14.0 development compiler, also check `std:collections::transform`. If a saved module differs from the bundled source, `inspect-image` and `run-image` ask for a rebuild, including for indirect imports. Check the original sources and write new files alongside the old ones.
 
 ```sh
 cerune build ir app.ceru --include-sources -o app-new.ir.json
@@ -199,7 +199,7 @@ cerune build vm app.ceru --include-sources -o app-new.vm.json
 cerune run-image vm app-new.vm.json
 ```
 
-To run the [upgrade test](../../tests/modules/upgrade_v013.rs), set `CERUNE_V013_BIN` to the absolute path of the released executable and run `cargo test --locked --test modules upgrade_v013:: -- --ignored`. Four direct imports and one through `std:string::edit` require a rebuild and produce the same output afterwards. An example using only `std:option` and an array example without imports can run from the original files.
+To run the [upgrade test](../../tests/modules/upgrade_v013.rs), set `CERUNE_V013_BIN` to the absolute path of the released executable and run `cargo test --locked --test modules upgrade_v013:: -- --ignored`. Six direct imports and one through `std:string::edit` require a rebuild and produce the same output afterwards. An example using only `std:option` and two examples without imports run from the original files.
 
 ### How to announce a change (proposal)
 

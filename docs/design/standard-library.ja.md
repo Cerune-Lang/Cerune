@@ -68,7 +68,7 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 
 文字列の一部から検索キーを読むときは、[`std:num::range`](integer-parsing.ja.md) に開始位置と終了位置をバイト単位で渡せます。
 
-`import "std:collections::search" as items;` を使います。三つの関数は、渡した範囲の先頭を 0 と数えます。
+次の 3 例では `import "std:collections::search" as items;` と書きます。位置は渡した範囲の先頭を 0 として数えます。
 
 | 探すもの | 関数と結果 |
 | --- | --- |
@@ -84,7 +84,26 @@ Cerune 0.12.0 で `std:collections` を使った例です。数値は各行に�
 
 v0.13.0 では、上の 3 例を IR と VM の両形式で保存できます。判定関数を渡す 2 例には [IR 70 と VM 63](../reference/cli.ja.md#保存した計算を実行する) を使います。測定値を調べる `over(18)` はしきい値 `18` を、変数を探す `lookup` は `"color"` などの名前を無名関数に取り込みます。[再実行の試験](../../src/ir/image/tests/captured_dispatch.rs)では、保存後も同じ位置が見つかることを確かめます。
 
-読み込み時には、保存した標準モジュールの本文も照合します。以前の `std:collections` を使ったアプリを引き続き読めるよう、ここで使う検索関数は [`std:collections::search`](../../src/standard/collections_search.ceru) から提供します。`rposition_if` の追加前に `std:collections::search` を使って保存したアプリは、v0.13.0 で元のソースから保存し直してください。
+## レコードを借りて条件に合う位置を探す
+
+v0.14.0 開発版の [`std:collections::search`](../../src/standard/collections_search.ceru) では、配列の中のレコードを 1 件ずつ借りて調べられます。[荷物の例](../../examples/search_rows.ceru)では、1 箱目に品物が 1 個、2 箱目に 3 個入っています。
+
+```cerune
+fn contains_at_least(borrow parcel: Parcel, count: i64) -> bool {
+    return array_len(parcel.weights) >= count;
+}
+
+print(search::position_by(borrow parcels, 1, fn contains_at_least));
+print(search::rposition_by(borrow parcels, 1, fn contains_at_least));
+```
+
+`import "std:collections::search" as search;` として、`position_by` で先頭から、`rposition_by` で末尾から探します。どちらの箱にも 1 個以上入っているので、前から探すと `Some{value: 0}`、後ろから探すと `Some{value: 1}` です。4 個以上を指定すると `None{}` が返ります。
+
+探索を始める前に、検索条件を表す式を 1 回評価します。判定関数の型は `fn(borrow T, Q) -> bool` です。`T: Record` の各行を借り、条件 `Q` を値で受け取ります。条件に動的配列を含めると呼出しごとにコピーが生じます。この例の条件は整数なので、`--array-heap-limit 32` で 4 個分の重さを保存した配列をそのまま使えます。
+
+最初の一致まで、各行につき 1 回判定します。空の範囲では判定は 0 回です。判定中に計算が止まると、そこまでの出力と停止した式の位置が残ります。
+
+**保存済みの IR・VM を使う場合**　読込み時に、保存した標準モジュールの本文とコンパイラに同梱した本文を照合します。v0.13.0 で `std:collections::search` を読み込んで保存したアプリは、[移行手順](v1-readiness.ja.md)に沿って、元のソースから開発版で保存し直してください。
 
 ## 時刻表から一致する行を集める
 

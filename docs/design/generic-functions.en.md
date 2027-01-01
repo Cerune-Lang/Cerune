@@ -34,6 +34,7 @@ packet: [u8; 3] ──→ count(packet) ──→ match [T; N] ──→ T = u8,
 | --- | --- |
 | `keep(7u8)`, `keep(packet[2])` | The suffix and the element type both give `u8` |
 | [`count(borrow rows[i].values)`](../../examples/dynamic_arrays/indexed_slice.ceru) | For a `Row` with `values: [i64]`, the parameter `borrow values: [T]` gives `T = i64`. The index runs once at runtime. |
+| `read(borrow rows[i])` | Given `rows: = array_copy([Row::<u8> { value: 7 }]);`, the element type is `Row<u8>`. A parameter `borrow row: Row<T>` gives `T = u8`. [Both `array_copy_range` and `array_append` also preserve the element type](../../tests/support/generic_inference.rs). |
 | `first(names)` | Matching `Pair<string>` against `Pair<T>` gives `T = string` |
 | `keep(first(names))` | The inner call resolves to `string` before Cerune checks the outer one |
 | `pick((1, true), (2u8, false))` | For two parameters of the same type `T`, matching corresponding elements gives `1` the type `u8`. The same rule applies to nested tuples. |

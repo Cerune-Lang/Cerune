@@ -189,7 +189,7 @@ field_value := IDENT ":" expression
 
 A parameter such as `borrow weights: [i64]` reads an array. The development build also accepts a [type alias](../design/type-aliases.en.md). After `type Batch<T> = [T];`, write `borrow weights: Batch<i64>`.
 
-The v0.14.0 development build accepts `borrow` on a [named record](../design/borrowed-records.en.md) such as `type Report { readings: [i64] }`. A call such as `count(borrow report)` reads the original array during the call. A function that returns the record with `return report;` produces an independent value. A borrow can select a local, parameter or one of its fields. Bind an array element to a local before borrowing that record.
+The v0.14.0 development build accepts `borrow` on a [named record](../design/borrowed-records.en.md) such as `type Report { readings: [i64] }`. A call such as `count(borrow report)` reads the original array during the call. A function that returns the record with `return report;` produces an independent value. A borrow can select a local, a parameter, a field or [one array element](../design/borrowed-records.en.md#borrowing-one-record-from-an-array). In `count(borrow reports[i])`, Cerune evaluates `i` once and reads the selected record in place.
 
 Bindings are immutable by default. Only a binding declared with `mut` can be reassigned. Expressions may only refer to bindings declared earlier in the file.
 

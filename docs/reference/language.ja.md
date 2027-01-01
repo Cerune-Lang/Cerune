@@ -189,7 +189,7 @@ field_value := IDENT ":" expression
 
 配列を借りて読む引数は `borrow weights: [i64]` のように書きます。開発版では `type Batch<T> = [T];` と[型の別名](../design/type-aliases.ja.md)を宣言し、`borrow weights: Batch<i64>` とも書けます。
 
-v0.14.0 開発版では `type Report { readings: [i64] }` のような[名前付き積型](../design/borrowed-records.ja.md)にも `borrow` を付けられます。`count(borrow report)` は呼び出し中に元の配列を読み、`return report;` は呼び出し元に独立した値を返します。変数、引数、そのフィールドを指定できます。配列の要素をレコードとして借りるときは、先に変数に取り出します。
+v0.14.0 開発版では `type Report { readings: [i64] }` のような[名前付き積型](../design/borrowed-records.ja.md)にも `borrow` を付けられます。`count(borrow report)` は呼び出し中に元の配列を読み、`return report;` は呼び出し元に独立した値を返します。変数や仮引数のほか、フィールドや[配列の要素](../design/borrowed-records.ja.md#配列から-1-件を借りる)も指定できます。`count(borrow reports[i])` は `i` を一度評価し、選んだレコードをそのまま読みます。
 
 変数束縛は標準では不変です。`mut`を付けた束縛だけが再代入できます。式から参照できるのは、その式より前に宣言された変数束縛だけです。
 

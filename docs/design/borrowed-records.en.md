@@ -42,9 +42,24 @@ If `report.batch` has type `Batch<i64>`, Cerune infers `i64` for `T` in `first`.
 ## Values you can borrow
 
 - Declare a [named product type](product-types.en.md) with `type`. Parameters can use a type such as `Batch<T>` or an alias such as `type Readings = Batch<i64>;`. When the caller chooses the record type, declare [`T: Record`](generic-functions.en.md#borrowed-records-and-required-operations) and use `borrow batch: T`.
-- At the call site, use a local variable, a parameter or a chain of fields starting from either. For an array element, first take its value with `row: = rows[i];` and pass `borrow row`. That initial binding copies the value.
+- Start with a local variable or parameter and follow fields and array indices. For example, `borrow reports[i].batch` reads the batch in report `i`.
 - Borrowed values are read-only. Once the call finishes, the caller can assign another value to its `mut` variable. A deferred call saves arguments for later, so use a function that takes its arguments by value with `defer`.
 - `borrow readings: [T]` accepts a [slice](slice-parameters.en.md). You can select part of an array. Use `array_copy(readings)` to keep that range after the call.
+
+## Borrowing one record from an array
+
+In [the parcel search](../../examples/search_rows.ceru), each parcel holds an array of item weights. Compare two ways to check whether the second parcel contains at least three items.
+
+| Call | What the predicate reads | Array storage in this example |
+| --- | --- | ---: |
+| `contains_at_least(borrow parcels[1], 3)` | The second parcel | 32 bytes |
+| `parcel: = parcels[1];` followed by `contains_at_least(borrow parcel, 3)` | A copy of the second parcel | 56 bytes |
+
+The two parcels together hold four weights at 8 bytes each, for a total of 32 bytes. Binding the second parcel to a local variable copies its three weights, which takes another 24 bytes.
+
+Use `borrow parcels[i]` to pass one parcel or `borrow parcels[i .. i + 1]` to pass a slice of length one. The callee indexes the slice from zero.
+
+Indices are evaluated once each, from left to right. An out-of-range index [stops the call at that subscript](../../tests/borrowed_slices.rs) and preserves the output so far. The array is read-only from the start of the first index calculation until the call returns. For example, if a later argument calls `array_try_push` on the same array, the compiler points out both the attempted update and where the borrow began.
 
 ## Where a copy occurs
 

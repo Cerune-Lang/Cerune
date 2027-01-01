@@ -34,6 +34,7 @@ packet: [u8; 3] ──→ count(packet) ──→ [T; N] と照合 ──→ T =
 | --- | --- |
 | `keep(7u8)`、`keep(packet[2])` | 接尾辞、配列の要素型から `u8` を得る |
 | [`count(borrow rows[i].values)`](../../examples/dynamic_arrays/indexed_slice.ceru) | `Row` が `values: [i64]` を持ち、仮引数が `borrow values: [T]` なら `T = i64`。添字は実行時に一度だけ評価する |
+| `read(borrow rows[i])` | `rows: = array_copy([Row::<u8> { value: 7 }]);` の場合、要素型は `Row<u8>`。仮引数が `borrow row: Row<T>` なら `T = u8`。[`array_copy_range` と `array_append` でも元の要素型を引き継ぐ](../../tests/support/generic_inference.rs) |
 | `first(names)` | `names` の型が `Pair<string>` なら、仮引数 `Pair<T>` の `T` は `string` |
 | `keep(first(names))` | 内側の関数の戻り値が `string` に決まってから外側を調べる |
 | `pick((1, true), (2u8, false))` | 両引数が同じ `T` なら、対応する位置を照合し、`1` にも `u8` を使う。入れ子も同様に照合する |

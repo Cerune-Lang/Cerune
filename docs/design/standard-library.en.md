@@ -68,7 +68,7 @@ Use [`std:collections::ordered`](ordered-lookup.en.md) to find a run of equal ke
 
 To read a key from a field in a string, pass its start and end byte offsets to [`std:num::range`](integer-parsing.en.md).
 
-Use `import "std:collections::search" as items;`. All three functions count from zero at the start of the supplied slice.
+The following three examples use `import "std:collections::search" as items;`. Indices start at zero in the supplied slice.
 
 | What to find | Call and result |
 | --- | --- |
@@ -84,7 +84,26 @@ The [execution tests](../../tests/modules/values.rs) run all three examples with
 
 Cerune v0.13.0 can save all three examples as IR and VM images. The two that pass predicates use [IR 70 and VM 63](../reference/cli.en.md#run-a-saved-program). In the readings example, `over(18)` captures the threshold `18`. In the variable search, the anonymous function in `lookup` captures a name such as `"color"`. The [replay tests](../../src/ir/image/tests/captured_dispatch.rs) check that the searches return the same indices after loading.
 
-The loader compares the saved standard module source with the compiler's bundled text. The new functions live in [`std:collections::search`](../../src/standard/collections_search.ceru) so existing images that import `std:collections` retain their original module text. Rebuild images that imported `std:collections::search` before the addition of `rposition_if` from the original application sources with Cerune v0.13.0.
+## Searching records by a key
+
+The v0.14.0 development build of [`std:collections::search`](../../src/standard/collections_search.ceru) can borrow one record at a time. In the [parcel example](../../examples/search_rows.ceru), the first parcel contains one item and the second contains three.
+
+```cerune
+fn contains_at_least(borrow parcel: Parcel, count: i64) -> bool {
+    return array_len(parcel.weights) >= count;
+}
+
+print(search::position_by(borrow parcels, 1, fn contains_at_least));
+print(search::rposition_by(borrow parcels, 1, fn contains_at_least));
+```
+
+With `import "std:collections::search" as search;`, use `position_by` to start at the front or `rposition_by` to start at the back. Both parcels contain at least one item. The forward search returns `Some{value: 0}` and the reverse search returns `Some{value: 1}`. A minimum of four items gives `None{}`.
+
+Cerune evaluates the query expression once before the search. The predicate has type `fn(borrow T, Q) -> bool`. It borrows each row of type `T: Record` and receives the query `Q` by value. A dynamic array in the query incurs a copy at each call. Here the query is an integer, so the two original arrays holding four weights fit in `--array-heap-limit 32` throughout the search.
+
+The predicate runs once per visited row up to the first match and zero times for an empty slice. If evaluation stops inside the predicate, the output so far and the location of the failing expression remain available.
+
+**Saved IR and VM images.** The loader compares saved standard module sources with the compiler's bundled text. If an application saved with v0.13.0 imports `std:collections::search`, follow the [upgrade instructions](v1-readiness.en.md) to rebuild it from its original sources with the development compiler.
 
 ## Selecting matching timetable rows
 
