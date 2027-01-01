@@ -78,6 +78,13 @@ borrow samples[1 .. 5]      10   12   12   25       → sum = 59
 
 合計だけが必要なら、[入力に合わせて集計方法を選べます](collection-transform.ja.md#箱ごとの記録と-2-列の表から同じ合計を求める)。組ごとに箱の重さを配列に記録している場合は、`fold_rows` でその行を借りて読みます。箱数と 1 箱の重さが 2 列に並ぶ場合は、`try_zip_fold` で同じ位置の値を組にして計算できます。
 
+[最初のエラーで集計を終える](collection-transform.ja.md#最初のエラーで集計を終える)には、各要素を調べる関数 `step` から `Result` を返します。`step` の第 1 引数は、初回は初期値、次からは直前の `Ok` に入っていた値です。`Err` が返ると、そのエラーを呼び出し元に返します。
+
+| 集計関数 | `step` の型（`res` は `std:result`） | 作例 |
+| --- | --- | --- |
+| `try_fold` | `fn(A, T) -> res::Result<A, E>` | [各軸の長さ](../../examples/shape_product.ceru)を値で受け取り、長さが負になる最初の軸の番号を報告します。 |
+| `try_fold_rows`（`T: Record`） | `fn(A, borrow T) -> res::Result<A, E>` | [各層のレコード](../../examples/layer_chain.ceru)を借りて、必要な入力数と直前の層の出力数を比べます。 |
+
 ### 倉庫番号で入出庫を調べる
 
 公開版 v0.13.0 の[在庫検索](../../examples/lookup_field.ceru)は、昇順の倉庫番号から `equal_range` で一致する行を探します。v0.14.0 開発版で `cerune run examples/inventory_map.ceru` を実行すると、[同じ 6 件](../../examples/inventory_map.ceru)を入出庫の順に読みます。

@@ -78,6 +78,13 @@ In v0.13.0, use a `for` loop to add each batch’s weight to the crate weight. I
 
 If you only need the total, [choose a fold to suit the input](collection-transform.en.md#get-the-same-total-from-batch-records-and-two-columns). If each batch record holds an array of box weights, `fold_rows` borrows the record to read the weights. For two columns of counts and weights per box, `try_zip_fold` pairs the values at each position.
 
+To [stop at the first error](collection-transform.en.md#returning-the-first-error), pass a function `step` that checks each element and returns a `Result`. The first call receives the initial value as its first argument. Each later call receives the value from the previous `Ok`. If `step` returns `Err`, the fold returns that error to the caller.
+
+| Fold | Type of `step` (`res` refers to `std:result`) | Example |
+| --- | --- | --- |
+| `try_fold` | `fn(A, T) -> res::Result<A, E>` | Read each [axis length](../../examples/shape_product.ceru) by value and report the index of the first axis with a negative length. |
+| `try_fold_rows` (`T: Record`) | `fn(A, borrow T) -> res::Result<A, E>` | Borrow each [layer record](../../examples/layer_chain.ceru) and compare its input count with the preceding layer’s output count. |
+
 ### Look up stock movements by warehouse ID
 
 The [inventory lookup in v0.13.0](../../examples/lookup_field.ceru) uses `equal_range` to find matching rows in a sorted column of warehouse IDs. With the v0.14.0 development build, use `cerune run examples/inventory_map.ceru` to read [the same six records](../../examples/inventory_map.ceru) in the order the movements took place.

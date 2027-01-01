@@ -25,6 +25,7 @@ v0.14.0 開発版では、手順 3 と 4 に次の確認を加えます。
 - [探索の例](../../tests/formatting/routes.rs)では、`Samples<Reading>` の表記を保ちながら、`if (reading > 18) {` と `if reading > 18:` を使います。ループと `position_if` が 17、19 の順に調べ、どちらも添字 1 を `Some{value: 1}` として返します。
 - [荷物の重さ](../../examples/parcel_limits.ceru)を 500 g と比べます。`filter` は `[550, 700, 550]` を返し、`any` は 2 個目、`all` は 1 個目で判定を終えます。[名前順の一覧](../../examples/symbol_lookup.ceru)では、`ordered::equal_range_by` が `size` に一致する範囲 `(3, 5)` と、`remove` を入れる位置 `(3, 3)` を返します。
 - [5 箱と外箱の合計](collection-transform.ja.md#箱ごとの記録と-2-列の表から同じ合計を求める)が `fold_rows` と `try_zip_fold` のどちらでも 1,650 g になることを確かめます。[配列の試験](../../tests/dynamic_arrays.rs)では、配列用ヒープの上限が 40 バイトなら、行を借りる `fold_rows` で集計できます。行を値で渡す `fold` に変えると、2 箱分の重さをコピーするために 16 バイト加わり、56 バイトで完了します。
+- [軸の長さの検査と層の接続](collection-transform.ja.md#最初のエラーで集計を終える)では、最初の `Err` までに読んだ要素と、その後に呼び出し元で行った処理を確かめます。ゼロ除算や配列の容量超過では、実行が止まった式と直前までの出力を比べます。
 
 各段階で [コンパイル時間とメモリ](compiler-roadmap.ja.md) も測ります。標準 API を検討するときは、Repolarium の Git レコードや Symnexa の ELF を読む操作で、空入力、NUL、途中で切れたデータ、容量上限を試します。
 
