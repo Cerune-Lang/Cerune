@@ -368,6 +368,37 @@ fn saved_rows_preserve_push_capacity_and_parameter_values() {
             "true\n[{values: [1, 2]}]\n",
         ),
         (
+            // Ribuné copies each instruction by value and retains each binding's name.
+            r#"enum Action { Store { slot: i64 }, Print }
+            type Instruction { action: Action, start: i64, end: i64 }
+            type Binding { name: string }
+            type Body { code: [Instruction], bindings: [Binding] }
+            mut bodies: [Body] = array_empty::<Body>();
+            array_reserve(bodies, 1);
+            body := Body {
+                code: array_copy([Instruction { action: Action::Store { slot: 7 }, start: 2, end: 8 }]),
+                bindings: array_copy([Binding { name: concat("mi", "llis") }])
+            };
+            print(array_try_push(bodies, body)); print(bodies);"#,
+            "true\n[{code: [{action: Store{slot: 7}, start: 2, end: 8}], bindings: [{name: \"millis\"}]}]\n",
+        ),
+        (
+            // Only Text retains a string, but both variants use the same helper.
+            r#"enum Action { Text { value: string }, Print }
+            type Instruction { action: Action }
+            type Body { code: [Instruction] }
+            mut bodies: [Body] = array_empty::<Body>();
+            array_reserve(bodies, 1);
+            mut row := Body { code: array_copy([
+                Instruction { action: Action::Text { value: concat("a", "b") } },
+                Instruction { action: Action::Print {} }
+            ]) };
+            print(array_try_push(bodies, row));
+            row = Body { code: array_empty::<Instruction>() };
+            print(bodies);"#,
+            "true\n[{code: [{action: Text{value: \"ab\"}}, {action: Print{}}]}]\n",
+        ),
+        (
             PUSH_NESTED,
             "true\nfalse\n[{left: {values: [2]}, right: {values: [8]}}]\n",
         ),
@@ -395,6 +426,110 @@ fn saved_rows_preserve_push_capacity_and_parameter_values() {
             expected
         );
     }
+}
+
+const PUSH_PARAMETERS: &str = r#"type Binding { name: string, mutable: bool, start: i64, slot: i64, kind: i64 }
+type Header { name: string, parameters: [Binding] }
+mut rows: [Header] = array_empty::<Header>();
+array_reserve(rows, 1);
+mut row := Header { name: concat("ti", "ck"), parameters: array_copy([
+    Binding { name: concat("mill", "is"), mutable: true, start: 2, slot: 7, kind: 3 },
+    Binding { name: "end", mutable: false, start: 9, slot: 8, kind: 4 }
+]) };
+print(array_try_push(rows, row));
+print(array_try_push(rows, row));
+row = Header { name: "reset", parameters: array_empty::<Binding>() };
+array_reserve(rows, 2);
+print(array_try_push(rows, row));
+print(rows);"#;
+
+#[test]
+fn pushed_headers_keep_their_parameters_after_the_source_is_replaced() {
+    use crate::runtime::array_heap::{ArrayCounts, count_array_ops};
+
+    let (ir, vm) = save(PUSH_PARAMETERS);
+    let ir = load_ir(&ir[..]).unwrap();
+    let vm = load_vm(&vm[..]).unwrap();
+    // Only rows, the original parameter list and its first copy need storage.
+    // The full push and the empty list each add zero allocations.
+    let expected = (
+        concat!(
+            "true\nfalse\ntrue\n",
+            "[{name: \"tick\", parameters: [",
+            "{name: \"millis\", mutable: true, start: 2, slot: 7, kind: 3}, ",
+            "{name: \"end\", mutable: false, start: 9, slot: 8, kind: 4}]}, ",
+            "{name: \"reset\", parameters: []}]\n",
+        )
+        .to_owned(),
+        ArrayCounts {
+            allocations: 3,
+            retains: 0,
+            releases: 3,
+            frees: 3,
+        },
+    );
+    assert_eq!(
+        count_array_ops(|| ir_executor::run(ir.program()).unwrap()),
+        expected
+    );
+    assert_eq!(
+        count_array_ops(|| crate::run_bytecode(vm.program()).unwrap()),
+        expected
+    );
+}
+
+#[test]
+fn pushed_parameters_must_retain_and_insert_the_completed_binding() {
+    let (ir, vm) = images(PUSH_PARAMETERS);
+    let arm = "/entry/top_level/6/op/if/then_body";
+    let body = format!("{arm}/7/op/for/body");
+    // Binding is copied as a whole. The retain helper and the array write
+    // must both use the new owner (slot 16), even though slot 15 has its type.
+    let item = ir
+        .pointer(&format!("{body}/4/op/bind/declaration"))
+        .unwrap();
+    let source = ir.pointer(&format!("{arm}/3/op/bind/declaration")).unwrap();
+    reject_edits(
+        &ir,
+        &[
+            (
+                &format!("{body}/6/op/call/arguments/0/op/read"),
+                item.clone(),
+            ),
+            (&format!("{body}/7/op/initialize/1/op/read"), item.clone()),
+            (
+                &format!("{arm}/8/op/bind/value/op/construct/fields/1/value/op/read"),
+                source.clone(),
+            ),
+        ],
+    );
+    reject_edits(
+        &vm,
+        &[
+            ("/entry/instructions/66/op/load", json!(15)),
+            ("/entry/instructions/69/op/load", json!(15)),
+            ("/entry/instructions/77/op/load", json!(7)),
+        ],
+    );
+}
+
+#[test]
+fn a_pushed_parameter_with_its_own_dynamic_array_requires_a_deeper_copy() {
+    let code = r#"type Binding { parts: [i64] }
+        type Header { parameters: [Binding] }
+        mut rows: [Header] = array_empty::<Header>();
+        array_reserve(rows, 1);
+        row := Header { parameters: array_copy([Binding { parts: array_copy([7]) }]) };
+        print(array_try_push(rows, row));
+        print(rows[0].parameters[0].parts[0]);"#;
+    let map = SourceMap::with_anonymous("nested.ceru", code);
+    let file = map.get(crate::source::SourceId::ANONYMOUS).unwrap();
+    let program = crate::compile_source_to_ir(file).unwrap();
+    assert_eq!(ir_executor::run(&program).unwrap(), "true\n7\n");
+    let depth = NonZeroU32::new(128).unwrap();
+    let reason = "unsupported push field: array elements own dynamic arrays";
+    assert_eq!(save_ir(&program, file, depth).unwrap_err(), reason);
+    assert_eq!(save_vm(&program, file, depth).unwrap_err(), reason);
 }
 
 #[test]

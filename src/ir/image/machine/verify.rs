@@ -757,7 +757,7 @@ fn body(
             None
         } else {
             if storage != Storage::Plain {
-                dynamic::check(b, functions, &image.records, &mut copies)?;
+                dynamic::check(b, functions, &image.records, layouts, &mut copies)?;
             }
             if storage == Storage::Managed {
                 Some(strings::initial(b, procedure, functions, layouts)?)

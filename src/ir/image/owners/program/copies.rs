@@ -369,7 +369,7 @@ fn fixed_rows(
     let (item, result, write) = match (element.as_ref(), body.as_slice()) {
         (Type::DynamicArray { .. }, [read, range, count, alloc, fill, write]) => {
             let (row, item) = binding(read, true)?;
-            (item, row_copy(row, range, count, alloc, fill)?, write)
+            (item, row_copy(row, range, count, alloc, fill, None)?, write)
         }
         (Type::Array { .. }, [read, inner, write]) => {
             let S::Binding { id, value, ty, .. } = &read.kind else {
@@ -429,12 +429,13 @@ pub(super) fn pushed_record(
     read: &Statement,
     steps: &[Statement],
     last: &Statement,
+    frame: &Frame<'_>,
 ) -> Check<BindingId> {
     let (source, input) = binding(read, true)?;
     if variable(input).is_none() {
         return Err("invalid push record source");
     }
-    copied_record(source, &input.ty, steps, last, records::MAX_DEPTH)
+    copied_record(source, &input.ty, steps, last, frame, records::MAX_DEPTH)
 }
 
 // Each nested record borrows its own field, copies its arrays, then binds
@@ -444,6 +445,7 @@ fn copied_record(
     input: &Type,
     mut steps: &[Statement],
     last: &Statement,
+    frame: &Frame<'_>,
     depth: usize,
 ) -> Check<BindingId> {
     let remaining = depth.checked_sub(1).ok_or("push record copy too deep")?;
@@ -478,18 +480,13 @@ fn copied_record(
             return Err("wrong push field source");
         }
         let copied = match &projection.ty {
-            Type::DynamicArray { element }
-                if matches!(
-                    element.as_ref(),
-                    Type::String | Type::Integer(_) | Type::Bool | Type::F32 | Type::F64
-                ) =>
-            {
+            Type::DynamicArray { .. } => {
                 let [range, count, alloc, cycle, rest @ ..] = steps else {
                     return Err("missing push field copy");
                 };
                 steps = rest;
                 copied_array = true;
-                row_copy(id, range, count, alloc, cycle)?
+                row_copy(id, range, count, alloc, cycle, Some(frame))?
             }
             Type::Named(_) => {
                 // Entry.value, for example, must use the Row built from that
@@ -498,8 +495,14 @@ fn copied_record(
                     .iter()
                     .position(|s| matches!(&s.kind, S::Binding { id, .. } if id.0 == output))
                     .ok_or("missing nested push record")?;
-                let copied =
-                    copied_record(id, &projection.ty, &steps[..end], &steps[end], remaining)?;
+                let copied = copied_record(
+                    id,
+                    &projection.ty,
+                    &steps[..end],
+                    &steps[end],
+                    frame,
+                    remaining,
+                )?;
                 steps = &steps[end + 1..];
                 copied_array = true;
                 copied
@@ -538,6 +541,7 @@ pub(super) fn row_copy(
     count: &Statement,
     alloc: &Statement,
     fill: &Statement,
+    pushed_field: Option<&Frame<'_>>,
 ) -> Check<BindingId> {
     let row_len =
         |e: &Expr| matches!(&e.kind, E::ArrayLength { value } if variable(value) == Some(row.0));
@@ -580,15 +584,27 @@ pub(super) fn row_copy(
     {
         return Err("wrong row subscript");
     }
-    if matches!(
+    let scalar = matches!(
         subscript.ty,
         Type::Bool | Type::Integer(_) | Type::F32 | Type::F64 | Type::String
-    ) {
+    );
+    if scalar || pushed_field.is_some() {
+        // A deeper copy starts with a borrow instead of a store. Check
+        // support for the element type before interpreting those steps.
+        let manager = match (&subscript.ty, pushed_field) {
+            (Type::Named(id), Some(frame)) => {
+                records::copied_row_needs_retain(frame.layouts, id.0)?.then_some(frame)
+            }
+            _ if scalar => None,
+            _ => return Err("unsupported push record field"),
+        };
         let [store, rest @ ..] = copy else {
-            return Err("expected one scalar row copy");
+            return Err("expected one row element copy");
         };
         let (out, source) = binding(store, false)?;
-        let valid_retain = if subscript.ty == Type::String {
+        let valid_retain = if let Some(frame) = manager {
+            matches!(rest, [s] if frame.manages(s, true, Some(out.0)))
+        } else if subscript.ty == Type::String {
             matches!(rest, [s] if matches!(&s.kind, S::StringManage { retain: true, value }
                 if variable(value) == Some(out.0)))
         } else {
@@ -598,7 +614,7 @@ pub(super) fn row_copy(
             || variable(source) != Some(item.0)
             || !matches!(&write.kind, S::ArrayInitialize { value, .. } if variable(value) == Some(out.0))
         {
-            return Err("wrong scalar row value");
+            return Err("wrong row element value");
         }
         return Ok(result);
     }

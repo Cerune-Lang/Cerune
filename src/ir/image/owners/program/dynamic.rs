@@ -6,8 +6,7 @@ use super::*;
 struct Remaining<'a> {
     allocations: i32,
     writes: i32,
-    functions: &'a [FunctionDefinition],
-    copies: &'a copies::Copies,
+    frame: &'a Frame<'a>,
 }
 
 impl Remaining<'_> {
@@ -15,7 +14,7 @@ impl Remaining<'_> {
         match &s.kind {
             S::StringManage { retain: true, .. } => true,
             S::Call { function_id, .. } => {
-                self.functions[function_id.0].lowering == Some(LoweringKind::OwnershipRetain)
+                self.frame.functions[function_id.0].lowering == Some(LoweringKind::OwnershipRetain)
             }
             _ => false,
         }
@@ -28,7 +27,7 @@ impl Remaining<'_> {
         let S::Assignment { value, .. } = &last.kind else {
             return false;
         };
-        if !self.copies.writes.contains_key(&value.id) {
+        if !self.frame.copies.writes.contains_key(&value.id) {
             return false;
         }
         copies::copy_expressions(prefix, |_| true) && self.initializer_steps(prefix)
@@ -56,11 +55,7 @@ impl Remaining<'_> {
     }
 }
 
-pub(super) fn check(
-    body: &[Statement],
-    functions: &[FunctionDefinition],
-    copies: &copies::Copies,
-) -> Check {
+pub(super) fn check(body: &[Statement], frame: &Frame<'_>) -> Check {
     let mut allocations = 0;
     let mut writes = 0;
     let mut opens = 0;
@@ -85,8 +80,7 @@ pub(super) fn check(
     let mut remaining = Remaining {
         allocations,
         writes: writes - opens,
-        functions,
-        copies,
+        frame,
     };
     if opens > 0 && guarded_pushes(body, &remaining)? != opens {
         return Err("array push without capacity check");
@@ -288,7 +282,7 @@ fn guarded_pushes(body: &[Statement], remaining: &Remaining<'_>) -> Check<i32> {
                         }
                         // Only the verified tag arms may follow a mutable enum seed.
                         [read, seed, arms @ ..]
-                            if remaining.copies.seeds.contains(&seed.id)
+                            if remaining.frame.copies.seeds.contains(&seed.id)
                                 && matches!(&read.kind, S::Binding { value, .. } if variable(value).is_some())
                                 && arms.iter().all(|s| matches!(s.kind, S::If { .. }))
                                 && remaining.initializer_steps(arms) =>
@@ -318,9 +312,11 @@ fn guarded_pushes(body: &[Statement], remaining: &Remaining<'_>) -> Check<i32> {
                             if variable(src).is_none() {
                                 return Err("invalid push row");
                             }
-                            copies::row_copy(*id, range, count, alloc, cycle)?
+                            copies::row_copy(*id, range, count, alloc, cycle, None)?
                         }
-                        [read, steps @ .., last] => copies::pushed_record(read, steps, last)?,
+                        [read, steps @ .., last] => {
+                            copies::pushed_record(read, steps, last, remaining.frame)?
+                        }
                         _ => return Err("invalid push item"),
                     };
                     if !matches!(&init.kind, S::ArrayInitialize { array: dst, value }

@@ -233,6 +233,19 @@ cerune project build ir luve-exports --manifest Cerune.toml --allow-read . --inc
 cerune run-image ir exports.ir.json --manifest Cerune.toml --target luve-exports --permissions-sha256 "$pin" --file-root tests/exports --allow-stdin < tests/exports.jsonl
 ```
 
+### Registering a function with a parameter list
+
+In [Ribuné](https://github.com/Cerune-Lang/Ribune/blob/adf36e16ef26448f9a8507c361ab71e2ce01909a/src/model.ceru#L55-L65), `array_try_push(headers, header)` registers a function. Each `Binding` in `header.parameters` describes a parameter, including its name and type. If there is room, the operation copies the parameters in order. Reassigning the original `header` leaves the registered parameters intact. A full array returns `false` before the copy starts.
+
+The v0.14.0 development build checks both IR and VM images to trace each element from the source array to the field that receives its copy.
+
+| Field being copied | Work per element |
+| --- | --- |
+| `Header.parameters: [Binding]` | Copy the binding and retain the string that holds the parameter name. |
+| `Body.code: [Instruction]` | Copy the [operation and its operands](https://github.com/Cerune-Lang/Ribune/blob/adf36e16ef26448f9a8507c361ab71e2ce01909a/src/ir.ceru#L13-L42) together. An instruction refers to a string literal by its position in the source. |
+
+This form of saved push supports elements whose fields contain no further dynamic arrays. The [loader tests](../../src/ir/image/tests/enum_arrays.rs) also cover functions with no parameters and images that substitute another value of the same type.
+
 ### Grant file access to a saved application
 
 Try [`copy`](../../examples/project_permissions/src/copy.ceru) on Windows or Linux. It reads `note.txt`, creates `copy.txt` and prints the byte count.

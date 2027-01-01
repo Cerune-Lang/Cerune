@@ -22,6 +22,7 @@ pub(super) fn check(
     b: &Body,
     functions: &[Procedure],
     records: &[records::Record],
+    layouts: &[records::Layout],
     copies: &mut Copies,
 ) -> Result<(), &'static str> {
     let mut writes = 0;
@@ -46,7 +47,7 @@ pub(super) fn check(
     }
     for (pc, op) in ops.iter().enumerate() {
         if matches!(op, Op::OpenSlot) {
-            push(b, &ops, pc, &ends, functions, copies)?;
+            push(b, &ops, pc, &ends, functions, layouts, copies)?;
         } else if matches!(op, Op::Store(_)) {
             fixed_rows(b, &ops, pc, &ends, records, copies)?;
         }
@@ -175,6 +176,7 @@ fn row_copy(
     ends: &[Option<usize>],
     copies: &Copies,
     allowed: &mut Vec<usize>,
+    push: Option<&RecordPush<'_>>,
 ) -> Result<usize, &'static str> {
     let [
         Op::Borrow(row),
@@ -209,14 +211,19 @@ fn row_copy(
     let [_, Op::Store(cursor), _, _, _, _, item @ .., _, _, _, _, _] = body else {
         return Err("incomplete VM row loop");
     };
-    row_element(item, *row, *cursor)?;
+    row_element(item, *row, *cursor, push)?;
     row_branches(body, allocation + 2, copies, allowed);
     Ok(*output)
 }
 
 // The lowered subscript is row[cursor + 0]. Check both the evaluation
 // temporaries and their uses: the length and cursor have the same type.
-fn row_element(item: &[&Op], row: usize, cursor: usize) -> Result<(), &'static str> {
+fn row_element(
+    item: &[&Op],
+    row: usize,
+    cursor: usize,
+    push: Option<&RecordPush<'_>>,
+) -> Result<(), &'static str> {
     let [
         Op::Load(base),
         Op::Borrow(source),
@@ -248,6 +255,7 @@ fn row_element(item: &[&Op], row: usize, cursor: usize) -> Result<(), &'static s
         || right != b
         || offset != at
         || element != read
+        || push.is_some_and(|p| p.temporary(row) != Some(ValueType::Dynamic { dynamic: *ty }))
     {
         return Err("invalid VM row subscript");
     }
@@ -261,6 +269,28 @@ fn row_element(item: &[&Op], row: usize, cursor: usize) -> Result<(), &'static s
             }
             [Op::Store(out)] if s != Scalar::String && out == value => Ok(()),
             _ => Err("wrong VM scalar row value"),
+        };
+    }
+
+    // A record without dynamic arrays is copied as one value. The manager
+    // verifier checks the fields visited by its retain helper, including enums.
+    if let Some(push) = push {
+        let ty = ValueType::from(*ty);
+        let ValueType::Record { record } = ty else {
+            return Err("unsupported VM push row element");
+        };
+        if push.temporary(*element) != Some(ty) || push.temporary(*value) != Some(ty) {
+            return Err("invalid VM push row record");
+        }
+        let managed = records::copied_row_needs_retain(push.layouts, record)?;
+        return match copy {
+            [Op::Store(out), Op::Load(same), call @ Op::Call { .. }]
+                if managed && out == value && same == out && retains(call, push.functions) =>
+            {
+                Ok(())
+            }
+            [Op::Store(out)] if !managed && out == value => Ok(()),
+            _ => Err("wrong VM push row record copy"),
         };
     }
 
@@ -525,7 +555,7 @@ fn fixed_loop(
     let element = ValueType::from(array.element);
     match element {
         ValueType::Dynamic { .. } => {
-            if row_copy(copy, end, ends, copies, allowed)? != *value {
+            if row_copy(copy, end, ends, copies, allowed, None)? != *value {
                 return Err("wrong VM row replacement");
             }
         }
@@ -550,10 +580,26 @@ fn fixed_loop(
     Ok(*exit)
 }
 
+struct RecordPush<'a> {
+    body: &'a Body,
+    functions: &'a [Procedure],
+    layouts: &'a [records::Layout],
+}
+
+impl RecordPush<'_> {
+    fn temporary(&self, id: usize) -> Option<ValueType> {
+        self.body
+            .slots
+            .get(id)
+            .filter(|s| !s.mutable && records::temporary(&s.name))
+            .map(|s| s.ty)
+    }
+}
+
 // The compiler borrows one product and copies its fields in declaration
 // order. Each constructor operand must load that field's completed copy.
 fn push_record(
-    b: &Body,
+    push: &RecordPush<'_>,
     copy: &[&Op],
     end: usize,
     ends: &[Option<usize>],
@@ -578,13 +624,7 @@ fn push_record(
         return Err("missing VM push record copy");
     };
     let ty = ValueType::Record { record: *record };
-    let temporary = |id: usize| {
-        b.slots
-            .get(id)
-            .filter(|s| !s.mutable && records::temporary(&s.name))
-            .map(|s| s.ty)
-    };
-    if temporary(*src) != Some(ty) || temporary(*output) != Some(ty) {
+    if push.temporary(*src) != Some(ty) || push.temporary(*output) != Some(ty) {
         return Err("invalid VM push record slots");
     }
     let (mut steps, operands) = body.split_at(
@@ -616,7 +656,7 @@ fn push_record(
         }
         let value = match rest {
             [Op::Store(slot), tail @ ..] => {
-                steps = match temporary(*slot) {
+                steps = match push.temporary(*slot) {
                     Some(ValueType::Scalar(Scalar::String)) => match tail {
                         [Op::Load(s), Op::Retain, more @ ..] if s == slot => more,
                         _ => return Err("missing VM push string retain"),
@@ -628,8 +668,7 @@ fn push_record(
                 *slot
             }
             [Op::Borrow(row), ..]
-                if matches!(temporary(*row), Some(ValueType::Dynamic { dynamic })
-                if matches!(ValueType::from(dynamic), ValueType::Scalar(_))) =>
+                if matches!(push.temporary(*row), Some(ValueType::Dynamic { .. })) =>
             {
                 let start = fields_end - rest.len();
                 let count = rest
@@ -641,8 +680,8 @@ fn push_record(
                 let (block, tail) = rest
                     .split_at_checked(count)
                     .ok_or("incomplete VM push row")?;
-                let out = row_copy(block, start + count, ends, copies, allowed)?;
-                if temporary(out) != temporary(*row) {
+                let out = row_copy(block, start + count, ends, copies, allowed, Some(push))?;
+                if push.temporary(out) != push.temporary(*row) {
                     return Err("wrong VM push row type");
                 }
                 steps = tail;
@@ -650,7 +689,7 @@ fn push_record(
                 out
             }
             [Op::Borrow(inner), ..] => {
-                let Some(ValueType::Record { record: child }) = temporary(*inner) else {
+                let Some(ValueType::Record { record: child }) = push.temporary(*inner) else {
                     return Err("invalid VM push field copy");
                 };
                 // A record cannot contain itself by value. The first constructor
@@ -664,7 +703,7 @@ fn push_record(
                     .split_at_checked(count)
                     .ok_or("incomplete nested VM push record")?;
                 let out = push_record(
-                    b,
+                    push,
                     nested,
                     fields_end - tail.len(),
                     ends,
@@ -696,6 +735,7 @@ fn push(
     pc: usize,
     ends: &[Option<usize>],
     functions: &[Procedure],
+    layouts: &[records::Layout],
     copies: &Copies,
 ) -> Result<(), &'static str> {
     let [
@@ -751,7 +791,11 @@ fn push(
                 return Err("invalid VM push record source");
             }
             push_record(
-                b,
+                &RecordPush {
+                    body: b,
+                    functions,
+                    layouts,
+                },
                 &copy[1..],
                 before.len(),
                 ends,
@@ -760,7 +804,7 @@ fn push(
                 records::MAX_DEPTH,
             )?
         }
-        [Op::Load(_), row @ ..] => row_copy(row, before.len(), ends, copies, &mut allowed)?,
+        [Op::Load(_), row @ ..] => row_copy(row, before.len(), ends, copies, &mut allowed, None)?,
         _ => return Err("invalid VM push copy"),
     };
     let span = |at: usize| b.instructions[at].origin.as_ref().map(|(_, range)| range);
