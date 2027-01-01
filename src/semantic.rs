@@ -29,7 +29,7 @@ impl BindingLookup for Vec<Bindings> {
     }
 }
 
-// A match expression introduces locals and a slice argument borrows an
+// A match expression introduces locals and a borrowed argument protects an
 // existing binding for the rest of the call. Neither change escapes.
 pub(crate) struct LocalBindings<'a> {
     parent: &'a dyn BindingLookup,
@@ -141,6 +141,7 @@ pub struct SemanticModel {
     pub function_definitions: Vec<FunctionDefinition>,
     generic_calls: Vec<(crate::source::Span, String)>,
     type_instances: HashMap<(String, Vec<String>), TypeId>,
+    applications: crate::generics::Applications,
     constant_lengths: HashMap<String, usize>,
     type_names: HashMap<String, TypeId>,
     function_names: HashMap<String, FunctionId>,
@@ -269,7 +270,13 @@ impl SemanticModel {
             Type::F64 => "f64".into(),
             Type::Named(id) => {
                 let definition = self.type_definition(id);
-                if crate::ast::is_tuple_type(&definition.name) {
+                if self.applications.contains_key(&definition.name) {
+                    crate::generics::display_name(
+                        &self.applications,
+                        &definition.name,
+                        definition.span,
+                    )
+                } else if crate::ast::is_tuple_type(&definition.name) {
                     let fields = definition
                         .fields
                         .iter()
@@ -290,11 +297,11 @@ impl SemanticModel {
 }
 
 pub fn check(program: &Program) -> SemanticResult<Bindings> {
-    let lowered = crate::generics::lower(program)?;
+    let (lowered, applications) = crate::generics::lower(program)?;
     let (program, uses) =
         crate::array_lengths::resolve(&lowered.program).map_err(|e| lowered.context(e))?;
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
-    let model = analyze_lowered(&program).map_err(|e| lowered.context(e))?;
+    let model = analyze_lowered(&program, applications).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
     if lowered
         .origins
@@ -315,11 +322,11 @@ pub fn check(program: &Program) -> SemanticResult<Bindings> {
 }
 
 pub fn analyze(program: &Program) -> SemanticResult<SemanticModel> {
-    let lowered = crate::generics::lower(program)?;
+    let (lowered, applications) = crate::generics::lower(program)?;
     let (program, uses) =
         crate::array_lengths::resolve(&lowered.program).map_err(|e| lowered.context(e))?;
     let program = crate::sums::lower(&program).map_err(|e| lowered.context(e))?;
-    let mut model = analyze_lowered(&program).map_err(|e| lowered.context(e))?;
+    let mut model = analyze_lowered(&program, applications).map_err(|e| lowered.context(e))?;
     lowered.validate_arguments(&model)?;
     for definition in &model.type_definitions {
         if ast::is_tuple_type(&definition.name) {
@@ -351,7 +358,10 @@ pub fn analyze(program: &Program) -> SemanticResult<SemanticModel> {
     Ok(model)
 }
 
-pub(crate) fn analyze_lowered(program: &Program) -> SemanticResult<SemanticModel> {
+pub(crate) fn analyze_lowered(
+    program: &Program,
+    applications: crate::generics::Applications,
+) -> SemanticResult<SemanticModel> {
     let type_names = register_type_names(program)?;
     let type_definitions = resolve_type_definitions(program, &type_names)?;
     let function_names = register_function_names(program)?;
@@ -359,6 +369,7 @@ pub(crate) fn analyze_lowered(program: &Program) -> SemanticResult<SemanticModel
     let mut model = SemanticModel {
         generic_calls: Vec::new(),
         type_instances: HashMap::new(),
+        applications,
         constant_lengths: HashMap::new(),
         constants: HashMap::new(),
         bindings: HashMap::new(),
@@ -568,7 +579,8 @@ fn check_function(function: &ast::FunctionDefinition, model: &SemanticModel) -> 
         parameter_scope.insert(
             parameter.name.clone(),
             BindingInfo {
-                slice_parameter: parameter.borrow.is_some(),
+                slice_parameter: parameter.borrow.is_some()
+                    && matches!(parameter.ty, Type::DynamicArray { .. }),
                 borrowed_at: parameter.borrow,
                 ty: parameter.ty.clone(),
                 mutable: false,
@@ -1059,10 +1071,25 @@ fn check_statements(
                 })?;
 
                 if let Some(span) = binding.borrowed_at {
+                    let name = &target.name;
+                    // A loop over a field protects its owner in a nested scope.
+                    // A whole-record borrow comes from the parameter list.
+                    let message = match binding.ty {
+                        Type::Named(_)
+                            if scopes[0]
+                                .get(name)
+                                .is_some_and(|p| p.borrowed_at == Some(span)) =>
+                        {
+                            format!("cannot assign to borrowed record `{name}`")
+                        }
+                        Type::Named(_) => {
+                            format!("cannot assign to `{name}` while it contains a borrowed array")
+                        }
+                        _ => format!("cannot assign to borrowed array `{name}`"),
+                    };
                     return Err(Diagnostic::new(
                         format!(
-                            "cannot assign to borrowed array `{}`; borrow at source={} bytes={}..{}",
-                            target.name,
+                            "{message}; borrow at source={} bytes={}..{}",
                             span.source_id().index(),
                             span.start(),
                             span.end()
@@ -1179,7 +1206,7 @@ fn check_statements(
                         .find(|arg| matches!(arg.kind, ExprKind::BorrowSlice(_)))
                     {
                         return Err(Diagnostic::new(
-                            "defer saves argument values until block exit; a borrowed slice lasts only for the call",
+                            "defer saves argument values until block exit; a borrowed slice or record lasts only for the call",
                             arg.span,
                         ));
                     }
@@ -1581,7 +1608,7 @@ fn type_of_expr_expected(
         }
 
         ExprKind::BorrowSlice(_) => Err(Diagnostic::new(
-            "borrow requires a borrowed slice parameter",
+            "borrow requires a borrowed slice parameter or a borrowed record parameter",
             expr.span,
         )),
         ExprKind::Variable(name) if bindings.lookup(name).is_some_and(|b| b.slice_parameter) => {
@@ -2210,7 +2237,7 @@ fn check_call(
         let mut active = LocalBindings::new(bindings);
         for (arg, p) in arguments.iter().zip(&wrapper.parameters) {
             if p.borrow.is_some() {
-                check_slice_argument(model, &mut active, arg, p)?;
+                check_borrow_argument(model, &mut active, arg, p)?;
             } else if model.type_of_expr_expected(arg, &active, Some(p.ty.clone()))? != p.ty {
                 return Err(Diagnostic::new("incorrect std:ffi argument type", arg.span));
             }
@@ -2439,7 +2466,7 @@ fn check_call(
     let mut active = LocalBindings::new(bindings);
     for (argument, parameter) in arguments.iter().zip(&function.parameters) {
         if parameter.borrow.is_some() {
-            check_slice_argument(model, &mut active, argument, parameter)?;
+            check_borrow_argument(model, &mut active, argument, parameter)?;
             continue;
         }
         let actual = model.type_of_expr_expected(argument, &active, Some(parameter.ty.clone()))?;
@@ -2492,7 +2519,7 @@ fn borrow_array(
     Ok((ty, owner))
 }
 
-fn check_slice_argument(
+fn check_borrow_argument(
     model: &SemanticModel,
     bindings: &mut LocalBindings<'_>,
     argument: &Expr,
@@ -2505,13 +2532,45 @@ fn check_slice_argument(
         ));
     };
     let ast::BorrowedSlice { source, bounds } = slice.as_ref();
-    let (array_type, _) = borrow_array(model, bindings, source, argument.span)?;
-    // A field chain has one stable address in the named binding. An index
-    // would need a checked evaluation before borrowing the selected row.
     let mut root = source;
     while let ExprKind::FieldAccess { base, .. } = &root.kind {
         root = base;
     }
+    if matches!(parameter.ty, Type::Named(_)) {
+        if bounds.is_some() {
+            return Err(Diagnostic::new(
+                "a record borrow takes the whole record",
+                argument.span,
+            ));
+        }
+        // A local or its fields remain in scope for the duration of the call.
+        // An indexed element would need a checked read before subsequent arguments.
+        let ExprKind::Variable(name) = &root.kind else {
+            return Err(Diagnostic::new(
+                "bind the record to a local before borrowing it",
+                source.span,
+            ));
+        };
+        let mut owner = bindings.lookup(name).cloned().ok_or_else(|| {
+            Diagnostic::new("borrow requires a local binding or parameter", root.span)
+        })?;
+        let actual = model.expr_type(source, bindings)?;
+        if actual != parameter.ty {
+            return Err(Diagnostic::new(
+                format!(
+                    "borrowed record `{}` expects {}, found {}",
+                    parameter.name,
+                    model.type_name(parameter.ty.clone()),
+                    model.type_name(actual)
+                ),
+                source.span,
+            ));
+        }
+        owner.borrowed_at = Some(argument.span);
+        bindings.insert(name.clone(), owner);
+        return Ok(());
+    }
+    let (array_type, _) = borrow_array(model, bindings, source, argument.span)?;
     if !matches!(root.kind, ExprKind::Variable(_)) && matches!(array_type, Type::Array { .. }) {
         return Err(Diagnostic::new(
             "bind the fixed array field or element to a local before borrowing it as a slice",

@@ -571,7 +571,7 @@ impl<'a> Resolver<'a> {
             }
             ExprKind::BorrowSlice(_) => {
                 return Err(Diagnostic::new(
-                    "a borrowed slice requires a function call",
+                    "a borrow argument requires a function call",
                     expr.span,
                 ));
             }

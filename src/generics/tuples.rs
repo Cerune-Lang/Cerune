@@ -528,13 +528,8 @@ impl<'a> Expander<'a> {
             return Ok(None);
         };
         let mut ty = field.type_ref.clone();
-        // Never instantiate an unrelated generic type just to obtain a hint.
-        if !contains_tuple(&ty)
-            && !matches!(ty.kind, TypeRefKind::Named(_))
-            && !matches!(array_leaf(&ty), TypeRefKind::Function { .. })
-        {
-            return Ok(None);
-        }
+        // Page<T>.bag: Bag<T> and Bag<T>.items: [T] both use the
+        // enclosing record's arguments, even before its body is expanded.
         let substitutions = d
             .generic_parameters
             .iter()

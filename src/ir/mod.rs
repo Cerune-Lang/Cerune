@@ -106,9 +106,9 @@ pub struct FunctionDefinition {
 pub enum ArgumentOwnership {
     /// 呼び出し側が準備した所有値を受け取り、calleeが解放または返却します。
     Owned,
-    /// 生成関数は呼出し中だけ既存の領域を使います。ソースの末尾追加は ArrayOpenSlot と ArrayInitialize を生成します。
+    /// All arguments use the caller's storage for the duration of the call.
     Borrowed,
-    /// Source calls can mix an owned value with read-only slice parameters.
+    /// Source calls can mix owned values with read-only slices and records.
     Mixed { borrowed_indices: Vec<usize> },
 }
 

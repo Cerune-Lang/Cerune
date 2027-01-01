@@ -241,7 +241,7 @@ impl GenericCall {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parameter {
-    /// The `borrow` marker on a read-only slice parameter.
+    /// The `borrow` marker on a read-only slice or named record parameter.
     pub borrow: Option<Span>,
     pub name: String,
     pub name_span: Span,
@@ -559,6 +559,9 @@ impl IntegerLiteral {
     }
 }
 
+/// Source of a `borrow` argument. A range selects an array slice.
+/// For a whole value the parameter type determines whether this is
+/// an array view or a read-only record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BorrowedSlice {
     pub source: Expr,

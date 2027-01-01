@@ -16,30 +16,13 @@ pub(super) enum LocalType {
 pub(super) struct Evidence {
     // None masks an outer declaration when the inner type is not yet known.
     pub scopes: Vec<HashMap<String, Option<LocalType>>>,
-    pub applications: HashMap<String, (String, Vec<TypeRef>)>,
+    pub applications: super::Applications,
     pub constants: HashMap<String, TypeRef>,
     results: HashMap<String, TypeRef>,
 }
 impl Evidence {
-    // The same specialized type can occur many times inside another type.
-    // Bound expansion so a diagnostic on nested pairs stays readable.
     pub(super) fn display_name(&self, name: &str, at: Span) -> String {
-        fn expand(env: &Evidence, name: &str, local: &str, remaining: &mut usize) -> String {
-            let Some((template, args)) = env.applications.get(name) else {
-                return name.strip_prefix(local).unwrap_or(name).to_owned();
-            };
-            if args.len() > *remaining {
-                return "…".into();
-            }
-            *remaining -= args.len();
-            super::applied_spelling(template, args, &mut |n| expand(env, n, local, remaining))
-        }
-        let local = if at.source_id() == crate::source::SourceId::ANONYMOUS {
-            String::new()
-        } else {
-            crate::modules::qualified_name(at.source_id(), "")
-        };
-        expand(self, name, &local, &mut 64)
+        super::display_name(&self.applications, name, at)
     }
 
     pub fn bind(&mut self, name: &str, ty: Option<TypeRef>) {
@@ -83,6 +66,16 @@ impl Evidence {
             };
             self.results.insert(name.to_owned(), ty.clone());
         }
+    }
+}
+
+fn borrowed_kind(kind: TypeRefKind, whole: bool) -> Option<TypeRefKind> {
+    match kind {
+        TypeRefKind::Array { element, .. }
+        | TypeRefKind::ArrayConstant { element, .. }
+        | TypeRefKind::DynamicArray { element } => Some(TypeRefKind::DynamicArray { element }),
+        ty @ TypeRefKind::Named(_) if whole => Some(ty),
+        _ => None,
     }
 }
 
@@ -187,12 +180,9 @@ impl Expander<'_> {
                 }
             }
             E::Call { name, .. } => self.evidence.results.get(name)?.kind.clone(),
-            E::BorrowSlice(slice) => match self.evidence(&slice.source)?.kind {
-                TypeRefKind::Array { element, .. }
-                | TypeRefKind::ArrayConstant { element, .. }
-                | TypeRefKind::DynamicArray { element } => TypeRefKind::DynamicArray { element },
-                _ => return None,
-            },
+            E::BorrowSlice(slice) => {
+                borrowed_kind(self.evidence(&slice.source)?.kind, slice.bounds.is_none())?
+            }
             E::FieldAccess {
                 base, field_name, ..
             } => {
@@ -212,6 +202,32 @@ impl Expander<'_> {
         Some(TypeRef { kind, span: e.span })
     }
 
+    // A selected field may name a type such as Bag<T> that the expander
+    // has yet to instantiate. Use its declared type for deeper projections.
+    // Never turn the default of an unsuffixed literal into type evidence.
+    pub(super) fn resolved_evidence(&mut self, expr: &Expr) -> Result<Option<TypeRef>, Diagnostic> {
+        if let Some(known) = self.evidence(expr) {
+            return Ok(Some(known));
+        }
+        let ExprKind::BorrowSlice(slice) = &expr.kind else {
+            let mut root = expr;
+            while let ExprKind::Index { base, .. } = &root.kind {
+                root = base;
+            }
+            return if matches!(root.kind, ExprKind::FieldAccess { .. }) {
+                self.value_type(expr)
+            } else {
+                Ok(None)
+            };
+        };
+        Ok(self.resolved_evidence(&slice.source)?.and_then(|ty| {
+            borrowed_kind(ty.kind, slice.bounds.is_none()).map(|kind| TypeRef {
+                kind,
+                span: expr.span,
+            })
+        }))
+    }
+
     // A nested call may return the callback that supplies a tuple's element
     // types. Resolve those calls first, keeping the argument order in the AST.
     fn inferred_arguments(
@@ -227,7 +243,7 @@ impl Expander<'_> {
                 known.push(None);
             } else {
                 self.expr(arg)?;
-                let mut ty = self.evidence(arg);
+                let mut ty = self.resolved_evidence(arg)?;
                 // An inferred match may carry a definite function signature.
                 // Preserve the rule that default numeric types supply no evidence.
                 if ty.is_none()
