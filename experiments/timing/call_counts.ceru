@@ -1,0 +1,109 @@
+import "std:collections::transform" as transform;
+import "std:env" as env;
+import "std:result" as res;
+import "std:time" as time;
+
+// As in layer_checks.ceru, borrow each layer and count its parameters.
+type Layer { inputs: i64, outputs: i64, parameters: [f64] }
+type Chain { depth: i64, width: i64, count: i64 }
+type Check = res::Result<Chain, i64>;
+
+fn connect(chain: Chain, borrow layer: Layer) -> Check {
+    if chain.width != layer.inputs {
+        return Check::Err { error: chain.depth };
+    }
+    next: = Chain {
+        depth: chain.depth + 1,
+        width: layer.outputs,
+        count: chain.count + array_len(layer.parameters),
+    };
+    return Check::Ok { value: next };
+}
+
+// Both loops follow try_fold_rows. Only the call to connect changes.
+fn direct(borrow layers: [Layer], initial: Chain) -> Check {
+    size: = array_len(layers);
+    mut state: = initial;
+    for (mut i: i64 = 0; i < size; i = i + 1) {
+        next: Chain = connect(state, borrow layers[i])?;
+        state = next;
+    }
+    return Check::Ok { value: state };
+}
+
+fn callback(borrow layers: [Layer], initial: Chain, step: fn(Chain, borrow Layer) -> Check) -> Check {
+    size: = array_len(layers);
+    mut state: = initial;
+    for (mut i: i64 = 0; i < size; i = i + 1) {
+        next: Chain = invoke(step, state, borrow layers[i])?;
+        state = next;
+    }
+    return Check::Ok { value: state };
+}
+
+fn checked(borrow layers: [Layer], initial: Chain, method: i64) -> Check {
+    if method == 0 { return direct(borrow layers, initial); }
+    if method == 1 { return callback(borrow layers, initial, fn connect); }
+    return transform::try_fold_rows(borrow layers, initial, fn connect);
+}
+
+// All layers have width two, so the next pass can continue the same chain.
+fn batch(borrow layers: [Layer], method: i64, passes: i64) -> Check {
+    mut state: = Chain { depth: 0, width: 2, count: 0 };
+    for (mut i: i64 = 0; i < passes; i = i + 1) {
+        next: Chain = checked(borrow layers, state, method)?;
+        state = next;
+    }
+    return Check::Ok { value: state };
+}
+
+fn sample(rows: i64, passes: i64, warmup: i64, rounds: i64) -> bool {
+    layers: = array_repeat::<Layer>(Layer {
+        inputs: 2, outputs: 2, parameters: array_repeat::<f64>(0.0, 6),
+    }, rows);
+    depth: = rows * passes;
+    expected: = Check::Ok { value: Chain { depth: depth, width: 2, count: 6 * depth } };
+    orders: = [[0, 1, 2], [1, 2, 0], [2, 0, 1], [0, 2, 1], [1, 0, 2], [2, 1, 0]];
+    for (mut round: i64 = 0; round < warmup + rounds; round = round + 1) {
+        order: = orders[round % array_len(orders)];
+        mut elapsed: [u64; 3] = [0, 0, 0];
+        for (method: i64 in borrow order) {
+            start: = time::monotonic_ns();
+            result: = batch(borrow layers, method, passes);
+            finish: = time::monotonic_ns();
+            if result != expected {
+                print(("result mismatch", rows, method, result, expected));
+                return false;
+            }
+            elapsed[method] = finish - start;
+        }
+        if round >= warmup {
+            print((rows, elapsed));
+        }
+    }
+    return true;
+}
+
+fn main() -> void {
+    match env::arg(0) {
+        env::Argument::Value { text: mode } => {
+            if mode != "check" || env::arg_count() != 1 {
+                print("usage: call-counts [check]");
+                return;
+            }
+            if sample(4, 1, 0, 6) {
+                print("all checks passed");
+            }
+            return;
+        },
+        env::Argument::Missing {} => {},
+    }
+
+    print("rows, ns per 32 passes [direct, callback, try_fold_rows]");
+    sizes: = [0, 1, 4, 16, 64];
+    for (rows: i64 in borrow sizes) {
+        if !sample(rows, 32, 6, 30) {
+            return;
+        }
+    }
+}
