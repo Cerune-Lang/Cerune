@@ -1,6 +1,20 @@
-# Timing a loop in Cerune
+# Cerune benchmarks
 
 [日本語](README.md) · [Source](measure.ceru) · [Clock contract](../../docs/design/standard-modules.en.md) · [Timing host calls in Whitebase](../../docs/design/architecture.en.md#whitebase)
+
+Check the answers first, then select the part of the program you want to time. For an inventory query, loading the source to answer once can have a different cost profile from repeatedly running prepared bytecode.
+
+| Question | Experiment |
+| --- | --- |
+| How do spelling, programming style, compiler stages and execution routes affect a run? | [Inventory queries and four SSA passes](inventory_stages/README.en.md). Inspect stage timings, transformation counts and quartiles in CSV files. |
+| How long does one part of a program take? | [Loops and clocks](#measure-elapsed-time-inside-a-program), [branches](#timing-a-loop-with-a-branch), [lookup and computation](#looking-up-a-packet-size-or-computing-it-on-each-call) |
+| How many copies and how much array storage are needed? | [Two-dimensional arrays](#updating-a-two-dimensional-array), [parcel totals](#borrow-arrays-when-aggregating-records), [search queries](#borrowing-the-array-in-a-search-query) |
+| How should I choose a lookup or aggregation method? | [Maps and binary search](#record-stock-changes-and-look-up-warehouses), [batch insertion](#verify-batch-insertion-with-whitebase), [repeated lookups](#look-up-each-warehouse-four-times) |
+| How do I check the effect in an application? | [Diff search in Repolarium](#comparing-diff-searches-in-repolarium), [matching exports in Paletta](#match-exported-functions-by-name-in-paletta) |
+
+These experiments use the compiler and examples in this checkout. [Whitebase](https://github.com/Hokutaka/Whitebase) compares the results and timings of the same computation in Rust, C++, assembly and Cerune.
+
+## Measure elapsed time inside a program
 
 Choose a [registered benchmark](Cerune.toml) by name. First replay fixed times to check the result and stop location. Then use the real clock to [measure the cost of unused packet flags](../../docs/design/ssa-sccp.en.md).
 
@@ -302,6 +316,24 @@ On Windows x64 we emitted and linked the programs before timing, warmed up each 
 | Native · SSA | 20.95 | 19.56 |
 
 For Native, we linked Cerune's x64 COFF object with Clang 22.1.8 and timed the packaged executable. In both the default and `--ssa` builds, functions reachable from `main` contained 57 `Call` sites for `direct` and 72 for `select`. These are instruction sites in LIR. How often they execute depends on the input. The distributed executable, object and LIR matched the build outputs.
+
+## Borrow arrays when aggregating records
+
+[Five boxes](../../examples/parcel_columns.ceru) weigh 1,650 g including the crate. Check that passing records by value to `fold` and borrowing them with `fold_rows` give the same three lines of output, then find the minimum array limit for each. Build `matching-rows.exe` using the [timetable instructions](#collect-indices-of-rows-containing-港) and run this from the repository root.
+
+```powershell
+$source = Get-Content -Raw -Encoding utf8 examples/parcel_columns.ceru
+$owned = $source.Replace('borrow batch: Batch', 'batch: Batch').Replace('fold_rows(', 'fold(')
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("parcel-" + [guid]::NewGuid() + ".ceru")
+try {
+    [IO.File]::WriteAllText($tmp, $owned)
+    ./target/matching-rows.exe --compare $tmp examples/parcel_columns.ceru
+} finally {
+    Remove-Item -LiteralPath $tmp
+}
+```
+
+On HIR, MIR, SSA and VM, `min_array_bytes` was 56 for `before` and 40 for `after`. The five input weights take 40 bytes. Passing a record by value also holds a copy of up to two weights at a time, another 16 bytes. The [generated program tests](../../tests/dynamic_arrays.rs) check that a 55-byte limit stops the copy in `fold` and a 39-byte limit stops at the last `array_copy` while preparing the input.
 
 ## Borrowing the array in a search query
 

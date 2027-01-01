@@ -47,6 +47,8 @@ cerune project test --manifest examples/inventory/Cerune.toml --tests examples/i
 
 2 列の例は番号と増減をそれぞれ固定長配列に置きます。ほかの例の `ROWS` は、この 2 列から `const fn movement` がコンパイル時に作ります。実行時に毎回 6 行を調べる代わりに、登録時に集計を済ませる方法が[辞書の例](../../examples/inventory_map.ceru)です。[名前で行を引く例](../../examples/symbol_keys.ceru)と同様に `try_index_by` で元の各行を倉庫番号に対応させると、10 番には最後の行の +8 が残ります。3 件の合計 9 を保存するには、同じ番号に出会うたびに以前の値を取り出して加算します。
 
+[回帰試験](../../tests/modules/inventory_paradigms.rs)では、辞書にも同じ 4 件を問い合わせ、最初に登場した番号の順 `[10, 4, 12]` と回答を確かめます。5 本の結果を保存した IR・VM でも照合します。
+
 ## 呼出し先と停止位置をたどる
 
 ```sh
@@ -80,6 +82,32 @@ cerune run-vm examples/inventory/filter.ceru --array-heap-limit 95
 
 ここで数えたコピーは動的配列の要素を初期化する命令です。ほかの 4 本はこの命令が 0 回です。固定長配列の読取り、関数へ値で渡す引数、実行器内部のメモリ移動は集計の対象外です。`--array-heap-limit` は予約済みの空きも含め、同時に使う[動的配列の要素領域](owned-arrays.ja.md)をバイト単位で制限します。
 
+## 表記を変えて出力と停止位置を確かめる
+
+最初のコマンドで通常の試験を実行すると、表の設定 A と B で 5 本を確かめられます。次のコマンドは[構文プロファイル](syntax-profile.ja.md)の 5 項目をそれぞれ 3 通りから選び、3⁵ = 243 通りを試します。
+
+```sh
+cargo test --locked --test modules inventory_paradigms
+cargo test --locked --release --test modules inventory_paradigms::all_inventory_profiles -- --ignored --exact --nocapture
+```
+
+| `[syntax]` の項目 | 設定 A | 設定 B | 元の表記を保つときの整形結果 |
+| --- | --- | --- | --- |
+| `let` | `required` | `forbidden` | `optional` は B と同じ |
+| `infer` | `required` | `forbidden` | `optional` は B と同じ |
+| `blocks` | `braces` | `indent` | `either` は A と同じ |
+| `conditions` | `parenthesized` | `bare` | `either` は B と同じ |
+| `function_bodies` | `block` | `expression` | `either` は A と同じ |
+
+例えば `loop.ceru` の `rows: = stock::ROWS;` は `let` を省いているので、`optional` と `forbidden` で同じ行に整います。`let` を書き足して検査すると、`optional` はその行を受け入れ、`forbidden` は `let` の位置を指摘します。
+
+各設定で元の 5 本と共通の `stock.ceru` を整形し、もう一度整形しても同じになることを確かめます。この例では各項目の表記は 2 種類です。通常の入力で 6 ファイルをひと組として数えると、Windows の release ビルドでは 2⁵ = 32 組の整形結果が得られました。表示される分布 `{1: 1, 2: 5, 4: 10, 8: 10, 16: 5, 32: 1}` の `4: 10` は、4 通りの設定で同じ内容になる組が 10 組あるという意味です。
+
+同じ内容に整う設定もすべて実行します。HIR・MIR・SSA・VM の 4 通りに加え、元の SSA に 4 種類の最適化を一つずつ適用します。243 設定 × 5 本 × 8 通りで、次の入力ごとに 9,720 回、計 19,440 回の結果を照合します。
+
+- 通常の入力では、倉庫 10、4、11、12 番の出力 4 行を確かめます。
+- 12 番の増減を `9223372036854775807` と `1` に変えると、2 件目を加えたところで `i64` の上限を超えます。先に出力した 3 行、停止理由 `integer-overflow`、整形後の `stock.ceru` で停止した式 `total.net + change` の位置を照合します。
+
 ## コンパイルと実行の時間を測る
 
 Windows x64、Ryzen 9 5950X、Rust 1.98.0 の最適化ビルドで、5 本の実行順を毎回変え、各 5 回の準備後に 10 回ずつ測りました。表は中央値です。コンパイルにはファイルの読取りから VM 命令の生成まで、実行には 4 行の出力文字列の作成までを含みます。
@@ -101,4 +129,4 @@ rustc --edition 2024 -O @lib experiments/timing/inventory.rs -o target/inventory
 
 この表は 6 行を 4 回調べた実測例です。番号順の表から探す場合や何度も検索する場合には、[二分探索と辞書を比べた計測](../../experiments/timing/README.md#在庫の記録を追加して倉庫番号で引く)も参考になります。各倉庫の最新の記録を残す場合は、[1 件ずつ登録する方法と一括登録の比較](../../experiments/timing/README.md#一括登録の結果を-whitebase-で確かめる)を参照してください。
 
-[回帰試験](../../tests/modules/inventory_paradigms.rs)では、辞書にも同じ 4 件を問い合わせ、最初に登場した番号の順 `[10, 4, 12]` と回答を確かめます。5 本の結果を保存した IR・VM でも照合します。12 番の増減を `9223372036854775807` と `1` に変えた場合は、HIR・MIR・SSA・各最適化後の SSA・VM で先に表示した 3 行が残り、`total.net + change` の `integer-overflow` で止まることを確かめます。
+2 通りの表記でコンパイルの各段階と 8 通りの実行にかかる時間を測るには、[在庫の集計を段階ごとに計測する手順](../../experiments/timing/inventory_stages/README.md)を参照してください。
