@@ -210,6 +210,15 @@ struct Frame<'a> {
     locals: &'a [mir::Local],
     values: Vec<Option<Value>>,
 }
+impl Frame<'_> {
+    // 戻り値を渡した後はこのフレームを破棄するため、値をそのまま取り出せます。
+    fn take_return(&mut self, id: mir::LocalId) -> Result<Value> {
+        self.values
+            .get_mut(id.0)
+            .and_then(Option::take)
+            .ok_or_else(|| Fault::invalid("uninitialized MIR local"))
+    }
+}
 impl semantics::Frame<mir::LocalId> for Frame<'_> {
     fn get_ref(&self, id: mir::LocalId) -> Result<&Value> {
         self.values
@@ -237,6 +246,37 @@ impl semantics::Frame<mir::LocalId> for Frame<'_> {
             .ok_or_else(|| Fault::invalid("unknown MIR local"))
     }
 }
+// スライスの読取りでは、式の評価、添字の検査、位置の計算で補助関数を三段呼びます。
+// 呼び出しから戻るたびに値を手放し、次の呼び出しでローカル変数の領域を再利用します。
+#[derive(Default)]
+struct SpareLocals {
+    entries: [Vec<Option<Value>>; 3],
+    len: usize,
+}
+impl SpareLocals {
+    const MAX_CAPACITY: usize = 64;
+
+    fn take(&mut self, count: usize) -> Result<Vec<Option<Value>>> {
+        if self.len == 0 || count > Self::MAX_CAPACITY {
+            return semantics::empty_values(count);
+        }
+        self.len -= 1;
+        let mut values = std::mem::take(&mut self.entries[self.len]);
+        debug_assert!(values.is_empty());
+        semantics::reserve(&mut values, count)?;
+        values.resize_with(count, || None);
+        Ok(values)
+    }
+
+    fn recycle(&mut self, mut values: Vec<Option<Value>>) {
+        if self.len < self.entries.len() && values.capacity() <= Self::MAX_CAPACITY {
+            values.clear();
+            self.entries[self.len] = values;
+            self.len += 1;
+        }
+    }
+}
+
 struct Executor<'a, 'o> {
     program: &'a mir::Program,
     state: State<'o>,
@@ -591,7 +631,8 @@ impl<'a, 'o> Executor<'a, 'o> {
         let mut returned = None;
         let mut active = Vec::new();
         semantics::reserve(&mut active, 1)?;
-        active.push(self.activation(id, args, None)?);
+        let mut spares = SpareLocals::default();
+        active.push(self.activation(id, args.into_iter().map(Ok), None, &mut spares)?);
         let result = (|| {
             while let Some((frame, parents)) = active.split_last_mut() {
                 let block = frame
@@ -610,10 +651,10 @@ impl<'a, 'o> Executor<'a, 'o> {
                     if let Some((id, destination, arguments)) =
                         semantics::call_site(&instruction.kind)
                     {
-                        let args = frame.data.arguments(arguments).map_err(fault)?;
                         if let Some(f) = self.program.functions.get(id.0)
                             && let Some(name) = &f.external
                         {
+                            let args = frame.data.arguments(arguments).map_err(fault)?;
                             let result = self
                                 .state
                                 .foreign(f, name, &args, instruction.origin)
@@ -629,12 +670,13 @@ impl<'a, 'o> Executor<'a, 'o> {
                         let mut callee = self
                             .activation(
                                 Some(id),
-                                args,
+                                arguments.iter().map(|arg| frame.data.get(*arg)),
                                 Some(semantics::ReturnTo {
                                     destination,
                                     location,
                                     origin: instruction.origin,
                                 }),
+                                &mut spares,
                             )
                             .map_err(fault)?;
                         callee.caller = if callee.function.lowering.is_none() {
@@ -712,7 +754,7 @@ impl<'a, 'o> Executor<'a, 'o> {
                     }
                     T::Return(value) => {
                         let result = value
-                            .map(|v| frame.data.get(v))
+                            .map(|v| frame.data.take_return(v))
                             .transpose()
                             .map_err(fault)?;
                         match (&frame.function.return_type, &result) {
@@ -725,6 +767,7 @@ impl<'a, 'o> Executor<'a, 'o> {
                         let finished = active.pop().unwrap();
                         self.state.leave(finished.counted);
                         if let Some(return_to) = finished.return_to {
+                            spares.recycle(finished.data.values);
                             return_to.resume(&mut active.last_mut().unwrap().data, result)?;
                         } else {
                             returned = result;
@@ -751,8 +794,9 @@ impl<'a, 'o> Executor<'a, 'o> {
     fn activation(
         &mut self,
         id: Option<ir::FunctionId>,
-        args: Vec<Value>,
+        args: impl ExactSizeIterator<Item = Result<Value>>,
         return_to: Option<semantics::ReturnTo<mir::LocalId>>,
+        spares: &mut SpareLocals,
     ) -> Result<Activation<'a>> {
         let function = match id {
             None => &self.program.main,
@@ -762,13 +806,12 @@ impl<'a, 'o> Executor<'a, 'o> {
                 .get(id.0)
                 .ok_or_else(|| Fault::invalid("unknown MIR function"))?,
         };
-        let original = function;
         if function.parameters.len() != args.len() {
             return Err(Fault::invalid("MIR argument count"));
         }
         let counted = self
             .state
-            .enter(original, return_to.as_ref().and_then(|r| r.origin.source()))?;
+            .enter(function, return_to.as_ref().and_then(|r| r.origin.source()))?;
         let result = (|| {
             // 暗黙入口を除いたcalleeの確保失敗をテストで注入できます。
             if id.is_some() {
@@ -776,9 +819,10 @@ impl<'a, 'o> Executor<'a, 'o> {
             }
             let mut frame = Frame {
                 locals: &function.locals,
-                values: semantics::empty_values(function.locals.len())?,
+                values: spares.take(function.locals.len())?,
             };
             for (parameter, value) in function.parameters.iter().zip(args) {
+                let value = value?;
                 value.check(frame.ty(*parameter)?)?;
                 frame.set(*parameter, value)?;
             }
@@ -840,6 +884,78 @@ pub fn run_with_processes<B: process::Backend>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spare_locals_release_values_and_start_uninitialized() {
+        use std::rc::Rc;
+
+        let mut spares = SpareLocals::default();
+        let mut locals = spares.take(8).unwrap();
+        let storage = locals.as_ptr();
+        let array: Rc<[Value]> = Rc::from([Value::Bool(true)]);
+        let weak = Rc::downgrade(&array);
+        locals[7] = Some(Value::Array {
+            element: ir::Type::Bool,
+            values: array,
+        });
+        spares.recycle(locals);
+        assert!(weak.upgrade().is_none());
+
+        let short = spares.take(2).unwrap();
+        assert_eq!(short.as_ptr(), storage);
+        spares.recycle(short);
+        let next = spares.take(8).unwrap();
+        assert_eq!(next.as_ptr(), storage);
+        assert!(next.iter().all(Option::is_none));
+
+        let large = spares.take(SpareLocals::MAX_CAPACITY + 1).unwrap();
+        spares.recycle(large);
+        assert_eq!(spares.len, 0);
+    }
+
+    #[test]
+    fn repeated_borrowed_calls_keep_results_output_and_ownership() {
+        use crate::{runtime::array_heap::count_array_ops, ssa_executor};
+
+        let source = "fn pick(borrow xs: [i64], i: i64) -> [i64] {
+            print(i);
+            return array_copy([xs[i]]);
+        }
+        fn relay(borrow xs: [i64], i: i64) -> [i64] {
+            return pick(borrow xs, i);
+        }
+        xs: [i64] = array_copy([2, 5]);
+        print(relay(borrow xs, 1));
+        print(relay(borrow xs, 0));";
+        let mut p = mir::lower(&crate::compile_to_ir(source).unwrap()).unwrap();
+        // 元の配列 16 バイトと、一度に一つの戻り値 8 バイトが収まります。
+        p.array_heap_limit = 24;
+        let ssa = mir::ssa::construct(&p).unwrap();
+        let limit = NonZeroU32::new(2).unwrap();
+        let observed = count_array_ops(|| run_with_call_limit(&p, limit).unwrap());
+        assert_eq!(observed.0, "1\n[5]\n0\n[2]\n");
+        assert_eq!(observed.1.allocations, 3);
+        assert_eq!(observed.1.frees, 3);
+        assert_eq!(
+            observed,
+            count_array_ops(|| ssa_executor::run_with_call_limit(&ssa, limit).unwrap())
+        );
+
+        let depth = run_with_call_limit(&p, NonZeroU32::MIN).unwrap_err();
+        let other = ssa_executor::run_with_call_limit(&ssa, NonZeroU32::MIN).unwrap_err();
+        assert_eq!(depth.call_failure().unwrap(), other.call_failure().unwrap());
+        let origin = depth.origin().unwrap();
+        assert_eq!(
+            &source[origin.span.start()..origin.span.end()],
+            "pick(borrow xs, i)"
+        );
+        assert_eq!(
+            depth.location().unwrap().instruction,
+            other.location().unwrap().original_instruction
+        );
+        assert_eq!(depth.output(), "");
+    }
+
     #[test]
     fn injected_allocation_failures_keep_site_and_prior_output() {
         for (src, array, expected) in [
@@ -883,6 +999,13 @@ mod tests {
                 0,
                 1,
                 "before\n",
+            ),
+            (
+                "fn leaf()->void {print(17);} leaf(); leaf();",
+                "leaf();",
+                1,
+                1,
+                "17\n",
             ),
             (
                 r#"print("before"); values:[string]=array_copy(["a"]); print(values);"#,

@@ -111,7 +111,18 @@ impl Value {
         }
     }
     pub(crate) fn check(&self, ty: &ir::Type) -> Result<()> {
-        if &self.ty() == ty {
+        // The value already holds its element type. Check it in place,
+        // including nested rows, rather than boxing a copy on every read.
+        let valid = match self {
+            Self::Array { element, values } => matches!(ty,
+                ir::Type::Array { element: expected, length }
+                    if element == expected.as_ref() && values.len() == *length),
+            Self::DynamicArray { element, .. } | Self::BorrowedFixed { element, .. } => {
+                matches!(ty, ir::Type::DynamicArray { element: expected } if element == expected.as_ref())
+            }
+            _ => &self.ty() == ty,
+        };
+        if valid {
             Ok(())
         } else {
             Err(Error::invalid("value does not match the IR type"))
@@ -417,6 +428,50 @@ impl IoValue for crate::vm::Value {
 mod fixed_array_tests {
     use super::*;
     use std::rc::Rc;
+
+    #[test]
+    fn array_checks_preserve_element_types_and_fixed_lengths() {
+        let row = Value::Array {
+            element: ir::Type::Bool,
+            values: vec![Value::Bool(true)].into(),
+        };
+        let grid = Value::Array {
+            element: row.ty(),
+            values: vec![row.clone(), row.clone()].into(),
+        };
+        let dynamic = Value::DynamicArray {
+            element: row.ty(),
+            storage: crate::runtime::array_heap::ArrayHeap::new(0)
+                .allocate(0, 1)
+                .unwrap(),
+        };
+        let arrays = [
+            row.clone(),
+            row.borrow_fixed(&[]).unwrap(),
+            grid.clone(),
+            grid.borrow_fixed(&[]).unwrap(),
+            dynamic,
+        ];
+        let different_length = ir::Type::Array {
+            element: Box::new(ir::Type::Bool),
+            length: 2,
+        };
+        for value in &arrays {
+            let actual = value.ty();
+            for ty in arrays
+                .iter()
+                .map(Value::ty)
+                .chain([different_length.clone(), ir::Type::Bool])
+            {
+                assert_eq!(
+                    value.check(&ty).is_ok(),
+                    actual == ty,
+                    "{actual:?} vs {ty:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn writing_a_shared_row_detaches_once_and_preserves_other_rows() {
         let row = Value::Array {
