@@ -84,7 +84,7 @@ impl Expander<'_> {
     // belong to that type (e.g. Cell<u8>), not the function reading its field.
     fn field_evidence(&self, owner: &str, field: &str) -> Option<TypeRefKind> {
         use TypeRefKind as K;
-        let (name, args) = match self.evidence.applications.get(owner) {
+        let (name, args) = match self.evidence.applications.types.get(owner) {
             Some((name, args)) => (name.as_str(), args.as_slice()),
             None => (owner, &[][..]),
         };
@@ -482,9 +482,12 @@ impl Candidates<'_> {
             return Ok(());
         };
         if parameters.len() != actual.inputs.len()
+            || parameters.iter().zip(&actual.inputs).any(|(p, input)| {
+                super::CallableMode::of(p.borrow.is_some(), &p.type_ref).0 != input.mode
+            })
             || matches!(result.as_ref(), ReturnTypeRef::Value(_)) != actual.output.is_some()
         {
-            // These two differences are decisive even when the callback is
+            // Signature mismatches are decisive even when the callback is
             // the only source of evidence for one of the type parameters.
             return Err(Diagnostic::new(
                 format!(
@@ -500,7 +503,7 @@ impl Candidates<'_> {
             span,
         };
         for (parameter, input) in parameters.iter().zip(&actual.inputs) {
-            self.collect(parameter, &concrete(input), span, env)?;
+            self.collect(&parameter.type_ref, &input.type_ref(span), span, env)?;
         }
         if let (ReturnTypeRef::Value(ty), Some(output)) = (result.as_ref(), &actual.output) {
             self.collect(ty, &concrete(output), span, env)?;
@@ -546,7 +549,7 @@ impl Candidates<'_> {
                 }
             }
             (K::Applied(expected), K::Named(n)) => {
-                if let Some((template, arguments)) = env.applications.get(n)
+                if let Some((template, arguments)) = env.applications.types.get(n)
                     && expected.name == *template
                 {
                     for (p, a) in expected.arguments.iter().zip(arguments) {

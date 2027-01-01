@@ -270,7 +270,9 @@ impl SemanticModel {
             Type::F64 => "f64".into(),
             Type::Named(id) => {
                 let definition = self.type_definition(id);
-                if self.applications.contains_key(&definition.name) {
+                if self.applications.types.contains_key(&definition.name)
+                    || self.applications.functions.contains_key(&definition.name)
+                {
                     crate::generics::display_name(
                         &self.applications,
                         &definition.name,
@@ -2485,10 +2487,7 @@ fn check_call(
             return Err(Diagnostic::new(
                 format!(
                     "{} expects {}, found {}",
-                    parameter.name.strip_prefix("$arg_").map_or_else(
-                        || format!("argument `{}`", parameter.name),
-                        |i| format!("invoke argument {i}")
-                    ),
+                    argument_label(parameter, "argument"),
                     model.type_name(parameter.ty.clone()),
                     model.type_name(actual)
                 ),
@@ -2530,6 +2529,13 @@ fn borrow_array(
     Ok((ty, owner))
 }
 
+fn argument_label(parameter: &ParameterDefinition, description: &str) -> String {
+    parameter.name.strip_prefix("$arg_").map_or_else(
+        || format!("{description} `{}`", parameter.name),
+        |i| format!("invoke argument {i}"),
+    )
+}
+
 fn check_borrow_argument(
     model: &SemanticModel,
     bindings: &mut LocalBindings<'_>,
@@ -2538,7 +2544,10 @@ fn check_borrow_argument(
 ) -> SemanticResult<()> {
     let ExprKind::BorrowSlice(slice) = &argument.kind else {
         return Err(Diagnostic::new(
-            format!("parameter `{}` requires an explicit borrow", parameter.name),
+            format!(
+                "{} requires an explicit borrow",
+                argument_label(parameter, "parameter")
+            ),
             argument.span,
         ));
     };
@@ -2569,8 +2578,8 @@ fn check_borrow_argument(
         if actual != parameter.ty {
             return Err(Diagnostic::new(
                 format!(
-                    "borrowed record `{}` expects {}, found {}",
-                    parameter.name,
+                    "{} expects {}, found {}",
+                    argument_label(parameter, "borrowed record"),
                     model.type_name(parameter.ty.clone()),
                     model.type_name(actual)
                 ),

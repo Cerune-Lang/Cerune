@@ -51,15 +51,9 @@ impl From<Element> for Wire {
         if !element.nested() {
             return Self::Item(element.leaf);
         }
-        let dimensions = element
-            .dimensions
-            .into_iter()
-            .flatten()
-            .map(|n| (n != 0).then_some(n as usize))
-            .collect();
         Self::Row {
             leaf: element.leaf,
-            dimensions,
+            dimensions: element.dimensions(),
         }
     }
 }
@@ -168,7 +162,15 @@ impl Element {
         }
     }
 
-    fn item(self) -> ValueType {
+    pub(super) fn dimensions(self) -> Vec<Option<usize>> {
+        self.dimensions
+            .into_iter()
+            .flatten()
+            .map(|n| (n != 0).then_some(n as usize))
+            .collect()
+    }
+
+    pub(super) fn item(self) -> ValueType {
         match self.leaf {
             Leaf::Record { record } => ValueType::Record { record },
             Leaf::Scalar(ty) => ValueType::Scalar(ty),

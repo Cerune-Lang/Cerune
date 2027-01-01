@@ -44,11 +44,18 @@ impl TypeRef {
     }
 }
 
+/// 関数型の各引数について、借用の指定と型の位置を記録します。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionTypeParameter {
+    pub borrow: Option<Span>,
+    pub type_ref: TypeRef,
+}
+
 /// ソースに書かれた型の形を、入れ子を失わずに保持します。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeRefKind {
     Function {
-        parameters: Vec<TypeRef>,
+        parameters: Vec<FunctionTypeParameter>,
         result: Box<ReturnTypeRef>,
     },
     Named(String),
@@ -146,7 +153,7 @@ pub struct FunctionDefinition {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericParameter {
-    /// A numeric constraint and its location in the declaration.
+    /// A type constraint and its location in the declaration.
     pub constraint: Option<(TypeConstraint, Span)>,
     pub name: String,
     pub span: Span,
@@ -159,6 +166,7 @@ pub enum TypeConstraint {
     Integer,
     Float,
     Number,
+    Record,
 }
 
 impl TypeConstraint {
@@ -167,6 +175,7 @@ impl TypeConstraint {
             Self::Integer => "Integer",
             Self::Float => "Float",
             Self::Number => "Number",
+            Self::Record => "Record",
         }
     }
 

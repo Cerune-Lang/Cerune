@@ -203,7 +203,15 @@ impl<'a> Aliases<'a> {
                     .collect::<Result<_, _>>()?,
             })),
             Function { parameters, result } => Function {
-                parameters: parameters.iter().map(copy).collect::<Result<_, _>>()?,
+                parameters: parameters
+                    .iter()
+                    .map(|p| {
+                        Ok::<_, Diagnostic>(crate::ast::FunctionTypeParameter {
+                            borrow: p.borrow,
+                            type_ref: copy(&p.type_ref)?,
+                        })
+                    })
+                    .collect::<Result<_, _>>()?,
                 result: Box::new(match result.as_ref() {
                     ReturnTypeRef::Void(span) => ReturnTypeRef::Void(*span),
                     ReturnTypeRef::Value(t) => ReturnTypeRef::Value(copy(t)?),
@@ -237,7 +245,7 @@ impl<'a> Aliases<'a> {
             .items
             .iter()
             .filter_map(|i| match i {
-                Item::TypeDefinition(d) => Some((d.name.as_str(), &d.generic_parameters)),
+                Item::TypeDefinition(d) => Some((d.name.as_str(), d)),
                 _ => None,
             })
             .collect::<HashMap<_, _>>();
@@ -257,19 +265,34 @@ impl<'a> Aliases<'a> {
                         }
                     }
                     TypeRefKind::Applied(t) if t.name != TUPLE => {
-                        let expected = declarations[t.name.as_str()];
+                        let expected = &declarations[t.name.as_str()].generic_parameters;
                         for (p, arg) in expected.iter().zip(&t.arguments) {
                             if let TypeRefKind::Named(n) = &arg.kind
                                 && parameters.contains_key(n.as_str())
                             {
                                 continue;
                             }
-                            crate::generics::check_constraint(p, arg)?;
+                            crate::generics::check_alias_constraint(p, arg, &declarations)?;
                         }
                     }
-                    TypeRefKind::Function { parameters, result } => {
-                        for parameter in parameters {
-                            crate::generics::check_callable_value(parameter)?;
+                    TypeRefKind::Function {
+                        parameters: inputs,
+                        result,
+                    } => {
+                        for input in inputs {
+                            let ty = &input.type_ref;
+                            if input.borrow.is_none() {
+                                crate::generics::check_callable_value(ty)?;
+                            } else if let TypeRefKind::DynamicArray { element } = &ty.kind {
+                                crate::generics::check_slice_element(element)?;
+                            } else if !matches!(&ty.kind, TypeRefKind::Named(n) if parameters.contains_key(n.as_str()))
+                                && !crate::generics::declared_record(ty, &declarations, None)
+                            {
+                                return Err(Diagnostic::new(
+                                    "a borrowed function input requires a named record or [T]",
+                                    ty.span,
+                                ));
+                            }
                         }
                         if let ReturnTypeRef::Value(output) = result.as_ref() {
                             crate::generics::check_callable_value(output)?;
@@ -325,7 +348,7 @@ fn visit<'a>(
         }
         Function { parameters, result } => {
             for argument in parameters {
-                visit(argument, check)?;
+                visit(&argument.type_ref, check)?;
             }
             if let ReturnTypeRef::Value(result) = result.as_ref() {
                 visit(result, check)?;

@@ -1,6 +1,114 @@
 use cerune_lang::{compile, compile_to_ir, run_vm};
 
 #[test]
+fn record_constraints_follow_the_named_declaration_across_aliases_and_applications() {
+    let src = r#"
+        type Record { id: i64 }
+        type Row<T> { id: i64, payload: T }
+        type Entry<T> = Row<T>;
+        type Index<T: Record> { item: T }
+        enum Lookup<T: Record> { Found { item: T }, Missing }
+        fn key<T: Record>(borrow row: T) -> i64 { return row.id; }
+        one: = Record { id: 5 };
+        pair: = Index::<Entry<string>> { item: Row::<string> { id: 8, payload: "abc" } };
+        absent: = Lookup::<Record>::Missing {};
+        print(key(borrow one));
+        print(key::<Entry<string>>(borrow pair.item));
+        print(invoke(fn key::<Record>, borrow one));
+    "#;
+    assert_eq!(run_vm(src).unwrap(), "5\n8\n5\n");
+    let text = cerune_lang::ir::text::emit(&compile_to_ir(src).unwrap());
+    assert_eq!(text.matches("instantiate key::<").count(), 2, "{text}");
+    assert!(
+        text.contains("constraint T: Record = Record [source="),
+        "{text}"
+    );
+}
+
+#[test]
+fn record_constraints_reject_non_records_at_the_argument() {
+    for (usage, at) in [
+        ("print(id(1u8));", "1u8"),
+        ("print(id::<bool>(false));", "bool"),
+        ("print(id::<(i64, i64)>((1, 2)));", "(i64, i64)"),
+        ("print(id::<Tag>(Tag::Red {}));", "Tag"),
+        ("print(id::<[u8; 1]>([1]));", "[u8; 1]"),
+        ("print(id::<[u8]>(array_copy([1u8])));", "[u8]"),
+        ("print(id::<fn(i64) -> i64>(fn read));", "fn(i64) -> i64"),
+        ("type Invalid = Index<Tag>;", "Tag"),
+        ("v: = Lookup::<string>::Missing {};", "string"),
+    ] {
+        let src = format!(
+            r#"
+            type Index<T: Record> {{ item: T }}
+            enum Lookup<T: Record> {{ Found {{ item: T }}, Missing }}
+            enum Tag {{ Red }}
+            fn read(x: i64) -> i64 {{ return x; }}
+            fn id<T: Record>(x: T) -> i64 {{ return 0; }}
+            {usage}"#
+        );
+        for err in [compile(&src).unwrap_err(), compile_to_ir(&src).unwrap_err()] {
+            let span = err.primary_span().unwrap();
+            assert_eq!(&src[span.start()..span.end()], at, "{usage}: {err:?}");
+            assert!(
+                err.message().contains("T requires Record"),
+                "{usage}: {err:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn type_errors_show_the_callers_function_type_including_any_loans() {
+    let source = r#"
+        type Record { id: i64 }
+        type Box<T> { value: T }
+        enum Tag<T> { Present { value: T } }
+        fn own(row: Record) -> i64 { return row.id; }
+        fn read(borrow row: Record) -> i64 { return row.id; }
+        fn id<T: Record>(x: T) -> i64 { return 0; }
+    "#;
+    for (use_site, expected) in [
+        (
+            "mut f: = fn own; f = fn read;",
+            "expected fn(Record) -> i64, found fn(borrow Record) -> i64",
+        ),
+        (
+            "x: = fn own; y: fn(Record) -> i64 = fn read;",
+            "found fn(borrow Record) -> i64",
+        ),
+        (
+            "x: = Box::<fn(Record)->i64>{value:fn own}; y: Box<fn(Record)->i64> = Box::<fn(borrow Record)->i64>{value:fn read};",
+            "found Box<fn(borrow Record) -> i64>",
+        ),
+        (
+            "print(id(fn read));",
+            "T requires Record, found fn(borrow Record) -> i64",
+        ),
+        (
+            "print(id::<Tag<i64>>(Tag::<i64>::Present {value: 1}));",
+            "T requires Record, found Tag<i64>",
+        ),
+        (
+            "print(id((1, true)));",
+            "T requires Record, found (i64, bool)",
+        ),
+    ] {
+        let err = compile_to_ir(&format!("{source}{use_site}")).unwrap_err();
+        assert!(err.message().contains(expected), "{use_site}: {err:?}");
+    }
+}
+
+#[test]
+fn record_allows_a_loan_and_checks_each_field_read_for_the_selected_type() {
+    let src = "type Flag { set: bool } fn key<T: Record>(borrow x: T) -> i64 { return x.id; }
+        flag: = Flag { set: true }; print(key(borrow flag));";
+    let err = compile_to_ir(src).unwrap_err();
+    let at = err.primary_span().unwrap();
+    assert_eq!(&src[at.start()..at.end()], "id", "{err:?}");
+}
+
+#[test]
 fn numeric_constraints_reject_wrong_types_at_the_use() {
     for (source, needle, reason) in [
         (

@@ -336,7 +336,7 @@ fn lower_program(
         // 比較・表示・matchの生成関数は、呼び出し中だけ引数を借ります。
         // Every arm built by Signature::dispatch calls exactly one target.
         // The dispatcher keeps the tag and its captures (parameter zero).
-        // Each remaining parameter already owns the caller's argument copy.
+        // Forward each remaining argument with its incoming ownership and slice window.
         if f.lowering == Some(LoweringKind::FunctionDispatch) {
             l.transfers
                 .extend(f.parameters.iter().skip(1).map(|p| p.id));
@@ -986,6 +986,9 @@ impl Lowerer {
         let mut args = arguments.iter_mut().enumerate().peekable();
         while let Some((i, arg)) = args.next() {
             let borrowed = callee.is_none_or(|id| self.arguments[id.0].borrows(i));
+            if borrowed && self.transferred(arg) {
+                continue;
+            }
             let selected = (borrowed && arg.indexed_path()).then_some(arg.id);
             evaluate(self, arg, borrowed);
             if let Some(source) = selected

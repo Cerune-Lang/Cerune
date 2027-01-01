@@ -123,6 +123,8 @@ pub struct SourceSyntax {
     pub inline_braces: Vec<Span>,
     /// Generic/conversion angle delimiters, distinguished from comparisons.
     pub type_angles: Vec<Span>,
+    /// The prefix in `fn(borrow [T])` needs a space even though `borrow[i]` is an index.
+    pub function_type_borrows: Vec<Span>,
 }
 
 /// Parse one source without resolving imports, retaining formatting information.
@@ -925,10 +927,11 @@ impl Parser {
                     "Integer" => TypeConstraint::Integer,
                     "Float" => TypeConstraint::Float,
                     "Number" => TypeConstraint::Number,
+                    "Record" => TypeConstraint::Record,
                     _ => {
                         return Err(Diagnostic::new(
                             format!(
-                                "unknown type constraint {text}, expected Integer, Float or Number"
+                                "unknown type constraint {text}, expected Integer, Float, Number or Record"
                             ),
                             at,
                         ));
@@ -1319,7 +1322,20 @@ impl Parser {
             self.expect_simple(TokenKind::LeftParen)?;
             let mut parameters = Vec::new();
             while !matches!(self.peek().kind, TokenKind::RightParen) {
-                parameters.push(self.parse_type_ref()?);
+                let borrow =
+                    (matches!(&self.peek().kind, TokenKind::Identifier(name) if name == "borrow")
+                        && matches!(
+                            self.peek_next().kind,
+                            TokenKind::Identifier(_) | TokenKind::LeftBracket
+                        ))
+                    .then(|| self.advance().span);
+                if let Some(marker) = borrow {
+                    self.syntax.function_type_borrows.push(marker);
+                }
+                parameters.push(crate::ast::FunctionTypeParameter {
+                    borrow,
+                    type_ref: self.parse_type_ref()?,
+                });
                 if !matches!(self.peek().kind, TokenKind::Comma) {
                     break;
                 }
@@ -2231,12 +2247,14 @@ impl Parser {
     fn type_lookahead(&mut self, check: impl FnOnce(&mut Self) -> bool) -> bool {
         let saved = self.current;
         let angles = self.syntax.type_angles.len();
+        let borrows = self.syntax.function_type_borrows.len();
         self.lookahead_splits = Some(Vec::new());
         let matched = check(self);
         for (index, token) in self.lookahead_splits.take().unwrap() {
             self.tokens[index] = token;
         }
         self.syntax.type_angles.truncate(angles);
+        self.syntax.function_type_borrows.truncate(borrows);
         self.current = saved;
         matched
     }

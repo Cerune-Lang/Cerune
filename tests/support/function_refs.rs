@@ -1,3 +1,4 @@
+use super::value_selection::compare;
 use cerune_lang::{compile, compile_to_ir, run_vm};
 
 #[test]
@@ -33,6 +34,210 @@ fn a_local_function_named_invoke_keeps_its_meaning() {
 }
 
 #[test]
+fn a_borrowing_callback_determines_the_record_type_and_can_return_a_snapshot() {
+    let source = r#"
+        type Header { id: i64, data: [i64] }
+        type Ops<T: Record> { read: fn(borrow T) -> i64 }
+        fn register<T: Record>(read: fn(borrow T) -> i64) -> Ops<T> {
+            return Ops::<T> { read: read };
+        }
+        fn inspect<T: Record>(ops: Ops<T>, borrow row: T) -> i64 {
+            return invoke(ops.read, borrow row);
+        }
+        fn read(borrow row: Header) -> i64 { return row.id; }
+        fn own(row: Header) -> i64 { return row.id + 1; }
+        fn snapshot(borrow row: Header) -> Header { return row; }
+        ops: = register(fn read);
+        mut row: = Header { id: 7, data: array_copy([10, 20]) };
+        saved: = invoke(fn snapshot, borrow row);
+        row = Header { id: 9, data: array_copy([30]) };
+        print(inspect(ops, borrow row));
+        print(invoke(fn own, row));
+        print(inspect(ops, borrow saved));
+        print(saved.data);
+    "#;
+    compare(source, "9\n10\n7\n[10, 20]\n");
+}
+
+#[test]
+fn captured_values_and_borrowed_parameters_reach_the_selected_target() {
+    let source = r#"
+        type Header { id: i64 }
+        fn add(borrow row: Header, n: i64) -> i64 { return row.id + n; }
+        mut bias: i64 = 5;
+        choices: [fn(borrow Header, i64) -> i64; 2] = [
+            fn add,
+            fn [bias: i64](borrow row: Header, n: i64) -> i64 { return row.id + n + bias; }
+        ];
+        bias = 99;
+        row: = Header { id: 10 };
+        for (f: infer in choices) { print(invoke(f, borrow row, 2)); }
+    "#;
+    compare(source, "12\n17\n");
+    let formatted = cerune_lang::format::format(source, Default::default()).unwrap();
+    assert!(
+        formatted.contains("fn(borrow Header, i64) -> i64"),
+        "{formatted}"
+    );
+    assert_eq!(run_vm(&formatted).unwrap(), "12\n17\n");
+}
+
+#[test]
+fn forwarding_a_subslice_keeps_relative_offsets_and_the_next_argument_type() {
+    let source = r#"
+        fn head<T>(borrow xs: [T]) -> T { return xs[0]; }
+        fn keep<T>(f: fn(borrow [T]) -> T) -> fn(borrow [T]) -> T { return f; }
+        fn next(borrow xs: [i64], f: fn(borrow [i64]) -> i64) -> i64 {
+            return invoke(f, borrow xs[1 .. 3]);
+        }
+        fn show(borrow left: [i64], n: u8, borrow right: [i64]) -> void {
+            print((left[0], n, array_len(right)));
+        }
+        first: = keep(fn head::<i64>);
+        fixed: = [10, 20, 30, 40];
+        mut data: = array_copy(fixed);
+        print(next(borrow fixed[1 .. 4], first));
+        print(invoke(first, borrow data[1 .. 3]));
+        invoke(fn show, borrow data[2 .. 4], 255, borrow data[4 .. 4]);
+        data[1] = 99;
+        print(invoke(first, borrow data[1 .. 3]));
+    "#;
+    let expected = "30\n20\n(30, 255, 0)\n99\n";
+    compare(source, expected);
+    let formatted = cerune_lang::format::format(source, Default::default()).unwrap();
+    assert!(formatted.contains("fn(borrow [i64]) -> i64"), "{formatted}");
+    assert_eq!(run_vm(&formatted).unwrap(), expected);
+}
+
+#[test]
+fn borrowed_slices_preserve_fixed_and_dynamic_rows_through_generic_callbacks() {
+    let source = r#"
+        const WIDTH: u8 = 2;
+        fn fixed(borrow rows: [[i64; WIDTH]]) -> i64 { return rows[0][1]; }
+        fn dynamic(borrow rows: [[i64]]) -> i64 { return rows[0][1]; }
+        fn keep<T>(f: fn(borrow [T]) -> i64) -> fn(borrow [T]) -> i64 { return f; }
+        rows: = [[1, 2], [3, 4]];
+        ragged: = array_copy([array_copy([5]), array_copy([6, 7, 8])]);
+        read: fn(borrow [[i64; 2]]) -> i64 = keep(fn fixed);
+        other: = keep(fn dynamic);
+        print(fixed(borrow rows[1 .. 2]));
+        print(invoke(read, borrow rows[1 .. 2]));
+        print(dynamic(borrow ragged[1 .. 2]));
+        print(invoke(other, borrow ragged[1 .. 2]));
+    "#;
+    compare(source, "4\n4\n7\n7\n");
+    for row in ["[i64; 3]", "[i64]"] {
+        let bad = format!(
+            "{source} fn accept(f: fn(borrow [{row}]) -> i64) -> void {{}} accept(fn fixed);"
+        );
+        let err = compile_to_ir(&bad).unwrap_err();
+        let at = err.primary_span().unwrap();
+        assert_eq!(at.start(), bad.rfind("fn fixed").unwrap(), "{err:?}");
+        assert_eq!(&bad[at.start()..at.end()], "fn fixed", "{err:?}");
+    }
+}
+
+#[test]
+fn formatting_distinguishes_a_borrowed_slice_from_indexing_a_variable_named_borrow() {
+    let src = "fn read(borrow xs:[i64])->i64{return xs[0];}
+        get:fn(borrow[i64])->i64=fn read;
+        borrow:=[9];print(invoke(get,borrow borrow));print(borrow[0]);";
+    let formatted = cerune_lang::format::format(src, cerune_lang::format::LetStyle::Hide).unwrap();
+    assert!(formatted.contains("fn(borrow [i64])"), "{formatted}");
+    assert!(formatted.contains("print(borrow[0])"), "{formatted}");
+    assert_eq!(run_vm(&formatted).unwrap(), "9\n9\n");
+}
+
+#[test]
+fn direct_calls_and_invoke_reject_the_same_borrow_at_the_same_argument() {
+    let declarations = r#"
+        type Header { id: i64 }
+        type Other { id: i64 }
+        fn check(borrow record: Header, borrow xs: [i64], ok: bool) -> void {}
+        fn own(record: Header) -> void {}
+        record: = Header { id: 1 };
+        other: = Other { id: 1 };
+        mut data: = array_copy([2, 3]);
+        flags: = [true];
+    "#;
+    for (call, site) in [
+        ("check(record, borrow data, true);", "record"),
+        ("check(borrow other, borrow data, true);", "other"),
+        ("check(borrow record, data, true);", "data"),
+        ("check(borrow record, borrow flags, true);", "flags"),
+        (
+            "check(borrow record, borrow data[0 .. false], true);",
+            "false",
+        ),
+        (
+            "check(borrow record, borrow data, array_try_push(data, 4));",
+            "data",
+        ),
+        ("check(borrow record, borrow data, 4);", "4"),
+        (
+            "defer check(borrow record, borrow data, true);",
+            "borrow record",
+        ),
+        ("own(borrow record);", "borrow record"),
+    ] {
+        let indirect = call
+            .replace("check(", "invoke(fn check, ")
+            .replace("own(", "invoke(fn own, ");
+        for statement in [call, &indirect] {
+            let src = format!("{declarations}{statement}");
+            for err in [compile(&src).unwrap_err(), compile_to_ir(&src).unwrap_err()] {
+                let at = err.primary_span().unwrap();
+                assert_eq!(at.start(), src.rfind(site).unwrap(), "{statement}: {err:?}");
+                assert_eq!(&src[at.start()..at.end()], site, "{statement}: {err:?}");
+                if statement == indirect && site == "4" {
+                    assert!(err.message().contains("invoke argument 3"), "{err:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_callback_field_and_a_parameter_check_the_borrow_marker() {
+    let declarations = r#"
+        type Header { id: i64 }
+        type Ops<T: Record> { read: fn(borrow T) -> i64 }
+        fn read(borrow row: Header) -> i64 { return row.id; }
+        fn own(row: Header) -> i64 { return row.id; }
+        fn accept(f: fn(Header) -> i64) -> void {}
+    "#;
+    for (statement, site) in [
+        ("ops: = Ops::<Header> { read: fn own };", "fn own"),
+        ("accept(fn read);", "fn read"),
+    ] {
+        let src = format!("{declarations}{statement}");
+        let err = compile_to_ir(&src).unwrap_err();
+        let at = err.primary_span().unwrap();
+        assert_eq!(&src[at.start()..at.end()], site, "{err:?}");
+        for signature in ["fn(Header) -> i64", "fn(borrow Header) -> i64"] {
+            assert!(err.message().contains(signature), "{err:?}");
+        }
+    }
+}
+
+#[test]
+fn a_closure_cannot_keep_a_borrowed_record_after_return() {
+    let source = r#"
+        type Header { id: i64 }
+        fn later(borrow row: Header) -> fn() -> i64 {
+            return fn [borrow row: Header]() -> i64 { return row.id; };
+        }
+    "#;
+    let err = compile_to_ir(source).unwrap_err();
+    let at = err.primary_span().unwrap();
+    let capture = source.rfind("borrow row: Header").unwrap();
+    assert!(
+        (capture..capture + "borrow row: Header".len()).contains(&at.start()),
+        "{err:?}"
+    );
+}
+
+#[test]
 fn malformed_references_fail_before_execution() {
     for (src, reason) in [
         ("f: = fn missing;", "unknown function"),
@@ -42,8 +247,12 @@ fn malformed_references_fail_before_execution() {
             "concrete Cerune function",
         ),
         (
-            "fn size(borrow x:[i64])->i64{return array_len(x);} f: = fn size;",
-            "concrete Cerune function",
+            "fn size(x:[i64])->i64{return array_len(x);} f: = fn size;",
+            "borrow [T]",
+        ),
+        (
+            "fn size(borrow x:[fn(i64)->i64])->i64{return array_len(x);} f: = fn size;",
+            "nested function types",
         ),
         (
             r#"extern "C" fn effect()->void; f: = fn effect;"#,
@@ -257,9 +466,9 @@ fn invalid_specializations_point_to_the_argument_reference_or_function_body() {
             "not a generic function",
         ),
         (
-            "fn size<T>(borrow x:[T])->i64 { return array_len(x); } f: = fn size::<u8>;",
+            "fn size<T>(borrow x:[T])->i64 { return array_len(x); } f: = fn size;",
             "size",
-            "concrete Cerune function",
+            "specify all generic arguments",
         ),
         (
             "fn id<T>(x:T)->T { return x; } fn check(f:fn(u64)->u64)->void {} check(fn id::<u8>);",

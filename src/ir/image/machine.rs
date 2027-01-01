@@ -292,6 +292,7 @@ impl FieldSlot {
 // Shared limits for the source table, functions and constant declarations.
 fn ir_capacity(version: u16) -> u16 {
     match version {
+        super::VM_BORROWED_FUNCTION_VALUES => super::IR_BORROWED_FUNCTION_VALUES,
         super::VM_GENERIC_FUNCTION_VALUES => super::IR_GENERIC_FUNCTION_VALUES,
         super::VM_BORROWED_RECORDS => super::IR_BORROWED_RECORDS,
         super::VM_FIXED_FIELD_SLICES => super::IR_FIXED_FIELD_SLICES,
@@ -543,7 +544,7 @@ impl VmImage {
             }
         }
         Ok(data
-            .formats(&self.records, || required >= 8)
+            .formats(&self.records, &self.generic_origins, || required >= 8)
             .map(|(_, vm)| vm))
     }
 
@@ -1792,10 +1793,33 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
             }
         }
     }
+    let spans = image
+        .functions
+        .iter()
+        .map(|f| {
+            let source = f
+                .declaration
+                .function_source(&sources, entry, f.name == "main")?;
+            f.declaration.decode(source)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let generic = image.vm_format_version == super::VM_GENERICS
+        || (image.vm_format_version >= super::VM_STATIC_DATA && !image.generic_origins.is_empty());
+    let vm_origins = generics::restore(
+        image.generic_origins,
+        generic,
+        &sources,
+        &definitions,
+        image
+            .functions
+            .iter()
+            .zip(&spans)
+            .map(|(f, &span)| (f.name.as_str(), span, f.helper.is_some())),
+    )?;
     let mut declarations = Vec::new();
     let mut functions = Vec::new();
     let mut borrows = super::borrows::Declarations::default();
-    for f in image.functions {
+    for (f, declaration) in image.functions.into_iter().zip(spans) {
         if image.vm_format_version >= super::VM_CONSTANT_FUNCTIONS {
             let mut calls = Vec::new();
             let mut valid = !f.body.slots.iter().any(|s| s.borrowed);
@@ -1814,16 +1838,40 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
                 valid,
             });
         }
-        let source = f
-            .declaration
-            .function_source(&sources, entry, f.name == "main")?;
-        let declaration = f.declaration.decode(source)?;
-        if image.vm_format_version >= super::VM_BORROWED_RECORDS {
+        if f.helper == Some(Helper::Dispatch) {
+            // Slots keep the mode. The generated loads keep the source ranges.
+            let mut arguments = HashMap::new();
+            for step in &f.body.instructions {
+                if let Op::Load(slot) = step.op
+                    && f.body.slots.get(slot).is_some_and(|p| p.borrowed)
+                {
+                    let (_, site) = step
+                        .origin
+                        .as_ref()
+                        .ok_or("missing VM borrowed argument origin")?;
+                    if let Some(previous) = arguments.insert(slot, site) {
+                        if previous != site {
+                            return Err("inconsistent VM borrowed argument origin");
+                        }
+                    } else {
+                        borrows.argument(
+                            &sources,
+                            declaration,
+                            site.decode(site.source(&sources)?)?,
+                        )?;
+                    }
+                }
+            }
+        } else if image.vm_format_version >= super::VM_BORROWED_RECORDS {
             borrows.check(
                 &sources,
                 &definitions,
                 declaration,
-                f.helper.is_none() && !f.is_const && !records::closure_name(&f.name),
+                f.helper.is_none()
+                    && !f.is_const
+                    && (!records::closure_name(&f.name)
+                        || image.vm_format_version >= super::VM_BORROWED_FUNCTION_VALUES),
+                vm_origins.get(&f.name),
                 f.body.slots[..f.parameter_count]
                     .iter()
                     .map(|s| super::borrows::Parameter {
@@ -1868,17 +1916,6 @@ fn decode_vm(bytes: &[u8]) -> Result<Loaded<BytecodeProgram>, &'static str> {
             }
         }
     }
-    let generic = image.vm_format_version == super::VM_GENERICS
-        || (image.vm_format_version >= super::VM_STATIC_DATA && !image.generic_origins.is_empty());
-    let vm_origins = generics::restore(
-        image.generic_origins,
-        generic,
-        &sources,
-        &definitions,
-        functions
-            .iter()
-            .map(|f| (f.name.as_str(), f.declaration, f.lowering.is_some())),
-    )?;
     let program = BytecodeProgram {
         slots,
         instructions,

@@ -388,7 +388,7 @@ impl Resolver<'_> {
         let (name, args): (&mut String, &[TypeRef]) = match &mut ty.kind {
             TypeRefKind::Function { parameters, result } => {
                 for parameter in parameters {
-                    self.ty_at(parameter, public, depth + 1)?;
+                    self.ty_at(&mut parameter.type_ref, public, depth + 1)?;
                 }
                 if let ReturnTypeRef::Value(ty) = result.as_mut() {
                     self.ty_at(ty, public, depth + 1)?;

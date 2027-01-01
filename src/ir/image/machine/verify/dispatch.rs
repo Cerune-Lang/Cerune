@@ -25,7 +25,12 @@ impl<'a> Code<'a> {
         if function.is_const
             || function.declaration.is_empty()
             || !function.body.constant_uses.is_empty()
-            || function.body.slots.iter().any(|s| s.mutable || s.borrowed)
+            || function.body.slots.iter().enumerate().any(|(i, s)| {
+                s.mutable
+                    || (s.borrowed
+                        && (function.helper != Some(Helper::Dispatch)
+                            || i >= function.parameter_count))
+            })
         {
             return Err("invalid VM dispatch helper");
         }
@@ -288,8 +293,29 @@ fn forward<'a>(
     for capture in captures.iter() {
         code.load(capture.argument, capture.span)?;
     }
+    // A borrowed input and its window both point to the written argument.
+    // The other loads keep the origin of the whole invocation.
+    let mut last = site;
     for i in 1..=args.len() {
-        code.load(i, site)?;
+        let slot = &code.function.body.slots[i];
+        let span = if slot.borrowed {
+            let at = code.origin()?;
+            if !site.contains(at)
+                || at.is_empty()
+                || at.start <= site.start
+                || at.end >= site.end
+                || (last != site && !last.precedes(at))
+            {
+                return Err("invalid VM borrowed argument origin");
+            }
+            last = at;
+            at
+        } else if slot.name.starts_with("$window_") {
+            last
+        } else {
+            site
+        };
+        code.load(i, span)?;
     }
     let (_, target) = code.call(captures.len() + args.len(), site)?;
     Ok(target)
@@ -423,8 +449,14 @@ impl Invocation<'_> {
                 .body
                 .slots
                 .iter()
-                .zip(candidate.types.iter().chain(self.args))
-                .any(|(slot, ty)| slot.borrowed || slot.ty != *ty)
+                .zip(
+                    candidate.types.iter().map(|&ty| (ty, false)).chain(
+                        code.function.body.slots[1..code.function.parameter_count]
+                            .iter()
+                            .map(|slot| (slot.ty, slot.borrowed)),
+                    ),
+                )
+                .any(|(slot, (ty, borrowed))| slot.borrowed != borrowed || slot.ty != ty)
             || target
                 .body
                 .slots
@@ -472,13 +504,19 @@ pub(super) fn check(
     let [tag @ ValueType::Record { record }, args @ ..] = params else {
         return Err("missing VM dispatch tag");
     };
-    let candidates = owners::check_dispatch(params, f.result, &image.records)?;
+    let candidates = owners::check_dispatch(
+        *record,
+        f.body.slots[1..f.parameter_count]
+            .iter()
+            .map(|s| (s.ty, s.borrowed)),
+        f.result,
+        &image.records,
+    )?;
     let strings = candidates.iter().any(|c| c.types.contains(&STRING));
     let site = &f.declaration;
     let mut code = Code::new(image, f)?;
-    for (i, ty) in params.iter().enumerate() {
-        code.slot(&format!("$arg_{i}"), *ty)?;
-    }
+    // check_windows has already matched the numbered arguments and windows.
+    code.slot = params.len();
 
     code.load(0, site)?;
     if ownership_lowered {

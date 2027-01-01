@@ -18,20 +18,25 @@ impl References {
         records: &[records::Record],
     ) -> Result<Self, &'static str> {
         let mut candidates = HashMap::new();
+        let mut result = Self::default();
+        let borrowed = records
+            .iter()
+            .any(|r| crate::generics::has_borrowed_inputs(r.name()));
         for (id, record) in records
             .iter()
             .enumerate()
             .filter(|(_, r)| r.is_function_value())
         {
             for (tag, name) in record.variants.iter().flatten().enumerate() {
-                if name.starts_with(FUNCTION_PREFIX)
-                    && (!enabled || candidates.insert(name.as_str(), (id, tag)).is_some())
-                {
-                    return Err("unexpected or repeated generic function candidate");
+                if name.starts_with(FUNCTION_PREFIX) {
+                    if !enabled || candidates.insert(name.as_str(), (id, tag)).is_some() {
+                        return Err("unexpected or repeated generic function candidate");
+                    }
+                } else if borrowed && result.targets.insert(name.clone(), id).is_some() {
+                    return Err("repeated function value candidate");
                 }
             }
         }
-        let mut result = Self::default();
         for origin in origins
             .iter()
             .filter(|o| o.calls.iter().any(|u| u.function_value))
@@ -52,40 +57,58 @@ impl References {
                     .insert((id, tag));
             }
         }
-        if !candidates.is_empty() || enabled == result.targets.is_empty() {
+        if !candidates.is_empty() {
             return Err("generic function candidates do not match their uses");
         }
         Ok(result)
     }
 
     pub(in crate::ir::image) fn contains(&self, name: &str) -> bool {
-        self.targets.contains_key(name)
+        name.starts_with(FUNCTION_PREFIX) && self.targets.contains_key(name)
+    }
+
+    pub(in crate::ir::image) fn check_declarations(&self) -> Result<(), &'static str> {
+        if !self.targets.is_empty() {
+            return Err("missing function value declaration");
+        }
+        Ok(())
     }
 
     // A saved function value need never be invoked. Check the signature
     // against the declaration even if there is no dispatch helper.
     pub(in crate::ir::image) fn check_target(
-        &self,
+        &mut self,
         records: &[records::Record],
         name: &str,
         source_function: bool,
         result: Option<ValueType>,
-        parameters: impl Iterator<Item = (ValueType, bool)>,
+        mut parameters: impl Iterator<Item = (ValueType, bool)>,
     ) -> Result<(), &'static str> {
-        let Some(&record) = self.targets.get(name) else {
+        let Some(record) = self.targets.remove(name) else {
             return Ok(());
         };
-        if !source_function {
-            return Err("expected a concrete generic function");
+        // A value-only named target may be a const fn. A closure, explicit
+        // specialization or borrowed target must be an ordinary source function.
+        if !source_function
+            && (name.starts_with(FUNCTION_PREFIX)
+                || records::closure_name(name)
+                || crate::generics::has_borrowed_inputs(records[record].name()))
+        {
+            return Err("expected a concrete function value target");
         }
-        let mut params = vec![ValueType::Record { record }];
-        for (ty, borrowed) in parameters {
-            if borrowed {
-                return Err("borrowed parameter in generic function value");
+        if records::closure_name(name) {
+            let tag = &records[record];
+            let (_, fields) = tag
+                .candidate_fields()
+                .find(|(candidate, _)| *candidate == name)
+                .ok_or("missing function value closure")?;
+            for field in fields {
+                if parameters.next() != Some((tag.field(field)?, false)) {
+                    return Err("invalid function value capture");
+                }
             }
-            params.push(ty);
         }
-        owners::check_dispatch(&params, result, records)?;
+        owners::check_signature(record, parameters, result, records)?;
         Ok(())
     }
 
@@ -156,6 +179,9 @@ impl SourceReferences {
             return Err("generic function does not match source declaration");
         }
         let local = local.clone();
+        let borrowed = names
+            .iter()
+            .any(|name| crate::generics::has_borrowed_inputs(name));
         for site in origin.calls.iter().filter(|site| site.function_value) {
             let expr = match self.parsed.entry(site.span) {
                 Entry::Occupied(entry) => entry.into_mut(),
@@ -207,6 +233,13 @@ impl SourceReferences {
                                     || names.contains(n.as_str()) =>
                             {
                                 n == actual
+                            }
+                            TypeRefKind::Named(n)
+                                if borrowed
+                                    && span.source_id() != crate::source::SourceId::ANONYMOUS =>
+                            {
+                                let qualified = crate::modules::qualified_name(span.source_id(), n);
+                                !names.contains(qualified.as_str()) || qualified == *actual
                             }
                             _ => true,
                         }

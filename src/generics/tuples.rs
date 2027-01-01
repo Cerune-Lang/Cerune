@@ -73,7 +73,7 @@ fn mentions(ty: &TypeRef, name: &str) -> bool {
         K::Array { element, .. } | K::DynamicArray { element } => mentions(element, name),
         K::ArrayConstant { element, constant } => constant.name == name || mentions(element, name),
         K::Function { parameters, result } => {
-            parameters.iter().any(|t| mentions(t, name))
+            parameters.iter().any(|t| mentions(&t.type_ref, name))
                 || matches!(result.as_ref(), ReturnTypeRef::Value(t) if mentions(t, name))
         }
     }
@@ -130,6 +130,7 @@ impl<'a> Expander<'a> {
         self.tuples.keys.insert(key, id);
         self.evidence
             .applications
+            .types
             .insert(name.clone(), (TUPLE.to_owned(), items.to_vec()));
         self.tuples.definitions.push(TypeDefinition {
             name: name.clone(),
@@ -146,7 +147,7 @@ impl<'a> Expander<'a> {
         let TypeRefKind::Named(name) = &ty.kind else {
             return None;
         };
-        let (base, items) = self.evidence.applications.get(name)?;
+        let (base, items) = self.evidence.applications.types.get(name)?;
         (base == TUPLE).then_some(items)
     }
 
@@ -507,6 +508,7 @@ impl<'a> Expander<'a> {
         let (template, args) = self
             .evidence
             .applications
+            .types
             .get(owner)
             .map_or((owner, &[][..]), |(n, a)| (n.as_str(), a.as_slice()));
         let d = *self.declared_types.get(template)?;

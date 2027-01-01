@@ -224,7 +224,7 @@ pub(super) fn checked_span(
 impl Signature {
     pub(super) fn check_reference(
         &self,
-        references: &generics::References,
+        references: &mut generics::References,
         records: &[records::Record],
     ) -> Result<(), &'static str> {
         references.check_target(
