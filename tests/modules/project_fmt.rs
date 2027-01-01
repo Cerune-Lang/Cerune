@@ -8,7 +8,7 @@ fn run(w: &Workspace, path: &str, grant: &str, options: &[&str]) -> Output {
 
 #[test]
 fn all_project_syntax_profiles_preserve_call_order() {
-    use cerune_lang::{format::format_with_style, ir_executor, project::read_targets};
+    use cerune_lang::{format::format_with_style, ir_executor, modules, project::read_targets};
 
     const SOURCE: &str = r#"enum Check { Keep { n: i64 }, Skip }
 fn record(n: i64) -> i64 { print(n); return n; }
@@ -37,7 +37,8 @@ fn main() -> void:
                         );
                         let path = w.put("Cerune.toml", &format!("{base}\n{rules}"));
                         let list = read_targets(&path).unwrap();
-                        let style = list.syntax.unwrap().format_style();
+                        let syntax = list.syntax.unwrap();
+                        let style = syntax.format_style();
                         let text = format_with_style(SOURCE, style).unwrap();
                         assert_eq!(format_with_style(&text, style).unwrap(), text, "{rules}");
                         assert_eq!(
@@ -74,6 +75,9 @@ fn main() -> void:
                         let app = list.load_application(&path, &w.0, "count").unwrap();
                         let output = ir_executor::run(&app.to_ir().unwrap()).unwrap();
                         assert_eq!(output, "1\n2\n1\n3\n4\n", "{rules}");
+                        let repl = modules::from_repl_source(&text, syntax).unwrap();
+                        let submitted = ir_executor::run(&repl.to_ir().unwrap()).unwrap();
+                        assert_eq!(submitted, output, "{rules}");
                     }
                 }
             }
