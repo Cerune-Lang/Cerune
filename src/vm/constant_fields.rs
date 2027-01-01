@@ -17,13 +17,14 @@ pub(super) fn count(
     instruction: &InstructionKind,
     current: &Activation<'_>,
 ) -> usize {
-    match (instruction, current.stack.as_slice()) {
+    match (instruction, current.buffers.stack.as_slice()) {
         // ベースの値を引き継ぐ場合も、出力には宣言された全フィールドを並べます。
         (InstructionKind::Construct { type_id, .. }, _) => program
             .type_definitions
             .get(*type_id)
             .map_or(0, |definition| definition.fields.len()),
         (InstructionKind::Load(slot), _) => current
+            .buffers
             .slots
             .get(*slot)
             .and_then(Option::as_ref)

@@ -1,11 +1,14 @@
 //! Compile once, then measure VM execution with or without the counting allocator.
-use cerune_lang::{bytecode, compile_to_ir, ir_executor, vm};
+use cerune_lang::{bytecode, compile_to_ir, ir, ir_executor, modules, vm};
 
 #[cfg(count_allocs)]
 mod allocations;
 
 fn measure(case: &str, source: &str, expected: &str) {
-    let hir = compile_to_ir(source).unwrap();
+    measure_program(case, compile_to_ir(source).unwrap(), expected);
+}
+
+fn measure_program(case: &str, hir: ir::Program, expected: &str) {
     assert_eq!(ir_executor::run(&hir).unwrap(), expected);
     let program = bytecode::lower(&hir).unwrap();
     let run = || vm::run(&program).unwrap();
@@ -31,6 +34,18 @@ fn measure(case: &str, source: &str, expected: &str) {
 }
 
 fn main() {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [] => {}
+        [flag, file, expected] if flag == "--program" => {
+            let hir = modules::load(file.as_ref()).unwrap().to_ir().unwrap();
+            let expected = std::fs::read_to_string(expected).unwrap();
+            measure_program("program", hir, &expected);
+            return;
+        }
+        _ => panic!("usage: vm_arrays [--program FILE.ceru EXPECTED.stdout]"),
+    }
+
     // The same 10,000 iterations visit an alternating pair for every array length.
     // Keeping a second binding in the write case also checks copy independence.
     for length in [2, 64, 1024] {
@@ -93,15 +108,32 @@ fn main() {
 
     // Each input selects 2 and 5. The subrange skips the values at both ends.
     for (case, parameter, data, argument) in [
-        ("owned_read", "values: [i64]", "[2, 5]", "values"),
+        (
+            "owned_read",
+            "values: [i64]",
+            "array_copy([2, 5])",
+            "values",
+        ),
         (
             "borrow_read",
+            "borrow values: [i64]",
+            "array_copy([2, 5])",
+            "borrow values",
+        ),
+        (
+            "slice_read",
+            "borrow values: [i64]",
+            "array_copy([13, 2, 5, 17])",
+            "borrow values[1 .. 3]",
+        ),
+        (
+            "fixed_borrow_read",
             "borrow values: [i64]",
             "[2, 5]",
             "borrow values",
         ),
         (
-            "slice_read",
+            "fixed_slice_read",
             "borrow values: [i64]",
             "[13, 2, 5, 17]",
             "borrow values[1 .. 3]",
@@ -116,7 +148,7 @@ fn main() {
                 }}
                 return total;
             }}
-            values: [i64] = array_copy({data});
+            values: = {data};
             print(sum({argument}));
         "#
         );
