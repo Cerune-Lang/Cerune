@@ -401,6 +401,39 @@ fn bundled_map_and_set_references_follow_the_qualified_type_names() {
 }
 
 #[test]
+fn borrowed_hash_map_alias_links_the_signature_and_function_body() {
+    let uri = "untitled:cache";
+    let text = concat!(
+        "import \"std:collections::hash\" as hash;\n",
+        "import \"std:option\" as opt;\n",
+        "type Cache = hash::HashMap<string, i64>;\n",
+        "fn snapshot(borrow cache: Cache, name: string) -> opt::Option<Cache> {\n",
+        "    if hash::contains(borrow cache.keys, name) {\n",
+        "        return opt::Option::<Cache>::Some { value: cache };\n",
+        "    }\n",
+        "    return opt::Option::<Cache>::None {};\n",
+        "}\n",
+    );
+    let out = session(vec![
+        json!({"id":0,"method":"initialize","params":{"capabilities":{}}}),
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":text}}}),
+        definition(uri, 1, 3, 26), // borrow cache: Cache
+        definition(uri, 2, 5, 29), // Option::<Cache>::Some
+        references(uri, 3, 2, 5, false),
+        json!({"id":4,"method":"shutdown"}),
+        json!({"method":"exit"}),
+    ]);
+    let at = |line, start| location(uri, line, start, start + 5);
+    assert_eq!(out[1]["params"]["diagnostics"], json!([]));
+    assert_eq!(out[2]["result"], at(2, 5));
+    assert_eq!(out[3]["result"], at(2, 5));
+    assert_eq!(
+        out[4]["result"],
+        json!([at(3, 26), at(3, 62), at(5, 29), at(7, 25)])
+    );
+}
+
+#[test]
 fn references_limit_counts_the_uri_for_every_location() {
     // The URI alone would occur 8192 times and exceed the 16 MiB message limit.
     let uri = format!("untitled:{}", "u".repeat(2048));

@@ -1,0 +1,169 @@
+import "std:collections" as col;
+import "std:option" as opt;
+import "std:result" as res;
+
+pub type KeyOps<K> {
+    hash: fn(K) -> u64,
+    equal: fn(K, K) -> bool
+}
+
+// items and values keep insertion order. Each slot holds an index or -1.
+pub type HashSet<K> {
+    ops: KeyOps<K>,
+    items: [K],
+    slots: [i64]
+}
+
+pub type HashMap<K, V> {
+    keys: HashSet<K>,
+    values: [V]
+}
+
+pub fn keys<K>(hash: fn(K) -> u64, equal: fn(K, K) -> bool) -> KeyOps<K> {
+    return KeyOps::<K> { hash: hash, equal: equal };
+}
+
+// FNV-1a over all UTF-8 bytes, including embedded NULs.
+fn string_hash(text: string) -> u64 {
+    mut value: u32 = 2166136261u32;
+    for (mut i: i64 = 0; i < byte_len(text); i = i + 1) {
+        value = wrapping_mul(value ^ u32(text[i]), 16777619u32);
+    }
+    return u64(value);
+}
+
+fn same_string(a: string, b: string) -> bool { return a == b; }
+
+pub fn string_keys() -> KeyOps<string> {
+    return keys(fn string_hash, fn same_string);
+}
+
+// Return the first matching or vacant slot. Bound the search even when a
+// caller constructs a table with no vacancies or with an invalid row number.
+fn probe<K>(borrow items: [K], borrow slots: [i64], ops: KeyOps<K>, key: K) -> i64 {
+    count: i64 = array_len(slots);
+    if count == 0 { return -1; }
+    mut at: = i64(invoke(ops.hash, key) % u64(count));
+    for (mut i: i64 = 0; i < count; i = i + 1) {
+        row: = slots[at];
+        if row == -1 { return at; }
+        if row < 0 || row >= array_len(items) { return -1; }
+        if invoke(ops.equal, items[row], key) { return at; }
+        at = if at + 1 < count { at + 1 } else { 0 };
+    }
+    return -1;
+}
+
+pub fn position<K>(borrow index: HashSet<K>, key: K) -> opt::Option<i64> {
+    at: = probe(borrow index.items, borrow index.slots, index.ops, key);
+    if at < 0 || index.slots[at] == -1 {
+        return opt::Option::<i64>::None {};
+    }
+    return opt::Option::<i64>::Some { value: index.slots[at] };
+}
+
+pub fn contains<K>(borrow index: HashSet<K>, key: K) -> bool {
+    return position(borrow index, key) != opt::Option::<i64>::None {};
+}
+
+pub fn get<K, V>(borrow index: HashMap<K, V>, key: K) -> opt::Option<V> {
+    row: i64 = position(borrow index.keys, key)?;
+    return col::get(borrow index.values, row);
+}
+
+// Check a table assembled from separate arrays. Comparing every pair catches
+// equivalent stored keys even when their hashes send them to different slots.
+pub fn is_valid_set<K>(borrow index: HashSet<K>) -> bool {
+    count: = array_len(index.items);
+    capacity: = array_len(index.slots);
+    if count == 0 { return capacity == 0; }
+    if capacity % 2 != 0 || count > capacity / 2 { return false; }
+    mut occupied: i64 = 0;
+    for (row: i64 in borrow index.slots) {
+        if row < -1 || row >= count { return false; }
+        if row >= 0 { occupied = occupied + 1; }
+    }
+    if occupied != count { return false; }
+    for (mut i: i64 = 0; i < count; i = i + 1) {
+        expected: = opt::Option::<i64>::Some { value: i };
+        if position(borrow index, index.items[i]) != expected {
+            return false;
+        }
+        for (mut j: i64 = 0; j < i; j = j + 1) {
+            if invoke(index.ops.equal, index.items[j], index.items[i]) { return false; }
+        }
+    }
+    return true;
+}
+
+pub fn is_valid_map<K, V>(borrow index: HashMap<K, V>) -> bool {
+    return array_len(index.values) == array_len(index.keys.items) && is_valid_set(borrow index.keys);
+}
+
+// The table is at most half full. A repeated key can still update a full map.
+pub fn try_index_by<T, K>(borrow rows: [T], key_of: fn(T) -> K, ops: KeyOps<K>, limit: i64) -> res::Result<HashMap<K, T>, col::InsertError> {
+    if limit < 0 {
+        return res::Result::<HashMap<K, T>, col::InsertError>::Err { error: col::InsertError::InvalidLimit {} };
+    }
+    size: = array_len(rows);
+    capacity: = if size < limit { size } else { limit };
+    mut items: = array_empty::<K>();
+    mut values: = array_empty::<T>();
+    mut slots: = array_empty::<i64>();
+    for (mut i: i64 = 0; i < size; i = i + 1) {
+        key: K = invoke(key_of, rows[i]);
+        if !invoke(ops.equal, key, key) {
+            return res::Result::<HashMap<K, T>, col::InsertError>::Err { error: col::InsertError::InvalidKey {} };
+        }
+        if i == 0 && capacity > 0 {
+            array_reserve(items, capacity);
+            array_reserve(values, capacity);
+            slots = array_repeat::<i64>(-1, 2 * capacity);
+        }
+        at: = probe(borrow items, borrow slots, ops, key);
+        if at >= 0 && slots[at] >= 0 {
+            values[slots[at]] = rows[i];
+            continue;
+        }
+        if array_len(items) == limit {
+            return res::Result::<HashMap<K, T>, col::InsertError>::Err { error: col::InsertError::Full {} };
+        }
+        slots[at] = array_len(items);
+        inserted: bool = array_try_push(items, key);
+        stored: bool = array_try_push(values, rows[i]);
+    }
+    return res::Result::<HashMap<K, T>, col::InsertError>::Ok {
+        value: HashMap::<K, T> {
+            keys: HashSet::<K> { ops: ops, items: items, slots: slots },
+            values: values
+        }
+    };
+}
+
+pub fn try_collect<K>(borrow rows: [K], ops: KeyOps<K>, limit: i64) -> res::Result<HashSet<K>, col::InsertError> {
+    if limit < 0 {
+        return res::Result::<HashSet<K>, col::InsertError>::Err { error: col::InsertError::InvalidLimit {} };
+    }
+    size: = array_len(rows);
+    capacity: = if size < limit { size } else { limit };
+    mut items: = array_empty::<K>();
+    mut slots: = array_empty::<i64>();
+    for (mut i: i64 = 0; i < size; i = i + 1) {
+        key: K = rows[i];
+        if !invoke(ops.equal, key, key) {
+            return res::Result::<HashSet<K>, col::InsertError>::Err { error: col::InsertError::InvalidKey {} };
+        }
+        if i == 0 && capacity > 0 {
+            array_reserve(items, capacity);
+            slots = array_repeat::<i64>(-1, 2 * capacity);
+        }
+        at: = probe(borrow items, borrow slots, ops, key);
+        if at >= 0 && slots[at] >= 0 { continue; }
+        if array_len(items) == limit {
+            return res::Result::<HashSet<K>, col::InsertError>::Err { error: col::InsertError::Full {} };
+        }
+        slots[at] = array_len(items);
+        inserted: bool = array_try_push(items, key);
+    }
+    return res::Result::<HashSet<K>, col::InsertError>::Ok { value: HashSet::<K> { ops: ops, items: items, slots: slots } };
+}

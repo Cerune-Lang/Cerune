@@ -362,6 +362,10 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
         include_str!("standard/collections_fifo.ceru"),
     ),
     (
+        "std:collections::hash",
+        include_str!("standard/collections_hash.ceru"),
+    ),
+    (
         "std:collections::map",
         include_str!("standard/collections_map.ceru"),
     ),

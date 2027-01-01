@@ -94,6 +94,8 @@ mod upgrade_v012;
 #[path = "modules/upgrade_v013.rs"]
 mod upgrade_v013;
 
+#[path = "modules/collection_hash.rs"]
+mod collection_hash;
 #[path = "modules/collection_map_set.rs"]
 mod collection_map_set;
 #[path = "modules/collection_transform.rs"]
