@@ -1,6 +1,20 @@
-# Cerune のループを測る
+# Cerune のベンチマーク
 
 [English](README.en.md) · [ソース](measure.ceru) · [時計の仕様](../../docs/design/standard-modules.ja.md) · [Whitebase で関数を呼ぶ場合](../../docs/design/architecture.ja.md#whitebase)
+
+同じ答えが得られることを確かめてから、比べたい処理に合わせて計測方法を選びます。たとえば在庫照会では、ソースを読み込んで 1 回だけ答える場合と、準備した VM で何度も答える場合で、時間のかかる処理が変わります。
+
+| 調べたいこと | 計測例 |
+| --- | --- |
+| 構文プロファイル、書き方、コンパイルの段階、実行経路を変えるとどうなるか | [在庫の集計と 4 つの SSA 最適化](inventory_stages/README.md)。各段階の所要時間・変換件数・四分位点を CSV で確認 |
+| プログラムの一部分にどれだけ時間がかかるか | [ループと時計](#プログラムの中で経過時間を測る)、[分岐](#分岐を含む例)、[表の参照と計算](#表から送信長を読む場合と毎回計算する場合) |
+| コピーの回数や必要な容量がどう変わるか | [二次元配列](#二次元配列の書き換え)、[荷物の集計](#集計する行の配列を借りる)、[検索条件](#検索条件の配列を借りる) |
+| 検索・集計の手順をどう選ぶか | [辞書と二分探索](#在庫の記録を追加して倉庫番号で引く)、[一括登録](#一括登録の結果を-whitebase-で確かめる)、[繰り返し検索](#倉庫の記録を-4-周引く) |
+| アプリケーションでの効果をどう確かめるか | [Repolarium の差分検索](#repolarium-の差分検索を比べる)、[Paletta の公開関数の照合](#paletta-の公開関数を名前で照合する) |
+
+ここでは、このリポジトリのコンパイラと作例を一緒に使います。Rust、C++、アセンブリ、Cerune で同じ計算を行い、結果と時間を比較する手順は [Whitebase](https://github.com/Hokutaka/Whitebase) にあります。
+
+## プログラムの中で経過時間を測る
 
 [登録済みの計測例](Cerune.toml)を名前で選べます。パケットの例では先に固定の時刻列で結果と停止位置を確認し、次に実時計で[優先度の計算を省く効果](../../docs/design/ssa-sccp.ja.md)を測ります。
 
@@ -302,6 +316,24 @@ Windows x64 で生成・リンクを済ませ、各方式を3回動かしてか�
 | Native · SSA | 20.95 | 19.56 |
 
 Native は Cerune が生成した x64 COFF を Clang 22.1.8 でリンクし、配布先の実行ファイルで測りました。通常版と `--ssa` の両方で、`main` からたどれる関数には `direct` で57か所、`select` で72か所の `Call` 命令があります。これは LIR に書かれた呼出し箇所の数です。実行回数は入力に応じて変わります。配布した実行ファイル、オブジェクト、LIR はビルド時の内容と一致しました。
+
+## 集計する行の配列を借りる
+
+[5 箱の重さ](../../examples/parcel_columns.ceru)は外箱を含めて 1,650 g です。入力の行を値で渡す `fold` と、行を借りる `fold_rows` で同じ 3 行が出力されることを確かめ、上限を何バイトまで下げられるか調べます。[時刻表の手順](#港を含む行の添字を集める)で `matching-rows.exe` を作り、リポジトリの先頭で実行します。
+
+```powershell
+$source = Get-Content -Raw -Encoding utf8 examples/parcel_columns.ceru
+$owned = $source.Replace('borrow batch: Batch', 'batch: Batch').Replace('fold_rows(', 'fold(')
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("parcel-" + [guid]::NewGuid() + ".ceru")
+try {
+    [IO.File]::WriteAllText($tmp, $owned)
+    ./target/matching-rows.exe --compare $tmp examples/parcel_columns.ceru
+} finally {
+    Remove-Item -LiteralPath $tmp
+}
+```
+
+HIR、MIR、SSA、VM で `min_array_bytes` は `before` が 56、`after` が 40 でした。入力の 5 箱は 40 バイトで、値渡しでは一度に最大 2 箱分、16 バイトのコピーを持ちます。[生成したプログラムの試験](../../tests/dynamic_arrays.rs)でも、55 バイトなら `fold` で行を渡す式、39 バイトなら元の配列を用意する最後の `array_copy` で止まることを確認できます。
 
 ## 検索条件の配列を借りる
 

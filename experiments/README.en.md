@@ -18,7 +18,7 @@ Both runs print `0` for an empty loop, then `55` for the sum from 1 to 10. The s
 | --- | --- |
 | [images](images/) | Reload [saved IR and bytecode](../docs/design/owned-routes.en.md) and follow value copies, output and failure locations |
 | [ssa](ssa/README.en.md) | Keep the original MIR and compare branches and execution after SSA conversion using the Rust API |
-| [timing](timing/README.en.md) | Compare results on the same inputs, then time array updates and text processing |
+| [timing](timing/README.en.md) | Time compilation and execution with different syntax profiles and [inventory queries](timing/inventory_stages/README.en.md). Compare array storage and string operations. |
 | [call_depth](call_depth/README.en.md) | Measure stack use on each route at the same function call depth |
 | [gui](gui/README.en.md) | Apply input and inspect changes in six interfaces from related projects |
 

@@ -187,8 +187,8 @@ fn check_and_preview_match_explicit_edits_on_the_selected_source_only() {
             "{original}\n[syntax]\nlet = \"forbidden\"\ninfer = \"required\"\nblocks = \"indent\"\n"
         ),
     );
-    const BEFORE: &str = "let v:=2;\nprint(v);\n";
-    const AFTER: &str = "v: infer = 2;\nprint(v);\n";
+    const BEFORE: &str = "let v:=[\n[1,2],[3,4]];\nprint(v);\n";
+    const AFTER: &str = "v: infer = [\n    [1, 2],\n    [3, 4]\n];\nprint(v);\n";
     let file = w.put("src/extra.ceru", BEFORE);
     let other = w.put("src/other.ceru", BEFORE);
     let preview = run(&w, "src/extra.ceru", ".", &[]);

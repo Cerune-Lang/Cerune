@@ -1,0 +1,33 @@
+import "std:collections::transform" as transform;
+
+type Batch {
+    weights: [i64]
+}
+
+fn weigh_batch(total: i64, borrow batch: Batch) -> i64 {
+    mut grams: i64 = total;
+    for (weight: i64 in borrow batch.weights) {
+        grams = grams + weight;
+    }
+    return grams;
+}
+
+fn weigh_group(total: i64, count: u8, grams_per_box: i64) -> i64 {
+    return total + i64(count) * grams_per_box;
+}
+
+// 同じ 5 箱の重さを、箱ごとの記録と個数・単重の 2 列から求めます。
+crate_grams: i64 = 100;
+batches: = [
+    Batch { weights: array_copy([250, 250]) },
+    Batch { weights: array_copy([550]) },
+    Batch { weights: array_copy([250, 250]) },
+];
+print(transform::fold_rows(borrow batches, crate_grams, fn weigh_batch));
+
+counts: = [2u8, 1u8, 2u8];
+weights: = [250, 550, 250];
+print(transform::try_zip_fold(borrow counts, borrow weights, crate_grams, fn weigh_group));
+
+// 最後の重量が届いていない場合は、どちらの列に何件あるかを確認できます。
+print(transform::try_zip_fold(borrow counts, borrow weights[0 .. 2], crate_grams, fn weigh_group));

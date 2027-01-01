@@ -329,6 +329,7 @@ fn format_tokens(source: &str, mut tokens: Vec<Token>, style: Style) -> Result<S
         .map(|i| i.colon.start())
         .collect();
     let inline: BTreeSet<_> = syntax.inline_braces.iter().map(|s| s.start()).collect();
+    let arrays: BTreeSet<_> = syntax.array_literals.iter().map(|s| s.start()).collect();
     let angles: BTreeSet<_> = syntax.type_angles.iter().map(|s| s.start()).collect();
     let mut writer = Writer::default();
     let mut end = 0;
@@ -357,6 +358,14 @@ fn format_tokens(source: &str, mut tokens: Vec<Token>, style: Style) -> Result<S
             .find(|t| !removed.contains(&t.span.start()))
             .map(|t| &t.kind);
         let close = wrap_end.contains(&end);
+        // A newline before the first element requests one element per line.
+        // Other bracket pairs (types, captures, indices) keep their inline layout.
+        let inline = if token.kind == K::LeftBracket {
+            !arrays.contains(&token.span.start())
+                || !source[end..tokens[index + 1].span.start()].contains('\n')
+        } else {
+            inline.contains(&token.span.start())
+        };
         writer.token(
             &token.kind,
             match token.kind {
@@ -370,7 +379,7 @@ fn format_tokens(source: &str, mut tokens: Vec<Token>, style: Style) -> Result<S
                 _ => &source[token.span.start()..end],
             },
             if close { Some(&K::RightParen) } else { next },
-            inline.contains(&token.span.start()),
+            inline,
             angles.contains(&token.span.start()),
         );
         if close {
@@ -407,6 +416,7 @@ fn format_tokens(source: &str, mut tokens: Vec<Token>, style: Style) -> Result<S
 struct Writer {
     output: String,
     depth: usize,
+    // Inline delimiters keep the surrounding indentation level.
     delimiters: Vec<(K, bool)>,
     previous: Option<K>,
     pending_break: bool,
@@ -487,11 +497,11 @@ impl Writer {
         if self.pending_break {
             self.newline();
         }
-        if *kind == K::RightBrace {
-            self.depth = self.depth.saturating_sub(1);
-            if self.previous != Some(K::LeftBrace)
-                && !self.delimiters.last().is_some_and(|(_, inline)| *inline)
-            {
+        if matches!(kind, K::RightBrace | K::RightBracket)
+            && self.delimiters.last().is_some_and(|(_, inline)| !inline)
+        {
+            self.depth -= 1;
+            if self.previous != Some(K::LeftBrace) {
                 self.newline();
             }
         }
@@ -516,16 +526,23 @@ impl Writer {
             || matches!(kind, K::Bang | K::Tilde)
             || (*kind == K::Minus && self.previous.as_ref().is_none_or(|p| !ends_expression(p)));
         match kind {
-            K::LeftBrace | K::Indent => {
-                self.depth += 1;
-                self.delimiters.push((K::LeftBrace, inline));
-                self.pending_break = !inline && next != Some(&K::RightBrace);
+            K::LeftBrace | K::Indent | K::LeftBracket => {
+                let open = if *kind == K::Indent {
+                    K::LeftBrace
+                } else {
+                    kind.clone()
+                };
+                self.delimiters.push((open, inline));
+                if !inline {
+                    self.depth += 1;
+                    self.pending_break = next != Some(&K::RightBrace);
+                }
             }
-            K::Less if angle => self.delimiters.push((K::Less, false)),
+            K::Less if angle => self.delimiters.push((K::Less, true)),
             K::Greater if angle => {
                 self.delimiters.pop();
             }
-            K::LeftParen | K::LeftBracket => self.delimiters.push((kind.clone(), false)),
+            K::LeftParen => self.delimiters.push((K::LeftParen, true)),
             K::RightBrace => {
                 let inline = self.delimiters.pop().unwrap().1;
                 self.pending_break =
@@ -541,7 +558,10 @@ impl Writer {
                     .is_none_or(|(k, _)| *k == K::LeftBrace);
             }
             K::Comma => {
-                self.pending_break = self.delimiters.last() == Some(&(K::LeftBrace, false));
+                self.pending_break = matches!(
+                    self.delimiters.last(),
+                    Some((K::LeftBrace | K::LeftBracket, false))
+                );
             }
             _ => {}
         }

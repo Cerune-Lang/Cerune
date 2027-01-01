@@ -9,6 +9,56 @@ mod function_bodies;
 const STYLES: [LetStyle; 3] = [LetStyle::Preserve, LetStyle::Show, LetStyle::Hide];
 
 #[test]
+fn array_literal_layout_follows_the_first_element_and_nested_commas() {
+    let source = "type Box{items:[i64;2]}\r\n\
+                  boxes: = [\r\nBox{items:[2,5]}, // first\r\nBox{items:[8,1]},\r\n];\r\n\
+                  print(boxes[\n0].items[1]);";
+    let expected = "type Box {\n    items: [i64; 2]\n}\nboxes: = [\n    Box { items: [2, 5] }, // first\n    Box { items: [8, 1] },\n];\nprint(boxes[0].items[1]);\n";
+    let formatted = format(source, LetStyle::Preserve).unwrap();
+    assert_eq!(formatted, expected);
+    assert_eq!(format(&formatted, LetStyle::Preserve).unwrap(), formatted);
+    assert_eq!(crate::run_ir(&formatted).unwrap(), "5\n");
+}
+
+#[test]
+fn multiline_arrays_keep_their_layout_in_each_block_style() {
+    let source = "fn total() -> i64 {\n    rows: = [\n        [\n            1, 2\n        ],\n        [3, 4]\n    ];\n    return rows[1][0];\n}\nprint(total());";
+    for blocks in [BlockStyle::Preserve, BlockStyle::Braces, BlockStyle::Indent] {
+        let style = Style {
+            blocks,
+            ..Style::default()
+        };
+        let text = format_with_style(source, style).unwrap();
+        assert!(text.contains("    rows: = [\n        [\n            1,\n            2\n        ],\n        [3, 4]\n    ];"), "{text}");
+        assert_eq!(format_with_style(&text, style).unwrap(), text);
+        assert_eq!(crate::run_ir(&text).unwrap(), "3\n");
+    }
+}
+
+#[test]
+fn a_multiline_array_in_an_inline_record_indents_only_once() {
+    let source = "type Data { weights: [i64; 2] }\nbox: = Data { weights: [ // grams\n1, 2,] };\nprint(box.weights);";
+    let text = format(source, LetStyle::Preserve).unwrap();
+    assert!(
+        text.contains("box: = Data { weights: [ // grams\n    1,\n    2,\n] };"),
+        "{text}"
+    );
+    assert_eq!(format(&text, LetStyle::Preserve).unwrap(), text);
+    assert_eq!(crate::run_ir(&text).unwrap(), "[1, 2]\n");
+}
+
+#[test]
+fn multiline_indices_types_and_capture_lists_are_not_array_literals() {
+    let source = "values:[\ni64;2]=[3,\n4]; bias:=1; f:=fn [\nbias:i64](x:i64)->i64{return x+bias;}; print(invoke(f,values[\n1]));";
+    let text = format(source, LetStyle::Preserve).unwrap();
+    assert!(text.contains("values: [i64; 2] = [3, 4];"), "{text}");
+    assert!(text.contains("fn [bias: i64]"), "{text}");
+    assert!(text.contains("values[1]"), "{text}");
+    assert_eq!(format(&text, LetStyle::Preserve).unwrap(), text);
+    assert_eq!(crate::run_ir(&text).unwrap(), "5\n");
+}
+
+#[test]
 fn contextual_let_preserves_identifiers_and_for_binding_forms() {
     let source = r#"
         fn let(x: i64) -> i64 { return x; }

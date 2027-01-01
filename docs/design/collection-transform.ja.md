@@ -2,7 +2,7 @@
 
 [English](collection-transform.en.md) · [標準ライブラリ](standard-library.ja.md)
 
-[荷物の例](../../examples/parcel_totals.ceru)では、箱の中身に 1 箱あたり 50 g の包装を加え、外箱 100 g を含めた総重量を求めます。合計だけが必要なら、各組の重さを求めたところで合計に足せます。組ごとの重さも表示するときは、`map` で配列に残し、その配列を `fold` で集計できます。
+[荷物の例](../../examples/parcel_totals.ceru)では、箱の中身に 1 箱あたり 50 g の包装を加え、外箱 100 g を含めた総重量を求めます。v0.13.0 では `for` で各組の重さを合計に足せます。v0.14.0 開発版では `std:collections::transform` を使えます。組ごとの重さも表示するときは、`map` で配列に残し、その配列を `fold` で集計できます。
 
 ```sh
 cerune run examples/parcel_totals.ceru --array-heap-limit 48 --call-depth-limit 2
@@ -30,6 +30,8 @@ cerune run examples/parcel_totals.ceru --array-heap-limit 48 --call-depth-limit 
 | --- | --- | --- |
 | `map<T, U>(borrow items: [T], apply: fn(T) -> U) -> [U]` | `apply(要素)` の戻り値を入力と同じ順に並べる | 長さと容量が 0 の `[U]` |
 | `fold<T, A>(borrow items: [T], initial: A, step: fn(A, T) -> A) -> A` | `step(直前の結果, 要素)` の戻り値を次の呼出しに渡す | 初期値 `initial` |
+| `fold_rows<T: Record, A>(borrow items: [T], initial: A, step: fn(A, borrow T) -> A) -> A` | `step` に直前の結果と借りた行を渡す | 初期値 `initial` |
+| `try_zip_fold<L, R, A>(borrow left: [L], borrow right: [R], initial: A, step: fn(A, L, R) -> A) -> res::Result<A, LengthMismatch>` | 2 列の同じ位置の値を順に集計し `Ok` で返す。長さが違えば `Err` | 両方が空なら初期値を入れた `Ok` |
 | `filter<T>(borrow items: [T], matches: fn(T) -> bool) -> [T]` | `matches(要素)` が `true` になる要素を入力順に集める | 長さと容量が 0 の `[T]` |
 | `any<T>(borrow items: [T], matches: fn(T) -> bool) -> bool` | 最初の `true` で `true` を返す。最後まで見つからなければ `false` | `false` |
 | `all<T>(borrow items: [T], matches: fn(T) -> bool) -> bool` | 最初の `false` で `false` を返す。最後まで全件が当てはまれば `true` | `true` |
@@ -61,9 +63,9 @@ print(transform::fold(borrow weights, 0u64, fn math::max::<u64>));
 
 ## 実行順と配列の使用量を確かめる
 
-`apply` と `step` は範囲の先頭から各要素を 1 回ずつ値で受け取ります。同じ値が 2 回現れれば 2 回呼ばれます。空なら呼出しは 0 回です。この例では `map` が全件を処理してから `fold` が始まります。途中でゼロ除算などが起きると、その式の位置で止まり、そこまでの出力が残ります。
+`parcel_totals.ceru` では、`map` の `apply` と `fold` の `step` が先頭から各要素を 1 回ずつ値で受け取ります。同じ値が 2 回現れれば 2 回呼ばれます。空なら呼出しは 0 回です。この例では `map` が全件を処理してから `fold` が始まります。途中でゼロ除算などが起きると、その式の位置で止まり、そこまでの出力が残ります。
 
-[実装](../../src/standard/collections_transform.ceru)では、`array_empty::<U>()` で空の配列を作り、最初の呼出しの前に結果の枠を全件分予約します。この例では `i64` が 3 個で 24 バイトです。戻り値をコピーする間は同じ大きさの配列がもう一つ必要です。上のコマンドで `--array-heap-limit` の値を変えると、この 2 回の割当てを確かめられます。
+[実装](../../src/standard/collections_transform.ceru)では、`array_empty::<U>()` で空の配列を作り、最初の呼出しの前に結果の枠を全件分予約します。この例では `i64` が 3 個で 24 バイトです。戻り値をコピーする間は同じ大きさの配列がもう一つ必要です。`parcel_totals.ceru` の実行時に `--array-heap-limit` の値を変えると、この 2 回の割当てを確かめられます。
 
 | 配列の上限 | 結果 |
 | --- | --- |
@@ -75,9 +77,49 @@ print(transform::fold(borrow weights, 0u64, fn math::max::<u64>));
 
 要素数を n とすると、`map` と `fold` はそれぞれ渡された関数を n 回呼びます。1 回の計算と値のコピーにかかる時間が一定なら、どちらも O(n) 時間です。`map` の配列には O(n) 個の枠が必要です。`fold` で数値の合計だけを持つ場合、追加の作業領域は O(1) です。要素や途中の結果が動的配列を含むレコードなら、値を渡すときに中の配列もコピーされます。見積もりにはその長さも含めます。
 
-[実行順と失敗の試験](../../tests/modules/collection_transform.rs)では IR、MIR、SSA、各最適化後の SSA、VM を照合し、荷物の例を二つとも保存した IR と VM で実行します。[生成コードの試験](../../tests/dynamic_arrays.rs)では、利用できる処理系で C、LLVM、QBE、WAT、x86-64 アセンブリとオブジェクトを実行し、上限 48 バイトと 47 バイトの結果を比べます。
+[実行順と失敗の試験](../../tests/modules/collection_transform.rs)では IR、MIR、SSA、各最適化後の SSA、VM を照合し、`parcel_totals.ceru` と `parcel_limits.ceru` を保存した IR と VM で実行します。[生成コードの試験](../../tests/dynamic_arrays.rs)では、利用できる処理系で C、LLVM、QBE、WAT、x86-64 アセンブリとオブジェクトを実行し、上限 48 バイトと 47 バイトの結果を比べます。
 
 [32 件ずつ測る例](../../experiments/timing/README.md#荷物-32-件の重さを合計する)では、ループの合計と `map` と `fold` の合計がともに 52,800 g になることを確かめてから、処理時間を測ります。表の時間には `map` の予約と戻り値のコピーも含みます。
+
+## 箱ごとの記録と 2 列の表から同じ合計を求める
+
+[行と列の例](../../examples/parcel_columns.ceru)では、包装を含めた 5 箱の重さを、組ごとの記録と 2 列の表からそれぞれ求めます。外箱の 100 g を初期値にすると、HIR と VM のどちらでも次の 3 行を表示します。
+
+```sh
+cerune run examples/parcel_columns.ceru --array-heap-limit 40
+cerune run-vm examples/parcel_columns.ceru --array-heap-limit 40
+```
+
+```text
+1650
+Ok{value: 1650}
+Err{error: {left_len: 3, right_len: 2}}
+```
+
+- 1 行目の `fold_rows` は、1 組を 1 行とする `Batch` の配列を読みます。各行の `weights: [i64]` に箱ごとの重さが入っています。`weigh_batch` の型は `fn(i64, borrow Batch) -> i64` です。合計を値で受け取り、行を読み取り専用で借りるので、最初の組では `[250, 250]` をコピーせずに 100 + 250 + 250 = 600 g を求めます。
+- 2 行目の `try_zip_fold` は箱数の列と 1 箱の重さの列を先頭から 1 組ずつ読みます。`weigh_group` の型は `fn(i64, u8, i64) -> i64` です。合計、箱数、重さを値で受け取り、最初の組では 100 + 2 × 250 = 600 g を求めます。最後の合計は `Ok` の `value` に入ります。
+- 3 行目は重さを `borrow weights[0 .. 2]` に絞っています。箱数が 3 件、重さが 2 件なので、`weigh_group` の呼出しは 0 回です。`Err` の `error` に入る `LengthMismatch` は、指定した左右の範囲の長さを `left_len` と `right_len` にそれぞれ `i64` で持ちます。
+
+先頭に `import "std:result" as res;` を加え、最後の `print` を次のように書き換えると、長さを取り出して `(3, 2)` と表示できます。
+
+```cerune
+result: res::Result<i64, transform::LengthMismatch> =
+    transform::try_zip_fold(borrow counts, borrow weights[0 .. 2], crate_grams, fn weigh_group);
+match result {
+    res::Result::<i64, transform::LengthMismatch>::Ok { value: grams } => { print(grams); },
+    res::Result::<i64, transform::LengthMismatch>::Err { error: lengths } => {
+        print((lengths.left_len, lengths.right_len));
+    },
+}
+```
+
+`try_zip_fold` の引数は左から順に評価します。右の範囲が配列をはみ出すと、初期値を計算する前に止まります。両方の範囲が有効なら、初期値と関数値を受け取ってから長さを比べます。長さがそろえば先頭から各組で `step` を 1 回ずつ呼びます。途中でゼロ除算が起きると、その式で止まり、そこまでの出力が残ります。
+
+1 回の計算と値のコピーが一定時間なら、どちらも n 組で O(n) 時間です。長さの比較は O(1) です。例の `weigh_batch` は各箱も読むので、合計 m 箱なら O(n + m) 時間です。
+
+数値の合計に必要な追加領域は O(1) です。`try_zip_fold` は 2 列を直接読むので、組を並べた中間配列は不要です。例で配列用ヒープを使うのは、行に記録した 5 箱分の `i64`、計 5 × 8 = 40 バイトです。どちらの関数も初期値と途中の合計を値で渡すので、合計や列の要素が動的配列を含む場合はそのコピーも見積もります。
+
+**以前の開発版で保存した IR と VM**　読込み時に標準モジュールの本文を同梱版と照合します。以前の `std:collections::transform` を含むファイルは、新しい開発版で元のソースから[保存し直してください](../reference/cli.ja.md#保存した計算を実行する)。
 
 ## 500 g を超える荷物を探す
 

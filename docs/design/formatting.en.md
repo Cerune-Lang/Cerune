@@ -168,6 +168,22 @@ The formatter copies comments and string and numeric literals from the source. J
 
 The formatter copies [block comments](../../examples/formatting/comments.ceru) from `/*` through the matching `*/`, including indentation and line endings. Both the lexer and the formatter count nested pairs in one loop. Each opening consumes two input bytes, so the file size limit also bounds the depth. A `//` inside a block comment is part of its text.
 
+### Array literal layout
+
+In the v0.14.0 development build, a line break between `[` and the first element asks the formatter to put each element on its own line. The closing `]` aligns with the declaration. In the [parcel example](../../examples/parcel_columns.ceru) each batch has its own line, with the weights of the boxes side by side.
+
+```cerune
+batches: = [
+    Batch { weights: array_copy([250, 250]) },
+    Batch { weights: array_copy([550]) },
+    Batch { weights: array_copy([250, 250]) },
+];
+```
+
+The inner array `[250, 250]` stays compact because `[` and the first `250` share a line. This also works with indented function bodies. Array types such as `[i64]`, indices such as `rows[i]` and closure capture lists retain their usual formatting.
+
+When constructing `SourceSyntax` field by field with the Rust API, include the new `array_literals` field for the opening brackets. Use `SourceSyntax::default()` to start with an empty record.
+
 ## Checking meaning and diagnostic positions
 
 The [formatter](../../src/format.rs) uses the parser’s declaration positions in `BindingSyntax`, block delimiters in `BlockSyntax`, conditions in `ConditionSyntax`, and function body openers and semicolons in `FunctionBodySyntax`. It changes the selected delimiters and carries the comments into the output. It then parses the output again and compares its tokens with the expected tokens after delimiter conversion, ignoring only `let` prefixes, inference keywords and [optional parentheses around whole conditions](../../src/format/conditions.rs). The [conversion tests](../../src/format/blocks.rs) also check that a second pass with the same options gives the same result.

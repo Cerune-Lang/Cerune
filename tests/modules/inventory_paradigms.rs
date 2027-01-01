@@ -131,14 +131,19 @@ fn trace_identifies_the_selected_operation_and_when_the_first_sum_is_ready() {
     }
 }
 
+const STOCK: &str = include_str!("../../examples/inventory/stock.ceru");
+
+fn overflowing_stock() -> String {
+    STOCK.replace(
+        "[4, 1, 2, -3, -2, 8]",
+        "[4, 1, 9223372036854775807, -3, 1, 8]",
+    )
+}
+
 #[test]
 fn overflow_in_the_last_warehouse_keeps_the_first_three_reports() {
     let work = Workspace::new();
-    let data = include_str!("../../examples/inventory/stock.ceru").replace(
-        "[4, 1, 2, -3, -2, 8]",
-        "[4, 1, 9223372036854775807, -3, 1, 8]",
-    );
-    work.put("stock.ceru", &data);
+    work.put("stock.ceru", &overflowing_stock());
     let prior = EXPECTED.split_once("(12,").unwrap().0;
     for method in METHODS {
         let source = std::fs::read_to_string(entry(method)).unwrap();
@@ -151,4 +156,103 @@ fn overflow_in_the_last_warehouse_keeps_the_first_three_reports() {
             prior,
         );
     }
+}
+
+fn check_profile([prefix, infer, blocks, conditions, bodies]: [&str; 5]) -> Vec<String> {
+    use cerune_lang::format::format_with_style;
+
+    let work = Workspace::new();
+    let base = include_str!("../../examples/inventory/Cerune.toml");
+    let rules = format!(
+        "[syntax]\nlet = '{prefix}'\ninfer = '{infer}'\nblocks = '{blocks}'\nconditions = '{conditions}'\nfunction_bodies = '{bodies}'\n"
+    );
+    let manifest = work.put("Cerune.toml", &format!("{base}\n{rules}"));
+    let targets = project::read_targets(&manifest).unwrap();
+    let style = targets.syntax.unwrap().format_style();
+    let save = |name: &str, original: &str| {
+        let text = format_with_style(original, style).unwrap();
+        assert_eq!(
+            format_with_style(&text, style).unwrap(),
+            text,
+            "{name}\n{rules}"
+        );
+        work.put(&format!("{name}.ceru"), &text);
+        text
+    };
+
+    // Count the six formatted sources together, before changing the input for overflow.
+    let mut sources = Vec::new();
+    for method in METHODS {
+        let original = std::fs::read_to_string(entry(method)).unwrap();
+        sources.push(save(method, &original));
+    }
+    sources.push(save("stock", STOCK));
+    let prior = EXPECTED.split_once("(12,").unwrap().0;
+    for overflow in [false, true] {
+        if overflow {
+            save("stock", &overflowing_stock());
+        }
+        for method in METHODS {
+            let module = targets
+                .load_application(&manifest, &work.0, method)
+                .unwrap_or_else(|error| panic!("{method}\n{rules}{error}"));
+            let mut program = module.to_ir().unwrap();
+            program.array_heap_limit = if method == "filter" { 96 } else { 0 };
+            if overflow {
+                check_stop(
+                    &module,
+                    &program,
+                    "integer-overflow",
+                    "total.net + change",
+                    prior,
+                );
+            } else {
+                check_output(&program, EXPECTED);
+            }
+        }
+    }
+    sources
+}
+
+#[test]
+fn contrasting_inventory_profiles() {
+    let braces = check_profile(["required", "required", "braces", "parenthesized", "block"]);
+    let indent = check_profile(["forbidden", "forbidden", "indent", "bare", "expression"]);
+    assert_ne!(braces, indent);
+}
+
+#[test]
+#[ignore = "runs all 243 profiles with normal and overflowing stock on every route"]
+fn all_inventory_profiles() {
+    use std::collections::BTreeMap;
+
+    let mut groups = BTreeMap::new();
+    let words = ["optional", "required", "forbidden"];
+    for prefix in words {
+        for infer in words {
+            for blocks in ["either", "braces", "indent"] {
+                for conditions in ["either", "parenthesized", "bare"] {
+                    for bodies in ["either", "block", "expression"] {
+                        let sources = check_profile([prefix, infer, blocks, conditions, bodies]);
+                        *groups.entry(sources).or_insert(0usize) += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    let profiles = groups.values().sum::<usize>();
+    let runs = profiles * METHODS.len() * super::project_routes().len();
+    let mut distribution = BTreeMap::new();
+    for &count in groups.values() {
+        *distribution.entry(count).or_insert(0) += 1;
+    }
+    println!(
+        "{profiles} profiles produced {} distinct sets of six source files",
+        groups.len()
+    );
+    println!("Profiles per set -> number of sets = {distribution:?}");
+    println!("{runs} normal runs and {runs} overflow stops");
+    assert_eq!(profiles, 243);
+    assert_eq!(groups.len(), 32);
 }

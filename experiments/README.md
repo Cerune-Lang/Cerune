@@ -18,7 +18,7 @@ cerune run-image vm sum.vm.json
 | --- | --- |
 | [images](images/) | [保存した IR と VM](../docs/design/owned-routes.ja.md) を読み戻し、値のコピー、出力、停止位置を追う |
 | [ssa](ssa/README.md) | Rust API で変換前の MIR を保存し、SSA の分岐や実行結果を比較する |
-| [timing](timing/README.md) | 同じ入力で計算結果を照合し、配列の更新や文字列の処理にかかる時間を測る |
+| [timing](timing/README.md) | [在庫集計](timing/inventory_stages/README.md)の書き方と構文設定を変え、コンパイルの各段階と実行の時間を測る。配列の使用量や文字列処理も比べる |
 | [call_depth](call_depth/README.md) | 関数呼出しの深さをそろえて、各経路でスタックがどれだけ必要かを調べる |
 | [gui](gui/README.md) | 周辺プロジェクトの 6 種類の画面に入力し、表示の変化を確認する |
 

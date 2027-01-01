@@ -280,6 +280,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [symbol_keys_by_type.ceru](symbol_keys_by_type.ceru) | Pass [specialized function values](../docs/design/generic-functions.en.md#function-values-with-explicit-types-and-lengths) to find functions and constants by file number and name (development compiler) |
 | [symbol_index.ceru](symbol_index.ceru) | Index declarations by name in a [hash table](../docs/design/collection-hash.en.md) and report unresolved names |
 | [parcel_totals.ceru](parcel_totals.ceru) | Compare a loop total with [saving three batch weights using `map` and adding them with `fold`](../docs/design/collection-transform.en.md) |
+| [parcel_columns.ceru](parcel_columns.ceru) | [Borrow each row with `fold_rows` or read two columns with `try_zip_fold`](../docs/design/collection-transform.en.md#get-the-same-total-from-batch-records-and-two-columns) to weigh the same five boxes. Then try a shorter second column. |
 | [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights |
 | [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names |
 | [packet_fifo.ceru](packet_fifo.ceru) | When both slots are full, deliver the oldest packet and retry the pending one. |
@@ -394,6 +395,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `symbol_keys_by_type.ceru` | In `l`, `tick` is on line 6 and `limit` gives `None{}`. In `r`, `tick` is on line 9 and `limit` has value `30`. |
 | `symbol_index.ceru` | The order stays `["add", "size"]` and `add` moves to line 12. `unused` yields `None{}` and appears once in the unresolved names |
 | `parcel_totals.ceru` | `1650 → [500, 550, 500] → 1650`. Both totals include the 100 g crate |
+| `parcel_columns.ceru` | `1650 → Ok{value: 1650} → Err{error: {left_len: 3, right_len: 2}}`. The crate weighs 100 g. The last call lacks the weight for the third group. |
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `packet_fifo.ceru` | `("full", 9) → (7, 2) → (8, 1) → (9, 3)` |

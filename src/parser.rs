@@ -119,6 +119,8 @@ pub struct SourceSyntax {
     /// Closing order, including nested blocks that end at the same byte.
     pub blocks: Vec<BlockSyntax>,
     pub bindings: Vec<BindingSyntax>,
+    /// Opening brackets of array literals, excluding indices, types and captures.
+    pub array_literals: Vec<Span>,
     /// Opening braces belonging to values, match patterns, or enum payloads.
     pub inline_braces: Vec<Span>,
     /// Generic/conversion angle delimiters, distinguished from comparisons.
@@ -2390,6 +2392,7 @@ impl Parser {
     }
 
     fn parse_array(&mut self, opening_span: Span) -> ParseResult<Expr> {
+        self.syntax.array_literals.push(opening_span);
         if matches!(&self.peek().kind, TokenKind::RightBracket) {
             let closing = self.advance().span;
             return Err(Diagnostic::new(
