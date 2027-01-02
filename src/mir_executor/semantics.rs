@@ -35,6 +35,7 @@ pub(crate) struct State<'a> {
     pub arguments: Option<&'a Arguments>,
     pub strings: StringHeap,
     pub arrays: ArrayHeap<Value>,
+    field_slots: Vec<Option<Value>>,
     pub clock: crate::runtime::clock::Clock,
     tasks: crate::runtime::task::language::Tasks<Value>,
 }
@@ -58,6 +59,7 @@ impl<'a> State<'a> {
             clock: Default::default(),
             tasks: Default::default(),
             arrays: ArrayHeap::new(array_limit),
+            field_slots: Vec::new(),
         }
     }
     pub(crate) fn finish_tasks(&mut self) {
@@ -678,25 +680,26 @@ fn operation<'a, R: Copy>(
                 .ok_or_else(|| Fault::invalid("unknown product"))?
                 .fields
                 .len();
-            let mut result = if let Some(base) = base {
+            let base = if let Some(base) = base {
                 let Value::Aggregate { fields, .. } = frame.get(*base)? else {
                     return Err(Fault::invalid("product base"));
                 };
-                fields.into_iter().map(Some).collect::<Vec<_>>()
+                Some(fields)
             } else {
-                vec![None; count]
+                None
             };
+            let mut result =
+                value::FieldBuilder::new(&mut executor.state().field_slots, count, base);
             for (id, v) in fields {
-                *result
-                    .get_mut(id.0)
-                    .ok_or_else(|| Fault::invalid("unknown field"))? = Some(frame.get(*v)?);
+                result
+                    .set(id.0, frame.get(*v)?)
+                    .ok_or_else(|| Fault::invalid("unknown field"))?;
             }
             Value::Aggregate {
                 type_id: *ty,
                 fields: result
-                    .into_iter()
-                    .map(|v| v.ok_or_else(|| Fault::invalid("missing field")))
-                    .collect::<Result<_>>()?,
+                    .finish()
+                    .ok_or_else(|| Fault::invalid("missing field"))?,
             }
         }
         O::Field { base, field, .. } => {

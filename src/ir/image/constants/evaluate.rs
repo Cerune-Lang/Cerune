@@ -270,30 +270,29 @@ fn evaluate(
             ..
         } => {
             // Evaluate in source order, then store by field ID.
-            let mut values = if let Some(base) = base {
+            let base = if let Some(base) = base {
                 let V::Aggregate { fields, .. } = eval(base)? else {
                     return Err(INVALID);
                 };
-                fields.into_iter().map(Some).collect::<Vec<_>>()
+                Some(fields)
             } else {
-                vec![None; fields.len()]
+                None
             };
+            let mut slots = Vec::new();
+            let mut values = runtime::FieldBuilder::new(&mut slots, fields.len(), base);
             for field in fields {
-                *values.get_mut(field.id.0).ok_or(INVALID)? = Some(eval(&field.value)?);
+                values.set(field.id.0, eval(&field.value)?).ok_or(INVALID)?;
             }
             V::Aggregate {
                 type_id: *type_id,
-                fields: values.into_iter().collect::<Option<_>>().ok_or(INVALID)?,
+                fields: values.finish().ok_or(INVALID)?,
             }
         }
         E::FieldAccess { field_id, base, .. } => {
-            let V::Aggregate { mut fields, .. } = eval(base)? else {
+            let V::Aggregate { fields, .. } = eval(base)? else {
                 return Err(INVALID);
             };
-            if field_id.0 >= fields.len() {
-                return Err(INVALID);
-            }
-            fields.swap_remove(field_id.0)
+            fields.into_field(field_id.0).ok_or(INVALID)?
         }
         _ => return Err("unsupported constant expression"),
     };
@@ -337,7 +336,7 @@ fn equal(left: &V, right: &V, records: &[records::Record]) -> Result<bool, &'sta
             } else {
                 None
             };
-            (a.as_slice(), b.as_slice(), active)
+            (a.as_ref(), b.as_ref(), active)
         }
         _ => {
             return runtime::binary(BinaryOp::Equal, left.clone(), right.clone())

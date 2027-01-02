@@ -1,42 +1,6 @@
 //! VM records, enum payloads and function values.
-use super::{BytecodeProgram, Type, Value, VmErrorKind, VmResult};
+use super::{AggregateFields, BytecodeProgram, Type, Value, VmErrorKind, VmResult};
 use crate::bytecode::ConstructField;
-use std::rc::Rc;
-
-// A bytecode load can share immutable fields. I/O allocates a Vec before
-// the external operation and hands its completed result to the VM as-is.
-#[derive(Debug, Clone)]
-pub(crate) enum AggregateFields {
-    Shared(Rc<[Value]>),
-    Prepared(Vec<Value>),
-}
-
-impl std::ops::Deref for AggregateFields {
-    type Target = [Value];
-
-    fn deref(&self) -> &Self::Target {
-        match self {
-            Self::Shared(fields) => fields,
-            Self::Prepared(fields) => fields,
-        }
-    }
-}
-
-impl AggregateFields {
-    pub(crate) fn as_mut_slice(&mut self) -> &mut [Value] {
-        match self {
-            Self::Shared(fields) => Rc::make_mut(fields),
-            Self::Prepared(fields) => fields,
-        }
-    }
-
-    pub(super) fn into_field(self, index: usize) -> Value {
-        match self {
-            Self::Shared(values) => values[index].clone(),
-            Self::Prepared(mut values) => values.swap_remove(index),
-        }
-    }
-}
 
 fn put_in_declaration_order(
     type_id: usize,

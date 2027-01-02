@@ -143,3 +143,68 @@ node -e "const data = require('node:child_process').execFileSync('target/release
 Both versions produced the same 1,770,252 bytes. Allocations and reallocations fell from 7,866,482 to 3,021,170 and cumulative bytes from 1,364,742,515 to 821,109,107. This measurement ends when the VM returns the `gui-v1` command string. Measure `cerune-gui` to time the rendering step.
 
 Fewer allocations can coincide with a higher peak. We also ran [Tides](../../examples/gallery/tides.ceru) three times with no input attached, up to its first input request. Both versions produced identical output and stopped at the same location. The peak increase rose from 1,148,012 to 1,149,276 bytes.
+
+## Comparing record operations across four execution routes
+
+Copying all eight fields on every call allocates memory even when a function only reads the wrapping weight. [HIR](../../src/ir_executor.rs) and [MIR and SSA](../../src/mir_executor/semantics.rs) now use the same [field storage strategy](../../src/runtime/value/fields.rs) as the VM. MIR and SSA already read just the selected value on field access. They can now share fields when passing an entire manifest as an argument or assigning it to a variable.
+
+- When an update uses `..manifest` and the original is still in use, the new manifest gets its own copy of the fields.
+- Constructors evaluate expressions in source order, then arrange the values in declaration order. The executor can reuse the temporary slots for the next manifest.
+- External I/O writes results into storage reserved before the operation.
+
+This experiment compares `891cc1ce` with `77a53559`. [Build the measurement programs](README.en.md#checking-array-types-in-the-vm) for each revision and run all eight inputs on each route.
+
+```powershell
+foreach ($route in 'hir', 'mir', 'ssa', 'vm') {
+    ./target/array-time.exe --route $route --records
+    ./target/array-count.exe --route $route --records
+}
+```
+
+The driver first runs each input once on HIR and checks the result against the expected output. It warms up the selected route three times, then times ten calls from entry to the return of the output string. MIR and SSA include their per-run validation. Source loading, lowering, and output checks take place outside the timed interval.
+
+We alternated the two builds on logical processor 16 of a Ryzen 9 5950X running Windows x64, using Rust 1.98.0. Each group compares the median of 20 runs per build. The table shows the median percentage change across 16 groups. Negative values mean a shorter execution time.
+
+| Input | HIR | MIR | SSA | VM |
+| --- | ---: | ---: | ---: | ---: |
+| `record_read` | -6.71% | -16.17% | -5.65% | -0.16% |
+| `record_update` | -9.27% | -22.75% | -11.25% | -0.53% |
+| `record_create` | -7.31% | -11.89% | -3.29% | +0.51% |
+| `record_reorder` | -7.30% | -11.52% | -3.27% | +0.01% |
+| `one_plain` | -2.77% | -12.03% | -2.91% | -3.10% |
+| `one_capture` | -5.97% | -19.03% | -8.23% | -3.27% |
+| `two_plain` | -5.66% | -16.99% | -6.79% | -2.59% |
+| `two_capture` | -7.59% | -22.66% | -11.40% | -2.24% |
+
+The following Rust allocation counts and byte totals cover 1,600 updates in `record_update`. All ten runs of each build produced the same values.
+
+| Route | Allocations and reallocations | Cumulative bytes | Peak increase (bytes) |
+| --- | ---: | ---: | ---: |
+| HIR | 3,257 → 1,649 | 1,237,961 → 646,889 | 5,491 → 5,836 |
+| MIR | 5,002 → 1,791 | 1,859,036 → 652,604 | 10,032 → 6,832 |
+| SSA | 6,986 → 3,775 | 2,253,963 → 1,047,531 | 42,616 → 42,616 |
+| VM | 1,646 → 1,646 | 644,905 → 644,905 | 4,448 → 4,448 |
+
+HIR requested almost half as many bytes in total. Keeping the temporary slots for the next manifest increased its peak by 345 bytes. The VM already shared fields and all three memory measures stayed the same across all eight inputs. One VM constructor case took 0.51% longer.
+
+### Running applications
+
+In [Parallax’s nested record example](https://github.com/Cerune-Lang/Parallax/blob/d44d2dba4be78160752e6c44cc5c7395f2b80780/cases/record_copy.ceru), reading the saved value still gives `[2, 3]` after the update produces `[8, 9]`. The [Nerune example](https://github.com/Cerune-Lang/Nerune/blob/3770bfb3c82c3951cf6ce9cf3380334579ed83fa/examples/model_semantic_ir_v2.ceru) compares the outputs of two ReLU models with their extracted formulas at 289 points each. It keeps the original model while testing copies with updated weights or biases. Both examples produced identical output on all four routes before and after the change.
+
+For Nerune, the table measures elapsed time from starting the command until the reader receives its standard output, including source loading and compilation. We ran ABBA, BAAB, BAAB, ABBA, with A for the earlier build and B for the later one. Each entry is the median of eight launches per build.
+
+| Route | Command | Elapsed time (s) |
+| --- | --- | ---: |
+| HIR | `cerune run <file>` | 5.073 → 4.475 |
+| MIR | `cerune run-mir <file>` | 2.668 → 1.766 |
+| SSA | `cerune run-mir <file> --ssa` | 3.622 → 2.697 |
+| VM | `cerune run-vm <file>` | 1.166 → 1.143 |
+
+Applying the same timing method to Pulse on HIR, elapsed time fell from 7.712 to 7.279 seconds. Both builds produced identical drawing commands for 96 frames, totalling 1,770,252 bytes. Rendering takes place in `cerune-gui`.
+
+To measure allocations during execution, save the expected output for each example as in the [Pulse example](#generating-drawing-commands). If Cerune and Nerune share a parent directory, use `../Nerune/examples/model_semantic_ir_v2.ceru` for `<file>`. We ran `./target/array-count.exe --route mir --program <file> <expected-output-path>` for Nerune and selected `--route hir` for Pulse.
+
+| Example (route) | Allocations and reallocations | Cumulative bytes | Peak increase (bytes) |
+| --- | ---: | ---: | ---: |
+| Nerune (MIR) | 3,447,698 → 475,623 | 2,184,946,996 → 357,479,540 | 474,775 → 297,583 |
+| Pulse (HIR) | 16,917,745 → 11,885,810 | 6,210,952,687 → 5,649,403,663 | 2,150,833 → 2,139,105 |

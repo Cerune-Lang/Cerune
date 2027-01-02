@@ -832,6 +832,7 @@ mod tests {
                 processes: None,
                 program_arguments: &arguments,
                 heap: StringHeap::new(program.string_heap_limit),
+                field_slots: Vec::new(),
                 arrays: ArrayHeap::new(program.array_heap_limit),
             };
             let mut machine = Machine::new(None);
