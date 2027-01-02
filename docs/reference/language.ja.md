@@ -680,6 +680,25 @@ fn main() -> void {
 
 [訪問済みの番号を記録する例](../design/standard-library.ja.md#ビット集合)のように、更新が必要なときに呼び出し側で `words[index] = value;` を実行します。変更のたびに最新の値を使って次の操作を求めます。各関数の計算時間と作業領域は番号の個数によらず一定です。
 
+### Arena と型付きの番号
+
+開発版の [`std:collections::arena`](../../src/standard/collections_arena.ceru) は、配列に並べた要素を `Id<T>` で指定するためのモジュールです。たとえば、基本ブロックの配列に `Id<Block>` を渡せば、分岐先を番号でたどれます。`Id<Value>` を渡すと、型検査で引数の位置が示されます。
+
+`Id<T>` は `index: i64` を持つレコードです。各関数は `nodes` として、要素型が `T` の配列またはスライスを借ります。番号 0 は渡した範囲の先頭です。`Option` は `std:option` の型です。
+
+| 操作 | 結果 |
+| --- | --- |
+| `next_id(borrow nodes)` | 現在の長さを `index` に持つ `Id<T>`。次に末尾への追加が成功すると、その要素を指す |
+| `id_at(borrow nodes, index)` | `0 <= index` かつ `index < array_len(nodes)` なら `Some` に番号を入れた `Option<Id<T>>`。範囲外なら `None` |
+| `contains(borrow nodes, id)` | `id.index` が範囲内なら `true`。要素の値をコピーせずに検査できる |
+| `get(borrow nodes, id)` | 範囲内なら指定した要素の値を `Some` で返し、範囲外なら `None` を返す。戻り値は `Option<T>` |
+
+同じ配列の末尾に追加したり、`array_reserve` で容量を増やしたりしても、既存の要素の番号は保たれます。`array_try_push` が `false` を返したら、長さと次の番号はそのままです。[ループを作る例](../design/standard-library.ja.md#arena-と基本ブロックの番号)では、追加が成功したことを確認してから新しい番号を使います。
+
+番号が表すのは要素の型と位置です。同じ要素型の配列が二つある場合、どちらを渡したかで読む値が決まります。並べ替えや途中の削除で位置が変わったときは、保存していた行き先も更新します。
+
+番号の作成と範囲検査は一定時間で済みます。`get` は [`std:collections::get`](../../src/standard/collections.ceru) を呼び、要素を値として返します。入れ子の動的配列もコピーするため、要素の大きさに応じて時間と領域を使います。
+
 ## 直和型とmatch
 
 `n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と実行例](../design/error-handling.ja.md)

@@ -288,6 +288,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names |
 | [packet_fifo.ceru](packet_fifo.ceru) | When both slots are full, deliver the oldest packet and retry the pending one. |
 | [task_deque.ceru](task_deque.ceru) | Put an urgent task at the front of a deque, cancel the task at the back and reuse its slot. |
+| [block_arena.ceru](block_arena.ceru) | Assign typed IDs to blocks and build a loop that jumps back to its entry. |
 | [reachable_blocks.ceru](reachable_blocks.ceru) | Use a deque and a bit set to find unreachable blocks in the MIR of `for_sum.ceru`. |
 | [lookup_field.ceru](lookup_field.ceru) | Read warehouse numbers from a line and compare stock totals from binary search and a full scan |
 | [inventory_map.ceru](inventory_map.ceru) | Record changes as they arrive in a [map and a set](../docs/design/collection-map-set.en.md) and distinguish missing records from zero net change (development) |
@@ -406,6 +407,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `packet_fifo.ceru` | `("full", 9) → (7, 2) → (8, 1) → (9, 3)` |
 | `task_deque.ceru` | `("cancel", 20) → ("run", 90) → ("run", 10) → ("run", 30)` |
+| `block_arena.ceru` | `0 → 1 → 2` |
 | `reachable_blocks.ceru` | `0 → 1 → 2 → 5 → 4 → 3 → 6 → 7 → ("unreachable", 8)` |
 | `packet_log.ceru` | `packet=0007 flags=0x0a delta=-003`. The byte count fell from 64 to 61, giving `-003` |
 | `lookup_field.ceru` | `{warehouse: 10, rows: 3, net: 9} → ("invalid format", 5, 11) → {warehouse: 11, rows: 0, net: 0} → ("out of range", 19, 39) → {warehouse: 12, rows: 2, net: 0}` |

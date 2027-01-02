@@ -13,6 +13,7 @@ Check the answers first, then select the part of the program you want to time. F
 | How does passing an array by value or borrowing it affect VM allocations? | [Passing or borrowing a dynamic array](#dynamic-array-arguments-and-vm-allocations), [reusing call buffers](#reusing-vm-call-buffers) |
 | How do I compare time and allocations across HIR, MIR, SSA and the VM on the same input? | [Run a source file with saved expected output](#measuring-a-program-from-a-file) |
 | How can I combine mouse moves while keeping other events in order? | [Deque and array shifts](deque.en.md). Compare time and allocations with 32 and 256 slots. |
+| Where can we catch a traversal depth used as a file ID? | [Integers and typed IDs](arena.en.md). Test an incorrect assignment in Ribuné, then compare time and memory when recording branch targets in MIR. |
 | How much space does it take to detect repeat visits? | [Bit sets and boolean arrays](visited.en.md). Compare array limits, executor memory and time for 129 and 4,096 numbers. |
 | How should I choose a lookup or aggregation method? | [Stopping at the first error](#ending-a-scan-of-borrowed-records-at-the-first-error), [Maps and binary search](#record-stock-changes-and-look-up-warehouses), [batch insertion](#verify-batch-insertion-with-whitebase), [repeated lookups](#look-up-each-warehouse-four-times) |
 | How do I check the effect in an application? | [Diff search in Repolarium](#comparing-diff-searches-in-repolarium), [matching exports in Paletta](#match-exported-functions-by-name-in-paletta) |

@@ -680,6 +680,25 @@ For `Edit::Ready { index, value, changed }`, `index` is the offset `bit / 64` fr
 
 As in the [visited blocks example](../design/standard-library.en.md#bit-sets), the caller applies the update with `words[index] = value;` when needed. Use the latest words to plan each subsequent change. All four functions use constant time and working space.
 
+### Arenas and typed indices
+
+The development version of [`std:collections::arena`](../../src/standard/collections_arena.ceru) provides `Id<T>` for indexing an array of elements of type `T`. For example, use `Id<Block>` to follow a branch in an array of basic blocks. Passing an `Id<Value>` to the same lookup produces a type error at that argument.
+
+An `Id<T>` is a record with one field, `index: i64`. Each function borrows an array or slice of `T` as `nodes`. Index 0 denotes the first element of the supplied range. The `Option` type comes from `std:option`.
+
+| Operation | Result |
+| --- | --- |
+| `next_id(borrow nodes)` | An `Id<T>` with the current length as its index. It identifies the next element once an append succeeds. |
+| `id_at(borrow nodes, index)` | An `Option<Id<T>>` containing the ID in `Some` when `0 <= index` and `index < array_len(nodes)`, or `None` otherwise. |
+| `contains(borrow nodes, id)` | `true` if `id.index` is in range. The check reads only the index and length. |
+| `get(borrow nodes, id)` | An `Option<T>` containing the element in `Some` if the index is in range, or `None` otherwise. |
+
+Appending to the same array or increasing capacity with `array_reserve` preserves the indices of existing elements. When `array_try_push` returns `false`, both the length and the next ID stay the same. The [loop example](../design/standard-library.en.md#an-arena-of-basic-blocks) checks that each append succeeds before using the new ID.
+
+An ID records the element type and position. If two arrays have the same element type, the array you supply determines which value you read. Update stored links when sorting or removing an element shifts positions.
+
+Creating and checking IDs takes constant time. `get` calls [`std:collections::get`](../../src/standard/collections.ceru) and returns the element by value. The time and space required to copy it depend on its size, including any nested dynamic arrays.
+
 ## Sum types and match
 
 In `n: i64 = decimal(text)?;`, `Ok` binds the value to `n` and `Err` returns immediately from the function. The corresponding variants of `Option` are `Some` and `None`. [Declarations ending in `?` and an example](../design/error-handling.en.md)

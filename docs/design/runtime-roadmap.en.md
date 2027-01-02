@@ -27,6 +27,7 @@ Names omit `std:`. See [virtual source resolution](standard-modules.en.md) and e
 | Find a symbol in a shop name (v0.14.0 development) | `string::scalars` | Find the byte offsets before and after [the moon](../../examples/scalar_positions.ceru) and read the matching bytes from the original text. |
 | Deliver in arrival order | `collections::fifo` | Reuse [two slots](../../examples/packet_fifo.ceru). When both are full, deliver the oldest packet and retry. |
 | Work at either end | `collections::deque` | [Schedule tasks](../../examples/task_deque.ceru). Put urgent work at the front and cancel the last task at the back. |
+| Fill in branch targets | `collections::arena` | Assign an ID to the [loop header](../../examples/block_arena.ceru), add its body and exit, then fill in the two branch targets. |
 | Track visited numbers | `collections::bitset` | [Traverse a loop](../../examples/reachable_blocks.ceru), skip blocks already visited and find blocks unreachable from the entry. |
 | Split text | `string::split` | [Count bytes per field](../../examples/split_fields.ceru), including empty fields between adjacent separators and after a trailing separator. |
 | Select rows and edit text | `collections::select`, `string::edit` | Keep [matching row indices](../../examples/matching_rows.ceru) and clear the selection when the query is empty. |
