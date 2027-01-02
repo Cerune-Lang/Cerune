@@ -663,6 +663,23 @@ fn main() -> void {
 
 [仕事の例](../design/standard-library.ja.md#両端キュー)のように、呼び出し側で `index` の枠を読み書きし、成功後に `next` を代入します。たとえば動的配列を含む仕事を入れると、本文のコピーに必要な容量を代入時に検査します。上限を超えると、その代入の位置で停止します。
 
+### ビット集合の操作
+
+開発版の [`std:collections::bitset`](../../src/standard/collections_bitset.ceru) は、`0` 以上 `size` 未満の整数を扱います。呼び出し側で必要な個数の `u64` を用意し、空の集合から始めるときは各要素を 0 にします。`size` と番号 `bit` は `i64` です。`Option` は `std:option` の型です。
+
+| 関数 | 戻り値 |
+| --- | --- |
+| `word_count(size)` | `size` を 64 で割って切り上げた個数を `Option<i64>` で返す。0 には `Some { value: 0 }`、負の値には `None` |
+| `contains(borrow words, size, bit)` | 登録済みなら `Some { value: true }`、未登録なら `Some { value: false }`、指定が不正なら `None` |
+| `plan_insert(borrow words, size, bit)` | 指定したビットを 1 にしたときの `Edit` |
+| `plan_remove(borrow words, size, bit)` | 指定したビットを 0 にしたときの `Edit` |
+
+`words` は必要な個数と同じ長さの配列またはスライスです。長さが異なるときや番号が範囲外のときは、読み出す前に検査を終え、更新には `Edit::Invalid` を返します。
+
+`Edit::Ready { index, value, changed }` の `index` は渡した範囲の先頭から数えた添字 `bit / 64`、`value` は下から `bit % 64` 番目のビットだけを指定どおりにした `u64` です。ほかのビットは末尾の余りも含めて保ちます。重複登録と未登録の番号の削除では `changed` が `false` になります。
+
+[訪問済みの番号を記録する例](../design/standard-library.ja.md#ビット集合)のように、更新が必要なときに呼び出し側で `words[index] = value;` を実行します。変更のたびに最新の値を使って次の操作を求めます。各関数の計算時間と作業領域は番号の個数によらず一定です。
+
 ## 直和型とmatch
 
 `n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と実行例](../design/error-handling.ja.md)

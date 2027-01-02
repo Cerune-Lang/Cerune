@@ -663,6 +663,23 @@ Indices wrap in both directions. Each function selects a slot in constant time a
 
 As in the [task example](../design/standard-library.en.md#double-ended-queues), the caller reads or writes the slot at `index` and assigns `next` on success. When a task contains a dynamic array, the assignment checks the space needed to copy its payload. Exceeding the limit stops execution at that assignment.
 
+### Bit set operations
+
+The development version of [`std:collections::bitset`](../../src/standard/collections_bitset.ceru) tracks integers from zero up to but excluding `size`. The caller supplies the required number of `u64` words. Start each word at zero for an empty set. Both `size` and the number `bit` have type `i64`. The `Option` type comes from `std:option`.
+
+| Function | Result |
+| --- | --- |
+| `word_count(size)` | The ceiling of `size / 64` as an `Option<i64>`. Zero gives `Some { value: 0 }` and a negative size gives `None`. |
+| `contains(borrow words, size, bit)` | `Some { value: true }` for a member, `Some { value: false }` for an absent number, or `None` for invalid input. |
+| `plan_insert(borrow words, size, bit)` | An `Edit` for setting the selected bit to one. |
+| `plan_remove(borrow words, size, bit)` | An `Edit` for clearing the selected bit. |
+
+Pass an array or slice of exactly the required length as `words`. The length and number are checked before reading a word. A length mismatch or an out-of-range number gives `Edit::Invalid` for either update.
+
+For `Edit::Ready { index, value, changed }`, `index` is the offset `bit / 64` from the start of the supplied range. The `u64` result `value` sets or clears bit `bit % 64`, counting from the low end. All other bits, including unused bits in the last word, keep their values. Inserting a member again or removing an absent number sets `changed` to `false`.
+
+As in the [visited blocks example](../design/standard-library.en.md#bit-sets), the caller applies the update with `words[index] = value;` when needed. Use the latest words to plan each subsequent change. All four functions use constant time and working space.
+
 ## Sum types and match
 
 In `n: i64 = decimal(text)?;`, `Ok` binds the value to `n` and `Err` returns immediately from the function. The corresponding variants of `Option` are `Some` and `None`. [Declarations ending in `?` and an example](../design/error-handling.en.md)

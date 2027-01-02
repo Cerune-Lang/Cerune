@@ -27,6 +27,7 @@
 | 店名にある記号を見つける（v0.14.0 開発版） | `string::scalars` | [月の印](../../examples/scalar_positions.ceru)の先頭と直後のバイト位置を調べて、元の文字列からそのまま読む。 |
 | 受け取った順に取り出す | `collections::fifo` | [送信待ちの 2 枠](../../examples/packet_fifo.ceru)を繰り返し使い、満杯のときは先頭を届けてから追加をやり直す。 |
 | 先頭と末尾を使う | `collections::deque` | [仕事の順番](../../examples/task_deque.ceru)を決める。急ぎの仕事を先頭に入れ、最後に頼まれた仕事を取り消す。 |
+| 調べた番号を覚える | `collections::bitset` | [ループを含む経路](../../examples/reachable_blocks.ceru)で、一度調べたブロックを飛ばし、入口から到達できない番号を探す。 |
 | 文字列を区切る | `string::split` | [項目ごとのバイト数](../../examples/split_fields.ceru)を求め、連続する区切りの間と末尾の空の項目も数える。 |
 | 一覧から行を抽出し、文章を整える | `collections::select`, `string::edit` | [検索した行の位置](../../examples/matching_rows.ceru)を保存し、検索語を消すと選択を解除する。 |
 | 重さを集計して条件に合う荷物を探す（v0.14.0 開発版） | `collections::transform` | [各組の重さ](../../examples/parcel_totals.ceru)を `map` で求め、`fold` で外箱の重さに加える。[明細](../../examples/parcel_weights.ceru)には `map_rows` で各行を借りて重さを記録する。[行と列の例](../../examples/parcel_columns.ceru)で `fold_rows` と `try_zip_fold` の合計を比べ、片方の列を短くして `Err` から両方の長さを読み取る。[500 g を超える荷物](../../examples/parcel_limits.ceru)を `filter` で集め、`any` と `all` が何個目まで調べるかを比べる。[軸の長さや層の接続](collection-transform.ja.md#最初のエラーで集計を終える)を `try_fold` と `try_fold_rows` で検査し、最初に条件に合わなかった値を調べる。 |

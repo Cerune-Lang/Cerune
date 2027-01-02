@@ -1,0 +1,71 @@
+import "std:collections::bitset" as bits;
+import "std:collections::deque" as deque;
+import "std:option" as opt;
+
+fn main() -> void {
+    // cerune emit-mir examples/for_sum.ceru の bb0〜bb8 の行き先です。
+    // 分岐は真、偽の順に並べ、行き先がない欄には -1 を置きます。
+    targets: [[i64; 2]; 9] = [
+        [1, -1],
+        [2, 3],
+        [5, 6],
+        [-1, -1],
+        [1, -1],
+        [4, -1],
+        [7, -1],
+        [4, -1],
+        [7, -1],
+    ];
+    size: = array_len(targets);
+    mut words: [u64; 1] = [0];
+
+    // bb2 の分岐を登録したときに、最大で bb5、bb3、bb6 の 3 件が並びます。
+    mut slots: [i64; 3] = [0, 0, 0];
+    mut queue: = deque::start(borrow slots);
+    deque::Push::Ready { index: entry, next: ready } = deque::plan_push_back(borrow slots, queue) else {
+        return;
+    };
+    slots[entry] = 0;
+    queue = ready;
+
+    while queue.len > 0 {
+        deque::Pop::Ready { index: front, next: rest } = deque::plan_pop_front(borrow slots, queue) else {
+            return;
+        };
+        block: = slots[front];
+        queue = rest;
+
+        // ループで戻る bb1 と、二つの経路が合流する bb4 の行き先も一度だけ調べます。
+        bits::Edit::Ready { index: i, value: word, changed: first } = bits::plan_insert(borrow words, size, block) else {
+            return;
+        };
+        if !first {
+            continue;
+        }
+        words[i] = word;
+        print(block);
+
+        // 最初の行き先を先に調べ、分岐のもう一方を末尾で待たせます。
+        for (edge: i64, target: i64 in targets[block]) {
+            if target < 0 {
+                continue;
+            }
+            plan: = if edge == 0 { deque::plan_push_front(borrow slots, queue) } else { deque::plan_push_back(borrow slots, queue) };
+            deque::Push::Ready { index: slot, next: added } = plan else {
+                return;
+            };
+            slots[slot] = target;
+            queue = added;
+        }
+    }
+
+    // continue で bb4 へ飛ぶため、直後の bb8 が未訪問のまま残ります。
+    for (mut id: i64 = 0; id < size; id = id + 1) {
+        opt::Option::<bool>::Some { value: seen } = bits::contains(borrow words, size, id) else {
+            return;
+        };
+        if !seen {
+            print(("unreachable", id));
+        }
+    }
+}

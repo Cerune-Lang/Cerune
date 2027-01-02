@@ -11,7 +11,7 @@
 | 行入力・起動引数 | `std:io`・`std:env` |
 | [数値の範囲・数学定数・固定単位・ASCII](../reference/language.ja.md#標準モジュールの定数) | `std:num::limits`・`std:num::float::limits`・`std:math::constants`・`std:time::units`・`std:bytes::units`・`std:ascii` |
 | 数値・文字列・バイト列 | `std:num`・`std:num::range`・`std:num::float`・[`std:num::format`](standard-library.ja.md#整数を文字列にする)・`std:string`・`std:string::order`・`std:string::split`・`std:string::edit`・`std:bytes` |
-| 配列・数値計算・疑似乱数 | `std:collections`・[`std:collections::fifo`](standard-library.ja.md#配列の空いた位置を順に使う)・[`std:collections::deque`](standard-library.ja.md#両端キュー)・`std:collections::ordered`・`std:collections::search`・`std:collections::select`・`std:collections::sort`・`std:math`・`std:random` |
+| 配列・数値計算・疑似乱数 | `std:collections`・[`std:collections::fifo`](standard-library.ja.md#配列の空いた位置を順に使う)・[`std:collections::bitset`](standard-library.ja.md#ビット集合)・[`std:collections::deque`](standard-library.ja.md#両端キュー)・`std:collections::ordered`・`std:collections::search`・`std:collections::select`・`std:collections::sort`・`std:math`・`std:random` |
 | Unicode スカラー値を順に読む（v0.14.0 開発版） | [`std:string::scalars`](standard-library.ja.md#utf-8-の位置から一つ読む) |
 | 配列を変換・集計する（v0.14.0 開発版） | [`std:collections::transform`](collection-transform.ja.md) |
 | [辞書と集合](collection-map-set.ja.md)（v0.14.0 開発版） | [`std:collections::map`](../../src/standard/collections_map.ceru)・[`std:collections::set`](../../src/standard/collections_set.ceru) |
