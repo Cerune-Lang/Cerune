@@ -109,6 +109,60 @@ fn only_empty_small_buffers_are_kept_for_reuse() {
     assert_eq!(spares.take().slots.capacity(), 0);
 }
 
+fn buffers(stack: usize, slots: usize, initializers: usize) -> super::FrameBuffers {
+    // 配列ごとに容量を指定し、確保時の余分な空きを取り除きます。
+    super::FrameBuffers {
+        stack: vec![super::Value::Bool(true); stack]
+            .into_boxed_slice()
+            .into_vec(),
+        slots: vec![None; slots].into_boxed_slice().into_vec(),
+        initializers: vec![None; initializers].into_boxed_slice().into_vec(),
+    }
+}
+
+#[test]
+fn spare_capacity_uses_the_largest_buffer_in_each_call() {
+    let mut spares = super::SpareFrames::default();
+    for (stack, slots, initializers) in [(65, 0, 0), (0, 65, 0), (0, 0, 65)] {
+        spares.recycle(buffers(stack, slots, initializers));
+        assert_eq!(spares.len, 0);
+    }
+
+    spares.recycle(buffers(64, 32, 8));
+    spares.recycle(buffers(8, 64, 32));
+    spares.recycle(buffers(32, 8, 64));
+    assert_eq!(spares.len, 3);
+    spares.recycle(buffers(1, 0, 0));
+    assert_eq!(spares.len, 3);
+    assert_eq!(spares.take().initializers.capacity(), 64);
+
+    // 64 要素の組を取り出し、空いた分を 2 組で使います。
+    spares.recycle(buffers(0, 32, 0));
+    spares.recycle(buffers(0, 0, 32));
+    spares.recycle(buffers(0, 1, 0));
+    assert_eq!(spares.len, 4);
+    assert_eq!(spares.take().initializers.capacity(), 32);
+    assert_eq!(spares.take().slots.capacity(), 32);
+    assert_eq!(spares.take().slots.capacity(), 64);
+    assert_eq!(spares.take().stack.capacity(), 64);
+    assert_eq!(spares.len, 0);
+}
+
+#[test]
+fn small_calls_can_fill_all_spares_and_leave_no_values_behind() {
+    let mut spares = super::SpareFrames::default();
+    for n in 1..=super::MAX_SPARE_FRAMES + 1 {
+        spares.recycle(buffers(n, 1, 1));
+    }
+    assert_eq!(spares.len, super::MAX_SPARE_FRAMES);
+    for n in (1..=super::MAX_SPARE_FRAMES).rev() {
+        let next = spares.take();
+        assert!(next.stack.is_empty());
+        assert_eq!(next.stack.capacity(), n);
+    }
+    assert_eq!(spares.take().stack.capacity(), 0);
+}
+
 #[test]
 fn missing_slot_reports_the_first_argument_without_a_destination() {
     let mut program =

@@ -165,6 +165,32 @@ fn failure(source: &str, limit: u64, code: &str, output: &str) {
 }
 
 #[test]
+fn recursive_calls_release_local_arrays_before_the_next_allocation() {
+    let source = r#"
+        fn add(n: i64) -> i64 {
+            slot: = array_copy([n]);
+            if n == 0 { return slot[0]; }
+            rest: = add(n - 1);
+            return slot[0] + rest;
+        }
+        print(add(2));
+        print(add(11));
+        all_slots: = array_repeat::<i64>(7, 12);
+        print(array_len(all_slots));"#;
+
+    // 12 段の呼び出しが 1 要素ずつ保持します。復帰後は 96 バイトすべてを使えます。
+    assert_eq!(compare(source, 96).unwrap(), "3\n66\n12\n");
+    let error = compare(source, 95).unwrap_err();
+    let failure = error.runtime_failure().unwrap();
+    assert_eq!(failure.code.name(), "allocation-limit-exceeded");
+    assert_eq!(error.output(), "3\n");
+    assert_eq!(
+        &source[failure.span.start()..failure.span.end()],
+        "array_copy([n])"
+    );
+}
+
+#[test]
 fn repeated_stores_detach_shared_rows_and_evaluate_indices_before_values() {
     success(
         r#"
