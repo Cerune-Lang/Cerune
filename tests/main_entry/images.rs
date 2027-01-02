@@ -891,6 +891,7 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
     const SPLIT: &str = include_str!("../../examples/split_fields.ceru");
     const PACKET_FIFO: &str = include_str!("../../examples/packet_fifo.ceru");
     const TASK_DEQUE: &str = include_str!("../../examples/task_deque.ceru");
+    const REACHABLE: &str = include_str!("../../examples/reachable_blocks.ceru");
     const SYMBOL_ORDER: &str = include_str!("../../examples/symbol_order.ceru");
     const THRESHOLDS: &str = include_str!("../../examples/thresholds.ceru");
     const VISIT: &str = include_str!("../../examples/visit_lines.ceru");
@@ -913,6 +914,8 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
             (PACKET_FIFO, true, example_output(PACKET_FIFO), 3),
             (TASK_DEQUE, false, "", 3),
             (TASK_DEQUE, true, example_output(TASK_DEQUE), 4),
+            (REACHABLE, false, "", 4),
+            (REACHABLE, true, example_output(REACHABLE), 5),
             (SYMBOL_ORDER, false, "", 3),
             (SYMBOL_ORDER, true, example_output(SYMBOL_ORDER), 4),
             (THRESHOLDS, false, "", 1),
@@ -947,7 +950,7 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
         assert_eq!(baseline.status.success(), ok, "{baseline:?}");
         assert_eq!(baseline.stdout, expected.as_bytes());
         let uses_dispatch = [SYMBOL_ORDER, THRESHOLDS, MATCHING, VISIT, LOOKUP].contains(&src);
-        if !ok && ([SPLIT, PACKET_FIFO, TASK_DEQUE].contains(&src) || uses_dispatch) {
+        if !ok && ([SPLIT, PACKET_FIFO, TASK_DEQUE, REACHABLE].contains(&src) || uses_dispatch) {
             let reason = format!("cerune: call-v1 reason=depth-limit limit={depth} ");
             assert!(baseline.stderr.starts_with(reason.as_bytes()));
         }

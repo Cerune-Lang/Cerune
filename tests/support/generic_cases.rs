@@ -27,6 +27,10 @@ const NUMBERS: &[(&str, &str)] = &[
         include_str!("../../examples/task_deque.ceru"),
         "(\"cancel\", 20)\n(\"run\", 90)\n(\"run\", 10)\n(\"run\", 30)\n",
     ),
+    (
+        include_str!("../../examples/reachable_blocks.ceru"),
+        "0\n1\n2\n5\n4\n3\n6\n7\n(\"unreachable\", 8)\n",
+    ),
     (include_str!("../../examples/thresholds.ceru"), "4\n2\n"),
     (include_str!("../../examples/count_matching.ceru"), "4\n2\n"),
     (

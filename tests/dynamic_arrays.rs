@@ -1434,6 +1434,31 @@ fn deque_push_front_copies_the_job_before_advancing_the_cursor() {
 }
 
 #[test]
+fn bitset_uses_the_high_bit_and_checks_the_requested_size_before_indexing() {
+    let source = r#"import "std:collections::bitset" as bits;
+        fn main() -> void {
+            mut words: [u64] = array_copy([0u64, 0u64]);
+            for (bit: i64 in [63, 64, 63, 65, -1]) {
+                bits::Edit::Ready { index: i, value: word, changed: first } =
+                    bits::plan_insert(borrow words, 65, bit) else { print(bit); continue; };
+                words[i] = word;
+                print((i, word, first));
+            }
+            print(bits::plan_remove(borrow words, 65, 63));
+            print(bits::contains(borrow words[0..1], 65, 0));
+            print(words);
+        }"#;
+    assert_eq!(
+        compare(source, 16).unwrap(),
+        concat!(
+            "(0, 9223372036854775808, true)\n(1, 1, true)\n",
+            "(0, 9223372036854775808, false)\n65\n-1\n",
+            "Ready{index: 0, value: 0, changed: true}\nNone{}\n[9223372036854775808, 1]\n",
+        )
+    );
+}
+
+#[test]
 fn symbol_index_matches_generated_programs() {
     success(
         include_str!("../examples/symbol_index.ceru"),
