@@ -1017,14 +1017,27 @@ impl FrameBuffers {
         resize(&mut self.slots, len)?;
         resize(&mut self.initializers, len)
     }
+
+    // 3 種類の領域はどれもこの要素数までに収まります。
+    fn max_capacity(&self) -> usize {
+        self.slots
+            .capacity()
+            .max(self.stack.capacity())
+            .max(self.initializers.capacity())
+    }
 }
-// スライスの読取りでは、添字の検査と値の受け渡しに補助関数を呼びます。
-// 入れ子の呼び出しに対応する 3 組だけを、この実行中に再利用します。
+
+// ビット集合の更新では、添字を検査する補助関数などが入れ子になります。
+const MAX_SPARE_FRAMES: usize = 10;
+
 #[derive(Default)]
 struct SpareFrames {
-    entries: [FrameBuffers; 3],
+    entries: [FrameBuffers; MAX_SPARE_FRAMES],
     len: usize,
+    // 先頭 n 組の最大容量の和を覚えておくと、取り出すときは len を戻すだけで済みます。
+    capacity_sum: [usize; MAX_SPARE_FRAMES + 1],
 }
+
 impl SpareFrames {
     fn take(&mut self) -> FrameBuffers {
         if self.len == 0 {
@@ -1035,12 +1048,13 @@ impl SpareFrames {
     }
 
     fn recycle(&mut self, mut buffers: FrameBuffers) {
-        // 大きな関数が使った領域は関数から戻った時点で解放します。
+        // 従来の 64 要素 × 3 組を上限に、小さい組を多く残せるようにします。
         const MAX_CAPACITY: usize = 64;
+        const MAX_TOTAL: usize = 3 * MAX_CAPACITY;
+        let capacity = buffers.max_capacity();
         if self.len == self.entries.len()
-            || buffers.slots.capacity() > MAX_CAPACITY
-            || buffers.initializers.capacity() > MAX_CAPACITY
-            || buffers.stack.capacity() > MAX_CAPACITY
+            || capacity > MAX_CAPACITY
+            || self.capacity_sum[self.len] + capacity > MAX_TOTAL
         {
             return;
         }
@@ -1048,6 +1062,7 @@ impl SpareFrames {
         buffers.slots.clear();
         buffers.initializers.clear();
         self.entries[self.len] = buffers;
+        self.capacity_sum[self.len + 1] = self.capacity_sum[self.len] + capacity;
         self.len += 1;
     }
 }
