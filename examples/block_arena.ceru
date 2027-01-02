@@ -1,0 +1,56 @@
+import "std:collections::arena" as arena;
+import "std:option" as opt;
+
+enum Block {
+    Pending,
+    Test { limit: i64, body: arena::Id<Block>, exit: arena::Id<Block> },
+    Count { next: arena::Id<Block> },
+    Stop,
+}
+
+fn main() -> void {
+    mut blocks: [Block] = array_empty::<Block>();
+    array_reserve(blocks, 2);
+
+    // 先に入口を作ると、繰り返しの末尾から戻る先を指定できます。
+    head: = arena::next_id(borrow blocks);
+    if !array_try_push(blocks, Block::Pending {}) {
+        return;
+    }
+    body: = arena::next_id(borrow blocks);
+    if !array_try_push(blocks, Block::Count { next: head }) {
+        return;
+    }
+
+    // 出口を追加しても、入口と本体は同じ番号で参照できます。
+    array_reserve(blocks, 3);
+    exit: = arena::next_id(borrow blocks);
+    if !array_try_push(blocks, Block::Stop {}) {
+        return;
+    }
+    blocks[head.index] = Block::Test { limit: 3, body: body, exit: exit };
+
+    mut current: = head;
+    mut count: i64 = 0;
+    while true {
+        opt::Option::<Block>::Some { value: block } = arena::get(borrow blocks, current) else {
+            return;
+        };
+        match block {
+            Block::Test { limit: n, body: yes, exit: no } => {
+                current = if count < n { yes } else { no };
+            },
+            Block::Count { next: back } => {
+                print(count);
+                count = count + 1;
+                current = back;
+            },
+            Block::Stop {} => {
+                return;
+            },
+            Block::Pending {} => {
+                return;
+            },
+        }
+    }
+}
