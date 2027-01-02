@@ -94,6 +94,8 @@ mod upgrade_v012;
 #[path = "modules/upgrade_v013.rs"]
 mod upgrade_v013;
 
+#[path = "modules/arena.rs"]
+mod arena;
 #[path = "modules/bitset.rs"]
 mod bitset;
 #[path = "modules/collection_hash.rs"]
