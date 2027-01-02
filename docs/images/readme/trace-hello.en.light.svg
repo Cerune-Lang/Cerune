@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 308" width="920" height="308" role="img" aria-label="Tracing count + additional in examples/hello.ceru through Cerune IR (HIR) into MIR/SSA, VM bytecode, Native, and external codegen">
+  <defs>
+    <linearGradient id="trace-en-light-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7fbff"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+    <marker id="trace-en-light-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 Z" fill="#3b8eea"/>
+    </marker>
+  </defs>
+  <style>
+    .t-sans { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
+    .t-mono { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; }
+    @keyframes trace-en-light-flow { to { stroke-dashoffset: -28; } }
+    @keyframes trace-en-light-twinkle { 0%, 100% { opacity: 0.45; transform: scale(0.92); } 50% { opacity: 1; transform: scale(1.08); } }
+    .trace-en-light-flow { stroke-dasharray: 6 8; animation: trace-en-light-flow 1.8s linear infinite; }
+    .trace-en-light-twinkle { transform-box: fill-box; transform-origin: center; animation: trace-en-light-twinkle 3.8s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .trace-en-light-flow, .trace-en-light-twinkle { animation: none; }
+    }
+  </style>
+
+  <rect x="1" y="1" width="918" height="306" rx="16" fill="url(#trace-en-light-bg)" stroke="#cfe1ef" stroke-width="1.2"/>
+
+  <rect x="24" y="16" width="106" height="22" rx="6" fill="#edf6fe" stroke="#c4def2"/>
+  <text x="77" y="31" text-anchor="middle" class="t-mono" font-size="11" font-weight="700" fill="#15577c">TRACEABILITY</text>
+  <text x="142" y="31" class="t-sans" font-size="12.5" font-weight="600" fill="#35506b">Trace count + additional in examples/hello.ceru through HIR into every route</text>
+
+  <!-- Card 1: Source -->
+  <g transform="translate(24, 50)">
+    <rect x="0" y="0" width="274" height="198" rx="12" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <path d="M 0 12 A 12 12 0 0 1 12 0 H 262 A 12 12 0 0 1 274 12 V 32 H 0 Z" fill="#f2f8fd"/>
+    <line x1="0" y1="32" x2="274" y2="32" stroke="#cfe1ef"/>
+    <text x="14" y="21" class="t-sans" font-size="12.5" font-weight="700" fill="#16283e">1. Source</text>
+    <text x="260" y="21" text-anchor="end" class="t-mono" font-size="11" fill="#5e7a94">examples/hello.ceru</text>
+
+    <text x="14" y="58" class="t-mono" font-size="11.5" fill="#35506b">count: <tspan fill="#2563eb">i64</tspan> = <tspan fill="#0f766e">40</tspan>;</text>
+    <text x="14" y="79" class="t-mono" font-size="11.5" fill="#35506b">additional: <tspan fill="#2563eb">i64</tspan> = <tspan fill="#0f766e">2</tspan>;</text>
+
+    <rect x="8" y="92" width="258" height="28" rx="6" fill="#dff0ff" stroke="#5ba4f8" stroke-width="1.2"/>
+    <text x="14" y="110" class="t-mono" font-size="11.5" fill="#16283e">total: <tspan fill="#2563eb">i64</tspan> = <tspan fill="#126c96" font-weight="700">count + additional</tspan>;</text>
+
+    <text x="14" y="144" class="t-mono" font-size="11.5" fill="#35506b">print(total);</text>
+
+    <line x1="14" y1="168" x2="260" y2="168" stroke="#cfe1ef"/>
+    <text x="14" y="186" class="t-mono" font-size="10.5" fill="#5e7a94">Span: preserves source range</text>
+  </g>
+
+  <line x1="298" y1="156" x2="319" y2="156" stroke="#3b8eea" stroke-width="2" class="trace-en-light-flow" marker-end="url(#trace-en-light-arr)"/>
+
+  <!-- Card 2: Cerune IR (HIR) -->
+  <g transform="translate(323, 50)">
+    <rect x="0" y="0" width="274" height="198" rx="12" fill="#ffffff" stroke="#5ba4f8" stroke-width="1.4"/>
+    <path d="M 0 12 A 12 12 0 0 1 12 0 H 262 A 12 12 0 0 1 274 12 V 32 H 0 Z" fill="#eaf4fd"/>
+    <line x1="0" y1="32" x2="274" y2="32" stroke="#cfe1ef"/>
+    <text x="14" y="21" class="t-sans" font-size="12.5" font-weight="700" fill="#16283e">2. Cerune IR (HIR)</text>
+    <text x="260" y="21" text-anchor="end" class="t-mono" font-size="11" fill="#126c96">emit-ir</text>
+
+    <text x="14" y="58" class="t-mono" font-size="11.5" fill="#5e7a94">#0 %count@0: i64 = 40</text>
+    <text x="14" y="78" class="t-mono" font-size="11.5" fill="#5e7a94">#2 %additional@1: i64 = 2</text>
+
+    <rect x="8" y="92" width="258" height="58" rx="6" fill="#dff0ff" stroke="#5ba4f8" stroke-width="1.2"/>
+    <text x="14" y="109" class="t-mono" font-size="11.5" fill="#16283e">#4 %total@2: <tspan fill="#2563eb">i64</tspan> =</text>
+    <text x="14" y="126" class="t-mono" font-size="11.5" fill="#126c96" font-weight="700">  #5 add.i64<tspan fill="#16283e" font-weight="400">(#6 %count@0,</tspan></text>
+    <text x="14" y="142" class="t-mono" font-size="11.5" fill="#16283e">             #7 %additional@1)</text>
+
+    <line x1="14" y1="168" x2="260" y2="168" stroke="#cfe1ef"/>
+    <text x="14" y="186" class="t-mono" font-size="10.5" fill="#126c96">NodeId: #5 · resolved type: i64</text>
+  </g>
+
+  <line x1="597" y1="156" x2="618" y2="156" stroke="#3b8eea" stroke-width="2" class="trace-en-light-flow" marker-end="url(#trace-en-light-arr)"/>
+
+  <!-- Card 3: Route Instructions -->
+  <g transform="translate(622, 50)">
+    <rect x="0" y="0" width="274" height="198" rx="12" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <path d="M 0 12 A 12 12 0 0 1 12 0 H 262 A 12 12 0 0 1 274 12 V 32 H 0 Z" fill="#f2f8fd"/>
+    <line x1="0" y1="32" x2="274" y2="32" stroke="#cfe1ef"/>
+    <text x="14" y="21" class="t-sans" font-size="12.5" font-weight="700" fill="#16283e">3. Route instructions</text>
+    <text x="260" y="21" text-anchor="end" class="t-mono" font-size="11" fill="#5e7a94">observe / emit-*</text>
+
+    <rect x="10" y="39" width="254" height="36" rx="6" fill="#f5f9fd" stroke="#cfe1ef"/>
+    <text x="18" y="52" class="t-sans" font-size="10.5" font-weight="700" fill="#16283e">MIR / SSA</text>
+    <text x="256" y="52" text-anchor="end" class="t-mono" font-size="10" fill="#5e7a94">emit-mir --ssa</text>
+    <text x="18" y="67" class="t-mono" font-size="11" fill="#16283e">binary.Add …  <tspan fill="#126c96" font-weight="700">; hir=#5</tspan></text>
+
+    <rect x="10" y="81" width="254" height="36" rx="6" fill="#f5f9fd" stroke="#cfe1ef"/>
+    <text x="18" y="94" class="t-sans" font-size="10.5" font-weight="700" fill="#16283e">VM bytecode</text>
+    <text x="256" y="94" text-anchor="end" class="t-mono" font-size="10" fill="#5e7a94">emit-bytecode</text>
+    <text x="18" y="109" class="t-mono" font-size="11" fill="#16283e">0006  <tspan fill="#126c96" font-weight="600">add.i64</tspan>  <tspan fill="#126c96" font-weight="700">; #5</tspan></text>
+
+    <rect x="10" y="123" width="254" height="36" rx="6" fill="#f5f9fd" stroke="#cfe1ef"/>
+    <text x="18" y="136" class="t-sans" font-size="10.5" font-weight="700" fill="#16283e">Native &amp; codegen</text>
+    <text x="256" y="136" text-anchor="end" class="t-mono" font-size="10" fill="#5e7a94">observe · trace</text>
+    <text x="18" y="151" class="t-mono" font-size="10.5" fill="#16283e">LIR/ASM/Obj · C/LLVM/QBE/WAT</text>
+
+    <line x1="14" y1="168" x2="260" y2="168" stroke="#cfe1ef"/>
+    <text x="14" y="186" class="t-mono" font-size="10.2" fill="#5e7a94">Trace back to #5 &amp; Span from any route</text>
+  </g>
+
+  <g transform="translate(24, 260)">
+    <rect x="0" y="0" width="872" height="34" rx="9" fill="#f2f8fd" stroke="#cfe1ef"/>
+    <rect x="10" y="6" width="126" height="22" rx="6" fill="#e2f2ff" stroke="#5ba4f8"/>
+    <text x="73" y="21" text-anchor="middle" class="t-mono" font-size="11.5" font-weight="700" fill="#084462">Same output: 42</text>
+    <text x="148" y="21" class="t-sans" font-size="11.5" fill="#35506b">Consistent across HIR, MIR, SSA, VM, Native &amp; codegen — stops also report <tspan class="t-mono" fill="#126c96">node</tspan> &amp; <tspan class="t-mono" fill="#126c96">bytes</tspan></text>
+  </g>
+</svg>

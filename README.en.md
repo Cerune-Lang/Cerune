@@ -17,9 +17,24 @@ Cerune is a statically typed, general-purpose programming language. You can trac
 
 </div>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/divider.dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/divider.light.svg">
+  <img alt="" src="docs/images/readme/divider.light.svg">
+</picture>
+
 ## Design and execution
 
 Cerune aims to give the same result for the same input across execution routes. The compiler resolves names, determines expression types and establishes evaluation order. It records these decisions in a shared intermediate representation, **Cerune IR (HIR)**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/pipeline.en.dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/pipeline.en.light.svg">
+  <img alt="Three-layer diagram of the Cerune compiler: Frontend (source .ceru, lexing and parsing, semantics and type checking), Middle-end (Cerune IR HIR, MIR, SSA), and Backend (direct HIR execution and images, bytecode VM, C/LLVM/QBE/WAT codegen, direct MIR, x86-64 Native, direct SSA, and CPU/GPU array compute), with read-only observability across all layers" src="docs/images/readme/pipeline.en.light.svg">
+</picture>
+
+<details>
+<summary>Execution routes (text diagram)</summary>
 
 ```text
 Source (.ceru)
@@ -27,11 +42,14 @@ Source (.ceru)
       └─ Cerune IR (HIR)
           ├─ Direct execution (run)
           ├─ MIR ─┬─ Direct execution (run-mir)
-          │       ├─ SSA → direct execution (run-mir … --ssa)
+          │       ├─ SSA ─┬─ Direct execution (run-mir … --ssa)
+          │       │       └─ Array compute (compute / emit-wgsl)
           │       └─ x86-64 LIR → object file → linking
           ├─ Bytecode → VM (run-vm)
           └─ C / LLVM IR / QBE IL / WAT → external tools
 ```
+
+</details>
 
 You choose numeric conversions and optimization passes explicitly. Read-only observation APIs let you trace execution back to the original expressions. When comparing routes, you can check the output and, if execution stops early, the reason and source location.
 
@@ -117,6 +135,12 @@ The [project guide](docs/design/project-core.en.md) covers dependency inspection
 
 `run` executes a program. Each `emit-*` command shows the representation at a particular stage. `build` produces files for later execution and `release` packages them for distribution.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/trace-hello.en.dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/trace-hello.en.light.svg">
+  <img alt="Diagram tracing count + additional in examples/hello.ceru through Cerune IR (HIR) node #5 add.i64 into MIR/SSA, VM bytecode, Native, and external codegen while preserving NodeId and source Span" src="docs/images/readme/trace-hello.en.light.svg">
+</picture>
+
 | Command after `cerune` | Result |
 | --- | --- |
 | `check` / `fmt` | Syntax and type diagnostics / formatted source |
@@ -160,6 +184,12 @@ The [type system](https://cerune.hokutaka.dev/en/types/overview/) determines wha
 
 When a declaration has several spellings, a project can choose which ones to accept in the `[syntax]` table of `Cerune.toml`. The same typing and evaluation rules apply to each spelling.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/syntax-profile.en.dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/syntax-profile.en.light.svg">
+  <img alt="Diagram of Cerune syntax profiles showing independent per-rule settings in Cerune.toml [syntax] (let, infer, plus development rules conditions, blocks, and function_bodies) combining into example spellings that all lower to a single Cerune IR (HIR)" src="docs/images/readme/syntax-profile.en.light.svg">
+</picture>
+
 In `hello.ceru`, you can also write `message: = "Hello, Cerune!";` as `let message: infer = "Hello, Cerune!";`. The keyword `let` introduces a declaration and `infer` requests type inference. The colon stays in place even when you omit both keywords. In a registered app, put this declaration inside `main`.
 
 ```toml
@@ -175,6 +205,12 @@ The release accepts both `if ready` and `if (ready)`. The development build also
 ### Programming paradigms
 
 A programming paradigm is a way of organizing computation and data. Cerune supports several paradigms in the same program. For example, a loop can call a function passed as an argument, so you can change the test while keeping the loop.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/paradigms-bento.en.dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/paradigms-bento.en.light.svg">
+  <img alt="Overview cards for the six programming paradigms in Cerune: imperative and procedural, functional and expression-oriented, object-oriented design, data-oriented, declarative queries, and concurrency and parallelism" src="docs/images/readme/paradigms-bento.en.light.svg">
+</picture>
 
 | Approach | How Cerune expresses it | Example |
 | --- | --- | --- |
@@ -238,6 +274,12 @@ Use these tools when building Cerune from source or compiling, linking and runni
 | Node.js | Tests using a JavaScript Wasm host |
 
 Windows linking requires an MSVC toolchain and Windows SDK. Linux linking needs C runtime development libraries and related tools. `emit-obj` itself does not require an external assembler.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/divider.dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/divider.light.svg">
+  <img alt="" src="docs/images/readme/divider.light.svg">
+</picture>
 
 ## About This Project
 

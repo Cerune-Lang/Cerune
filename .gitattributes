@@ -19,6 +19,7 @@ scripts/windows/*.ps1 text eol=crlf -linguist-detectable
 scripts/windows/*.iss text eol=crlf -linguist-detectable
 scripts/windows/*.rc text eol=crlf -linguist-detectable
 docs/images/assets/favicon.svg -text
+docs/images/readme/*.svg text eol=lf -linguist-detectable
 scripts/*.cjs text eol=lf -linguist-detectable
 scripts/package-gui-unix.py text eol=lf -linguist-detectable
 scripts/check-sqlite-generated.py text eol=lf -linguist-detectable
