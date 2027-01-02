@@ -1,6 +1,6 @@
 # Bit sets and boolean arrays
 
-[日本語](visited.ja.md) · [Benchmarks](README.en.md) · [Program](visited.ceru) · [Using a bit set](../../docs/design/standard-library.en.md#bit-sets)
+[日本語](visited.ja.md) · [Benchmarks](README.en.md) · [Program](visited.ceru) · [Using a bit set](../../docs/design/standard-library.en.md#bit-sets) · [Nested call measurements](calls.en.md#vm-memory-for-nested-calls)
 
 The [block traversal](../../examples/reachable_blocks.ceru) skips blocks it has visited before. Here we visit consecutive numbers starting at zero twice and print the number of new visits on each pass. With 4,096 numbers, the first pass prints `4096` and the second prints `0`.
 

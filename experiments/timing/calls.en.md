@@ -208,3 +208,37 @@ To measure allocations during execution, save the expected output for each examp
 | --- | ---: | ---: | ---: |
 | Nerune (MIR) | 3,447,698 → 475,623 | 2,184,946,996 → 357,479,540 | 474,775 → 297,583 |
 | Pulse (HIR) | 16,917,745 → 11,885,810 | 6,210,952,687 → 5,649,403,663 | 2,150,833 → 2,139,105 |
+
+## VM memory for nested calls
+
+The [visited ID example](visited.en.md) makes two passes over 4,096 IDs. Inserting an ID calls `plan_insert`, which calls `edit`, then `mask_for`, then `words_for`. Insertion alone calls each function 8,192 times. Even a compact bitset can take time to update if the VM repeatedly allocates space for locals and the operand stack.
+
+The [VM](../../src/vm.rs) clears values on return and reuses the empty buffers on the next call. It used to retain up to three sets. It now checks the capacities of the [three buffers](README.en.md#reusing-vm-call-buffers) in each set and can retain up to ten small sets. For example, four sets whose largest buffers hold 64, 64, 32 and 32 entries reach the limit of 192. Taking a set out makes its share available again.
+
+In a trial with different set limits, the bitset and deque examples needed fewer allocations with ten sets than with three. Raising the limit to twelve or sixteen gave the same counts as ten, so we chose ten for this implementation.
+
+### Measurements and reproduction
+
+The arrows compare [`4457a11a`](https://github.com/Cerune-Lang/Cerune/commit/4457a11a309c79e967eb5f66422b23f6d2009260) → [`c38ec4a8`](https://github.com/Cerune-Lang/Cerune/commit/c38ec4a807f2b253fe2a427a1a59d219686cbf52). We built both versions in release mode on Windows x64 with a Ryzen 9 5950X and Rust 1.98.0. The [driver](vm_arrays.rs) used identical inputs and expected output. Each run included three warmups and ten timed samples. We alternated which version ran first across six pairs and report the median of 60 samples per version. Timing covers VM initialization through output formatting. Allocation figures are medians of ten runs of a separate instrumented build.
+
+| Input | VM time (ms) | Allocations and reallocations | Cumulative bytes requested | Peak increase in live bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Bitset, 4,096 IDs | 122.853 → 105.893 | 258,146 → 28,758 | 71,620,824 → 3,465,688 | 17,555 → 18,451 |
+| Bitset, 129 IDs | 4.020 → 3.410 | 8,223 → 987 | 2,274,682 → 130,426 | 14,574 → 15,470 |
+| Boolean array, 4,096 IDs | 18.232 → 18.075 | 4,179 → 4,159 | 246,325 → 242,869 | 204,167 → 206,855 |
+| MIR block traversal | 0.730 → 0.657 | 1,073 → 316 | 270,384 → 51,824 | 17,912 → 23,135 |
+| Task scheduling | 0.165 → 0.158 | 262 → 164 | 55,783 → 28,519 | 16,625 → 18,417 |
+| Deque, 256 slots | 53.691 → 52.228 | 58,123 → 13,437 | 14,553,039 → 1,700,559 | 32,699 → 35,643 |
+| Update the last slot, 256 slots | 15.967 → 15.495 | 12,169 → 3,447 | 2,818,790 → 324,966 | 32,488 → 34,920 |
+| Shift entries, 256 slots | 77.018 → 77.848 | 34,506 → 34,504 | 306,970 → 306,842 | 24,092 → 25,244 |
+| `one_capture` | 3.585 → 3.481 | 1,567 → 43 | 457,987 → 10,947 | 8,544 → 8,079 |
+| Repolarium diff search | 0.935 → 0.888 | 1,440 → 759 | 294,043 → 135,771 | 30,576 → 35,440 |
+| `borrow_read` | 27.570 → 27.515 | 30 → 30 | 7,361 → 7,361 | 5,820 → 5,867 |
+
+The bitset and [MIR traversal](../../examples/reachable_blocks.ceru) ran faster in all six pairs. Shifting array entries took 1.1% longer at the median. Holding on to empty buffers can raise the peak even when allocation counts fall. Traversal used 5,223 more bytes at peak. The memory columns measure Rust allocator requests and exclude the variables the VM uses to track the sets.
+
+On this 64-bit build, the `SpareFrames` value itself grew from 224 to 816 bytes. Tracking the seven additional sets takes 504 bytes and the running totals take another 88 bytes. The VM keeps one such value per execution.
+
+Build the [two drivers](README.en.md#checking-array-types-in-the-vm) for each version. For visited IDs and [GUI input](deque.en.md), follow the instructions on those pages with `--route vm`. For traversal and [task scheduling](../../examples/task_deque.ceru), pass the source and expected output paths to `--program`. Use `--records` for `one_capture` and run without arguments for `borrow_read`.
+
+For the [Repolarium search](README.en.md#comparing-diff-searches-in-repolarium), we used the [test at `666a2332`](https://github.com/Cerune-Lang/Repolarium/blob/666a23326d156bdf32b0c305784cb813340c450e/tests/review_search.ceru) with both VM versions. Pass that source to `--program` along with a UTF-8 file containing `tests.review-search.expect.stdout` from `Cerune.test.toml`. Both versions matched all nine lines (154 bytes).

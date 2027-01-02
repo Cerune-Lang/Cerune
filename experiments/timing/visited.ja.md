@@ -1,6 +1,6 @@
 # ビット集合と真偽値の配列
 
-[English](visited.en.md) · [計測例の一覧](README.md) · [プログラム](visited.ceru) · [ビット集合の使い方](../../docs/design/standard-library.ja.md#ビット集合)
+[English](visited.en.md) · [計測例の一覧](README.md) · [プログラム](visited.ceru) · [ビット集合の使い方](../../docs/design/standard-library.ja.md#ビット集合) · [入れ子の呼び出しの計測](calls.ja.md#vm-が入れ子の呼び出しで使うメモリ)
 
 [ブロックをたどる例](../../examples/reachable_blocks.ceru)では、同じ番号が再び届いたときに、すでに調べた番号を飛ばします。ここでは番号を 0 から順番に 2 周し、初めて記録した件数を 1 周ごとに表示します。4,096 個の場合、1 周目が `4096`、2 周目が `0` です。
 

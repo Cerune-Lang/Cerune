@@ -210,7 +210,7 @@ Allocation counts include successful reallocations by the Rust implementation of
 
 ### Reusing VM call buffers
 
-The [VM](../../src/vm.rs) takes arguments from the end of the caller’s operand stack in parameter order. On return it clears the values and initialization sites. The next call can reuse the storage for the operand stack, local variables and initialization sites. One execution keeps at most three sets of buffers, each with capacity for at most 64 entries per buffer. The VM releases them when that execution ends.
+The [VM](../../src/vm.rs) takes arguments from the end of the caller’s operand stack in parameter order. On return it clears the values and initialization sites. The next call can reuse the storage for the operand stack, local variables and initialization sites. The VM keeps up to ten sets of empty buffers per execution. Each buffer can hold at most 64 entries to qualify for reuse. The largest capacities of the individual sets must add up to at most 192. The VM releases the sets at the end of execution. [Nested call measurements](calls.en.md#vm-memory-for-nested-calls) show how often the VM allocated memory and how much it kept live.
 
 Reading a borrowed array can nest helper calls for index checks and value transfers. In `borrow_read`, keeping one set of empty buffers reduced allocation requests from 200,041 to 60,024. Keeping three brought the count to 30. Peak additional live bytes reached 5,820 with either reuse policy.
 

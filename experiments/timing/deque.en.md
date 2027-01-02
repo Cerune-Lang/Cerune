@@ -1,6 +1,6 @@
 # Comparing a deque with array shifts on GUI input
 
-[日本語](deque.ja.md) · [Timing examples](README.en.md) · [Program](deque_workload.ceru)
+[日本語](deque.ja.md) · [Timing examples](README.en.md) · [Program](deque_workload.ceru) · [Nested call measurements](calls.en.md#vm-memory-for-nested-calls)
 
 A burst of mouse movements leaves only the latest position in the queue. A cancellation needs to run first. How much time and memory does it take to shift the remaining IDs each time the program removes the first event? How much work can it save by updating successive mouse positions in place?
 
