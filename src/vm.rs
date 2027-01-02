@@ -12,10 +12,10 @@ use crate::runtime::{
 use crate::runtime::{
     array_heap::{ArrayError, ArrayHeap, ArrayValue},
     float_output,
+    value::AggregateFields,
 };
 use std::num::NonZeroU32;
 mod aggregate;
-pub(crate) use aggregate::AggregateFields;
 mod constant_fields;
 #[cfg(test)]
 mod frame_tests;
@@ -276,7 +276,7 @@ pub(crate) enum Value {
     F64(f64),
     Aggregate {
         type_id: usize,
-        fields: AggregateFields,
+        fields: AggregateFields<Value>,
     },
     Array {
         element: Type,
@@ -2117,16 +2117,16 @@ fn execute_until_event(
                         pc,
                     ));
                 }
-                if *field_id >= fields.len() {
-                    return Err(VmError::new(
+                let field = fields.into_field(*field_id).ok_or_else(|| {
+                    VmError::new(
                         VmErrorKind::InvalidField {
                             type_id: *type_id,
                             field_id: *field_id,
                         },
                         pc,
-                    ));
-                }
-                stack.push(fields.into_field(*field_id));
+                    )
+                })?;
+                stack.push(field);
             }
 
             InstructionKind::ConstructArray { element, length } => {

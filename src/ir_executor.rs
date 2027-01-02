@@ -200,6 +200,7 @@ struct Executor<'a, 'o> {
     program_arguments: &'o Arguments,
     heap: StringHeap,
     arrays: ArrayHeap<Value>,
+    field_slots: Vec<Option<Value>>,
     clock: crate::runtime::clock::Clock,
     tasks: crate::runtime::task::language::Tasks<Value>,
 }
@@ -512,6 +513,7 @@ fn executor_for_resources<'a, 'o>(
         heap: StringHeap::new(program.string_heap_limit),
         clock: Default::default(),
         tasks: Default::default(),
+        field_slots: Vec::new(),
         arrays: ArrayHeap::new(program.array_heap_limit),
     }
 }
@@ -1205,16 +1207,18 @@ impl Executor<'_, '_> {
                     .get(type_id.0)
                     .filter(|d| d.id == *type_id)
                     .ok_or_else(|| Fault::invalid("unknown product type"))?;
-                let mut fields_values = if base.is_some() {
+                let base = if base.is_some() {
                     let base = operand(values)?;
                     base.check(&ir::Type::Named(*type_id))?;
                     let Value::Aggregate { fields, .. } = base else {
                         return Err(Fault::invalid("product base"));
                     };
-                    fields.into_iter().map(Some).collect::<Vec<_>>()
+                    Some(fields)
                 } else {
-                    vec![None; def.fields.len()]
+                    None
                 };
+                let mut result =
+                    value::FieldBuilder::new(&mut self.field_slots, def.fields.len(), base);
                 for field in fields {
                     let value = operand(values)?;
                     let expected = def
@@ -1222,18 +1226,15 @@ impl Executor<'_, '_> {
                         .get(field.id.0)
                         .ok_or_else(|| Fault::invalid("unknown constructor field"))?;
                     value.check(&expected.ty)?;
-                    let slot = fields_values
-                        .get_mut(field.id.0)
+                    result
+                        .set(field.id.0, value)
                         .ok_or_else(|| Fault::invalid("invalid product base layout"))?;
-                    *slot = Some(value);
                 }
-                let fields = fields_values
-                    .into_iter()
-                    .map(|v| v.ok_or_else(|| Fault::invalid("missing constructor field")))
-                    .collect::<Result<Vec<_>>>()?;
                 Value::Aggregate {
                     type_id: *type_id,
-                    fields,
+                    fields: result
+                        .finish()
+                        .ok_or_else(|| Fault::invalid("missing constructor field"))?,
                 }
             }
             E::FieldAccess {
@@ -1245,9 +1246,8 @@ impl Executor<'_, '_> {
                     return Err(Fault::invalid("field of non-product"));
                 };
                 fields
-                    .get(field_id.0)
+                    .into_field(field_id.0)
                     .ok_or_else(|| Fault::invalid("unknown product field"))?
-                    .clone()
             }
             E::Call { .. } => return Err(Fault::invalid("call reached value operation")),
             E::Let { .. } | E::Conditional { .. } => {
@@ -1338,6 +1338,7 @@ mod tests {
             heap: StringHeap::new(program.string_heap_limit),
             clock: Default::default(),
             tasks: Default::default(),
+            field_slots: Vec::new(),
             arrays: ArrayHeap::new(program.array_heap_limit),
         };
         executor.heap.fail_next_allocation();
@@ -1392,6 +1393,7 @@ mod tests {
             heap: StringHeap::new(p.string_heap_limit),
             clock: Default::default(),
             tasks: Default::default(),
+            field_slots: Vec::new(),
             arrays: ArrayHeap::new(p.array_heap_limit),
         };
         executor.arrays.fail_next_allocation();

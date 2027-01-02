@@ -1,5 +1,8 @@
-//! IR/MIRで共有する値と原子的な演算です。制御フローや命令の実行は含めません。
-//! Rustのcloneは値表現の保存であり、動的領域の論理的な所有数を変えません。
+//! HIR、MIR、SSA で使う値と演算です。Rust の clone は値を保存します。
+//! 動的配列の所有数は、各実行器が retain と release の命令に従って更新します。
+mod fields;
+pub(crate) use fields::{AggregateFields, FieldBuilder};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Error {
     Invalid(&'static str),
@@ -39,7 +42,7 @@ pub(crate) enum Value {
     Number(Number),
     Aggregate {
         type_id: ir::TypeId,
-        fields: Vec<Value>,
+        fields: AggregateFields<Value>,
     },
     Array {
         element: ir::Type,
@@ -359,11 +362,14 @@ impl AggregateValue for crate::runtime::value::Value {
         Self::Bool(value)
     }
     fn aggregate(type_id: ir::TypeId, fields: Vec<Self>) -> Self {
-        Self::Aggregate { type_id, fields }
+        Self::Aggregate {
+            type_id,
+            fields: AggregateFields::Prepared(fields),
+        }
     }
     fn parts(&mut self) -> (ir::TypeId, &mut [Self]) {
         match self {
-            Self::Aggregate { type_id, fields } => (*type_id, fields),
+            Self::Aggregate { type_id, fields } => (*type_id, fields.as_mut_slice()),
             _ => unreachable!("prepared process report aggregate"),
         }
     }
@@ -378,7 +384,7 @@ impl AggregateValue for crate::vm::Value {
     fn aggregate(type_id: ir::TypeId, fields: Vec<Self>) -> Self {
         Self::Aggregate {
             type_id: type_id.0,
-            fields: crate::vm::AggregateFields::Prepared(fields),
+            fields: AggregateFields::Prepared(fields),
         }
     }
     fn parts(&mut self) -> (ir::TypeId, &mut [Self]) {
@@ -509,12 +515,14 @@ mod fixed_array_tests {
         let right: Rc<[Value]> = vec![Value::Bool(true)].into();
         let pair = Value::Aggregate {
             type_id: ir::TypeId(0),
-            fields: [&left, &right]
-                .map(|values| Value::Array {
-                    element: ir::Type::Bool,
-                    values: values.clone(),
-                })
-                .into(),
+            fields: AggregateFields::Shared(
+                [&left, &right]
+                    .map(|values| Value::Array {
+                        element: ir::Type::Bool,
+                        values: values.clone(),
+                    })
+                    .into(),
+            ),
         };
         let field = ir::FixedField {
             type_id: ir::TypeId(0),

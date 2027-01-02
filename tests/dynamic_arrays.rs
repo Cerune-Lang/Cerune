@@ -223,9 +223,9 @@ fn products_enums_generics_and_temporary_projection_preserve_ownership() {
         print(e);
         selected:Pair=match saved { E::A{value:v}=>v, E::B{}=>make() };
         mut copy:[i64]=selected.a; copy[0]=8; print(selected.a); print(copy);
-        updated:Pair=Pair{..q,a:array_copy([9])}; print(updated.a); print(updated.b);
+        updated:Pair=Pair{..q,a:array_copy([9])}; print(updated.a); print(updated.b); print(q.a); print(q.b);
     "#,
-        "[7, 2]\ntrue\nB{}\n[1, 2]\n[8, 2]\n[9]\n[3]\n",
+        "[7, 2]\ntrue\nB{}\n[1, 2]\n[8, 2]\n[9]\n[3]\n[1, 2]\n[3]\n",
     );
 }
 #[test]
