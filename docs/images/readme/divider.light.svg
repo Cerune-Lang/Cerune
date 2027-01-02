@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 28" width="920" height="28" role="presentation" aria-hidden="true">
+  <defs>
+    <linearGradient id="div-light-l" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#cfe1ef" stop-opacity="0"/>
+      <stop offset="65%" stop-color="#9ec6e6" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#5ba4f8" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="div-light-r" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#5ba4f8" stop-opacity="0.9"/>
+      <stop offset="35%" stop-color="#9ec6e6" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#cfe1ef" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <style>
+    @keyframes div-light-flow { to { stroke-dashoffset: -28; } }
+    @keyframes div-light-twinkle { 0%, 100% { opacity: 0.45; transform: scale(0.92); } 50% { opacity: 1; transform: scale(1.08); } }
+    .div-light-flow { stroke-dasharray: 6 8; animation: div-light-flow 1.8s linear infinite; }
+    .div-light-twinkle { transform-box: fill-box; transform-origin: center; animation: div-light-twinkle 3.8s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .div-light-flow, .div-light-twinkle { animation: none; }
+    }
+  </style>
+  <line x1="28" y1="14" x2="424" y2="14" stroke="url(#div-light-l)" stroke-width="1.2"/>
+  <line x1="496" y1="14" x2="892" y2="14" stroke="url(#div-light-r)" stroke-width="1.2"/>
+  <circle cx="439" cy="14" r="2" fill="#83bcff" opacity="0.75"/>
+  <path d="M 460 5.5 Q 460.833 13.167 468.5 14 Q 460.833 14.833 460 22.5 Q 459.167 14.833 451.5 14 Q 459.167 13.167 460 5.5 Z" fill="#7cb8ff" opacity="0.95" class="div-light-twinkle"/>
+  <circle cx="481" cy="14" r="2" fill="#83bcff" opacity="0.75"/>
+</svg>

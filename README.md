@@ -17,9 +17,24 @@ Cerune は、静的型付けの汎用プログラミング言語です。ソー�
 
 </div>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/divider.dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/divider.light.svg">
+  <img alt="" src="docs/images/readme/divider.light.svg">
+</picture>
+
 ## 設計思想と処理の流れ
 
 Cerune では、どの経路で実行しても、同じ入力から同じ結果を得られることを重視しています。コンパイラは名前の参照先や式の型、評価順序を決め、その意味を共通の中間表現 **Cerune IR（HIR）** に記録します。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/pipeline.ja.dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/pipeline.ja.light.svg">
+  <img alt="Cerune コンパイラの 3 層構成図。フロントエンド（.ceru ソース、字句解析・構文解析、意味解析・型検査）からミドルエンド（Cerune IR（HIR）、MIR、SSA）を経て、バックエンド（HIR 直接実行・イメージ、バイトコード VM、外部コード生成 C/LLVM/QBE/WAT、MIR 直接実行、x86-64 Native、SSA 直接実行、配列並列計算 CPU/GPU）へ分岐し、横断的な読み取り専用観測（observe、--trace）で元の式へ遡れる" src="docs/images/readme/pipeline.ja.light.svg">
+</picture>
+
+<details>
+<summary>処理の流れ（テキスト版）</summary>
 
 ```text
 ソース（.ceru）
@@ -27,11 +42,14 @@ Cerune では、どの経路で実行しても、同じ入力から同じ結果�
       └─ Cerune IR（HIR）
           ├─ 直接実行（run）
           ├─ MIR ─┬─ 直接実行（run-mir）
-          │       ├─ SSA → 直接実行（run-mir … --ssa）
+          │       ├─ SSA ─┬─ 直接実行（run-mir … --ssa）
+          │       │       └─ 配列並列計算（compute / emit-wgsl）
           │       └─ x86-64 LIR → オブジェクト → リンク
           ├─ バイトコード → VM（run-vm）
           └─ C / LLVM IR / QBE IL / WAT → 外部ツール
 ```
+
+</details>
 
 数値変換や最適化は明示的に指定します。観測用の API は読み取り専用で、実行の記録から元の式をたどれます。経路を比べるときは、出力に加えて、途中で停止した理由と位置も確かめます。
 
@@ -117,6 +135,12 @@ cd my-counter
 
 `run` はプログラムを実行し、`emit-*` は指定した段階の表現を取り出します。`build` は後で実行するためのファイルを作り、`release` はそのファイルを配布用にまとめます。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/trace-hello.ja.dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/trace-hello.ja.light.svg">
+  <img alt="examples/hello.ceru の加算式 count + additional が Cerune IR（HIR）の #5 add.i64 を経由し、MIR/SSA・VM バイトコード・Native や外部コード生成の各命令に同じ NodeId #5 とソース位置で対応づく図" src="docs/images/readme/trace-hello.ja.light.svg">
+</picture>
+
 | コマンド（`cerune` に続けて指定） | 得られるもの |
 | --- | --- |
 | `check` / `fmt` | 構文・型の検査結果 / 整形したソース |
@@ -160,6 +184,12 @@ cd my-counter
 
 同じ宣言に複数の書き方があるとき、プロジェクトで受け付ける表記を `Cerune.toml` の `[syntax]` で選べます。どの表記でも、型の決め方や評価順序は共通です。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/syntax-profile.ja.dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/syntax-profile.ja.light.svg">
+  <img alt="Cerune 構文プロファイルの構成図。Cerune.toml の [syntax] で let・infer と開発版の conditions・blocks・function_bodies を独立に設定でき、どの組合せの表記も同一の Cerune IR（HIR）に収束する" src="docs/images/readme/syntax-profile.ja.light.svg">
+</picture>
+
 `hello.ceru` の `message: = "Hello, Cerune!";` は `let message: infer = "Hello, Cerune!";` とも書けます。`let` は宣言の先頭に置く語、`infer` は型の推論を示す語です。どちらを省いても宣言には `:` が残ります。プロジェクトでは同じ宣言を `main` 関数の中に書きます。
 
 ```toml
@@ -175,6 +205,12 @@ infer = "forbidden"
 ### マルチパラダイム
 
 プログラミングパラダイムは、処理の手順やデータの扱い方をどう組み立てるかという考え方です。Cerune では、例えばループの中で関数を呼び、判定の方法だけを引数で取り替えられます。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/paradigms-bento.ja.dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/paradigms-bento.ja.light.svg">
+  <img alt="Cerune が対応する 6 つのプログラミングパラダイム（命令型・手続き型、関数型・式指向、オブジェクト指向の考え方、データ指向、宣言的な問い合わせ、並行処理・並列計算）のカード一覧" src="docs/images/readme/paradigms-bento.ja.light.svg">
+</picture>
 
 | 考え方 | Cerune での表し方 | 作例 |
 | --- | --- | --- |
@@ -238,6 +274,12 @@ Cerune 本体をソースからビルドするときや、出力したコード�
 | Node.js | WasmのJavaScriptホストを使うテスト |
 
 Windows 向けのリンクには MSVC ツールチェーンと Windows SDK、Linux 向けのリンクには C ランタイムの開発ライブラリなどが必要です。`emit-obj` は Cerune に組み込んだアセンブラでオブジェクトファイルを生成します。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/divider.dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/divider.light.svg">
+  <img alt="" src="docs/images/readme/divider.light.svg">
+</picture>
 
 ## このプロジェクトについて
 

@@ -1,0 +1,195 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 474" width="920" height="474" role="img" aria-label="Cerune コンパイラの 3 層構成（フロントエンド・ミドルエンド・バックエンド）と横断的な可観測性">
+  <defs>
+    <linearGradient id="pipe-ja-light-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7fbff"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="pipe-ja-light-hub" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#eaf4fd"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+    <marker id="pipe-ja-light-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 Z" fill="#3b8eea"/>
+    </marker>
+    <marker id="pipe-ja-light-arr-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 Z" fill="#5e7a94"/>
+    </marker>
+  </defs>
+  <style>
+    .t-sans { font-family: 'Inter', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic', Meiryo, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    .t-mono { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; }
+    @keyframes pipe-ja-light-flow { to { stroke-dashoffset: -28; } }
+    @keyframes pipe-ja-light-twinkle { 0%, 100% { opacity: 0.45; transform: scale(0.92); } 50% { opacity: 1; transform: scale(1.08); } }
+    .pipe-ja-light-flow { stroke-dasharray: 6 8; animation: pipe-ja-light-flow 1.8s linear infinite; }
+    .pipe-ja-light-twinkle { transform-box: fill-box; transform-origin: center; animation: pipe-ja-light-twinkle 3.8s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .pipe-ja-light-flow, .pipe-ja-light-twinkle { animation: none; }
+    }
+  </style>
+
+  <rect x="1" y="1" width="918" height="472" rx="16" fill="url(#pipe-ja-light-bg)" stroke="#cfe1ef" stroke-width="1.2"/>
+
+  <rect x="24" y="15" width="98" height="22" rx="6" fill="#edf6fe" stroke="#c4def2"/>
+  <text x="73" y="30" text-anchor="middle" class="t-mono" font-size="10.5" font-weight="700" fill="#15577c">ARCHITECTURE</text>
+  <text x="134" y="30" class="t-sans" font-size="12.5" font-weight="600" fill="#35506b">フロントエンドで意味を確定し、ミドルエンドの中間表現から各バックエンドへ分岐</text>
+
+  <!-- ZONE 1: FRONTEND -->
+  <rect x="24" y="48" width="188" height="356" rx="12" fill="#f2f8fd" stroke="#cfe1ef" stroke-width="1.1"/>
+  <path d="M 24 60 A 12 12 0 0 1 36 48 H 200 A 12 12 0 0 1 212 60 V 78 H 24 Z" fill="#eaf4fd"/>
+  <line x1="24" y1="78" x2="212" y2="78" stroke="#cfe1ef"/>
+  <text x="36" y="67" class="t-mono" font-size="10.5" font-weight="700" fill="#126c96">FRONTEND</text>
+  <text x="200" y="67" text-anchor="end" class="t-sans" font-size="11" font-weight="600" fill="#35506b">フロントエンド</text>
+
+  <g transform="translate(36, 94)">
+    <rect x="0" y="0" width="164" height="58" rx="9" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <text x="12" y="24" class="t-sans" font-size="12.5" font-weight="700" fill="#16283e">ソースコード</text>
+    <rect x="112" y="9" width="42" height="19" rx="5" fill="#edf6fe" stroke="#c4def2"/>
+    <text x="133" y="22" text-anchor="middle" class="t-mono" font-size="10.5" font-weight="600" fill="#15577c">.ceru</text>
+    <text x="12" y="45" class="t-sans" font-size="10.5" fill="#5e7a94">構文プロファイル対応</text>
+  </g>
+  <line x1="118" y1="152" x2="118" y2="172" stroke="#3b8eea" stroke-width="1.6" marker-end="url(#pipe-ja-light-arr)"/>
+
+  <g transform="translate(36, 176)">
+    <rect x="0" y="0" width="164" height="56" rx="9" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <text x="12" y="24" class="t-sans" font-size="12.5" font-weight="700" fill="#16283e">字句解析 · 構文解析</text>
+    <text x="12" y="43" class="t-sans" font-size="11" fill="#5e7a94">トークン列 → AST</text>
+  </g>
+  <line x1="118" y1="232" x2="118" y2="252" stroke="#3b8eea" stroke-width="1.6" marker-end="url(#pipe-ja-light-arr)"/>
+
+  <g transform="translate(36, 256)">
+    <rect x="0" y="0" width="164" height="90" rx="9" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <text x="12" y="23" class="t-sans" font-size="12.5" font-weight="700" fill="#16283e">意味解析 · 型検査</text>
+    <line x1="12" y1="32" x2="152" y2="32" stroke="#cfe1ef"/>
+    <text x="12" y="49" class="t-sans" font-size="10.5" fill="#35506b">• 名前解決 · 型推論</text>
+    <text x="12" y="65" class="t-sans" font-size="10.5" fill="#35506b">• 評価順序の確定</text>
+    <text x="12" y="81" class="t-sans" font-size="10" fill="#35506b">• ジェネリクス / enum 展開</text>
+  </g>
+
+  <text x="118" y="378" text-anchor="middle" class="t-sans" font-size="10" fill="#5e7a94">全経路で共通の規則を適用</text>
+
+  <path d="M 200 300 H 221 Q 227 300 227 294 V 157 Q 227 151 233 151 H 251" fill="none" stroke="#9ec6e6" stroke-width="1.6"/>
+  <path d="M 200 300 H 221 Q 227 300 227 294 V 157 Q 227 151 233 151 H 250" fill="none" stroke="#3b8eea" stroke-width="1.9" class="pipe-ja-light-flow" marker-end="url(#pipe-ja-light-arr)"/>
+
+  <!-- ZONE 2: MIDDLE-END -->
+  <rect x="242" y="48" width="226" height="356" rx="12" fill="#f2f8fd" stroke="#5ba4f8" stroke-width="1.2"/>
+  <path d="M 242 60 A 12 12 0 0 1 254 48 H 456 A 12 12 0 0 1 468 60 V 78 H 242 Z" fill="#eaf4fd"/>
+  <line x1="242" y1="78" x2="468" y2="78" stroke="#cfe1ef"/>
+  <text x="254" y="67" class="t-mono" font-size="10.5" font-weight="700" fill="#126c96">MIDDLE-END</text>
+  <text x="456" y="67" text-anchor="end" class="t-sans" font-size="11" font-weight="600" fill="#35506b">ミドルエンド</text>
+
+  <g transform="translate(254, 88)">
+    <rect x="0" y="0" width="202" height="126" rx="11" fill="url(#pipe-ja-light-hub)" stroke="#5ba4f8" stroke-width="1.8"/>
+    <rect x="12" y="10" width="90" height="19" rx="5" fill="#e2f2ff" stroke="#5ba4f8"/>
+    <text x="57" y="23" text-anchor="middle" class="t-mono" font-size="9.5" font-weight="700" fill="#084462">SHARED CORE</text>
+    <path d="M 184 11.5 Q 184.735 18.265 191.5 19 Q 184.735 19.735 184 26.5 Q 183.265 19.735 176.5 19 Q 183.265 18.265 184 11.5 Z" fill="#7cb8ff" opacity="0.9" class="pipe-ja-light-twinkle"/>
+
+    <text x="12" y="49" class="t-sans" font-size="15.5" font-weight="700" fill="#16283e">Cerune IR (HIR)</text>
+    <text x="12" y="68" class="t-sans" font-size="10.5" fill="#35506b">• 解決済みの型・参照先・評価順</text>
+    <text x="12" y="85" class="t-sans" font-size="10.5" fill="#35506b">• NodeId (#N) · Span を保持</text>
+    <rect x="12" y="95" width="178" height="22" rx="6" fill="#f5f9fd" stroke="#cfe1ef"/>
+    <text x="101" y="110" text-anchor="middle" class="t-mono" font-size="11" font-weight="600" fill="#126c96">cerune emit-ir</text>
+  </g>
+
+  <line x1="355" y1="214" x2="355" y2="225" stroke="#3b8eea" stroke-width="1.6" marker-end="url(#pipe-ja-light-arr)"/>
+
+  <g transform="translate(254, 228)">
+    <rect x="0" y="0" width="202" height="68" rx="10" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <text x="12" y="22" class="t-sans" font-size="13.5" font-weight="700" fill="#16283e">MIR</text>
+    <text x="190" y="22" text-anchor="end" class="t-mono" font-size="10.5" fill="#126c96">emit-mir</text>
+    <line x1="12" y1="30" x2="190" y2="30" stroke="#cfe1ef"/>
+    <text x="12" y="46" class="t-sans" font-size="10.5" fill="#35506b">制御フロー（CFG）· 所有操作</text>
+    <text x="12" y="61" class="t-sans" font-size="10" fill="#5e7a94">型付き・検証済みの中間表現</text>
+  </g>
+
+  <line x1="322" y1="296" x2="322" y2="311" stroke="#3b8eea" stroke-width="1.6" marker-end="url(#pipe-ja-light-arr)"/>
+  <line x1="366" y1="314" x2="366" y2="299" stroke="#5e7a94" stroke-width="1.3" stroke-dasharray="3 2" marker-end="url(#pipe-ja-light-arr-m)"/>
+  <text x="374" y="309" class="t-sans" font-size="9.5" fill="#5e7a94">MIR へ復元</text>
+
+  <g transform="translate(254, 314)">
+    <rect x="0" y="0" width="202" height="76" rx="10" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <text x="12" y="22" class="t-sans" font-size="13.5" font-weight="700" fill="#16283e">SSA</text>
+    <text x="190" y="22" text-anchor="end" class="t-mono" font-size="10.5" fill="#126c96">emit-mir --ssa</text>
+    <line x1="12" y1="30" x2="190" y2="30" stroke="#cfe1ef"/>
+    <text x="12" y="48" class="t-sans" font-size="10.5" fill="#35506b">ブロック引数による単一代入形式</text>
+    <text x="12" y="65" class="t-sans" font-size="10" fill="#5e7a94">明示的な最適化（--pass）</text>
+  </g>
+
+  <!-- ZONE 3: BACKEND -->
+  <rect x="498" y="48" width="398" height="356" rx="12" fill="#f2f8fd" stroke="#cfe1ef" stroke-width="1.1"/>
+  <path d="M 498 60 A 12 12 0 0 1 510 48 H 884 A 12 12 0 0 1 896 60 V 78 H 498 Z" fill="#eaf4fd"/>
+  <line x1="498" y1="78" x2="896" y2="78" stroke="#cfe1ef"/>
+  <text x="510" y="67" class="t-mono" font-size="10.5" font-weight="700" fill="#126c96">BACKEND</text>
+  <text x="884" y="67" text-anchor="end" class="t-sans" font-size="11" font-weight="600" fill="#35506b">バックエンド（実行・コード生成・配布）</text>
+
+  <line x1="456" y1="107" x2="506" y2="107" stroke="#3b8eea" stroke-width="1.7" class="pipe-ja-light-flow" marker-end="url(#pipe-ja-light-arr)"/>
+  <line x1="456" y1="151" x2="506" y2="151" stroke="#3b8eea" stroke-width="1.7" class="pipe-ja-light-flow" marker-end="url(#pipe-ja-light-arr)"/>
+  <line x1="456" y1="195" x2="506" y2="195" stroke="#3b8eea" stroke-width="1.7" class="pipe-ja-light-flow" marker-end="url(#pipe-ja-light-arr)"/>
+  <line x1="456" y1="239" x2="506" y2="239" stroke="#3b8eea" stroke-width="1.7" class="pipe-ja-light-flow" marker-end="url(#pipe-ja-light-arr)"/>
+  <line x1="456" y1="283" x2="506" y2="283" stroke="#3b8eea" stroke-width="1.7" class="pipe-ja-light-flow" marker-end="url(#pipe-ja-light-arr)"/>
+  <line x1="456" y1="327" x2="506" y2="327" stroke="#3b8eea" stroke-width="1.7" class="pipe-ja-light-flow" marker-end="url(#pipe-ja-light-arr)"/>
+  <line x1="456" y1="371" x2="506" y2="371" stroke="#3b8eea" stroke-width="1.7" class="pipe-ja-light-flow" marker-end="url(#pipe-ja-light-arr)"/>
+
+  <g transform="translate(510, 88)">
+    <rect x="0" y="0" width="374" height="38" rx="8" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <text x="12" y="23" class="t-sans" font-size="12" font-weight="700" fill="#16283e">HIR 直接実行 · イメージ</text>
+    <text x="362" y="23" text-anchor="end" class="t-mono" font-size="10.5" fill="#126c96">run · build / release ir</text>
+  </g>
+
+  <g transform="translate(510, 132)">
+    <rect x="0" y="0" width="374" height="38" rx="8" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <text x="12" y="23" class="t-sans" font-size="12" font-weight="700" fill="#16283e">バイトコード → VM</text>
+    <text x="362" y="23" text-anchor="end" class="t-mono" font-size="10.5" fill="#126c96">emit-bytecode · run-vm · build vm</text>
+  </g>
+
+  <g transform="translate(510, 176)">
+    <rect x="0" y="0" width="374" height="38" rx="8" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <text x="12" y="23" class="t-sans" font-size="12" font-weight="700" fill="#16283e">外部コード生成</text>
+    <text x="106" y="23" class="t-mono" font-size="10" fill="#5e7a94">emit-*</text>
+    <rect x="172" y="8" width="36" height="22" rx="6" fill="#edf6fe" stroke="#c4def2"/>
+    <text x="190" y="23" text-anchor="middle" class="t-mono" font-size="10.5" font-weight="700" fill="#15577c">C</text>
+    <rect x="214" y="8" width="48" height="22" rx="6" fill="#edf6fe" stroke="#c4def2"/>
+    <text x="238" y="23" text-anchor="middle" class="t-mono" font-size="10.5" font-weight="700" fill="#15577c">LLVM</text>
+    <rect x="268" y="8" width="44" height="22" rx="6" fill="#edf6fe" stroke="#c4def2"/>
+    <text x="290" y="23" text-anchor="middle" class="t-mono" font-size="10.5" font-weight="700" fill="#15577c">QBE</text>
+    <rect x="318" y="8" width="44" height="22" rx="6" fill="#edf6fe" stroke="#c4def2"/>
+    <text x="340" y="23" text-anchor="middle" class="t-mono" font-size="10.5" font-weight="700" fill="#15577c">WAT</text>
+  </g>
+
+  <g transform="translate(510, 220)">
+    <rect x="0" y="0" width="374" height="38" rx="8" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <text x="12" y="23" class="t-sans" font-size="12" font-weight="700" fill="#16283e">MIR 直接実行</text>
+    <text x="102" y="23" class="t-sans" font-size="10.5" fill="#5e7a94">（非 SSA のまま実行）</text>
+    <text x="362" y="23" text-anchor="end" class="t-mono" font-size="10.5" fill="#126c96">run-mir</text>
+  </g>
+
+  <g transform="translate(510, 264)">
+    <rect x="0" y="0" width="374" height="38" rx="8" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <text x="12" y="23" class="t-sans" font-size="12" font-weight="700" fill="#16283e">x86-64 Native</text>
+    <text x="362" y="23" text-anchor="end" class="t-mono" font-size="10.5" fill="#126c96">LIR · asm · obj → build/release</text>
+  </g>
+
+  <g transform="translate(510, 308)">
+    <rect x="0" y="0" width="374" height="38" rx="8" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <text x="12" y="23" class="t-sans" font-size="12" font-weight="700" fill="#16283e">SSA 直接実行</text>
+    <text x="362" y="23" text-anchor="end" class="t-mono" font-size="10.5" fill="#126c96">run-mir &lt;file&gt; --ssa</text>
+  </g>
+
+  <g transform="translate(510, 352)">
+    <rect x="0" y="0" width="374" height="38" rx="8" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <text x="12" y="23" class="t-sans" font-size="12" font-weight="700" fill="#16283e">配列並列計算</text>
+    <text x="96" y="23" class="t-sans" font-size="10.5" fill="#5e7a94">CPU / GPU</text>
+    <text x="362" y="23" text-anchor="end" class="t-mono" font-size="10.5" fill="#126c96">compute · emit-wgsl</text>
+  </g>
+
+  <!-- Cross-cutting Observability -->
+  <line x1="118" y1="420" x2="118" y2="407" stroke="#126c96" stroke-width="1.4" stroke-dasharray="3 2" marker-end="url(#pipe-ja-light-arr)"/>
+  <line x1="355" y1="420" x2="355" y2="407" stroke="#126c96" stroke-width="1.4" stroke-dasharray="3 2" marker-end="url(#pipe-ja-light-arr)"/>
+  <line x1="697" y1="420" x2="697" y2="407" stroke="#126c96" stroke-width="1.4" stroke-dasharray="3 2" marker-end="url(#pipe-ja-light-arr)"/>
+
+  <g transform="translate(24, 420)">
+    <rect x="0" y="0" width="872" height="40" rx="10" fill="#dff0ff" stroke="#5ba4f8" stroke-dasharray="5 3"/>
+    <rect x="12" y="9" width="114" height="22" rx="6" fill="#ffffff" stroke="#5ba4f8"/>
+    <text x="69" y="24" text-anchor="middle" class="t-mono" font-size="10.5" font-weight="700" fill="#126c96">OBSERVABILITY</text>
+    <text x="138" y="25" class="t-sans" font-size="12" fill="#16283e"><tspan class="t-mono" font-weight="700" fill="#126c96">observe · --trace</tspan> — 3 層すべてを横断し、出力・停止理由・元の式（NodeId / Span）を読み取り専用で遡れる</text>
+  </g>
+</svg>

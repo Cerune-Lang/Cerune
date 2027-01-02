@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 294" width="920" height="294" role="img" aria-label="Cerune の 6 つのプログラミングパラダイム">
+  <defs>
+    <linearGradient id="bento-ja-light-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7fbff"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+  </defs>
+  <style>
+    .t-sans { font-family: 'Inter', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic', Meiryo, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    .t-mono { font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; }
+  </style>
+  <rect x="1" y="1" width="918" height="292" rx="16" fill="url(#bento-ja-light-bg)" stroke="#cfe1ef" stroke-width="1.2"/>
+  <rect x="24" y="16" width="124" height="22" rx="6" fill="#edf6fe" stroke="#c4def2"/>
+  <text x="86" y="31" text-anchor="middle" class="t-mono" font-size="11" font-weight="700" fill="#15577c">MULTI-PARADIGM</text>
+  <text x="160" y="31" class="t-sans" font-size="12.5" font-weight="600" fill="#35506b">問題に合う考え方を 1 つのプログラムの中で自然に組み合わせられる</text>
+  <g transform="translate(24, 50)">
+    <rect x="0" y="0" width="280" height="106" rx="12" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <rect x="14" y="14" width="34" height="34" rx="8" fill="#eaf4fd" stroke="#c4def2"/>
+    <g transform="translate(19, 19)"><path d="M4 7h12M4 12h16M4 17h9" stroke="#126c96" stroke-width="1.8" stroke-linecap="round"/><path d="M16 14l3 3-3 3" stroke="#83bcff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+    <text x="58" y="29" class="t-sans" font-size="13" font-weight="700" fill="#16283e">命令型・手続き型</text>
+    <text x="58" y="46" class="t-mono" font-size="10.5" font-weight="600" fill="#126c96">mut / for</text>
+    <line x1="14" y1="58" x2="266" y2="58" stroke="#cfe1ef" opacity="0.65"/>
+    <text x="16" y="77" class="t-sans" font-size="12" fill="#35506b">mut の値をループで更新し、</text>
+    <text x="16" y="95" class="t-sans" font-size="12" fill="#35506b">手順を関数にまとめる</text>
+  </g>
+  <g transform="translate(320, 50)">
+    <rect x="0" y="0" width="280" height="106" rx="12" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <rect x="14" y="14" width="34" height="34" rx="8" fill="#eaf4fd" stroke="#c4def2"/>
+    <g transform="translate(19, 19)"><path d="M6 18L12 6l6 12" stroke="#126c96" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M9 13h6" stroke="#83bcff" stroke-width="1.8" stroke-linecap="round"/></g>
+    <text x="58" y="29" class="t-sans" font-size="13" font-weight="700" fill="#16283e">関数型・式指向</text>
+    <text x="58" y="46" class="t-mono" font-size="10.5" font-weight="600" fill="#126c96">fn / match</text>
+    <line x1="14" y1="58" x2="266" y2="58" stroke="#cfe1ef" opacity="0.65"/>
+    <text x="16" y="77" class="t-sans" font-size="12" fill="#35506b">関数やクロージャを渡し、</text>
+    <text x="16" y="95" class="t-sans" font-size="12" fill="#35506b">if 式や match 式で値を選ぶ</text>
+  </g>
+  <g transform="translate(616, 50)">
+    <rect x="0" y="0" width="280" height="106" rx="12" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <rect x="14" y="14" width="34" height="34" rx="8" fill="#eaf4fd" stroke="#c4def2"/>
+    <g transform="translate(19, 19)"><rect x="4" y="4" width="7" height="7" rx="2" stroke="#126c96" stroke-width="1.7" fill="none"/><rect x="13" y="13" width="7" height="7" rx="2" stroke="#83bcff" stroke-width="1.7" fill="none"/><path d="M11 7.5h4.5a1.5 1.5 0 0 1 1.5 1.5V13" stroke="#5e7a94" stroke-width="1.5" fill="none"/></g>
+    <text x="58" y="29" class="t-sans" font-size="13" font-weight="700" fill="#16283e">オブジェクト指向の考え方</text>
+    <text x="58" y="46" class="t-mono" font-size="10.5" font-weight="600" fill="#126c96">type / fn / ドット記法</text>
+    <line x1="14" y1="58" x2="266" y2="58" stroke="#cfe1ef" opacity="0.65"/>
+    <text x="16" y="77" class="t-sans" font-size="12" fill="#35506b">名前付きの型でデータを表し、</text>
+    <text x="16" y="95" class="t-sans" font-size="12" fill="#35506b">関数やドット記法で操作する</text>
+  </g>
+  <g transform="translate(24, 170)">
+    <rect x="0" y="0" width="280" height="106" rx="12" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <rect x="14" y="14" width="34" height="34" rx="8" fill="#eaf4fd" stroke="#c4def2"/>
+    <g transform="translate(19, 19)"><rect x="3.5" y="5" width="4.5" height="14" rx="1.5" stroke="#126c96" stroke-width="1.6" fill="none"/><rect x="10" y="5" width="4.5" height="14" rx="1.5" stroke="#83bcff" stroke-width="1.6" fill="none"/><rect x="16.5" y="5" width="4.5" height="14" rx="1.5" stroke="#126c96" stroke-width="1.6" fill="none"/></g>
+    <text x="58" y="29" class="t-sans" font-size="13" font-weight="700" fill="#16283e">データ指向</text>
+    <text x="58" y="46" class="t-mono" font-size="10.5" font-weight="600" fill="#126c96">borrow / [T]</text>
+    <line x1="14" y1="58" x2="266" y2="58" stroke="#cfe1ef" opacity="0.65"/>
+    <text x="16" y="77" class="t-sans" font-size="12" fill="#35506b">項目ごとに配列を持ち、</text>
+    <text x="16" y="95" class="t-sans" font-size="12" fill="#35506b">必要な範囲を borrow で読む</text>
+  </g>
+  <g transform="translate(320, 170)">
+    <rect x="0" y="0" width="280" height="106" rx="12" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <rect x="14" y="14" width="34" height="34" rx="8" fill="#eaf4fd" stroke="#c4def2"/>
+    <g transform="translate(19, 19)"><ellipse cx="12" cy="6.5" rx="7" ry="2.8" stroke="#126c96" stroke-width="1.7" fill="none"/><path d="M5 6.5v11c0 1.55 3.13 2.8 7 2.8s7-1.25 7-2.8v-11" stroke="#126c96" stroke-width="1.7" fill="none"/><path d="M5 12c0 1.55 3.13 2.8 7 2.8s7-1.25 7-2.8" stroke="#83bcff" stroke-width="1.5" fill="none"/></g>
+    <text x="58" y="29" class="t-sans" font-size="13" font-weight="700" fill="#16283e">宣言的な問い合わせ</text>
+    <text x="58" y="46" class="t-mono" font-size="10.5" font-weight="600" fill="#126c96">std:db / SQLite</text>
+    <line x1="14" y1="58" x2="266" y2="58" stroke="#cfe1ef" opacity="0.65"/>
+    <text x="16" y="77" class="t-sans" font-size="12" fill="#35506b">SQLite に SQL を渡し、</text>
+    <text x="16" y="95" class="t-sans" font-size="12" fill="#35506b">必要な行と順序を指定する</text>
+  </g>
+  <g transform="translate(616, 170)">
+    <rect x="0" y="0" width="280" height="106" rx="12" fill="#ffffff" stroke="#cfe1ef" stroke-width="1.2"/>
+    <rect x="14" y="14" width="34" height="34" rx="8" fill="#eaf4fd" stroke="#c4def2"/>
+    <g transform="translate(19, 19)"><circle cx="7" cy="7" r="2.2" fill="#126c96"/><circle cx="17" cy="7" r="2.2" fill="#83bcff"/><circle cx="7" cy="17" r="2.2" fill="#83bcff"/><circle cx="17" cy="17" r="2.2" fill="#126c96"/><path d="M9.5 7h5M9.5 17h5M7 9.5v5M17 9.5v5" stroke="#5e7a94" stroke-width="1.4"/></g>
+    <text x="58" y="29" class="t-sans" font-size="13" font-weight="700" fill="#16283e">並行処理・並列計算</text>
+    <text x="58" y="46" class="t-mono" font-size="10.5" font-weight="600" fill="#126c96">通信 / compute · WGSL</text>
+    <line x1="14" y1="58" x2="266" y2="58" stroke="#cfe1ef" opacity="0.65"/>
+    <text x="16" y="77" class="t-sans" font-size="12" fill="#35506b">通信の開始後に結果を受け取り、</text>
+    <text x="16" y="95" class="t-sans" font-size="12" fill="#35506b">独立な要素には同じ関数を並列適用</text>
+  </g>
+</svg>
