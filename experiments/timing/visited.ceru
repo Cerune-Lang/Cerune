@@ -1,0 +1,61 @@
+import "std:collections::bitset" as bits;
+import "std:env" as env;
+import "std:option" as opt;
+
+fn visit_flags(size: i64) -> void {
+    mut seen: [bool] = array_repeat::<bool>(false, size);
+    for (mut round: i64 = 0; round < 2; round = round + 1) {
+        mut fresh: i64 = 0;
+        for (mut id: i64 = 0; id < size; id = id + 1) {
+            if !seen[id] {
+                seen[id] = true;
+                fresh = fresh + 1;
+            }
+        }
+        print(fresh);
+    }
+}
+
+fn visit_bits(size: i64) -> void {
+    opt::Option::<i64>::Some { value: count } = bits::word_count(size) else {
+        return;
+    };
+    mut seen: [u64] = array_repeat::<u64>(0u64, count);
+    for (mut round: i64 = 0; round < 2; round = round + 1) {
+        mut fresh: i64 = 0;
+        for (mut id: i64 = 0; id < size; id = id + 1) {
+            bits::Edit::Ready { index: i, value: word, changed: first } = bits::plan_insert(borrow seen, size, id) else {
+                return;
+            };
+            if first {
+                seen[i] = word;
+                fresh = fresh + 1;
+            }
+        }
+        print(fresh);
+    }
+}
+
+fn argument(index: i64) -> string {
+    return match env::arg(index) {
+        env::Argument::Value { text: value } => value,
+        env::Argument::Missing {} => "",
+    };
+}
+
+fn main() -> void {
+    mode: = argument(0);
+    count: = argument(1);
+    if env::arg_count() == 2 && (count == "129" || count == "4096") {
+        size: = if count == "129" { 129 } else { 4096 };
+        if mode == "flags" {
+            visit_flags(size);
+            return;
+        }
+        if mode == "bits" {
+            visit_bits(size);
+            return;
+        }
+    }
+    print("usage: visited <flags|bits> <129|4096>");
+}
