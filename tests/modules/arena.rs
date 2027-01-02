@@ -62,6 +62,25 @@ fn a_self_reference_survives_reservation_and_a_failed_append() {
 }
 
 #[test]
+fn a_traversal_depth_cannot_replace_a_file_id_in_the_pending_stack() {
+    let source = r#"import "std:collections::arena" as arena;
+        type File { name: string }
+        entry: = arena::Id::<File> { index: 0 };
+        mut stack: = [entry, entry];
+        depth: = 1;
+        stack[depth] = depth;"#;
+    let error = compile_to_ir(source).unwrap_err();
+    assert!(
+        error
+            .message()
+            .contains("type mismatch for assignment to `stack`")
+    );
+    let span = error.primary_span().unwrap();
+    assert_eq!(span.start(), source.rfind("depth").unwrap());
+    assert_eq!(&source[span.start()..span.end()], "depth");
+}
+
+#[test]
 fn an_id_for_a_different_record_is_rejected_at_the_argument() {
     let base = r#"import "std:collections::arena" as arena;
         type Block { number: i64 }
