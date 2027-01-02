@@ -648,6 +648,21 @@ The `index` in `Ready` counts from zero at the start of the supplied slice. Both
 
 Both operations first check that `capacity` matches the current slice length and `0 ≤ len ≤ capacity`. A positive capacity requires `0 ≤ head < capacity`. A zero capacity requires `head = 0`. A failed check gives `Push::Invalid` or `Pop::Invalid`. For a zero-length slice, `start` sets all three fields to zero. A push then returns `Push::Full` and a pop returns `Pop::Empty`.
 
+### Deque operations
+
+In the development version, [`std:collections::deque`](../../src/standard/collections_deque.ceru) provides type aliases for the [FIFO](#using-an-array-as-a-queue) types `Cursor`, `Push` and `Pop`. The aliases keep the same names. `start(borrow slots)` returns the same initial cursor. Pass the same range and the current cursor to each operation.
+
+| Function | Slot selected by `Ready.index` | Front and count in `Ready.next` |
+| --- | --- | --- |
+| `plan_push_front(borrow slots, c)` | Write just before the front | Make that slot the front and add one |
+| `plan_push_back(borrow slots, c)` | Write just past the back, or at `c.head` if empty | Keep the front and add one |
+| `plan_pop_front(borrow slots, c)` | Read the front | Advance the front by one and subtract one |
+| `plan_pop_back(borrow slots, c)` | Read the back | Keep the front and subtract one |
+
+Indices wrap in both directions. Each function selects a slot in constant time and leaves the array and cursor intact. An inconsistent range length or cursor yields `Invalid` first. For a valid cursor, adding to a full deque yields `Full` and removing from an empty one yields `Empty`.
+
+As in the [task example](../design/standard-library.en.md#double-ended-queues), the caller reads or writes the slot at `index` and assigns `next` on success. When a task contains a dynamic array, the assignment checks the space needed to copy its payload. Exceeding the limit stops execution at that assignment.
+
 ## Sum types and match
 
 In `n: i64 = decimal(text)?;`, `Ok` binds the value to `n` and `Err` returns immediately from the function. The corresponding variants of `Option` are `Some` and `None`. [Declarations ending in `?` and an example](../design/error-handling.en.md)

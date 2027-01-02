@@ -287,6 +287,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | [ordered_lookup.ceru](ordered_lookup.ceru) | 同じ分に届いた荷物を二分探索でまとめて探し、重さを合計する |
 | [symbol_order.ceru](symbol_order.ceru) | 名前順に添字をたどり、同じ名前の行番号を出現順に表示する |
 | [packet_fifo.ceru](packet_fifo.ceru) | 送信待ちの 2 枠が埋まったら、先頭を届けてから同じパケットを再登録する |
+| [task_deque.ceru](task_deque.ceru) | 両端キューで急ぎの仕事を先頭に入れ、末尾の仕事を取り消して空いた枠を使う |
 | [lookup_field.ceru](lookup_field.ceru) | 読点で区切った倉庫番号を読み、二分探索と全件走査で入出庫の集計を比べる |
 | [inventory_map.ceru](inventory_map.ceru) | [辞書と集合](../docs/design/collection-map-set.ja.md)に入出庫順で登録し、記録がない倉庫と増減が 0 の倉庫を見分ける（開発版） |
 | [lookup_binding.ceru](lookup_binding.ceru) | 同じ名前の変数を末尾から探し、位置と格納先の番号を返す |
@@ -403,6 +404,7 @@ cargo run --quiet -- emit-c examples/linear_regression.ceru
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `packet_fifo.ceru` | `("full", 9) → (7, 2) → (8, 1) → (9, 3)` |
+| `task_deque.ceru` | `("cancel", 20) → ("run", 90) → ("run", 10) → ("run", 30)` |
 | `packet_log.ceru` | `packet=0007 flags=0x0a delta=-003`。64 バイトから 61 バイトに減ったので、増減は `-003` |
 | `lookup_field.ceru` | `{warehouse: 10, rows: 3, net: 9} → ("invalid format", 5, 11) → {warehouse: 11, rows: 0, net: 0} → ("out of range", 19, 39) → {warehouse: 12, rows: 2, net: 0}` |
 | `inventory_map.ceru` | `[10, 4, 12]` は倉庫番号の初出順。11 番は `None{}`、12 番は `Some{value: (2, 0)}`。[5 通りの集計](inventory/README.md)では 4 番の 1 件も表示する |

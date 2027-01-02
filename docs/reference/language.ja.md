@@ -648,6 +648,21 @@ fn main() -> void {
 
 両方の操作で、まず `capacity` が今回の範囲の長さと一致し、`0 ≤ len ≤ capacity` であることを確かめます。容量が正なら `0 ≤ head < capacity`、容量が 0 なら `head = 0` が有効です。条件を満たさない場合は `Push::Invalid` または `Pop::Invalid` が返ります。長さ 0 の範囲で `start` を呼ぶと 3 項目とも 0 になり、追加には `Push::Full`、取り出しには `Pop::Empty` が返ります。
 
+### 両端キューの操作
+
+開発版の [`std:collections::deque`](../../src/standard/collections_deque.ceru) は、[待ち行列](#配列を待ち行列に使う)の `Cursor`、`Push`、`Pop` に同じ名前で型の別名を付けています。`start(borrow slots)` は同じ初期値を返します。どの操作にも同じ範囲と最新のカーソルを渡します。
+
+| 関数 | `Ready.index` が示す枠 | `Ready.next` の先頭と件数 |
+| --- | --- | --- |
+| `plan_push_front(borrow slots, c)` | 先頭の一つ前に書く | その枠を先頭にして 1 件増やす |
+| `plan_push_back(borrow slots, c)` | 末尾の次に書く。空なら `c.head` | 先頭を保ち 1 件増やす |
+| `plan_pop_front(borrow slots, c)` | 先頭を読む | 先頭を一つ進めて 1 件減らす |
+| `plan_pop_back(borrow slots, c)` | 末尾を読む | 先頭を保ち 1 件減らす |
+
+添字は両端で折り返します。各関数は一定回数の計算で読み書きする枠を決め、配列とカーソルを元の状態に保ちます。範囲の長さやカーソルに矛盾があれば `Invalid`、有効な状態で満杯なら追加時に `Full`、空なら取り出し時に `Empty` が返ります。
+
+[仕事の例](../design/standard-library.ja.md#両端キュー)のように、呼び出し側で `index` の枠を読み書きし、成功後に `next` を代入します。たとえば動的配列を含む仕事を入れると、本文のコピーに必要な容量を代入時に検査します。上限を超えると、その代入の位置で停止します。
+
 ## 直和型とmatch
 
 `n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と実行例](../design/error-handling.ja.md)

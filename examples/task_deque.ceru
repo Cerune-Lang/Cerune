@@ -1,0 +1,43 @@
+import "std:collections::deque" as deque;
+
+fn main() -> void {
+    mut slots: [i64; 3] = [0, 0, 0];
+    mut tasks: = deque::start(borrow slots);
+
+    // 通常の仕事を末尾に並べます。
+    for (id: i64 in [10, 20]) {
+        deque::Push::Ready { index: i, next: added } = deque::plan_push_back(borrow slots, tasks) else {
+            return;
+        };
+        slots[i] = id;
+        tasks = added;
+    }
+
+    // 添字 0 の前は 2 に戻ります。処理順は 90、10、20 になります。
+    deque::Push::Ready { index: first, next: urgent } = deque::plan_push_front(borrow slots, tasks) else {
+        return;
+    };
+    slots[first] = 90;
+    tasks = urgent;
+
+    deque::Pop::Ready { index: last, next: remaining } = deque::plan_pop_back(borrow slots, tasks) else {
+        return;
+    };
+    print(("cancel", slots[last]));
+    tasks = remaining;
+
+    // 取り消した仕事の枠を次の仕事に使います。
+    deque::Push::Ready { index: free, next: ready } = deque::plan_push_back(borrow slots, tasks) else {
+        return;
+    };
+    slots[free] = 30;
+    tasks = ready;
+
+    while tasks.len > 0 {
+        deque::Pop::Ready { index: i, next: rest } = deque::plan_pop_front(borrow slots, tasks) else {
+            return;
+        };
+        print(("run", slots[i]));
+        tasks = rest;
+    }
+}

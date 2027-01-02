@@ -188,6 +188,21 @@ Keep using the same range of the same array. A `Cursor` records the front index,
 
 Reading or writing an item by value also costs time and space to copy any dynamic arrays it contains. A removed item stays in its slot until you overwrite it or release the array. In this example a read or write copies one `i64` index. The `deliver` function borrows the payload from `packets` to read its length.
 
+## Double-ended queues
+
+A double-ended queue (deque) lets you add or remove an item at either end. The development version of [`std:collections::deque`](../reference/language.en.md#deque-operations) uses the same slots and cursor as FIFO.
+
+In the [task scheduler](../../examples/task_deque.ceru), tasks 10 and 20 occupy two of the three slots. To put urgent task 90 first, write it at index 2, the position just before index 0 when the indices wrap around.
+
+| Operation | Slots in index order | Front index | Execution order |
+| --- | --- | --- | --- |
+| Add 10 and 20 at the back | `[10, 20, 0]` | 0 | 10 → 20 |
+| Add 90 at the front | `[10, 20, 90]` | 2 | 90 → 10 → 20 |
+| Cancel 20 at the back | `[10, 20, 90]` | 2 | 90 → 10 |
+| Add 30 at the back | `[10, 30, 90]` | 2 | 90 → 10 → 30 |
+
+Run `cerune run examples/task_deque.ceru`. The program reports the cancellation of 20, then runs 90, 10 and 30 in order. Canceling 20 reduces the count to two. The next addition can reuse its slot even though the array still holds 20.
+
 ## Reading one scalar at a byte offset
 
 In a v0.14.0 development build, `import "std:string::scalars" as s;` gives you [`next` and `fold`](../../src/standard/string_scalars.ceru). In the [shop name example](../../examples/scalar_positions.ceru), count bytes from zero in `"港のCafe\u{301}🌙"`.

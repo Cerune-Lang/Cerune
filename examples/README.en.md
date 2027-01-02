@@ -287,6 +287,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | [ordered_lookup.ceru](ordered_lookup.ceru) | Find deliveries in the same minute by binary search and sum their weights |
 | [symbol_order.ceru](symbol_order.ceru) | Follow indices in name order and print line numbers in source order for matching names |
 | [packet_fifo.ceru](packet_fifo.ceru) | When both slots are full, deliver the oldest packet and retry the pending one. |
+| [task_deque.ceru](task_deque.ceru) | Put an urgent task at the front of a deque, cancel the task at the back and reuse its slot. |
 | [lookup_field.ceru](lookup_field.ceru) | Read warehouse numbers from a line and compare stock totals from binary search and a full scan |
 | [inventory_map.ceru](inventory_map.ceru) | Record changes as they arrive in a [map and a set](../docs/design/collection-map-set.en.md) and distinguish missing records from zero net change (development) |
 | [lookup_binding.ceru](lookup_binding.ceru) | Look up the most recent binding and return its index and slot |
@@ -403,6 +404,7 @@ Argument counts and types must match the declaration; there is no fixed count li
 | `ordered_lookup.ceru` | `(1, 4) → 15 → (4, 4) → (0, 2)` |
 | `symbol_order.ceru` | `(1, "add", 7) → (4, "add", 12) → (3, "append", 11) → (0, "size", 3) → (2, "size", 10) → {name: "size", line: 3}` |
 | `packet_fifo.ceru` | `("full", 9) → (7, 2) → (8, 1) → (9, 3)` |
+| `task_deque.ceru` | `("cancel", 20) → ("run", 90) → ("run", 10) → ("run", 30)` |
 | `packet_log.ceru` | `packet=0007 flags=0x0a delta=-003`. The byte count fell from 64 to 61, giving `-003` |
 | `lookup_field.ceru` | `{warehouse: 10, rows: 3, net: 9} → ("invalid format", 5, 11) → {warehouse: 11, rows: 0, net: 0} → ("out of range", 19, 39) → {warehouse: 12, rows: 2, net: 0}` |
 | `inventory_map.ceru` | `[10, 4, 12]` lists IDs in order of first appearance. Warehouse 11 gives `None{}` and 12 gives `Some{value: (2, 0)}`. The [five ways to total movements](inventory/README.en.md) also show the single record for warehouse 4. |
