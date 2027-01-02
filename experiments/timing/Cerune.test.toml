@@ -67,6 +67,52 @@ routes = ["hir", "mir", "ssa", "vm"]
 termination = "normal"
 stdout = "[256, 224]\n[256, 128]\n"
 
+[tests.deque-workload]
+target = "deque-workload"
+args = ["check"]
+routes = ["hir", "mir", "ssa", "vm"]
+[tests.deque-workload.expect]
+termination = "normal"
+stdout = "(33, 973)\n(257, 749)\n"
+
+[tests.visited-flags]
+target = "visited"
+args = ["flags", "129"]
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 1032
+[tests.visited-flags.expect]
+termination = "normal"
+stdout = "129\n0\n"
+
+[tests.visited-flags-short]
+target = "visited"
+args = ["flags", "129"]
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 1031
+[tests.visited-flags-short.expect]
+termination = "runtime-stop"
+stdout = ""
+stop = { family = "runtime-v1", code = "allocation-limit-exceeded", source = "visited.ceru", line = 6, column = 24 }
+
+[tests.visited-bits]
+target = "visited"
+args = ["bits", "129"]
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 24
+[tests.visited-bits.expect]
+termination = "normal"
+stdout = "129\n0\n"
+
+[tests.visited-bits-short]
+target = "visited"
+args = ["bits", "129"]
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 23
+[tests.visited-bits-short.expect]
+termination = "runtime-stop"
+stdout = ""
+stop = { family = "runtime-v1", code = "allocation-limit-exceeded", source = "visited.ceru", line = 23, column = 23 }
+
 [tests.parcels]
 target = "parcel-totals"
 args = ["check"]

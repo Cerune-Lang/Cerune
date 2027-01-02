@@ -363,6 +363,14 @@ const STANDARD_SOURCES: &[(&str, &str)] = &[
     ),
     ("std:collections", include_str!("standard/collections.ceru")),
     (
+        "std:collections::bitset",
+        include_str!("standard/collections_bitset.ceru"),
+    ),
+    (
+        "std:collections::deque",
+        include_str!("standard/collections_deque.ceru"),
+    ),
+    (
         "std:collections::fifo",
         include_str!("standard/collections_fifo.ceru"),
     ),

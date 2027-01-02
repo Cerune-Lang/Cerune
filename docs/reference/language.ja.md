@@ -648,6 +648,38 @@ fn main() -> void {
 
 両方の操作で、まず `capacity` が今回の範囲の長さと一致し、`0 ≤ len ≤ capacity` であることを確かめます。容量が正なら `0 ≤ head < capacity`、容量が 0 なら `head = 0` が有効です。条件を満たさない場合は `Push::Invalid` または `Pop::Invalid` が返ります。長さ 0 の範囲で `start` を呼ぶと 3 項目とも 0 になり、追加には `Push::Full`、取り出しには `Pop::Empty` が返ります。
 
+### 両端キューの操作
+
+開発版の [`std:collections::deque`](../../src/standard/collections_deque.ceru) は、[待ち行列](#配列を待ち行列に使う)の `Cursor`、`Push`、`Pop` に同じ名前で型の別名を付けています。`start(borrow slots)` は同じ初期値を返します。どの操作にも同じ範囲と最新のカーソルを渡します。
+
+| 関数 | `Ready.index` が示す枠 | `Ready.next` の先頭と件数 |
+| --- | --- | --- |
+| `plan_push_front(borrow slots, c)` | 先頭の一つ前に書く | その枠を先頭にして 1 件増やす |
+| `plan_push_back(borrow slots, c)` | 末尾の次に書く。空なら `c.head` | 先頭を保ち 1 件増やす |
+| `plan_pop_front(borrow slots, c)` | 先頭を読む | 先頭を一つ進めて 1 件減らす |
+| `plan_pop_back(borrow slots, c)` | 末尾を読む | 先頭を保ち 1 件減らす |
+
+添字は両端で折り返します。各関数は一定回数の計算で読み書きする枠を決め、配列とカーソルを元の状態に保ちます。範囲の長さやカーソルに矛盾があれば `Invalid`、有効な状態で満杯なら追加時に `Full`、空なら取り出し時に `Empty` が返ります。
+
+[仕事の例](../design/standard-library.ja.md#両端キュー)のように、呼び出し側で `index` の枠を読み書きし、成功後に `next` を代入します。たとえば動的配列を含む仕事を入れると、本文のコピーに必要な容量を代入時に検査します。上限を超えると、その代入の位置で停止します。
+
+### ビット集合の操作
+
+開発版の [`std:collections::bitset`](../../src/standard/collections_bitset.ceru) は、`0` 以上 `size` 未満の整数を扱います。呼び出し側で必要な個数の `u64` を用意し、空の集合から始めるときは各要素を 0 にします。`size` と番号 `bit` は `i64` です。`Option` は `std:option` の型です。
+
+| 関数 | 戻り値 |
+| --- | --- |
+| `word_count(size)` | `size` を 64 で割って切り上げた個数を `Option<i64>` で返す。0 には `Some { value: 0 }`、負の値には `None` |
+| `contains(borrow words, size, bit)` | 登録済みなら `Some { value: true }`、未登録なら `Some { value: false }`、指定が不正なら `None` |
+| `plan_insert(borrow words, size, bit)` | 指定したビットを 1 にしたときの `Edit` |
+| `plan_remove(borrow words, size, bit)` | 指定したビットを 0 にしたときの `Edit` |
+
+`words` は必要な個数と同じ長さの配列またはスライスです。長さが異なるときや番号が範囲外のときは、読み出す前に検査を終え、更新には `Edit::Invalid` を返します。
+
+`Edit::Ready { index, value, changed }` の `index` は渡した範囲の先頭から数えた添字 `bit / 64`、`value` は下から `bit % 64` 番目のビットだけを指定どおりにした `u64` です。ほかのビットは末尾の余りも含めて保ちます。重複登録と未登録の番号の削除では `changed` が `false` になります。
+
+[訪問済みの番号を記録する例](../design/standard-library.ja.md#ビット集合)のように、更新が必要なときに呼び出し側で `words[index] = value;` を実行します。変更のたびに最新の値を使って次の操作を求めます。各関数の計算時間と作業領域は番号の個数によらず一定です。
+
 ## 直和型とmatch
 
 `n: i64 = decimal(text)?;` は `Ok` の中身を `n` に束縛します。`Err` ならその場で関数から返します。`Option` では `Some` と `None` に対応します。[宣言末尾の `?` と実行例](../design/error-handling.ja.md)

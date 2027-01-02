@@ -12,6 +12,8 @@ Check the answers first, then select the part of the program you want to time. F
 | How many copies and how much array storage are needed? | [Two-dimensional arrays](#updating-a-two-dimensional-array), [parcel totals](#borrow-arrays-when-aggregating-records), [search queries](#borrowing-the-array-in-a-search-query) |
 | How does passing an array by value or borrowing it affect VM allocations? | [Passing or borrowing a dynamic array](#dynamic-array-arguments-and-vm-allocations), [reusing call buffers](#reusing-vm-call-buffers) |
 | How do I compare time and allocations across HIR, MIR, SSA and the VM on the same input? | [Run a source file with saved expected output](#measuring-a-program-from-a-file) |
+| How can I combine mouse moves while keeping other events in order? | [Deque and array shifts](deque.en.md). Compare time and allocations with 32 and 256 slots. |
+| How much space does it take to detect repeat visits? | [Bit sets and boolean arrays](visited.en.md). Compare array limits, executor memory and time for 129 and 4,096 numbers. |
 | How should I choose a lookup or aggregation method? | [Stopping at the first error](#ending-a-scan-of-borrowed-records-at-the-first-error), [Maps and binary search](#record-stock-changes-and-look-up-warehouses), [batch insertion](#verify-batch-insertion-with-whitebase), [repeated lookups](#look-up-each-warehouse-four-times) |
 | How do I check the effect in an application? | [Diff search in Repolarium](#comparing-diff-searches-in-repolarium), [matching exports in Paletta](#match-exported-functions-by-name-in-paletta) |
 
@@ -227,7 +229,9 @@ All six cases had lower median times in every pair. In the three controls that r
 
 #### Measuring a program from a file
 
-Use `--program` to give the [two binaries built above](#checking-array-types-in-the-vm) a source file and its expected output. Choose a program with its input in the source and the same output on every run. Save the expected output as UTF-8, including the final newline. From the repository root, try the [layer check](../../examples/layer_chain.ceru) with its [saved output](../../tests/fixtures/dynamic-arrays/layer-chain.stdout). Put `--route` before `--program`.
+Use `--program` to give the [two binaries built above](#checking-array-types-in-the-vm) a source file and its expected output. Choose a program that produces the same output for a given input. Save the expected output as UTF-8, including the final newline. From the repository root, try the [layer check](../../examples/layer_chain.ceru) with its [saved output](../../tests/fixtures/dynamic-arrays/layer-chain.stdout). Put `--route` before `--program`.
+
+To fix the program arguments, follow the expected output file with `--` and the arguments. For example, pass `-- update 256` in the [mouse input benchmark](deque.en.md). The tool captures the arguments once before measuring. A bare `--` supplies an empty list. Omitting the separator leaves the argument source unconfigured.
 
 ```powershell
 foreach ($route in 'hir', 'mir', 'ssa', 'vm') {

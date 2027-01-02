@@ -188,6 +188,42 @@ Keep using the same range of the same array. A `Cursor` records the front index,
 
 Reading or writing an item by value also costs time and space to copy any dynamic arrays it contains. A removed item stays in its slot until you overwrite it or release the array. In this example a read or write copies one `i64` index. The `deliver` function borrows the payload from `packets` to read its length.
 
+## Double-ended queues
+
+A double-ended queue (deque) lets you add or remove an item at either end. The development version of [`std:collections::deque`](../reference/language.en.md#deque-operations) uses the same slots and cursor as FIFO.
+
+In the [task scheduler](../../examples/task_deque.ceru), tasks 10 and 20 occupy two of the three slots. To put urgent task 90 first, write it at index 2, the position just before index 0 when the indices wrap around.
+
+| Operation | Slots in index order | Front index | Execution order |
+| --- | --- | --- | --- |
+| Add 10 and 20 at the back | `[10, 20, 0]` | 0 | 10 → 20 |
+| Add 90 at the front | `[10, 20, 90]` | 2 | 90 → 10 → 20 |
+| Cancel 20 at the back | `[10, 20, 90]` | 2 | 90 → 10 |
+| Add 30 at the back | `[10, 30, 90]` | 2 | 90 → 10 → 30 |
+
+Run `cerune run examples/task_deque.ceru`. The program reports the cancellation of 20, then runs 90, 10 and 30 in order. Canceling 20 reduces the count to two. The next addition can reuse its slot even though the array still holds 20.
+
+## Bit sets
+
+A bit set uses one bit per number to record membership. The development version of [`std:collections::bitset`](../reference/language.en.md#bit-set-operations) can track 65 numbers, 0 through 64, in two `u64` words. The first word covers 0 through 63. The low bit of the second word represents 64.
+
+The [reachability example](../../examples/reachable_blocks.ceru) keeps block numbers waiting for inspection in a deque and records the ones already visited in a bit set.
+
+```sh
+cerune emit-mir examples/for_sum.ceru
+cerune run examples/reachable_blocks.ceru
+```
+
+The first command shows how Cerune represents the [loop that computes a sum](../../examples/for_sum.ceru). Labels starting with `bb` identify basic blocks, groups of instructions that run in sequence. The example lists each block's successors in `targets`. At a branch it puts the true successor at the front and the false successor at the back.
+
+| Block taken from the front | Next blocks, in order | Why |
+| --- | --- | --- |
+| 1 | 2 → 3 | Block 2 continues the loop and block 3 leaves it. |
+| 2 | 5 → 3 → 6 | Block 5 goes first. Block 6 goes behind the waiting block 3. |
+| 5, 4, then 1 again | 3 → 6 | Block 4 leads back to 1. Its bit is already set, so the traversal proceeds to 3. |
+
+The last line reads `("unreachable", 8)`. The `continue` jumps from 5 to 4, leaving no way into block 8 just after it. The traversal explores both successors in a chosen order. When the loop actually runs, the condition selects one successor at each branch.
+
 ## Reading one scalar at a byte offset
 
 In a v0.14.0 development build, `import "std:string::scalars" as s;` gives you [`next` and `fold`](../../src/standard/string_scalars.ceru). In the [shop name example](../../examples/scalar_positions.ceru), count bytes from zero in `"港のCafe\u{301}🌙"`.

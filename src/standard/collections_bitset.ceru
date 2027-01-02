@@ -1,0 +1,54 @@
+import "std:option" as opt;
+
+pub enum Edit {
+    Ready { index: i64, value: u64, changed: bool },
+    Invalid,
+}
+
+// Divide first so rounding up works through the largest i64 size.
+fn words_for(size: i64) -> i64 {
+    whole: = size / 64;
+    return if size % 64 == 0 { whole } else { whole + 1 };
+}
+
+pub fn word_count(size: i64) -> opt::Option<i64> {
+    if size < 0 {
+        return opt::Option::<i64>::None {};
+    }
+    return opt::Option::<i64>::Some { value: words_for(size) };
+}
+
+// Every valid position has exactly one set bit. Zero marks an invalid request.
+fn mask_for(length: i64, size: i64, bit: i64) -> u64 {
+    if bit < 0 || bit >= size || length != words_for(size) {
+        return 0;
+    }
+    return 1u64 << u64(bit % 64);
+}
+
+pub fn contains(borrow words: [u64], size: i64, bit: i64) -> opt::Option<bool> {
+    mask: = mask_for(array_len(words), size, bit);
+    if mask == 0 {
+        return opt::Option::<bool>::None {};
+    }
+    return opt::Option::<bool>::Some { value: (words[bit / 64] & mask) != 0 };
+}
+
+fn edit(borrow words: [u64], size: i64, bit: i64, insert: bool) -> Edit {
+    mask: = mask_for(array_len(words), size, bit);
+    if mask == 0 {
+        return Edit::Invalid {};
+    }
+    index: = bit / 64;
+    old: = words[index];
+    value: = if insert { old | mask } else { old & ~mask };
+    return Edit::Ready { index: index, value: value, changed: old != value };
+}
+
+pub fn plan_insert(borrow words: [u64], size: i64, bit: i64) -> Edit {
+    return edit(borrow words, size, bit, true);
+}
+
+pub fn plan_remove(borrow words: [u64], size: i64, bit: i64) -> Edit {
+    return edit(borrow words, size, bit, false);
+}

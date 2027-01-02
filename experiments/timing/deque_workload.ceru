@@ -1,0 +1,172 @@
+import "std:collections::deque" as d;
+import "std:env" as env;
+
+// Number the inputs in motion_bursts_preserve_order_and_terminals in
+// tools/gui/native/src/input.rs. IDs 0 through 999 are moves, 1000 is a wheel turn,
+// 1001 is another move and 1002 through 2001 are Enter presses.
+const MOVES: i64 = 1000;
+const ENTERS: i64 = 1000;
+const UP: i64 = MOVES + 2 + ENTERS;
+// Model the host's priority cancellation by putting it in the same queue.
+const CANCEL: i64 = UP + 1;
+const BLUR: i64 = CANCEL + 1;
+
+fn expected(position: i64, capacity: i64) -> i64 {
+    if position == 0 {
+        return CANCEL;
+    }
+    if position == capacity - 1 {
+        return UP;
+    }
+    if position == capacity {
+        return BLUR;
+    }
+    // The surviving run starts at the last move, followed by the wheel.
+    return MOVES - 1 + (position - 1);
+}
+
+fn shift(capacity: i64) -> (i64, i64) {
+    mut slots: = array_repeat::<i64>(0, capacity);
+    mut pending: i64 = 0;
+    mut skipped: i64 = 0;
+    for (mut id: i64 = 0; id <= CANCEL; id = id + 1) {
+        if id > 0 && id < MOVES {
+            pending = pending - 1;
+            if slots[pending] != id - 1 {
+                return (-1, -1);
+            }
+        }
+        if id < UP && pending >= capacity - 2 {
+            skipped = skipped + 1;
+            continue;
+        }
+        if id == CANCEL {
+            for (mut i: i64 = pending; i > 0; i = i - 1) {
+                slots[i] = slots[i - 1];
+            }
+            slots[0] = id;
+        } else {
+            slots[pending] = id;
+        }
+        pending = pending + 1;
+    }
+    mut delivered: i64 = 0;
+    while pending > 0 {
+        if slots[0] != expected(delivered, capacity) {
+            return (-1, -1);
+        }
+        delivered = delivered + 1;
+        pending = pending - 1;
+        for (mut i: i64 = 0; i < pending; i = i + 1) {
+            slots[i] = slots[i + 1];
+        }
+        // Blur arrives as soon as the priority cancellation frees one slot.
+        if delivered == 1 {
+            slots[pending] = BLUR;
+            pending = pending + 1;
+        }
+    }
+    return (delivered, skipped);
+}
+
+fn reuse(capacity: i64, replace: bool) -> (i64, i64) {
+    mut slots: = array_repeat::<i64>(0, capacity);
+    mut queue: = d::start(borrow slots);
+    // While moves arrive back to back the preceding move still occupies this slot.
+    mut last_move: i64 = -1;
+    mut skipped: i64 = 0;
+    for (mut id: i64 = 0; id <= CANCEL; id = id + 1) {
+        if id > 0 && id < MOVES {
+            if replace {
+                if last_move < 0 || slots[last_move] != id - 1 {
+                    return (-1, -1);
+                }
+                slots[last_move] = id;
+                continue;
+            }
+            d::Pop::Ready { index: last, next: shorter } = d::plan_pop_back(borrow slots, queue) else {
+                return (-1, -1);
+            };
+            if slots[last] != id - 1 {
+                return (-1, -1);
+            }
+            queue = shorter;
+        }
+        if id < UP && queue.len >= capacity - 2 {
+            skipped = skipped + 1;
+            continue;
+        }
+        plan: = if id == CANCEL { d::plan_push_front(borrow slots, queue) } else { d::plan_push_back(borrow slots, queue) };
+        d::Push::Ready { index: i, next: added } = plan else {
+            return (-1, -1);
+        };
+        slots[i] = id;
+        queue = added;
+        if replace && id < MOVES {
+            last_move = i;
+        }
+    }
+    mut delivered: i64 = 0;
+    while queue.len > 0 {
+        d::Pop::Ready { index: first, next: rest } = d::plan_pop_front(borrow slots, queue) else {
+            return (-1, -1);
+        };
+        if slots[first] != expected(delivered, capacity) {
+            return (-1, -1);
+        }
+        queue = rest;
+        delivered = delivered + 1;
+        if delivered == 1 {
+            d::Push::Ready { index: i, next: after } = d::plan_push_back(borrow slots, queue) else {
+                return (-1, -1);
+            };
+            slots[i] = BLUR;
+            queue = after;
+        }
+    }
+    return (delivered, skipped);
+}
+
+fn trial(capacity: i64, mode: string) -> void {
+    // Two moves, a wheel turn, Up and Blur leave capacity - 5 slots for Enter.
+    counts: = (capacity + 1, ENTERS - (capacity - 5));
+    if (mode == "check" || mode == "shift") && shift(capacity) != counts {
+        print("shift mismatch");
+        return;
+    }
+    if (mode == "check" || mode == "deque") && reuse(capacity, false) != counts {
+        print("deque mismatch");
+        return;
+    }
+    if (mode == "check" || mode == "update") && reuse(capacity, true) != counts {
+        print("update mismatch");
+        return;
+    }
+    print(counts);
+}
+
+fn main() -> void {
+    mode: = match env::arg(0) {
+        env::Argument::Value { text: arg } => arg,
+        env::Argument::Missing {} => "check",
+    };
+    if mode == "check" && env::arg_count() <= 1 {
+        trial(32, mode);
+        trial(256, mode);
+        return;
+    }
+    if (mode == "shift" || mode == "deque" || mode == "update") && env::arg_count() == 2 {
+        env::Argument::Value { text: size } = env::arg(1) else {
+            return;
+        };
+        if size == "32" {
+            trial(32, mode);
+            return;
+        }
+        if size == "256" {
+            trial(256, mode);
+            return;
+        }
+    }
+    print("usage: deque-workload [check | shift 32|256 | deque 32|256 | update 32|256]");
+}

@@ -11,7 +11,7 @@ Use these names in `import` declarations. Modules added since the v0.13.0 releas
 | Lines and arguments | `std:io`, `std:env` |
 | [Numeric limits, math constants, fixed units and ASCII](../reference/language.en.md#standard-module-constants) | `std:num::limits`, `std:num::float::limits`, `std:math::constants`, `std:time::units`, `std:bytes::units`, `std:ascii` |
 | Numbers, strings and bytes | `std:num`, `std:num::range`, `std:num::float`, [`std:num::format`](standard-library.en.md#formatting-integers), `std:string`, `std:string::order`, `std:string::split`, `std:string::edit`, `std:bytes` |
-| Collections, math and pseudorandom sequences | `std:collections`, [`std:collections::fifo`](standard-library.en.md#reusing-slots-in-a-queue), `std:collections::ordered`, `std:collections::search`, `std:collections::select`, `std:collections::sort`, `std:math`, `std:random` |
+| Collections, math and pseudorandom sequences | `std:collections`, [`std:collections::fifo`](standard-library.en.md#reusing-slots-in-a-queue), [`std:collections::bitset`](standard-library.en.md#bit-sets), [`std:collections::deque`](standard-library.en.md#double-ended-queues), `std:collections::ordered`, `std:collections::search`, `std:collections::select`, `std:collections::sort`, `std:math`, `std:random` |
 | Read Unicode scalars (v0.14.0 development) | [`std:string::scalars`](standard-library.en.md#reading-one-scalar-at-a-byte-offset) |
 | Transform and summarize arrays (v0.14.0 development) | [`std:collections::transform`](collection-transform.en.md) |
 | [Maps and sets](collection-map-set.en.md) (v0.14.0 development) | [`std:collections::map`](../../src/standard/collections_map.ceru), [`std:collections::set`](../../src/standard/collections_set.ceru) |

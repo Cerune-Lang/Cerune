@@ -1,0 +1,39 @@
+import "std:collections::fifo" as fifo;
+
+// A deque can continue using the same slots and cursor as a FIFO.
+pub type Cursor = fifo::Cursor;
+pub type Push = fifo::Push;
+pub type Pop = fifo::Pop;
+
+pub fn start<T>(borrow slots: [T]) -> Cursor {
+    return fifo::start(borrow slots);
+}
+
+pub fn plan_push_back<T>(borrow slots: [T], c: Cursor) -> Push {
+    return fifo::plan_push(borrow slots, c);
+}
+
+pub fn plan_pop_front<T>(borrow slots: [T], c: Cursor) -> Pop {
+    return fifo::plan_pop(borrow slots, c);
+}
+
+// Check capacity and cursor validity before stepping to the preceding slot.
+pub fn plan_push_front<T>(borrow slots: [T], c: Cursor) -> Push {
+    plan: = fifo::plan_push(borrow slots, c);
+    Push::Ready { index: _, next: added } = plan else {
+        return plan;
+    };
+    head: = if c.head == 0 { c.capacity - 1 } else { c.head - 1 };
+    return Push::Ready { index: head, next: Cursor { .. added, head: head } };
+}
+
+// The new length is the offset of the last occupied slot from the old head.
+pub fn plan_pop_back<T>(borrow slots: [T], c: Cursor) -> Pop {
+    plan: = fifo::plan_pop(borrow slots, c);
+    Pop::Ready { index: _, next: rest } = plan else {
+        return plan;
+    };
+    remaining: = c.capacity - c.head;
+    index: = if rest.len < remaining { c.head + rest.len } else { rest.len - remaining };
+    return Pop::Ready { index: index, next: Cursor { .. c, len: rest.len } };
+}
