@@ -113,6 +113,44 @@ termination = "runtime-stop"
 stdout = ""
 stop = { family = "runtime-v1", code = "allocation-limit-exceeded", source = "visited.ceru", line = 23, column = 23 }
 
+[tests.arena-raw]
+target = "arena-blocks"
+args = ["raw"]
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 360
+[tests.arena-raw.expect]
+termination = "normal"
+stdout = "(9, 6, 4)\n"
+
+[tests.arena-raw-short]
+target = "arena-blocks"
+args = ["raw"]
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 359
+[tests.arena-raw-short.expect]
+termination = "runtime-stop"
+stdout = ""
+stop = { family = "runtime-v1", code = "allocation-limit-exceeded", source = "arena_blocks.ceru", line = 38, column = 12 }
+
+[tests.arena-ids]
+target = "arena-blocks"
+args = ["ids"]
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 360
+[tests.arena-ids.expect]
+termination = "normal"
+stdout = "(9, 6, 4)\n"
+
+[tests.arena-ids-short]
+target = "arena-blocks"
+args = ["ids"]
+routes = ["hir", "mir", "ssa", "vm"]
+array_heap_limit = 359
+[tests.arena-ids-short.expect]
+termination = "runtime-stop"
+stdout = ""
+stop = { family = "runtime-v1", code = "allocation-limit-exceeded", source = "arena_blocks.ceru", line = 68, column = 12 }
+
 [tests.parcels]
 target = "parcel-totals"
 args = ["check"]

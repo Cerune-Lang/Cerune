@@ -1,0 +1,117 @@
+import "std:collections::arena" as arena;
+import "std:env" as env;
+import "std:option" as opt;
+
+type Block {
+    targets: [i64; 2]
+}
+type BlockId = arena::Id<Block>;
+
+// Save the block numbers first. Some targets are still missing at this point.
+fn raw(borrow links: [[i64; 2]]) -> [Block] {
+    mut blocks: = array_empty::<Block>();
+    mut ids: = array_empty::<i64>();
+    array_reserve(blocks, array_len(links));
+    array_reserve(ids, array_len(links));
+    for (mut i: i64 = 0; i < array_len(links); i = i + 1) {
+        id: = array_len(blocks);
+        if !array_try_push(blocks, Block { targets: [-1, -1] }) || !array_try_push(ids, id) {
+            return array_empty::<Block>();
+        }
+    }
+    for (row: i64, source: i64 in borrow ids) {
+        if source < 0 || source >= array_len(blocks) {
+            return array_empty::<Block>();
+        }
+        mut patched: = [-1, -1];
+        for (side: i64, target: i64 in links[row]) {
+            if target == -1 {
+                continue;
+            }
+            if target < 0 || target >= array_len(blocks) {
+                return array_empty::<Block>();
+            }
+            patched[side] = target;
+        }
+        blocks[source] = Block { targets: patched };
+    }
+    return blocks;
+}
+
+fn typed(borrow links: [[i64; 2]]) -> [Block] {
+    mut blocks: = array_empty::<Block>();
+    mut ids: = array_empty::<BlockId>();
+    array_reserve(blocks, array_len(links));
+    array_reserve(ids, array_len(links));
+    for (mut i: i64 = 0; i < array_len(links); i = i + 1) {
+        id: = arena::next_id(borrow blocks);
+        if !array_try_push(blocks, Block { targets: [-1, -1] }) || !array_try_push(ids, id) {
+            return array_empty::<Block>();
+        }
+    }
+    for (row: i64, source: BlockId in borrow ids) {
+        if !arena::contains(borrow blocks, source) {
+            return array_empty::<Block>();
+        }
+        mut patched: = [-1, -1];
+        for (side: i64, target: i64 in links[row]) {
+            if target == -1 {
+                continue;
+            }
+            opt::Option::<BlockId>::Some { value: dest } = arena::id_at(borrow blocks, target) else {
+                return array_empty::<Block>();
+            };
+            patched[side] = dest.index;
+        }
+        blocks[source.index] = Block { targets: patched };
+    }
+    return blocks;
+}
+
+fn main() -> void {
+    // Successors from cerune emit-mir examples/for_sum.ceru. A missing edge is -1.
+    targets: [[i64; 2]; 9] = [
+        [1, -1],
+        [2, 3],
+        [5, 6],
+        [-1, -1],
+        [1, -1],
+        [4, -1],
+        [7, -1],
+        [4, -1],
+        [7, -1],
+    ];
+    size: = array_len(targets);
+    env::Argument::Value { text: mode } = env::arg(0) else {
+        print("usage: arena-blocks raw|ids");
+        return;
+    };
+    if env::arg_count() != 1 || (mode != "raw" && mode != "ids") {
+        print("usage: arena-blocks raw|ids");
+        return;
+    }
+    blocks: = if mode == "raw" { raw(borrow targets) } else { typed(borrow targets) };
+    if array_len(blocks) != size {
+        print("invalid block");
+        return;
+    }
+    mut forward: i64 = 0;
+    mut backward: i64 = 0;
+    for (i: i64, block: Block in borrow blocks) {
+        if block.targets != targets[i] {
+            print("target mismatch");
+            return;
+        }
+        for (target: i64 in block.targets) {
+            if target == -1 {
+                continue;
+            }
+            if target > i {
+                forward = forward + 1;
+            } else {
+                backward = backward + 1;
+            }
+        }
+    }
+    print((size, forward, backward));
+}

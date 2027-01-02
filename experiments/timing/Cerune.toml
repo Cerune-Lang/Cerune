@@ -74,6 +74,10 @@ entry = "deque_workload.ceru"
 kind = "application"
 entry = "visited.ceru"
 
+[targets.arena-blocks]
+kind = "application"
+entry = "arena_blocks.ceru"
+
 [targets.parcel-totals]
 kind = "application"
 entry = "parcel_totals.ceru"
