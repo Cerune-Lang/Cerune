@@ -1,14 +1,34 @@
 //! Compile each input once. The timed MIR and SSA runs include validation on every call.
 use cerune_lang::{
-    bytecode, compile_to_ir, ir, ir_executor, mir, mir_executor, modules, ssa_executor, vm,
+    bytecode, compile_to_ir, ir, ir_executor, mir, mir_executor, modules,
+    runtime::arguments::{Arguments, Limits},
+    ssa_executor, vm,
 };
 
 #[cfg(count_allocs)]
 mod allocations;
 mod record_cases;
 
-const USAGE: &str =
-    "usage: vm_arrays [--route hir|mir|ssa|vm] [--records | --program FILE.ceru EXPECTED.stdout]";
+const USAGE: &str = "usage: vm_arrays [--route hir|mir|ssa|vm] \
+    [--records | --program FILE.ceru EXPECTED.stdout [-- ARGS...]]";
+
+// Keep argument capture outside the timed runs. A bare -- supplies an empty list.
+fn program_arguments(tail: &[std::ffi::OsString]) -> Arguments {
+    let values = match tail {
+        [] => return Arguments::unconfigured(),
+        [separator, values @ ..] if separator == "--" => values,
+        _ => panic!("{USAGE}"),
+    };
+    let bytes: Vec<_> = values
+        .iter()
+        .map(|s| {
+            s.to_str()
+                .expect("program arguments must be UTF-8")
+                .as_bytes()
+        })
+        .collect();
+    Arguments::capture(&bytes, Limits::default()).expect("cannot capture program arguments")
+}
 
 #[derive(Clone, Copy)]
 enum Route {
@@ -18,21 +38,28 @@ enum Route {
     Vm,
 }
 
-fn measure_program(route: Route, case: &str, hir: ir::Program, expected: &str) {
-    assert_eq!(ir_executor::run(&hir).unwrap(), expected);
+fn measure_program(route: Route, case: &str, hir: ir::Program, expected: &str, args: &Arguments) {
+    let run_hir = || ir_executor::run_with_arguments(&hir, args).unwrap();
+    assert_eq!(run_hir(), expected);
     match route {
-        Route::Hir => samples(case, expected, || ir_executor::run(&hir).unwrap()),
+        Route::Hir => samples(case, expected, run_hir),
         Route::Mir => {
             let program = mir::lower(&hir).unwrap();
-            samples(case, expected, || mir_executor::run(&program).unwrap());
+            samples(case, expected, || {
+                mir_executor::run_with_arguments(&program, args).unwrap()
+            });
         }
         Route::Ssa => {
             let program = mir::ssa::construct(&mir::lower(&hir).unwrap()).unwrap();
-            samples(case, expected, || ssa_executor::run(&program).unwrap());
+            samples(case, expected, || {
+                ssa_executor::run_with_arguments(&program, args).unwrap()
+            });
         }
         Route::Vm => {
             let program = bytecode::lower(&hir).unwrap();
-            samples(case, expected, || vm::run(&program).unwrap());
+            samples(case, expected, || {
+                vm::run_with_arguments(&program, args).unwrap()
+            });
         }
     }
 }
@@ -75,16 +102,23 @@ fn main() {
         args => (Route::Vm, args),
     };
     let measure = |case: &str, source: &str, expected: &str| {
-        measure_program(route, case, compile_to_ir(source).unwrap(), expected);
+        measure_program(
+            route,
+            case,
+            compile_to_ir(source).unwrap(),
+            expected,
+            &Arguments::unconfigured(),
+        );
     };
 
     match args {
         [] => {}
         [flag] if flag == "--records" => return record_cases::measure(measure),
-        [flag, file, expected] if flag == "--program" => {
+        [flag, file, expected, tail @ ..] if flag == "--program" => {
+            let arguments = program_arguments(tail);
             let hir = modules::load(file.as_ref()).unwrap().to_ir().unwrap();
             let expected = std::fs::read_to_string(expected).unwrap();
-            measure_program(route, "program", hir, &expected);
+            measure_program(route, "program", hir, &expected, &arguments);
             return;
         }
         _ => panic!("{USAGE}"),

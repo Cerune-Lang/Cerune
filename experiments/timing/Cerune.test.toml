@@ -67,6 +67,14 @@ routes = ["hir", "mir", "ssa", "vm"]
 termination = "normal"
 stdout = "[256, 224]\n[256, 128]\n"
 
+[tests.deque-workload]
+target = "deque-workload"
+args = ["check"]
+routes = ["hir", "mir", "ssa", "vm"]
+[tests.deque-workload.expect]
+termination = "normal"
+stdout = "(33, 973)\n(257, 749)\n"
+
 [tests.parcels]
 target = "parcel-totals"
 args = ["check"]

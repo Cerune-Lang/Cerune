@@ -66,6 +66,10 @@ entry = "symbol_order.ceru"
 kind = "application"
 entry = "fifo_notifications.ceru"
 
+[targets.deque-workload]
+kind = "application"
+entry = "deque_workload.ceru"
+
 [targets.parcel-totals]
 kind = "application"
 entry = "parcel_totals.ceru"
