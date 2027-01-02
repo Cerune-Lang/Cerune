@@ -100,6 +100,8 @@ mod collection_hash;
 mod collection_map_set;
 #[path = "modules/collection_transform.rs"]
 mod collection_transform;
+#[path = "modules/deque.rs"]
+mod deque;
 #[path = "modules/field_lookup.rs"]
 mod field_lookup;
 #[path = "modules/fifo.rs"]

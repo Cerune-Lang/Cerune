@@ -1401,6 +1401,39 @@ fn invoke_checks_the_borrowed_fixed_row_before_the_next_argument() {
 }
 
 #[test]
+fn deque_push_front_copies_the_job_before_advancing_the_cursor() {
+    let source = r#"import "std:collections::deque" as deque;
+        type Job { id: i64, data: [i64] }
+        fn main() -> void {
+            mut slots: [Job; 2] = [
+                Job { id: 0, data: array_empty::<i64>() },
+                Job { id: 0, data: array_empty::<i64>() },
+            ];
+            job: = Job { id: 7, data: array_copy([11, 13]) };
+            mut c: = deque::start(borrow slots);
+            deque::Push::Ready { index: i, next: after } =
+                deque::plan_push_front(borrow slots, c) else { return; };
+            print((i, c.head, c.len));
+            slots[i] = job;
+            c = after;
+            print((c.head, c.len));
+            print(slots[c.head]);
+        }"#;
+    // 元の仕事と追加先が i64 の値を 2 個ずつ持つため、合計 32 バイトを使う。
+    assert_eq!(
+        compare(source, 32).unwrap(),
+        "(1, 0, 0)\n(1, 1)\n{id: 7, data: [11, 13]}\n"
+    );
+    let error = compare(source, 31).unwrap_err();
+    let stop = error.runtime_failure().unwrap();
+    assert_eq!(error.output(), "(1, 0, 0)\n");
+    assert_eq!(stop.code.name(), "allocation-limit-exceeded");
+    assert_eq!(stop.span.source_id().index(), 1);
+    let start = source.rfind("job;").unwrap();
+    assert_eq!((stop.span.start(), stop.span.end()), (start, start + 3));
+}
+
+#[test]
 fn symbol_index_matches_generated_programs() {
     success(
         include_str!("../examples/symbol_index.ceru"),

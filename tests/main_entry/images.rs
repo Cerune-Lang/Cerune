@@ -890,6 +890,7 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
     ];
     const SPLIT: &str = include_str!("../../examples/split_fields.ceru");
     const PACKET_FIFO: &str = include_str!("../../examples/packet_fifo.ceru");
+    const TASK_DEQUE: &str = include_str!("../../examples/task_deque.ceru");
     const SYMBOL_ORDER: &str = include_str!("../../examples/symbol_order.ceru");
     const THRESHOLDS: &str = include_str!("../../examples/thresholds.ceru");
     const VISIT: &str = include_str!("../../examples/visit_lines.ceru");
@@ -903,13 +904,15 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
     // The predicate in thresholds and count_matching is the second call, inside count.
     // Splitting reaches the fifth call while checking UTF-8 positions.
     // Sorting reaches the fourth inside the string comparison.
-    // The FIFO validates the cursor on the third call (main, plan_push, valid).
+    // Cursor validation runs on call three for FIFO. Deque calls FIFO, adding one frame.
     for (src, ok, expected, depth) in cases
         .into_iter()
         .map(|(src, ok, expected)| (src, ok, expected, 3))
         .chain([
             (PACKET_FIFO, false, "", 2),
             (PACKET_FIFO, true, example_output(PACKET_FIFO), 3),
+            (TASK_DEQUE, false, "", 3),
+            (TASK_DEQUE, true, example_output(TASK_DEQUE), 4),
             (SYMBOL_ORDER, false, "", 3),
             (SYMBOL_ORDER, true, example_output(SYMBOL_ORDER), 4),
             (THRESHOLDS, false, "", 1),
@@ -944,7 +947,7 @@ print(bytes::read_le(borrow header[1..3], 0, 4));"#,
         assert_eq!(baseline.status.success(), ok, "{baseline:?}");
         assert_eq!(baseline.stdout, expected.as_bytes());
         let uses_dispatch = [SYMBOL_ORDER, THRESHOLDS, MATCHING, VISIT, LOOKUP].contains(&src);
-        if !ok && (src == SPLIT || src == PACKET_FIFO || uses_dispatch) {
+        if !ok && ([SPLIT, PACKET_FIFO, TASK_DEQUE].contains(&src) || uses_dispatch) {
             let reason = format!("cerune: call-v1 reason=depth-limit limit={depth} ");
             assert!(baseline.stderr.starts_with(reason.as_bytes()));
         }
