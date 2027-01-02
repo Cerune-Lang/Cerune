@@ -1460,6 +1460,52 @@ fn deque_push_front_copies_the_job_before_advancing_the_cursor() {
 }
 
 #[test]
+fn arena_get_copies_only_a_present_nested_array() {
+    let source = r#"import "std:collections::arena" as arena;
+        import "std:option" as opt;
+        fn main() -> void {
+            mut rows: [[i64]; 1] = [array_copy([6, 7])];
+            opt::Option::<arena::Id<[i64]>>::Some { value: first } =
+                arena::id_at(borrow rows, 0) else { return; };
+            print(arena::contains(borrow rows, first));
+            print(arena::get(borrow rows, arena::next_id(borrow rows)));
+            saved: = arena::get(borrow rows, first);
+            rows[0][0] = 9;
+            print(saved);
+            print(rows[0]);
+        }"#;
+    assert_eq!(
+        compare(source, 32).unwrap(),
+        "true\nNone{}\nSome{value: [6, 7]}\n[9, 7]\n"
+    );
+    let stop = compare(source, 31).unwrap_err();
+    let failure = stop.runtime_failure().unwrap();
+    assert_eq!(failure.code.name(), "allocation-limit-exceeded");
+    assert_eq!(stop.output(), "true\nNone{}\n");
+    let module = cerune_lang::modules::from_source(source).unwrap();
+    let (file, _) = module.source_position(failure.span).unwrap();
+    assert_eq!(file.name(), "std:collections");
+    assert_eq!(
+        &file.text()[failure.span.start()..failure.span.end()],
+        "items[index]"
+    );
+}
+
+#[test]
+fn arena_reservation_keeps_earlier_ids_and_reports_the_growth_site() {
+    let source = include_str!("../examples/block_arena.ceru");
+    assert_eq!(compare(source, 120).unwrap(), "0\n1\n2\n");
+    let stop = compare(source, 119).unwrap_err();
+    let failure = stop.runtime_failure().unwrap();
+    assert_eq!(failure.code.name(), "allocation-limit-exceeded");
+    assert_eq!(stop.output(), "");
+    assert_eq!(
+        &source[failure.span.start()..failure.span.end()],
+        "array_reserve(blocks, 3)"
+    );
+}
+
+#[test]
 fn bitset_uses_the_high_bit_and_checks_the_requested_size_before_indexing() {
     let source = r#"import "std:collections::bitset" as bits;
         fn main() -> void {

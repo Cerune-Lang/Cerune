@@ -1,0 +1,28 @@
+import "std:collections" as col;
+import "std:option" as opt;
+
+// The type ties a number to the kind of node. Its index starts at the first item in the range.
+pub type Id<T> {
+    index: i64,
+}
+
+// This number becomes valid once the caller successfully appends the next node.
+pub fn next_id<T>(borrow nodes: [T]) -> Id<T> {
+    return Id::<T> { index: array_len(nodes) };
+}
+
+pub fn contains<T>(borrow nodes: [T], id: Id<T>) -> bool {
+    return id.index >= 0 && id.index < array_len(nodes);
+}
+
+pub fn id_at<T>(borrow nodes: [T], index: i64) -> opt::Option<Id<T>> {
+    id: = Id::<T> { index: index };
+    if !contains(borrow nodes, id) {
+        return opt::Option::<Id<T>>::None {};
+    }
+    return opt::Option::<Id<T>>::Some { value: id };
+}
+
+pub fn get<T>(borrow nodes: [T], id: Id<T>) -> opt::Option<T> {
+    return col::get(borrow nodes, id.index);
+}

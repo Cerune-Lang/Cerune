@@ -3,7 +3,7 @@ use cerune_lang::{compile_to_ir, modules};
 use std::fmt::Write;
 
 #[test]
-fn reachability_example_uses_the_edges_of_for_sum_mir() {
+fn reachability_and_arena_examples_use_the_edges_of_for_sum_mir() {
     let hir = compile_to_ir(include_str!("../../examples/for_sum.ceru")).unwrap();
     let main = cerune_lang::mir::lower(&hir).unwrap().main;
     assert_eq!(main.entry.0, 0);
@@ -18,14 +18,22 @@ fn reachability_example_uses_the_edges_of_for_sum_mir() {
             targets
         })
         .collect();
-    // Print the actual table before traversal, including the unreachable block's edge.
-    let source = include_str!("../../examples/reachable_blocks.ceru").replacen(
-        "size: = array_len(targets);",
-        "print(targets); size: = array_len(targets);",
-        1,
-    );
-    let output = cerune_lang::run_vm(&source).unwrap();
-    assert_eq!(output.lines().next().unwrap(), format!("{edges:?}"));
+    // Include the unreachable block's edge in both inputs.
+    let args =
+        cerune_lang::runtime::arguments::Arguments::capture(&[b"ids"], Default::default()).unwrap();
+    for example in [
+        include_str!("../../examples/reachable_blocks.ceru"),
+        include_str!("../../experiments/timing/arena_blocks.ceru"),
+    ] {
+        let source = example.replacen(
+            "size: = array_len(targets);",
+            "print(targets); size: = array_len(targets);",
+            1,
+        );
+        let program = cerune_lang::compile_to_bytecode(&source).unwrap();
+        let output = cerune_lang::vm::run_with_arguments(&program, &args).unwrap();
+        assert_eq!(output.lines().next().unwrap(), format!("{edges:?}"));
+    }
 }
 
 #[test]

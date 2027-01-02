@@ -224,6 +224,25 @@ The first command shows how Cerune represents the [loop that computes a sum](../
 
 The last line reads `("unreachable", 8)`. The `continue` jumps from 5 to 4, leaving no way into block 8 just after it. The traversal explores both successors in a chosen order. When the loop actually runs, the condition selects one successor at each branch.
 
+## An arena of basic blocks
+
+The loop header points to the body, and the body points back to the header. Which one do you create first?
+
+The development version of [`std:collections::arena`](../reference/language.en.md#arenas-and-typed-indices) gives array elements typed IDs. Here, an arena is an array whose elements keep their IDs as new elements are appended. Each `Block` can store the next block's ID, `arena::Id<Block>`. A path can lead back to the same block while the array holds just one copy of each block.
+
+The [loop example](../../examples/block_arena.ceru) fills in the condition last.
+
+| Step | 0 (header) | 1 (body) | 2 (exit) |
+| --- | --- | --- | --- |
+| Reserve two slots and fill the header with a placeholder | `Pending` | Free | Unreserved |
+| Make the body jump to 0 | `Pending` | `Count` → 0 | Unreserved |
+| Reserve a third slot and append the exit | `Pending` | `Count` → 0 | `Stop` |
+| Set both branch targets in the header | `Test` → 1 or 2 | `Count` → 0 | `Stop` |
+
+Run `cerune run examples/block_arena.ceru`. The header checks `count < 3`. The body prints `count`, increments it by one and returns to the header. The loop visits 0 → 1 → 0 → 1 → 0 → 1 → 0 → 2. Only the three visits to the body produce output, one line each for `0`, `1` and `2`.
+
+An import traversal also uses two kinds of numbers that start at zero, the depth and the file ID. The [comparison of typed IDs and integers](../../experiments/timing/arena.en.md) shows what happens if you store the depth where a file ID belongs.
+
 ## Reading one scalar at a byte offset
 
 In a v0.14.0 development build, `import "std:string::scalars" as s;` gives you [`next` and `fold`](../../src/standard/string_scalars.ceru). In the [shop name example](../../examples/scalar_positions.ceru), count bytes from zero in `"港のCafe\u{301}🌙"`.
